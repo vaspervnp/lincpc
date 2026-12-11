@@ -1,0 +1,1138 @@
+;=============================================================================
+; LinCPC SDK - the C library: kernel calls, stdio, strings, memory
+;
+; Included last (see crt0.asm). Every function sits in an "ifused" block, so
+; a program carries only what it calls. Declarations for C and C++ are in
+; sdk/include/*.h.
+;
+; A kernel call that fails returns -1 and leaves the error number in errno.
+;=============================================================================
+
+; ---- what compiled C++ uses for cin (before atoi, which they call) --------------
+ifused __cin_s                          ; a line of input to the buffer HL (at most 79 characters)
+__cin_s:
+        push hl
+        ld bc,79
+        xor a
+        SYS NR_READ
+        pop hl
+        jr nc,.got
+        ld bc,0
+.got    add hl,bc
+        ld (hl),0
+        ld a,b
+        or c
+        ret z
+        dec hl
+        ld a,(hl)
+        cp 10
+        ret nz
+        ld (hl),0
+        ret
+endif
+ifused __cin_i                          ; HL = a number typed on a line of its own
+__cin_i:
+        ld hl,__cinbuf
+        ld bc,15
+        xor a
+        SYS NR_READ
+        jr nc,.got
+        ld bc,0
+.got    ld hl,__cinbuf
+        add hl,bc
+        ld (hl),0
+        ld hl,__cinbuf
+        push hl
+        call _atoi
+        pop bc
+        ret
+__cinbuf:
+        ds 16
+endif
+
+;---- kernel calls ---------------------------------------------------------------
+ifused _exit                            ; void exit(int status)
+_exit:  pop bc
+        pop hl
+        ld a,l
+        SYS NR_EXIT
+endif
+ifused _read                            ; int read(int fd, char *buf, int n)
+_read:  call __a3
+        SYS NR_READ
+        jp __rbc
+endif
+ifused _write                           ; int write(int fd, const char *buf, int n)
+_write: call __a3
+        SYS NR_WRITE
+        jp __rbc
+endif
+ifused _open                            ; int open(const char *path, int flags, int mode)
+_open:  ld hl,2
+        add hl,sp
+        ld e,(hl)
+        inc hl
+        ld d,(hl)
+        inc hl
+        ld b,(hl)
+        inc hl
+        inc hl
+        ld a,(hl)
+        inc hl
+        ld h,(hl)
+        ld l,a
+        ex de,hl                        ; HL = path, DE = mode, B = flags
+        SYS NR_OPEN
+        jp __ra
+endif
+ifused _close                           ; int close(int fd)
+_close: call __a3
+        SYS NR_CLOSE
+        jp __r0
+endif
+ifused _lseek                           ; int lseek(int fd, int pos)   (from the start; RAM files)
+_lseek: call __a3
+        SYS NR_SEEK
+        jp __r0
+endif
+ifused _dup2                            ; int dup2(int oldfd, int newfd)
+_dup2:  call __a3
+        ld b,l
+        SYS NR_DUP2
+        jp __r0
+endif
+ifused _pipe                            ; int pipe(int fd[2])
+_pipe:  SYS NR_PIPE
+        jp c,__err
+        pop de
+        pop hl
+        push hl
+        push de
+        ld (hl),a
+        inc hl
+        ld (hl),0
+        inc hl
+        ld (hl),b
+        inc hl
+        ld (hl),0
+        ld hl,0
+        ret
+endif
+ifused _unlink                          ; int unlink(const char *path)
+_unlink:
+        call __p2
+        SYS NR_UNLINK
+        jp __r0
+endif
+ifused _mkdir                           ; int mkdir(const char *path, int mode)
+_mkdir: call __p2
+        SYS NR_MKDIR
+        jp __r0
+endif
+ifused _rmdir                           ; int rmdir(const char *path)
+_rmdir: call __p2
+        SYS NR_RMDIR
+        jp __r0
+endif
+ifused _chdir                           ; int chdir(const char *path)
+_chdir: call __p2
+        SYS NR_CHDIR
+        jp __r0
+endif
+ifused _rename                          ; int rename(const char *from, const char *to)
+_rename:
+        call __p2
+        SYS NR_RENAME
+        jp __r0
+endif
+ifused _chmod                           ; int chmod(const char *path, int mode)
+_chmod: call __p2
+        SYS NR_CHMOD
+        jp __r0
+endif
+ifused _chown                           ; int chown(const char *path, int uid, int gid)   (-1: leave it)
+_chown: ld hl,2
+        add hl,sp
+        ld e,(hl)
+        inc hl
+        ld d,(hl)
+        inc hl
+        push de                         ; the path
+        ld e,(hl)
+        inc hl
+        ld d,(hl)
+        inc hl
+        ld c,(hl)
+        inc hl
+        ld b,(hl)
+        pop hl                          ; HL = path, DE = uid, BC = gid
+        SYS NR_CHOWN
+        jp __r0
+endif
+ifused _stat                            ; int stat(const char *path, struct stat *st)
+_stat:  call __p2
+        SYS NR_STAT
+        jp __r0
+endif
+ifused _getpid                          ; int getpid(void)
+_getpid:
+        SYS NR_GETPID
+        ld l,a
+        ld h,0
+        ret
+endif
+ifused _getuid                          ; int getuid(void)
+_getuid:
+        SYS NR_GETUID
+        ret
+endif
+ifused _kill                            ; int kill(int pid, int sig)
+_kill:  call __a3
+        ld c,l
+        ld b,0
+        SYS NR_KILL
+        jp __r0
+endif
+ifused _signal                          ; int signal(int sig, int ignore)   (1: ignore it, 0: as usual)
+_signal:
+        call __a3
+        ld c,a
+        ld b,l
+        SYS NR_SIGNAL
+        jp __r0
+endif
+ifused _sleep                           ; int sleep(int seconds)
+_sleep: call __p2
+        ld d,h
+        ld e,l
+        add hl,hl
+        add hl,de
+        add hl,hl
+        add hl,hl
+        add hl,hl
+        add hl,de                       ; * 25
+        add hl,hl                       ; * 50: jiffies
+        SYS NR_SLEEP
+        jp __r0
+endif
+ifused _msleep                          ; int msleep(int milliseconds)   (steps of 20 ms)
+_msleep:
+        call __p2
+        ld de,20
+        call __div
+        SYS NR_SLEEP
+        jp __r0
+endif
+ifused _spawn                           ; int spawn(const char *path, const char *args)  -> pid
+_spawn: call __p2
+        ld bc,0
+        SYS NR_SPAWN
+        jp __ra
+endif
+ifused _exec                            ; int exec(const char *path, const char *args)
+_exec:  call __p2
+        SYS NR_EXEC
+        jp __err
+endif
+ifused _wait                            ; int wait(int *status)  -> pid of a child that ended
+_wait:  xor a
+        ld b,a
+        SYS NR_WAIT
+        jp c,__err
+        pop de
+        pop hl
+        push hl
+        push de
+        ld e,a
+        ld a,h
+        or l
+        jr z,.nost
+        ld (hl),c
+        inc hl
+        ld (hl),0
+.nost   ld l,e
+        ld h,0
+        ret
+endif
+ifused _sync                            ; int sync(void)
+_sync:  xor a
+        SYS NR_SYNC
+        jp __r0
+endif
+ifused _gettime                         ; int gettime(struct lc_time *t)
+_gettime:
+        call __p2
+        SYS NR_TIME
+        jp __r0
+endif
+ifused _isatty                          ; int isatty(int fd)
+_isatty:
+        call __a3
+        ld b,TIOCGFLAGS
+        SYS NR_IOCTL
+        ld hl,0
+        ret c
+        inc l
+        ret
+endif
+ifused _ttymode                         ; int ttymode(int fd, int flags)   (TL_ bits; COOKED is the usual)
+_ttymode:
+        call __a3
+        ld c,l
+        ld b,TIOCSFLAGS
+        SYS NR_IOCTL
+        jp __r0
+endif
+ifused _getcwd                          ; char *getcwd(char *buf, int size)   (size: 48 is enough)
+_getcwd:
+        pop bc
+        pop de
+        push de
+        push bc
+        push iy                         ; the kernel keeps the path in front of
+        pop hl                          ; the program's private memory
+        ld bc,UY_CWD
+        add hl,bc
+        push de
+.copy   ld a,(hl)
+        ld (de),a
+        inc hl
+        inc de
+        or a
+        jr nz,.copy
+        pop hl
+        ret
+endif
+ifused _strerror_r                      ; char *strerror_r(int err, char *buf, int size)   (size: 40 is enough)
+_strerror_r:
+        call __a3
+        ld c,a
+        push hl
+        ld a,SI_STRERR
+        SYS NR_SYSINFO
+        pop hl
+        ret
+endif
+ifused _opendir                         ; int opendir(const char *path)  -> fd
+_opendir:
+        call __p2
+        ld b,O_RDONLY
+        SYS NR_OPEN
+        jp __ra
+endif
+ifused _readdir                         ; int readdir(int fd, char *name)  -> 1, or 0 at the end
+_readdir:
+        call __a3
+        SYS NR_READDIR
+        jp __ra
+endif
+
+;---- stdio ----------------------------------------------------------------------
+ifused _putchar                         ; int putchar(int c)
+_putchar:
+        pop de
+        pop hl
+        push hl
+        push de
+        ld a,l
+        push hl
+        call __putc
+        call __flush
+        pop hl
+        ret
+endif
+ifused _puts                            ; int puts(const char *s)     (adds the newline)
+_puts:  pop de
+        pop hl
+        push hl
+        push de
+        call __pstr
+        ld a,10
+        call __putc
+        call __flush
+        ld hl,0
+        ret
+endif
+ifused _getchar                         ; int getchar(void)           (-1 at the end of input)
+_getchar:
+        ld hl,0
+        push hl
+        add hl,sp                       ; one byte on the stack as the buffer
+        xor a
+        ld bc,1
+        SYS NR_READ
+        pop hl
+        jr c,.eof
+        ld a,b
+        or c
+        jr z,.eof
+        ld h,0
+        ret
+.eof    ld hl,-1
+        ret
+endif
+ifused _getline                         ; int getline(char *buf, int size)  -> length, -1 at the end
+_getline:
+        call __p2                       ; HL = buf, DE = size
+        push hl
+        ld b,d
+        ld c,e
+        dec bc
+        xor a
+        SYS NR_READ
+        pop hl
+        jr c,.eof
+        ld a,b
+        or c
+        jr z,.eof
+        push bc
+        add hl,bc
+        dec hl
+        ld a,(hl)
+        cp 10
+        jr nz,.keep
+        ld (hl),0
+        pop hl
+        dec hl
+        ret
+.keep   inc hl
+        ld (hl),0
+        pop hl
+        ret
+.eof    ld (hl),0
+        ld hl,-1
+        ret
+endif
+ifused _printf                          ; int printf(const char *fmt, ...)   %d %u %x %c %s %%
+_printf:
+        ld hl,2
+        add hl,sp
+        ld e,(hl)
+        inc hl
+        ld d,(hl)
+        inc hl                          ; DE = format, HL = the arguments
+.loop   ld a,(de)
+        inc de
+        or a
+        jr z,.end
+        cp '%'
+        jr z,.spec
+.out    call __putc
+        jr .loop
+.spec   ld a,(de)
+        inc de
+        or a
+        jr z,.end
+        cp '%'
+        jr z,.out
+        ld c,(hl)
+        inc hl
+        ld b,(hl)
+        inc hl
+        push hl
+        push de
+        ld h,b
+        ld l,c                          ; HL = the argument
+        cp 'd'
+        jr nz,.n1
+        call __pint
+        jr .next
+.n1     cp 'u'
+        jr nz,.n2
+        call __puns
+        jr .next
+.n2     cp 'x'
+        jr nz,.n3
+        call __phex
+        jr .next
+.n3     cp 's'
+        jr nz,.n4
+        call __pstr
+        jr .next
+.n4     cp 'c'
+        jr nz,.next
+        ld a,l
+        call __putc
+.next   pop de
+        pop hl
+        jr .loop
+.end    call __flush
+        ld hl,0
+        ret
+endif
+
+;---- strings ----------------------------------------------------------------------
+ifused _strlen                          ; int strlen(const char *s)
+_strlen:
+        pop de
+        pop hl
+        push hl
+        push de
+        ld bc,0
+.loop   ld a,(hl)
+        or a
+        jr z,.end
+        inc hl
+        inc bc
+        jr .loop
+.end    ld h,b
+        ld l,c
+        ret
+endif
+ifused _strcpy                          ; char *strcpy(char *to, const char *from)
+_strcpy:
+        call __p2
+        push hl
+        ex de,hl
+.loop   ld a,(hl)
+        ld (de),a
+        inc hl
+        inc de
+        or a
+        jr nz,.loop
+        pop hl
+        ret
+endif
+ifused _strcat                          ; char *strcat(char *to, const char *from)
+_strcat:
+        call __p2
+        push hl
+.end    ld a,(hl)
+        or a
+        jr z,.copy
+        inc hl
+        jr .end
+.copy   ld a,(de)
+        ld (hl),a
+        inc hl
+        inc de
+        or a
+        jr nz,.copy
+        pop hl
+        ret
+endif
+ifused _strcmp                          ; int strcmp(const char *a, const char *b)
+_strcmp:
+        call __p2
+.loop   ld a,(de)
+        cp (hl)
+        jr nz,.diff
+        or a
+        jr z,.same
+        inc hl
+        inc de
+        jr .loop
+.same   ld hl,0
+        ret
+.diff   ld hl,1                         ; a > b
+        ret c
+        dec hl
+        dec hl
+        ret
+endif
+ifused _strchr                          ; char *strchr(const char *s, int c)
+_strchr:
+        call __p2
+.loop   ld a,(hl)
+        cp e
+        ret z
+        inc hl
+        or a
+        jr nz,.loop
+        ld h,a
+        ld l,a
+        ret
+endif
+ifused _memcpy                          ; char *memcpy(char *to, const char *from, int n)
+_memcpy:
+        call __a3                       ; HL = from, BC = n
+        ex de,hl
+        pop af
+        pop hl                          ; to
+        push hl
+        push af
+        ld a,b
+        or c
+        ret z
+        push hl
+        ex de,hl
+        ldir
+        pop hl
+        ret
+endif
+ifused _memset                          ; char *memset(char *to, int c, int n)
+_memset:
+        call __a3                       ; L = c, BC = n
+        ld e,l
+        pop af
+        pop hl
+        push hl
+        push af
+        push hl
+.loop   ld a,b
+        or c
+        jr z,.end
+        ld (hl),e
+        inc hl
+        dec bc
+        jr .loop
+.end    pop hl
+        ret
+endif
+ifused _atoi                            ; int atoi(const char *s)
+_atoi:  pop de
+        pop hl
+        push hl
+        push de
+.skip   ld a,(hl)
+        cp ' '
+        jr nz,.sign
+        inc hl
+        jr .skip
+.sign   ld c,0
+        cp '-'
+        jr nz,.num
+        inc c
+        inc hl
+.num    ld de,0
+.digit  ld a,(hl)
+        sub '0'
+        cp 10
+        jr nc,.end
+        inc hl
+        push hl
+        ld h,d
+        ld l,e
+        add hl,hl
+        add hl,hl
+        add hl,de
+        add hl,hl                       ; * 10
+        ld e,a
+        ld d,0
+        add hl,de
+        ex de,hl
+        pop hl
+        jr .digit
+.end    ex de,hl
+        ld a,c
+        or a
+        ret z
+        jp __neg
+endif
+ifused _itoa                            ; char *itoa(int n, char *buf)
+_itoa:  call __p2                       ; HL = n, DE = buf
+        push de
+        bit 7,h
+        jr z,.pos
+        call __neg
+        ld a,'-'
+        ld (de),a
+        inc de
+.pos    call __udec
+        xor a
+        ld (de),a
+        pop hl
+        ret
+endif
+
+;---- memory and the rest ----------------------------------------------------------
+ifused _malloc                          ; char *malloc(int n)    (0 when there is no room)
+_malloc:
+        pop de
+        pop bc
+        push bc
+        push de
+        ld hl,(__brk)
+        push hl
+        add hl,bc
+        jr c,.none
+        ex de,hl
+        ld hl,-128                      ; keep clear of the stack
+        add hl,sp
+        or a
+        sbc hl,de
+        jr c,.none
+        ld (__brk),de
+        pop hl
+        ret
+.none   pop hl
+        ld hl,0
+        ret
+endif
+ifused _free                            ; void free(char *p)     (memory comes back when the program ends)
+_free:  ret
+endif
+ifused _abs                             ; int abs(int n)
+_abs:   pop de
+        pop hl
+        push hl
+        push de
+        bit 7,h
+        ret z
+        jp __neg
+endif
+ifused _rand                            ; int rand(void)         (0 to 32767)
+_rand:  ld hl,(__seed)
+        ld a,h
+        rra
+        ld a,l
+        rra
+        xor h
+        ld h,a
+        ld a,l
+        rra
+        ld a,h
+        rra
+        xor l
+        ld l,a
+        xor h
+        ld h,a
+        ld (__seed),hl
+        res 7,h
+        ret
+endif
+ifused _srand                           ; void srand(int seed)
+_srand: pop de
+        pop hl
+        push hl
+        push de
+        ld a,h
+        or l
+        jr nz,.set
+        inc l
+.set    ld (__seed),hl
+        ret
+endif
+ifused __seed
+ifndef LX_PARTS                         ; (in several parts: with the data)
+__seed: dw 12345
+endif
+endif
+
+;---- what the functions above (and compiled code) share -----------------------------
+ifused __a3                             ; A = argument 1 (low byte), HL = 2, BC = 3
+__a3:   ld hl,4
+        add hl,sp
+        ld a,(hl)
+        inc hl
+        inc hl
+        ld e,(hl)
+        inc hl
+        ld d,(hl)
+        inc hl
+        ld c,(hl)
+        inc hl
+        ld b,(hl)
+        ex de,hl
+        ret
+endif
+ifused __p2                             ; HL = argument 1, DE = argument 2
+__p2:   ld hl,4
+        add hl,sp
+        ld a,(hl)
+        inc hl
+        ld b,(hl)
+        inc hl
+        ld e,(hl)
+        inc hl
+        ld d,(hl)
+        ld h,b
+        ld l,a
+        ret
+endif
+ifused __rbc                            ; results of kernel calls
+__rbc:  jr c,__err
+        ld h,b
+        ld l,c
+        ret
+endif
+ifused __ra
+__ra:   jr c,__err
+        ld l,a
+        ld h,0
+        ret
+endif
+ifused __r0
+__r0:   jr c,__err
+        ld hl,0
+        ret
+endif
+ifused __err
+__err:  ld l,a
+        ld h,0
+        ld (_errno),hl
+        ld hl,-1
+        ret
+endif
+ifused __pint                           ; print HL as a signed number
+__pint: bit 7,h
+        jr z,__puns
+        call __neg
+        ld a,'-'
+        call __putc
+endif
+ifused __puns                           ; print HL as an unsigned number
+__puns: ld de,__numbuf
+        call __udec
+        xor a
+        ld (de),a
+        ld hl,__numbuf
+        jp __pstr
+__numbuf:
+        ds 7
+endif
+ifused __phex                           ; print HL in hexadecimal
+__phex: ld c,0                          ; C = 0 until a digit has been printed
+        ld a,h
+        call .byte
+        ld a,l
+        push af
+        rrca
+        rrca
+        rrca
+        rrca
+        call .nib
+        pop af
+        ld c,1                          ; the last digit always shows
+        jr .nib
+.byte   push af
+        rrca
+        rrca
+        rrca
+        rrca
+        call .nib
+        pop af
+.nib    and 15
+        jr nz,.show
+        inc c
+        dec c
+        ret z
+.show   ld c,1
+        add a,'0'
+        cp '9'+1
+        jp c,__putc
+        add a,39
+        jp __putc
+endif
+ifused __pstr                           ; print the string HL
+__pstr: ld a,(hl)
+        or a
+        ret z
+        call __putc
+        inc hl
+        jr __pstr
+endif
+ifused __putc                           ; A to the output buffer (keeps BC, DE, HL)
+__putc: push hl
+        push de
+        push af
+        ld a,(__olen)
+        cp 64
+        call nc,__flush
+        ld hl,__olen
+        ld e,(hl)
+        inc (hl)
+        ld d,0
+        ld hl,__obuf
+        add hl,de
+        pop af
+        ld (hl),a
+        pop de
+        pop hl
+        ret
+endif
+ifused __flush                          ; write the output buffer out (keeps BC, DE, HL)
+__flush:
+        push bc
+        push de
+        push hl
+        ld a,(__olen)
+        or a
+        jr z,.none
+        ld c,a
+        ld b,0
+        xor a
+        ld (__olen),a
+        ld hl,__obuf
+        inc a
+        SYS NR_WRITE
+.none   pop hl
+        pop de
+        pop bc
+        ret
+ifndef LX_PARTS
+__olen: db 0
+__obuf: ds 64
+endif
+endif
+ifused __jphl                           ; call the function whose address is in HL
+__jphl: jp (hl)
+endif
+ifused __udec                           ; HL as decimal digits at DE (DE -> behind them)
+__udec: ld bc,-10000
+        ld a,1                          ; no digit written yet
+        call .digit
+        ld bc,-1000
+        call .digit
+        ld bc,-100
+        call .digit
+        ld bc,-10
+        call .digit
+        ld a,l
+        add a,'0'
+        ld (de),a
+        inc de
+        ret
+.digit  push af
+        ld a,'0'-1
+.sub    inc a
+        add hl,bc
+        jr c,.sub
+        sbc hl,bc
+        ld c,a
+        pop af
+        or a
+        jr z,.put                       ; a digit came before: zeros count
+        ld a,c
+        cp '0'
+        ld a,1
+        ret z
+.put    ld a,c
+        ld (de),a
+        inc de
+        xor a
+        ret
+endif
+; the frame of a compiled function:  call __enter / dw -(bytes of locals)
+; ... jp __leave. Arguments are at IX+4, locals below IX.
+ifused __enter
+__enter: pop hl
+        push ix
+        ld ix,0
+        add ix,sp
+        ld e,(hl)
+        inc hl
+        ld d,(hl)
+        inc hl
+        ex de,hl
+        add hl,sp
+        ld sp,hl
+        ex de,hl
+        jp (hl)
+endif
+ifused __leave
+__leave: ld sp,ix
+        pop ix
+        ret
+endif
+ifused __rev                            ; turn the B words on top of the stack round (B >= 2)
+__rev:  ld hl,2
+        add hl,sp
+        ld d,h
+        ld e,l                          ; DE -> the top word
+        ld a,b
+        dec a
+        add a,a
+        ld c,a
+        ld a,b
+        ld b,0
+        add hl,bc                       ; HL -> the deepest one
+        srl a
+        ld b,a                          ; swaps to do
+.swap   ld a,(de)
+        ld c,(hl)
+        ld (hl),a
+        ld a,c
+        ld (de),a
+        inc de
+        inc hl
+        ld a,(de)
+        ld c,(hl)
+        ld (hl),a
+        ld a,c
+        ld (de),a
+        inc de
+        dec hl
+        dec hl
+        dec hl
+        djnz .swap
+        ret
+endif
+; comparisons of compiled code: HL = left, DE = right -> HL = 1 or 0, and the
+; Z flag says the same (Z with 0), so a jump can follow at once
+ifused __gt
+__gt:   ex de,hl
+        jp __lt
+endif
+ifused __le
+__le:   ex de,hl
+        jp __ge
+endif
+ifused __lt                             ; signed: turn the sign bits round
+__lt:   ld a,h
+        xor #80
+        ld h,a
+        ld a,d
+        xor #80
+        ld d,a
+        jp __ult
+endif
+ifused __ge
+__ge:   ld a,h
+        xor #80
+        ld h,a
+        ld a,d
+        xor #80
+        ld d,a
+        jp __uge
+endif
+ifused __ugt
+__ugt:  ex de,hl
+        jp __ult
+endif
+ifused __ule
+__ule:  ex de,hl
+        jp __uge
+endif
+ifused __ult
+__ult:  or a
+        sbc hl,de
+        ld hl,0
+        adc hl,hl                       ; the carry: 1 with NZ, 0 with Z
+        ret
+endif
+ifused __uge
+__uge:  or a
+        sbc hl,de
+        ccf
+        ld hl,0
+        adc hl,hl
+        ret
+endif
+ifused __eq
+__eq:   or a
+        sbc hl,de
+        ld hl,0
+        jr nz,.no
+        inc l
+        ret
+.no     xor a
+        ret
+endif
+ifused __ne
+__ne:   or a
+        sbc hl,de
+        ld hl,0
+        ret z
+        inc l
+        ret
+endif
+ifused __not                            ; HL = !HL
+__not:  ld a,h
+        or l
+        ld hl,0
+        jr nz,.no
+        inc l
+        ret
+.no     xor a
+        ret
+endif
+ifused __shl                            ; HL = HL << DE
+__shl:  ld b,e
+        inc b
+        jr .test
+.loop   add hl,hl
+.test   djnz .loop
+        ret
+endif
+ifused __shr                            ; HL = HL >> DE, unsigned
+__shr:  ld b,e
+        inc b
+        jr .test
+.loop   srl h
+        rr l
+.test   djnz .loop
+        ret
+endif
+ifused __sar                            ; HL = HL >> DE, signed
+__sar:  ld b,e
+        inc b
+        jr .test
+.loop   sra h
+        rr l
+.test   djnz .loop
+        ret
+endif
+ifused __mul                            ; HL = HL * DE
+__mul:  ld b,h
+        ld c,l
+        ld hl,0
+        ld a,16
+.loop   add hl,hl
+        ex de,hl
+        add hl,hl
+        ex de,hl
+        jr nc,.skip
+        add hl,bc
+.skip   dec a
+        jr nz,.loop
+        ret
+endif
+ifused __sdiv                           ; HL = HL / DE, DE = the remainder (signed)
+__sdiv: ld a,h
+        xor d
+        push af                         ; sign of the quotient
+        ld a,h
+        push af                         ; sign of the remainder
+        bit 7,h
+        call nz,__neg
+        ex de,hl
+        bit 7,h
+        call nz,__neg
+        ex de,hl
+        call __div
+        pop af
+        rla
+        jr nc,.rem
+        ex de,hl
+        call __neg
+        ex de,hl
+.rem    pop af
+        rla
+        ret nc
+        jp __neg
+endif
+ifused __neg                            ; HL = -HL
+__neg:  xor a
+        sub l
+        ld l,a
+        sbc a,a
+        sub h
+        ld h,a
+        ret
+endif
+ifused __div                            ; HL = HL / DE, DE = the remainder (unsigned)
+__div:  ld a,d
+        or e
+        jr nz,.go
+        ld hl,-1
+        ret
+.go     ld b,h
+        ld c,l
+        ld hl,0
+        ld a,16
+.loop   sla c
+        rl b
+        adc hl,hl
+        sbc hl,de
+        jr nc,.one
+        add hl,de
+        jr .next
+.one    inc c
+.next   dec a
+        jr nz,.loop
+        ex de,hl                        ; DE = remainder
+        ld h,b
+        ld l,c
+        ret
+endif

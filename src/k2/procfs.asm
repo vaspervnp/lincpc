@@ -816,7 +816,7 @@ devtext_read:
         cp DEV_MOUSE
         jp z,.mouse
         call pb_str
-        db "fd0: 3 inch drive A: (uPD765). No block layer: use the M4 SD card.",10,0
+        db "fd0: drive A (uPD765). mount -t cpmfs /dev/fd0 /media/fd0",10,0
         jp .send
 .rtc    ld hl,(pb_ptr)                  ; yyyy-mm-dd hh:mm:ss
         push hl

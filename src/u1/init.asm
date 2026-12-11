@@ -7,6 +7,7 @@
 ; (WM operation 7). In between it reaps the orphans it inherits.
 ;=============================================================================
 IN_ARG          equ 0                   ; 24 bytes: argument text for getty
+IN_TICK         equ 24                  ; passes of the main loop since the last sync
 
 cmd_init:
         SYS NR_GETPID
@@ -17,6 +18,10 @@ cmd_init:
         ret
 .pid1   ld a,4
         SYS NR_VT                       ; init itself has no terminal
+        ld hl,in_s_sh                   ; /etc/rc: what root wants done at
+        ld de,in_s_rc                   ; every boot (swapon, telnetd ...)
+        ld bc,in_attr
+        SYS NR_SPAWN
         xor a
         ld de,#FFFF
         call in_getty                   ; tty1 right away
@@ -55,9 +60,18 @@ cmd_init:
         jr c,.nap
         add a,NVT
         call in_getty
-.nap    ld hl,HZ/2
+.nap    ld hl,IN_TICK                   ; every ten seconds or so: write the
+        call ivar                       ; root file system to the SD card if
+        inc (hl)                        ; something changed
+        ld a,(hl)
+        cp 20
+        jr c,.sleep
+        ld (hl),0
+        ld a,1                          ; (an SD card only: see sys_sync)
+        SYS NR_SYNC
+.sleep  ld hl,HZ/2
         SYS NR_SLEEP                    ; the kernel wakes init early
-        jr .loop
+        jp .loop
 
 ; in_getty - A = terminal (0-5 tty1-6, 6-13 pts0-7), DE = uid of a session
 ; that needs no password (window opened from a running session) or #FFFF
@@ -101,6 +115,10 @@ in_getty:
         ret
 in_attr:
         db #FF,#FF,#FF,1                ; no descriptors, own process group
+in_s_sh:
+        db "/bin/sh",0
+in_s_rc:
+        db "/etc/rc",0
 str_getty:
         db "/sbin/getty",0
 str_tty:

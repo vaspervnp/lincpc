@@ -1,20 +1,26 @@
 ;=============================================================================
 ; LinCPC - seed image of the root file system.
 ; Record:  db type ('D' directory, 'F' file, 0 end)
-;          dw mode, uid, gid, length ; db path,0 ; data
+;          dw mode, uid, gid, length ; dw time, date (0 = this boot)
+;          db n ; n bytes of path with its NUL ; data
+; (the format fs_unpack reads, in k1/vfs.asm; a saved file system uses it too)
 ; The files under rootfs/ are pulled in with INCBIN, so editing them (for
 ; example rootfs/etc/passwd) and rebuilding changes the installed system.
 ; Modes are written in hex; the octal value is in the comment.
 ;=============================================================================
 macro RDIR path,mode,uid,gid
         db 'D'
-        dw S_IFDIR | {mode},{uid},{gid},0
-        db {path},0
+        dw S_IFDIR | {mode},{uid},{gid},0,0,0
+        db @e-@s
+@s      db {path},0
+@e
 mend
 macro RFILE path,mode,uid,gid,len
         db 'F'
-        dw S_IFREG | {mode},{uid},{gid},{len}
-        db {path},0
+        dw S_IFREG | {mode},{uid},{gid},{len},0,0
+        db @e-@s
+@s      db {path},0
+@e
 mend
 
 initrd_start:
@@ -24,13 +30,18 @@ initrd_start:
         RDIR "/dev",       #1ED,0,0
         RDIR "/proc",      #16D,0,0             ; 0555
         RDIR "/mnt",       #1ED,0,0
+        RDIR "/media",     #1ED,0,0
+        RDIR "/media/fd0", #1ED,0,0
         RDIR "/tmp",       #3FF,0,0             ; 1777
         RDIR "/var",       #1ED,0,0
         RDIR "/var/log",   #1ED,0,0
         RDIR "/home",      #1ED,0,0
+        RDIR "/usr",       #1ED,0,0
+        RDIR "/usr/bin",   #1ED,0,0             ; programs in files
         RDIR "/root",      #1C0,0,0             ; 0700
-        RDIR "/home/cpc",  #1ED,1000,1000
-        RDIR "/home/guest",#1ED,1001,1001
+        RDIR "/home/cpc",  #1C0,1000,1000       ; 0700
+        RDIR "/home/guest",#1C0,1001,1001
+        RDIR "/etc/skel",  #1C0,0,0             ; 0700: what a new home is made after
         RFILE "/etc/passwd",#1A4,0,0,rf0_e-rf0_s     ; 0644
 rf0_s: incbin "../rootfs/etc/passwd"
 rf0_e:
@@ -70,6 +81,15 @@ rf11_e:
         RFILE "/home/cpc/readme.txt",#1A4,1000,1000,rf12_e-rf12_s     ; 0644
 rf12_s: incbin "../rootfs/home/cpc/readme.txt"
 rf12_e:
+        RFILE "/etc/rc",#1A4,0,0,rf15_e-rf15_s     ; 0644
+rf15_s: incbin "../rootfs/etc/rc"
+rf15_e:
+        RFILE "/etc/login.defs",#1A4,0,0,rf14_e-rf14_s     ; 0644
+rf14_s: incbin "../rootfs/etc/login.defs"
+rf14_e:
+        RFILE "/etc/skel/.profile",#1A4,0,0,rf13_e-rf13_s     ; 0644
+rf13_s: incbin "../rootfs/etc/skel/.profile"
+rf13_e:
         db 0
 initrd_end:
         print "initrd bytes: ",initrd_end-initrd_start

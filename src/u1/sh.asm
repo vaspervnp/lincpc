@@ -3,11 +3,15 @@
 ;
 ;   line editing     cursor keys, DEL, CLR, Ctrl+U, history with up/down
 ;   syntax           cmd args | cmd | cmd  < in  > out  >> out  &  ;  # comment
+;                    a && b (b if a succeeded)   a || b (b if a failed)
 ;                    'single' and "double" quotes, $NAME $? $$ and ~
+;                    * and ? in the last part of a path: the names that fit
+;   scripts          sh file, and ". file" for the shell itself; a login
+;                    shell (sh -l) runs /etc/profile and ~/.profile first
 ;   job control      every pipeline is a process group; Ctrl+C and Ctrl+Z act
 ;                    on the foreground group; jobs, fg, bg
 ;   builtins         cd exit logout umask export unset env set jobs fg bg
-;                    history, and NAME=value
+;                    history . true false and NAME=value
 ;
 ; Programs get their arguments as one string, so the variables live in the
 ; shell: every shell builds HOME USER UID GID SHELL PATH TTY DESKTOP from the
@@ -55,20 +59,33 @@ SH_VN           equ 30                  ; 2
 SH_VV           equ 32                  ; 2
 SH_NEXT         equ 34                  ; 2
 SH_JOBS         equ 36                  ; NJOB * JB_SIZE
-SH_HOST         equ 116                 ; 17
+SH_GW           equ 116                 ; the next character starts a word
+SH_GS           equ 117                 ; 2: a word with wildcards: its start,
+SH_GE           equ 119                 ; 2: its end,
+SH_GP           equ 121                 ; 2: where its last component begins
+SH_GFD          equ 123
+SH_GN           equ 124                 ; names that fitted
+SH_SRC          equ 125                 ; file being run as a script (#FF none)
+SH_OP           equ 126                 ; 1 ; 2 && 3 || before the next command
 SH_LINE         equ 134                 ; 100
 SH_CMD          equ 234                 ; 128
 SH_VARS         equ 362                 ; VARS_SIZE
 SH_HIST         equ 562                 ; HIST_N * 64
+SH_RD           equ 818                 ; 68: reader of a script
+SH_SLINE        equ 886                 ; 100: a line of it
+SH_GDIR         equ 986                 ; 48: directory searched for names
+SH_GENT         equ 1034                ; 16: a name from it
+SH_HOST         equ 1050                ; 17
 SH_SIZE         equ 818
 
 cmd_sh: push hl
         ld hl,0
         call ivar
-        ld b,SH_HOST
+        ld b,128
 .zero   ld (hl),0
         inc hl
         djnz .zero
+        ld (iy+SH_SRC),#FF
         ld hl,SH_VARS
         call ivar
         ld (hl),0
@@ -87,16 +104,29 @@ cmd_sh: push hl
         call sh_skipsp
         ld a,(hl)
         cp '-'
-        jr nz,.inter
+        jr nz,.file
         inc hl
         ld a,(hl)
         cp 'c'
+        jr z,.cmd
+        cp 'l'
         jr nz,.inter
-        inc hl                          ; sh -c "command line"
+        ld (iy+SH_GW),1                 ; sh -l: a login shell (see below)
+        jr .inter
+.cmd    inc hl                          ; sh -c "command line"
         call arg_next
         jp z,sh_exit
         ex de,hl
         call sh_run_line
+        jp sh_exit
+.file   or a
+        jr z,.inter
+        call arg_next                   ; sh file: its lines, then leave
+        ex de,hl
+        push hl
+        call sh_source
+        pop hl
+        call c,perror
         jp sh_exit
 .inter  xor a                           ; an interactive shell leads its own
         ld b,a                          ; process group and owns the terminal
@@ -104,6 +134,10 @@ cmd_sh: push hl
         ld a,(iy+SH_PID)
         ld (iy+SH_PGID),a
         call sh_tty
+        ld a,(iy+SH_GW)
+        ld (iy+SH_GW),0
+        or a
+        call nz,sh_profile
 .loop   call sh_reap
         call sh_prompt
         call sh_readline
@@ -115,6 +149,82 @@ cmd_sh: push hl
         jr .loop
 .eof    ld hl,sh_s_exit
         call puts
+
+; sh_profile - what a login shell runs first: /etc/profile, then ~/.profile
+sh_profile:
+        ld hl,sh_p_profile
+        call sh_source
+        ld de,sh_n_home
+        ld b,4
+        call sh_find
+        ret c
+        ld de,5
+        add hl,de                       ; the value of HOME
+        push hl
+        ld hl,SH_GDIR
+        call ivar
+        ex de,hl
+        pop hl
+        push de
+        ld b,36
+.copy   ld a,(hl)
+        or a
+        jr z,.name
+        ld (de),a
+        inc hl
+        inc de
+        djnz .copy
+.name   ld hl,sh_p_dot
+        call strcpy
+        pop hl
+; sh_source - HL = a file: run its lines as commands, here in this shell.
+; CF=1 A=errno if it cannot be read. One at a time: a script cannot run
+; another with "." (it can with "sh file").
+sh_source:
+        ld a,(iy+SH_SRC)
+        inc a
+        ld a,EBUSY
+        scf
+        ret nz
+        ld b,O_RDONLY
+        SYS NR_OPEN
+        ret c
+        ld (iy+SH_SRC),a
+        push ix
+        ld hl,SH_RD
+        call ivar
+        ld (hl),a
+        inc hl
+        ld (hl),0
+        ld e,(iy+SH_NEXT)               ; the line that brought us here goes on
+        ld d,(iy+SH_NEXT+1)             ; afterwards
+        push de
+        ld a,(iy+SH_OP)
+        push af
+.line   ld hl,SH_RD
+        call ivar
+        push hl
+        pop ix
+        ld hl,SH_SLINE
+        call ivar
+        push hl
+        ld b,LMAX+1
+        call rd_line
+        pop hl
+        jr c,.eof
+        call sh_run_line
+        jr .line
+.eof    ld a,(iy+SH_SRC)
+        SYS NR_CLOSE
+        ld (iy+SH_SRC),#FF
+        pop af
+        ld (iy+SH_OP),a
+        pop de
+        ld (iy+SH_NEXT),e
+        ld (iy+SH_NEXT+1),d
+        pop ix
+        or a
+        ret
 
 ; sh_exit - hang up on the jobs that are left and leave with $?
 sh_exit:
@@ -246,6 +356,7 @@ sh_env: SYS NR_GETUID
         ld de,T_DESK
         add hl,de
         ld a,(hl)
+        and #7F
         add a,'0'
         pop hl
         ld (hl),a
@@ -492,29 +603,19 @@ sh_hist_ptr:                            ; A = index -> HL = entry
 ; sh_readline - edit a line into SH_LINE. CF=1: end of input.
 sh_readline:
         xor a
+        ld (iy+SH_LEN),a
+        ld (iy+SH_POS),a
+; sh_editline - the same for a line that is in SH_LINE and on the screen
+; already, the cursor behind it: SH_LEN and SH_POS are its length (edit)
+sh_editline:
+        xor a
         ld b,TIOCSFLAGS
         ld c,a                          ; raw, no echo: the shell draws
         SYS NR_IOCTL
-        xor a
-        ld (iy+SH_LEN),a
-        ld (iy+SH_POS),a
         ld a,(iy+SH_HN)
         ld (iy+SH_HI),a
-.key    ld hl,SH_KEY
-        call ivar
-        ld bc,1
-        xor a
-        SYS NR_READ
-        jr nc,.got
-        cp EINTR
-        jr z,.key
-        scf
-        ret
-.got    ld a,b
-        or c
-        scf
-        ret z
-        ld a,(iy+SH_KEY)
+.key    call sh_getkey
+        ret c
         cp 13
         jp z,.enter
         cp 10
@@ -675,6 +776,53 @@ sh_readline:
         or a
         ret
 
+; sh_getkey - A = the next key, also left in SH_KEY. A terminal sends the
+; cursor keys and CLR as ESC [ A B D C 3: they come back as K_UP K_DOWN
+; K_LEFT K_RIGHT K_CLR. CF=1 at the end of input.
+sh_getkey:
+        call .byte
+        ret c
+        cp 27
+        jr nz,.ok
+        call .byte
+        ret c
+        cp '['
+        jr nz,.ok
+        call .byte
+        ret c
+        ld hl,sh_arrows
+        ld b,5
+        ld c,K_UP
+.find   cp (hl)
+        jr z,.arrow
+        inc hl
+        inc c
+        djnz .find
+        jr .ok
+.arrow  ld a,c
+        ld (iy+SH_KEY),a
+.ok     or a
+        ret
+.byte   ld hl,SH_KEY
+        call ivar
+        ld bc,1
+        xor a
+        SYS NR_READ
+        jr nc,.got
+        cp EINTR
+        jr z,.byte
+        scf
+        ret
+.got    ld a,b
+        or c
+        scf
+        ret z
+        ld a,(iy+SH_KEY)
+        or a
+        ret
+sh_arrows:
+        db "ABDC3"
+
 sh_addhist:
         ld a,(iy+SH_LEN)
         or a
@@ -734,8 +882,9 @@ sh_scan:
 .next   inc hl
         jr .loop
 
-; sh_run_line - HL = command line: pipelines separated by ';'
+; sh_run_line - HL = command line: pipelines joined by ; && ||
 sh_run_line:
+        ld (iy+SH_OP),1
 .seg    call sh_skipsp
         ld a,(hl)
         or a
@@ -743,23 +892,85 @@ sh_run_line:
         cp '#'
         ret z
         push hl
-        ld c,';'
-        call sh_scan
-        jr z,.last
-        ld (hl),0
-        inc hl
-        jr .have
-.last   ld hl,0
-.have   ld (iy+SH_NEXT),l
+        call sh_sep
+        ld (iy+SH_NEXT),l
         ld (iy+SH_NEXT+1),h
+        ld c,a                          ; what joins this command to the next
         pop hl
+        ld a,(iy+SH_OP)                 ; and what joined the last one to it
+        dec a
+        jr z,.run
+        dec a
+        ld a,(iy+SH_STAT)
+        jr nz,.or
+        or a                            ; a && b: b only after a success
+        jr nz,.skip
+        jr .run
+.or     or a                            ; a || b: b only after a failure
+        jr z,.skip
+.run    push bc
         call sh_pipeline
+        pop bc
+.skip   ld (iy+SH_OP),c
         ld l,(iy+SH_NEXT)
         ld h,(iy+SH_NEXT+1)
         ld a,h
         or l
         ret z
         jr .seg
+
+; sh_sep - HL = command line: cut it at the first ; && or || outside quotes.
+; out: HL = what follows (0: nothing), A = 1 ; 2 && 3 ||
+sh_sep: ld b,0
+.loop   ld a,(hl)
+        or a
+        jr z,.none
+        ld e,a
+        ld a,b
+        or a
+        jr z,.plain
+        cp e
+        jr nz,.next
+        ld b,0
+        jr .next
+.plain  ld a,e
+        cp '"'
+        jr z,.open
+        cp 39
+        jr z,.open
+        cp ';'
+        jr z,.semi
+        cp '&'
+        jr z,.amp
+        cp '|'
+        jr nz,.next
+        inc hl
+        ld a,(hl)
+        dec hl
+        cp '|'
+        jr nz,.next
+        ld a,3
+        jr .two
+.amp    inc hl
+        ld a,(hl)
+        dec hl
+        cp '&'
+        jr nz,.next
+        ld a,2
+.two    ld (hl),0
+        inc hl
+        inc hl
+        ret
+.semi   ld (hl),0
+        inc hl
+        ld a,1
+        ret
+.open   ld b,a
+.next   inc hl
+        jr .loop
+.none   ld hl,0
+        ld a,1
+        ret
 
 ; sh_emit - append A to the command being built
 sh_emit:
@@ -794,12 +1005,27 @@ sh_expand:
         ld (iy+SH_DP),l
         ld (iy+SH_DP+1),h
         ld (iy+SH_ROOM),CMDMAX
+        ld (iy+SH_GW),1
         pop hl
         ld c,0
-.loop   ld a,(hl)
+.loop   ld a,(iy+SH_GW)                 ; at the start of a word: if it has
+        or a                            ; wildcards, the names that fit take
+        jr z,.char                      ; its place
+        ld a,c
+        and 3                           ; not between quotes
+        jr nz,.char
+        push bc
+        call sh_glob
+        pop bc
+        jr nc,.loop
+.char   ld a,(hl)
         or a
         jp z,.end
-        inc hl
+        ld (iy+SH_GW),0
+        call sh_wend
+        jr nz,.word
+        ld (iy+SH_GW),1
+.word   inc hl
         cp 39
         jr nz,.nq
         ld a,c
@@ -809,7 +1035,14 @@ sh_expand:
         jr .put
 .nq     bit 0,c
         jr nz,.put
-        cp '$'
+        cp '"'
+        jr nz,.nd
+        ld a,c
+        xor 2
+        ld c,a
+        ld a,'"'
+        jr .put
+.nd     cp '$'
         jr z,.var
         cp '%'
         jr z,.job
@@ -857,7 +1090,7 @@ sh_expand:
         ex de,hl
         call sh_emits
 .none   pop hl
-        jr .loop
+        jp .loop
 .job    ld a,(hl)                       ; %n: the process group of job n
         sub '1'
         cp NJOB
@@ -907,6 +1140,208 @@ sh_expand:
         ld h,(iy+SH_DP+1)
         ld (hl),0
         ret
+
+; sh_glob - HL = the start of a word. If its last path component has * or ?
+; and names in that directory fit, they are emitted (with the directory as
+; typed, spaces between) and HL moves behind the word: CF=0. Otherwise CF=1
+; and the word is taken as it stands. Words with quotes or $ are left alone,
+; and so are names that start with a dot unless the pattern does.
+sh_glob:
+        ld (iy+SH_GS),l
+        ld (iy+SH_GS+1),h
+        ld e,l
+        ld d,h                          ; DE = start of the last component
+        ld b,0                          ; wildcards in it
+.scan   ld a,(hl)
+        call sh_wend
+        jr z,.scanned
+        cp '"'
+        jp z,.no
+        cp 39
+        jp z,.no
+        cp '$'
+        jp z,.no
+        inc hl
+        cp '/'
+        jr nz,.wild
+        ld a,b                          ; a wildcard in a directory's name:
+        or a                            ; not done
+        jp nz,.no
+        ld e,l
+        ld d,h
+        jr .scan
+.wild   cp '*'
+        jr z,.is
+        cp '?'
+        jr nz,.scan
+.is     inc b
+        jr .scan
+.scanned
+        ld a,b
+        or a
+        jp z,.no
+        ld (iy+SH_GE),l
+        ld (iy+SH_GE+1),h
+        ld (iy+SH_GP),e
+        ld (iy+SH_GP+1),d
+        ld hl,SH_GDIR                   ; the directory to search
+        call ivar
+        push hl
+        ex de,hl                        ; DE = buffer, HL = pattern start
+        ld c,l
+        ld b,h
+        ld l,(iy+SH_GS)
+        ld h,(iy+SH_GS+1)
+        ld a,46
+.dir    push af
+        ld a,l
+        cp c
+        jr nz,.dc
+        ld a,h
+        cp b
+        jr z,.dend
+.dc     ld a,(hl)
+        ld (de),a
+        inc hl
+        inc de
+        pop af
+        dec a
+        jr nz,.dir
+        pop hl
+        jp .no
+.dend   pop af
+        pop hl                          ; HL = buffer
+        push hl
+        or a
+        ex de,hl
+        sbc hl,de                       ; length of the directory part
+        ex de,hl
+        ld a,e
+        or a
+        jr nz,.some
+        ld (hl),'.'
+        inc hl
+        jr .term
+.some   add hl,de
+        dec a
+        jr z,.term                      ; "/" alone stays
+        dec hl                          ; drop the last slash
+.term   ld (hl),0
+        pop hl
+        ld b,O_RDONLY
+        SYS NR_OPEN
+        jp c,.no
+        ld (iy+SH_GFD),a
+        ld (iy+SH_GN),0
+.next   ld hl,SH_GENT
+        call ivar
+        ld a,(iy+SH_GFD)
+        SYS NR_READDIR
+        jr c,.done
+        or a
+        jr z,.done
+        ld hl,SH_GENT
+        call ivar
+        ex de,hl
+        ld l,(iy+SH_GP)
+        ld h,(iy+SH_GP+1)
+        ld a,(de)
+        cp '.'
+        jr nz,.try
+        cp (hl)
+        jr nz,.next
+.try    call sh_match
+        jr nz,.next
+        ld a,(iy+SH_GN)
+        or a
+        ld a,' '
+        call nz,sh_emit
+        inc (iy+SH_GN)
+        ld l,(iy+SH_GS)
+        ld h,(iy+SH_GS+1)
+.pre    ld a,l
+        cp (iy+SH_GP)
+        jr nz,.pc
+        ld a,h
+        cp (iy+SH_GP+1)
+        jr z,.nm
+.pc     ld a,(hl)
+        call sh_emit
+        inc hl
+        jr .pre
+.nm     ld hl,SH_GENT
+        call ivar
+        ex de,hl
+        call sh_emits
+        jr .next
+.done   ld a,(iy+SH_GFD)
+        SYS NR_CLOSE
+        ld a,(iy+SH_GN)
+        or a
+        jr z,.no
+        ld l,(iy+SH_GE)
+        ld h,(iy+SH_GE+1)
+        ld (iy+SH_GW),0
+        or a
+        ret
+.no     ld l,(iy+SH_GS)
+        ld h,(iy+SH_GS+1)
+        scf
+        ret
+
+; sh_wend - Z if A ends a word
+sh_wend:
+        or a
+        ret z
+        cp ' '
+        ret z
+        cp '|'
+        ret z
+        cp '<'
+        ret z
+        cp '>'
+        ret z
+        cp '&'
+        ret
+
+; sh_match - HL = pattern (ends where the word does; * any run, ? any one
+; character), DE = name. Z if the name fits.
+sh_match:
+        ld a,(hl)
+        call sh_wend
+        jr z,.pend
+        cp '*'
+        jr z,.star
+        ld b,a
+        ld a,(de)
+        or a
+        jr z,.fail
+        ld a,b
+        cp '?'
+        jr z,.adv
+        ld a,(de)
+        cp b
+        ret nz
+.adv    inc hl
+        inc de
+        jr sh_match
+.pend   ld a,(de)
+        or a
+        ret
+.fail   or 1
+        ret
+.star   inc hl
+.try    push hl
+        push de
+        call sh_match
+        pop de
+        pop hl
+        ret z
+        ld a,(de)
+        or a
+        jr z,.fail
+        inc de
+        jr .try
 
 ; sh_redir - take "< file", "> file" and ">> file" out of SH_CMD and open
 ; the files: SH_RIN / SH_ROUT = descriptor or #FF. CF=1 after a failure
@@ -1494,7 +1929,36 @@ sh_bt:  db "cd",0
         dw sh_b_bg
         db "history",0
         dw sh_b_hist
+        db ".",0
+        dw sh_b_dot
+        db "true",0
+        dw sh_b_true
+        db "false",0
+        dw sh_b_false
         db 0
+
+sh_b_true:
+        ld (iy+SH_STAT),0
+        or a
+        ret
+sh_b_false:
+        ld (iy+SH_STAT),1
+        or a
+        ret
+
+; . file - run the file's lines in this shell
+sh_b_dot:
+        call arg_next
+        jr z,.ok
+        ex de,hl
+        push hl
+        call sh_source
+        pop hl
+        jr nc,.ok
+        ld (iy+SH_STAT),1
+        call perror
+.ok     or a
+        ret
 
 sh_b_cd:
         call arg_next
@@ -1750,6 +2214,8 @@ sh_n_path:      db "PATH",0
 sh_n_tty:       db "TTY",0
 sh_n_desktop:   db "DESKTOP",0
 sh_v_path:      db "/bin:/sbin",0
+sh_p_profile:   db "/etc/profile",0
+sh_p_dot:       db "/.profile",0
 sh_v_tty:       db "/dev/tty",0
 sh_s_exit:      db "exit",10,0
 sh_s_ctrlc:     db "^C",10,0

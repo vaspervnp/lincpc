@@ -44,11 +44,69 @@ rw_pos:         ds 2
 rw_buf:         ds 2
 rw_len:         ds 2
 rw_cnt:         ds 2
+rp_tab:         ds RP_N*5       ; rf_page: inode, page, index of the page found last
+rp_ent:         ds 2
+rp_turn:        ds 1
+rp_cur:         ds 1
 ma_fs:          ds 1
 ma_root:        ds 2
 ma_flags:       ds 1
 ird_page:       ds 2
 ird_off:        ds 1
+ird_src:        ds 1            ; record stream: 0 seed image, 1 store file
+sw_n:           ds 2            ; swap: the inode looked at (sw_iget), where it
+sw_iloc:        ds 2            ; is in the table (its copy: sw_i in LOW)
+sw_ioff:        ds 1
+sw_pred:        ds 2            ; sw_out: element before the page, the page,
+sw_page:        ds 2            ; its slot
+sw_id:          ds 2
+sw_who:         ds 2            ; sw_in: the inode, the swap id, the element
+sw_id2:         ds 2            ; before it, the page
+sw_pred2:       ds 2
+sw_page2:       ds 2
+ld_ino:         ds 2            ; ld_load: the file, its version, parts and
+ld_ver:         ds 1            ; the one being loaded,
+ld_nseg:        ds 1
+ld_seg:         ds 1
+ld_tag:         ds 1            ; whose area it reckons with (0: a new one),
+ld_area:        ds 1            ; where that will be, the address of the
+ld_dbase:       ds 2            ; program's memory in it,
+ld_entry:       ds 2            ; entry offset, far call records left and
+ld_far:         ds 2            ; where the next one is,
+ld_nfar:        ds 2
+ld_size:        ds 2            ; the part as the file describes it: bytes
+ld_bss:         ds 2            ; left to load, zeroes behind them, what is
+ld_nrel:        ds 2            ; left of its two tables,
+ld_nreld:       ds 2
+ld_len:         ds 2            ; its whole length, and that of part 0 with
+ld_len0:        ds 2            ; its first page,
+ld_pg0:         ds 2
+ld_dst:         ds 2            ; the page being filled and the place in it,
+ld_off:         ds 1
+ld_base:        ds 2            ; the load address, the bank's descriptor,
+ld_bank:        ds 1
+ld_add:         ds 2            ; what a table adds, and how far it has come
+ld_p:           ds 2
+ld_segs:        ds LX_MAXSEG*2  ; every part: high byte of its address, bank
+ld_prog:        ds PG_SIZE      ; its entry, like one of prog_table
+ld_tab:         ds LD_NRUN*4    ; runs of pages of loaded programs (exec.asm)
+fs_need:        ds 2            ; fs_load: pages the stored image will take
+fs_dry:         ds 1            ; fs_unpack only checks the stream
+fs_nostamp:     ds 1            ; istamp does nothing (unpacking)
+fs_dirty:       ds 1            ; the tree changed since the last save
+fs_seed:        ds 2            ; checksum of the seed image
+fs_hseed:       ds 2            ; the same, as found in the stored image
+fs_file:        ds 1
+wk_depth:       ds 1
+wk_k:           ds 1
+wk_len:         ds 1
+wk_off:         ds 1
+wk_child:       ds 2
+wk_left:        ds 2
+wk_page:        ds 2
+wk_idx:         ds WK_MAX
+wk_plen:        ds WK_MAX
+wk_dir:         ds WK_MAX*2
 sp_prog:        ds 1
 sp_pfds:        ds 2
 wt_pid:         ds 1

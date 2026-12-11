@@ -564,7 +564,8 @@ ac_purge:
         ret
 
 ;-----------------------------------------------------------------------------
-; passwd [user]
+; passwd [user]       a new password (at least PASS_MIN_LEN characters)
+; passwd -e user      (root) the user must choose a new one at the next login
 ;-----------------------------------------------------------------------------
 PWD_P1          equ AC_X                ; 64
 PWD_P2          equ AC_X+64             ; 64 (later: the new shadow field)
@@ -577,6 +578,7 @@ cmd_passwd:
         ld (iy+AC_UID),l
         ld (iy+AC_UID+1),h
         pop hl
+        ld (iy+AC_OPT),0
         call arg_next
         jr nz,.named
         call ac_lkbuf
@@ -585,7 +587,18 @@ cmd_passwd:
         call getpwuid
         jp c,.unknown
         ex de,hl
-.named  ld hl,PWD_NAME
+        jr .name
+.named  ld a,(de)
+        cp '-'
+        jr nz,.name
+        inc de
+        ld a,(de)
+        cp 'e'
+        jp nz,.usage
+        ld (iy+AC_OPT),a
+        call arg_next
+        jp z,.usage
+.name   ld hl,PWD_NAME
         call ivar
         ld (iy+AC_NAMEP),l
         ld (iy+AC_NAMEP+1),h
@@ -597,6 +610,9 @@ cmd_passwd:
         ld a,2
         call field_n
         call atoi                       ; DE = uid of the account
+        ld a,(iy+AC_OPT)
+        or a
+        jp nz,.expire
         ld l,(iy+AC_UID)
         ld h,(iy+AC_UID+1)
         ld a,h
@@ -641,10 +657,17 @@ cmd_passwd:
         ld hl,pwd_s_new
         ld bc,#4001
         call ask
-        jr c,.abort
+        jp c,.abort
         or a
         ld hl,pwd_s_empty
         jp z,ac_fail
+        push af
+        ld hl,pol_k_minlen
+        ld de,6
+        call pol_def
+        pop af
+        cp l
+        jp c,.short
         ld hl,PWD_P2
         call ivar
         ex de,hl
@@ -683,7 +706,12 @@ cmd_passwd:
         ld de,lg_p_shadow
         call ac_add
         jr c,.err
-.done   ld hl,pwd_s_logok
+.done   call pol_today                  ; set today, and no failed logins
+        ld e,(iy+AC_NAMEP)
+        ld d,(iy+AC_NAMEP+1)
+        xor a
+        call pol_store
+        ld hl,pwd_s_logok
         call ac_log
         ld hl,pwd_s_ok
         call puts
@@ -692,6 +720,43 @@ cmd_passwd:
 .err    ld hl,pwd_s_passwd
         jp die
 .abort  ld a,1
+        ret
+.short  push hl                         ; L = the least it may have
+        ld hl,pwd_s_short
+        call eputs
+        ld hl,PWD_P2
+        call ivar
+        pop bc
+        push hl
+        ex de,hl
+        ld l,c
+        ld h,0
+        call ap_dec
+        pop hl
+        call eputs
+        ld hl,pwd_s_chars
+        jp ac_fail
+.expire ld a,(iy+AC_UID)
+        or (iy+AC_UID+1)
+        ld hl,pwd_s_other
+        jp nz,ac_fail
+        call pol_look
+        jp c,.unknown
+        ld a,2
+        call field_n
+        call pol_parse                  ; the failed logins stay as they are
+        ld hl,0
+        ld e,(iy+AC_NAMEP)
+        ld d,(iy+AC_NAMEP+1)
+        call pol_store
+        jr c,.err
+        ld hl,pwd_s_expired
+        call puts
+        xor a
+        ret
+.usage  ld hl,pwd_s_usage
+        call eputs
+        ld a,2
         ret
 .unknown
         ld hl,pwd_s_unknown
@@ -783,20 +848,132 @@ cmd_useradd:
         ld hl,ua_f_home
         call ac_fmt
         push hl
-        ld de,#1ED
+        ld de,#1C0
         SYS NR_MKDIR
         pop hl
-        ld e,(iy+AC_UID)
-        ld d,(iy+AC_UID+1)
-        ld c,(iy+AC_GID)
-        ld b,(iy+AC_GID+1)
-        SYS NR_CHOWN
+        call ua_own
+        call ua_skel
         ld hl,ua_s_log
         call ac_log
         xor a
         ret
 .err    ld hl,ua_s_name
         jp die
+
+; ua_own - the path at HL belongs to the new user
+ua_own: ld e,(iy+AC_UID)
+        ld d,(iy+AC_UID+1)
+        ld c,(iy+AC_GID)
+        ld b,(iy+AC_GID+1)
+        SYS NR_CHOWN
+        ret
+
+; ua_skel - the new home (its path is in AC_OUT) is made after /etc/skel:
+; it gets that directory's mode - 0700 as shipped, chmod it to choose
+; another - and a copy of every file in it. Without /etc/skel: 0700, empty.
+ua_skel:
+        ld hl,AC_STAT
+        call ivar
+        ex de,hl
+        ld hl,ua_p_skel
+        SYS NR_STAT
+        ret c
+        ld e,(iy+AC_STAT+ST_MODE)
+        ld a,(iy+AC_STAT+ST_MODE+1)
+        and 1
+        ld d,a
+        ld hl,AC_OUT
+        call ivar
+        SYS NR_CHMOD
+        ld hl,ua_p_skel
+        ld b,O_RDONLY
+        SYS NR_OPEN
+        ret c
+        ld (iy+AC_FD),a
+.next   ld hl,AC_NEW                    ; a name
+        call ivar
+        ld a,(iy+AC_FD)
+        SYS NR_READDIR
+        jp c,.done
+        or a
+        jp z,.done
+        ld hl,AC_LK                     ; "/etc/skel/name"
+        call ivar
+        push hl
+        ex de,hl
+        ld hl,ua_p_skel
+        call strcpy
+        call .name
+        ld hl,AC_STAT
+        call ivar
+        ex de,hl
+        pop hl
+        push hl
+        SYS NR_STAT
+        pop hl
+        jr c,.next
+        ld a,(iy+AC_STAT+ST_MODE+1)
+        and #F0
+        cp S_IFREG >> 8
+        jr nz,.next                     ; plain files only
+        ld b,O_RDONLY
+        SYS NR_OPEN
+        jr c,.next
+        ld (iy+AC_FI),a
+        ld hl,AC_LINE                   ; "/home/user/name"
+        call ivar
+        push hl
+        ex de,hl
+        ld hl,AC_OUT
+        call ivar
+        call strcpy
+        call .name
+        pop hl
+        push hl
+        ld b,O_WRONLY|O_CREAT|O_TRUNC
+        ld de,#180
+        SYS NR_OPEN
+        pop hl
+        jr c,.close
+        ld (iy+AC_NF),a
+        push hl
+.copy   ld hl,AC_X
+        call ivar
+        ld bc,128
+        ld a,(iy+AC_FI)
+        SYS NR_READ
+        jr c,.copied
+        ld a,b
+        or c
+        jr z,.copied
+        ld hl,AC_X
+        call ivar
+        ld a,(iy+AC_NF)
+        SYS NR_WRITE
+        jr nc,.copy
+.copied ld a,(iy+AC_NF)
+        SYS NR_CLOSE
+        pop hl
+        push hl
+        call ua_own
+        pop hl
+        ld e,(iy+AC_STAT+ST_MODE)       ; the copy keeps the file's mode
+        ld a,(iy+AC_STAT+ST_MODE+1)
+        and #0F
+        ld d,a
+        SYS NR_CHMOD
+.close  ld a,(iy+AC_FI)
+        SYS NR_CLOSE
+        jp .next
+.done   ld a,(iy+AC_FD)
+        SYS NR_CLOSE
+        ret
+.name   ld a,'/'                        ; DE -> the NUL of a path: add /name
+        ld (de),a
+        inc de
+        ld hl,AC_NEW
+        call ivar
+        jp strcpy
 
 ;-----------------------------------------------------------------------------
 ; userdel [-r] name      (-r also removes the home directory if it is empty)
@@ -873,14 +1050,40 @@ cmd_usermod:
 .field  ld b,7
         ld hl,path_passwd
         jr .set
-.lock   call ac_name                    ; '!' in front of the hash locks it
-        ld b,h
-        ld c,l
-        call ac_lkbuf
-        ld hl,lg_p_shadow
+.lock   call ac_lock
+        jr .check
+.set    ld e,(iy+AC_NAMEP)
+        ld d,(iy+AC_NAMEP+1)
+        call db_setfield
+.check  jr c,.err
+        ld hl,um_s_log
+        call ac_log
         xor a
-        call db_lookup
-        jr c,.check
+        ret
+.err    ld hl,um_s_name
+        jp die
+
+;-----------------------------------------------------------------------------
+; password policy
+;
+;   /etc/login.defs   PASS_MIN_LEN n    the shortest password passwd accepts
+;                     PASS_MAX_DAYS n   days a password lasts (0: for ever)
+;                     LOGIN_RETRIES n   failed logins in a row that lock an
+;                                       account (0: never)
+;   /etc/shadow       name:hash:fails,changed
+;     fails     failed logins since the last good one
+;     changed   the day the password was set, in days since 1/1/2000;
+;               0 = it must be changed at the next login; absent = not
+;               known, and such a password does not expire
+;
+; login calls pol_fail and pol_good with this file's work area placed above
+; its own (lg_tools).
+;-----------------------------------------------------------------------------
+; ac_lock - AC_OPT = 'L': lock the operand's account ('!' in front of the
+; hash), anything else: unlock it. CF=1 A=errno
+ac_lock:
+        call pol_look
+        ret c
         ld a,1
         call field_n
         ld a,(hl)
@@ -903,16 +1106,291 @@ cmd_usermod:
         ld (iy+AC_ARG+1),h
         ld bc,#0301
         ld hl,lg_p_shadow
-.set    ld e,(iy+AC_NAMEP)
+        ld e,(iy+AC_NAMEP)
         ld d,(iy+AC_NAMEP+1)
+        jp db_setfield
+
+; pol_look - HL = the fields of the operand's shadow record. CF=1: none
+pol_look:
+        call ac_name
+        ld b,h
+        ld c,l
+        call ac_lkbuf
+        ld hl,lg_p_shadow
+        xor a
+        jp db_lookup
+
+; pol_def - HL = a key of /etc/login.defs, DE = what to take if the file
+; does not set it -> HL = its number
+pol_def:
+        push ix
+        push de
+        ld (iy+AC_KEY),l
+        ld (iy+AC_KEY+1),h
+        ld hl,pol_p_defs
+        ld b,O_RDONLY
+        SYS NR_OPEN
+        jr c,.dflt
+        ld hl,AC_RD
+        call ivar
+        push hl
+        pop ix
+        ld (ix+0),a
+        ld (ix+1),0
+.line   ld hl,AC_LINE
+        call ivar
+        push hl
+        ld b,128
+        call rd_line
+        pop hl
+        jr c,.eof
+        ld e,(iy+AC_KEY)
+        ld d,(iy+AC_KEY+1)
+.cmp    ld a,(de)
+        or a
+        jr z,.kend
+        cp (hl)
+        jr nz,.line
+        inc hl
+        inc de
+        jr .cmp
+.kend   ld a,(hl)
+        cp ' '
+        jr z,.val
+        cp 9
+        jr nz,.line
+.val    inc hl
+        ld a,(hl)
+        cp ' '
+        jr z,.val
+        cp 9
+        jr z,.val
+        call atoi
+        jr c,.line
+        pop hl                          ; the file's value, not ours
+        push de
+.eof    ld a,(ix+0)
+        SYS NR_CLOSE
+.dflt   pop hl
+        pop ix
+        or a
+        ret
+
+; pol_today - HL = today in days since 1/1/2000
+pol_today:
+        ld hl,AC_LINE
+        call ivar
+        push hl
+        SYS NR_TIME                     ; year (2), month, day ...
+        pop hl
+        ld a,(hl)
+        sub 2000 & 255                  ; years since 2000 (never 0: the
+        ld c,a                          ; clock does not go below 2026)
+        inc hl
+        inc hl
+        ld b,(hl)                       ; month
+        inc hl
+        ld e,(hl)                       ; day
+        push de
+        push bc
+        ld hl,0
+        ld de,365
+        ld b,c
+.year   add hl,de
+        djnz .year
+        ld a,c
+        add a,3
+        srl a
+        srl a                           ; leap days of the years before
+        ld e,a
+        ld d,0
+        add hl,de
+        pop bc
+        ld a,b
+        dec a
+        add a,a
+        ld e,a
+        push hl
+        ld hl,pol_cum
+        add hl,de
+        ld e,(hl)
+        inc hl
+        ld d,(hl)
+        pop hl
+        add hl,de
+        ld a,c
+        and 3
+        jr nz,.plain
+        ld a,b
+        cp 3
+        jr c,.plain
+        inc hl                          ; past February of a leap year
+.plain  pop de
+        ld d,0
+        add hl,de
+        dec hl
+        ret
+pol_cum:
+        dw 0,31,59,90,120,151,181,212,243,273,304,334
+
+; pol_parse - HL = third field of a shadow record -> A = failed logins,
+; DE = day the password was set (#FFFF: not known)
+pol_parse:
+        call atoi
+        ld c,0
+        jr c,.day
+        ld c,e
+.day    ld de,#FFFF
+        ld a,(hl)
+        cp ','
+        jr nz,.done
+        inc hl
+        push bc
+        call atoi
+        pop bc
+        jr nc,.done
+        ld de,#FFFF
+.done   ld a,c
+        ret
+
+; pol_store - DE = user, A = failed logins, HL = day the password was set
+; (#FFFF: not known): write the third field of the shadow record.
+; CF=1 A=errno
+pol_store:
+        ld b,d
+        ld c,e
+        ex de,hl                        ; DE = the day
+        ld hl,-14
+        add hl,sp
+        ld sp,hl                        ; room for "fails,day"
+        ld (iy+AC_ARG),l
+        ld (iy+AC_ARG+1),h
+        push bc
+        push de
+        ex de,hl
+        ld l,a
+        ld h,0
+        call ap_dec
+        pop hl
+        ld a,h
+        and l
+        inc a
+        jr z,.set
+        ld a,','
+        ld (de),a
+        inc de
+        call ap_dec
+.set    pop de
+        ld hl,lg_p_shadow
+        ld bc,#0302
         call db_setfield
-.check  jr c,.err
-        ld hl,um_s_log
-        call ac_log
+        push af
+        pop bc
+        ld hl,14
+        add hl,sp
+        ld sp,hl
+        push bc
+        pop af
+        ret
+
+; pol_fail - DE = user: one more failed login. After LOGIN_RETRIES in a row
+; the account is locked - never root's: anyone who can reach a login prompt
+; could lock the administrator out. Z if it was locked just now.
+pol_fail:
+        ld (iy+AC_NAMEP),e
+        ld (iy+AC_NAMEP+1),d
+        ex de,hl
+        ld de,lg_s_rootname
+        call strcmp
+        jr z,.no
+        ld hl,pol_k_retries
+        ld de,5
+        call pol_def
+        ld a,h
+        or a
+        jr nz,.no
+        or l
+        jr z,.no
+        ld (iy+AC_REM),l
+        call pol_look
+        jr c,.no
+        push hl
+        ld a,1
+        call field_n
+        ld a,(hl)
+        pop hl
+        cp '!'
+        jr z,.no                        ; locked already
+        ld a,2
+        call field_n
+        call pol_parse
+        inc a
+        cp (iy+AC_REM)
+        jr nc,.lock
+        call .put
+.no     or 1
+        ret
+.lock   xor a                           ; the count starts again, so that
+        call .put                       ; usermod -U gives all the tries back
+        ld (iy+AC_OPT),'L'
+        call ac_lock
         xor a
         ret
-.err    ld hl,um_s_name
-        jp die
+.put    ex de,hl
+        ld e,(iy+AC_NAMEP)
+        ld d,(iy+AC_NAMEP+1)
+        jp pol_store
+
+; pol_good - DE = user: a good login; the failed ones are forgotten.
+; NZ if the password has expired and must be changed before the session.
+pol_good:
+        ld (iy+AC_NAMEP),e
+        ld (iy+AC_NAMEP+1),d
+        call pol_look
+        jr c,.fine
+        ld a,2
+        call field_n
+        call pol_parse
+        push de
+        or a
+        jr z,.kept
+        ex de,hl
+        ld e,(iy+AC_NAMEP)
+        ld d,(iy+AC_NAMEP+1)
+        xor a
+        call pol_store
+.kept   pop de                          ; the day it was set
+        ld a,d
+        and e
+        inc a
+        jr z,.fine
+        ld a,d
+        or e
+        jr z,.old
+        push de
+        ld hl,pol_k_maxdays
+        ld de,0
+        call pol_def
+        pop de
+        ld a,h
+        or l
+        jr z,.fine
+        add hl,de                       ; the last day it is good
+        push hl
+        call pol_today
+        pop de
+        ex de,hl
+        or a
+        sbc hl,de
+        jr c,.old
+.fine   xor a
+        ret
+.old    or 1
+        ret
+pol_p_defs:     db "/etc/login.defs",0
+pol_k_minlen:   db "PASS_MIN_LEN",0
+pol_k_maxdays:  db "PASS_MAX_DAYS",0
+pol_k_retries:  db "LOGIN_RETRIES",0
 
 ;-----------------------------------------------------------------------------
 ; groupadd [-g gid] name          groupdel name
@@ -1160,10 +1638,15 @@ pwd_s_ok:       db "passwd: password updated",10,0
 pwd_s_logok:    db "passwd: password changed for ",0
 pwd_s_logfail:  db "passwd: FAILED password change for ",0
 pwd_s_passwd:   db "passwd",0
+pwd_s_short:    db "passwd: use at least ",0
+pwd_s_chars:    db " characters",10,0
+pwd_s_expired:  db "passwd: a new password will be asked for at the next login",10,0
+pwd_s_usage:    db "usage: passwd [user] | passwd -e user",10,0
 ua_f_group:     db "%n:x:%u:",0
 ua_f_passwd:    db "%n:x:%u:%g:%n:/home/%n:/bin/sh",0
 ua_f_shadow:    db "%n:!:",0
 ua_f_home:      db "/home/%n",0
+ua_p_skel:      db "/etc/skel",0
 ua_s_usage:     db "usage: useradd [-u uid] [-g group] name",10,0
 ua_s_badname:   db "useradd: use up to 16 letters, digits or '_'",10,0
 ua_s_exists:    db "useradd: the user exists already",10,0

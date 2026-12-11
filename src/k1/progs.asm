@@ -11,8 +11,8 @@ prog_table:
         ; ---- user bank 1: session and accounts
         PROG "init",    cmd_init,    2, X, 1
         PROG "getty",   cmd_getty,   2, X, 1
-        PROG "login",   cmd_login,   4, X, 0
-        PROG "sh",      cmd_sh,      5, X, 0
+        PROG "login",   cmd_login,   6, X, 0
+        PROG "sh",      cmd_sh,      6, X, 0
         PROG "su",      cmd_su,      4, SUID, 0
         PROG "sudo",    cmd_sudo,    4, SUID, 0
         PROG "passwd",  cmd_passwd,  5, SUID, 0
@@ -25,6 +25,7 @@ prog_table:
         PROG "groups",  cmd_groups,  3, X, 0
         PROG "whoami",  cmd_whoami,  3, X, 0
         PROG "who",     cmd_who,     3, X, 0
+        PROG "edit",    cmd_edit,    5, X, 0
         ; ---- user bank 2: files
         PROG "ls",      cmd_ls,      3, X, 0
         PROG "cat",     cmd_cat,     2, X, 0
@@ -40,7 +41,7 @@ prog_table:
         PROG "tail",    cmd_tail,    4, X, 0
         PROG "grep",    cmd_grep,    3, X, 0
         PROG "wc",      cmd_wc,      2, X, 0
-        PROG "chmod",   cmd_chmod,   2, X, 0
+        PROG "chmod",   cmd_chmod,   3, X, 0
         PROG "chown",   cmd_chown,   3, X, 0
         PROG "chgrp",   cmd_chgrp,   3, X, 0
         ; ---- processes
@@ -60,6 +61,9 @@ prog_table:
         PROG "clear",   cmd_clear,   2, X, 0
         PROG "dmesg",   cmd_dmesg,   2, X, 0
         PROG "help",    cmd_help,    2, X, 0
+        PROG "sync",    cmd_sync,    2, X, 0
+        PROG "shutdown",cmd_shutdown,2, X, 1
+        PROG "reboot",  cmd_reboot,  2, X, 1
         ; ---- consoles and desktops
         PROG "chvt",    cmd_chvt,    2, X, 0
         PROG "fgconsole",cmd_fgconsole,2, X, 0
@@ -72,4 +76,7 @@ prog_table:
         PROG "ping",    cmd_ping,    3, X, 0
         PROG "nc",      cmd_nc,      3, X, 0
         PROG "wget",    cmd_wget,    3, X, 0
+        PROG "telnetd", cmd_telnetd, 3, X, 1
+        PROG "swapon",  cmd_swapon,  2, X, 1
+        PROG "swapoff", cmd_swapoff, 2, X, 1
         db 0

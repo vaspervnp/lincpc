@@ -19,8 +19,8 @@ boot_src:                       ; #0004: 0 = disc loader, 1 = ROM loader
         ds #0018-$
         jp print_inline         ; RST #18 : print inline string (user mode)
         ds #0020-$
-        jp kpanic
-        ds #0028-$
+        jp ufar                 ; RST #20 : a program's call into another of
+        ds #0028-$              ;           its parts, dw addr / db bank
         jp kpanic
         ds #0030-$
         jp kpanic
@@ -132,19 +132,56 @@ ga_inks:
 
 ;-----------------------------------------------------------------------------
 ; bank_set - map bank A into the window (#4000-#7FFF).
-; A = 11bbbccc for port #7Fxx, 10bbbccc for the second 512K (port #7Exx).
-; Preserves everything except AF. The variable is written before the port
+;
+; A is a bank descriptor. RAM expansions follow the dk'tronics scheme: the
+; value 11bbb1pp written to a port with A15 = 0 selects 16K page pp of 64K
+; block bbb, and the port's A10-A8 select one of eight 512K segments, #7Fxx
+; the first and #78xx the eighth (4MB). One byte describes all of it:
+;       xx bbb s pp     s = 1: port #7C + xx  (#7F, #7E, #7D, #7C)
+;                       s = 0: port #7B - xx  (#7B, #7A, #79, #78)
+; so 11bbb1pp is the plain value for port #7Fxx: #C4-#C7 are the 6128's own
+; second 64K. #C0 stands for base RAM page 1 and cannot name a bank; the
+; bank it would name (the last segment's first page) stays unused.
+; Ports below #7Cxx have A10 = 0, which also selects the expansion
+; peripherals (the disc controller answers when A7 = 0), so the low byte of
+; the port is #FF.
+; Preserves everything except F. The variable is written before the port
 ; so an interrupt in between restores a consistent state.
 ;-----------------------------------------------------------------------------
 bank_set:
         ld (cur_bank),a
         push bc
-        ld b,#7F
-        bit 6,a
-        jr nz,.seg0
-        dec b
-        or #40
-.seg0   out (c),a
+        ld c,a
+        and #C4
+        cp #C4
+        jr nz,.far
+        ld b,#7F                        ; the first 512K, the usual case
+        out (c),c
+        ld a,c
+        pop bc
+        ret
+.far    ld a,c
+        cp BANK_BASE
+        jr z,.base
+        rlca
+        rlca
+        and 3
+        bit 2,c
+        jr z,.low
+        add a,#7C
+        jr .port
+.low    neg
+        add a,#7B
+.port   ld b,a
+        ld a,c
+        or #C4
+        ld c,#FF
+        out (c),a
+        ld a,(cur_bank)
+        pop bc
+        ret
+.base   ld bc,#7FFF
+        out (c),a
         pop bc
         ret
 
@@ -186,6 +223,87 @@ far_ret:
         ret
 
 ;-----------------------------------------------------------------------------
+; ufar - RST #20 / dw address / db bank.  User mode.
+;
+; A program that is loaded in several banks (k1/exec.asm) calls a routine of
+; another part through such a record, which the loader fills in. The caller's
+; return address and the bank it runs in go on the program's far stack, and
+; the routine gets ufar_ret as its return address, which maps the caller's
+; bank again. So the routine finds what the caller pushed where it expects
+; it, right above its return address.
+; The far stack grows upwards in the program's own memory: the word at IY+0
+; points at its free end and the word at IY+2 at its limit.
+; HL, DE, BC and IX reach the routine as they are, and every register comes
+; back as the routine left it. User mode is preempted at any point, so
+; nothing here uses a cell of the kernel.
+;-----------------------------------------------------------------------------
+ufar:   ex (sp),hl                      ; HL -> the record behind the RST
+        push de
+        push bc
+        ld e,(hl)
+        inc hl
+        ld d,(hl)                       ; DE = the routine
+        inc hl
+        ld b,(hl)                       ; B = its bank
+        ld hl,6
+        add hl,sp                       ; the caller's return address
+        ld c,(hl)
+        ld (hl),ufar_ret & #FF
+        inc hl
+        ld a,(hl)
+        ld (hl),ufar_ret >> 8
+        ld l,(iy+0)
+        ld h,(iy+1)
+        ld (hl),c
+        inc hl
+        ld (hl),a
+        inc hl
+        ld a,(cur_bank)
+        ld (hl),a
+        inc hl
+        ld a,(iy+2)
+        cp l
+        jr nz,.ok
+        ld a,(iy+3)
+        cp h
+        jr z,ufar_full
+.ok     ld (iy+0),l
+        ld (iy+1),h
+        ld a,b
+        call bank_set
+        ex de,hl                        ; HL = the routine
+        pop bc
+        pop de
+        ex (sp),hl                      ; HL as it came; the routine is next
+        ret
+ufar_ret:
+        push hl
+        push af
+        push de
+        ld l,(iy+0)
+        ld h,(iy+1)
+        dec hl
+        ld a,(hl)                       ; the caller's bank
+        call bank_set
+        dec hl
+        ld d,(hl)
+        dec hl
+        ld e,(hl)                       ; and where it goes on
+        ld (iy+0),l
+        ld (iy+1),h
+        ex de,hl
+        pop de
+        pop af
+        ex (sp),hl
+        ret
+ufar_full:
+        ld hl,.msg
+        call eputs
+        ld a,125
+        SYS NR_EXIT
+.msg    db "far call stack overflow",10,0
+
+;-----------------------------------------------------------------------------
 ; Interrupt handler. 300 Hz from the gate array; every 6th is a 50 Hz jiffy.
 ; In kernel mode the handler only counts and scans the keyboard (no switch:
 ; the kernel is non-preemptible). In user mode it saves the whole context on
@@ -217,6 +335,9 @@ int_jiffy:
         ld (jiffies+2),hl
 .j1     ld hl,tick_pend                 ; ticks for the timer bottom half
         inc (hl)
+        jr nz,.j1a
+        dec (hl)                        ; (the kernel was busy for 5 seconds)
+.j1a
         ld hl,hz_div
         dec (hl)
         jr nz,.j2
@@ -284,6 +405,38 @@ int_jiffy:
         pop bc
         pop af
         ei
+        ret
+
+;-----------------------------------------------------------------------------
+; tick_skip - A jiffies went by with interrupts off (a floppy sector was
+; transferred): bring the tick counters up to date. Interrupts are off.
+;-----------------------------------------------------------------------------
+tick_skip:
+        or a
+        ret z
+        ld b,a
+.next   ld hl,(jiffies)
+        inc hl
+        ld (jiffies),hl
+        ld a,h
+        or l
+        jr nz,.j1
+        ld hl,(jiffies+2)
+        inc hl
+        ld (jiffies+2),hl
+.j1     ld hl,tick_pend
+        inc (hl)
+        jr nz,.j2
+        dec (hl)
+.j2     ld hl,hz_div
+        dec (hl)
+        jr nz,.j3
+        ld (hl),HZ
+        ld hl,sec_pend
+        inc (hl)
+.j3     djnz .next
+        ld a,1
+        ld (softirq_pend),a
         ret
 
 ;-----------------------------------------------------------------------------
@@ -791,81 +944,114 @@ is_root:
 
 ;-----------------------------------------------------------------------------
 ; mem_detect - find every RAM bank that can appear in the window.
-; Candidates are the 64 "block/page" combinations of the dk'tronics scheme
-; (port #7Fxx, 512K) and its 1MB extension (port #7Exx). Each gets its index
-; written at BANK_SIG, highest first; reading them back lowest first, a bank
-; that is real still holds its own index, a mirror holds a lower one.
-; Fills bank_tab (entry 0 = base RAM page 1) and nbanks.
+;
+; The candidates are all 256 combinations of segment, block and page that
+; bank_set can address: the 6128's own 64K, the standard 256K and 512K
+; expansions on port #7Fxx, a second 512K on #7Exx (1MB) and the segments
+; down to #78xx of the 2MB and 4MB boards. Nothing is assumed about which
+; of them exist: a board that does not decode some of the bits shows the
+; same memory under several candidates.
+; Each candidate gets its number and a marker written at the end of the
+; bank, highest first, and base RAM gets zeroes last. Reading them back
+; lowest first, a bank that is real and seen for the first time still holds
+; its own number; a mirror holds a lower one, and where there is no memory
+; nothing matches.
+; Fills bank_tab (entry 0 = base RAM page 1) and nbanks: at most MAXBANK,
+; which leaves the last two 16K banks of a full 4MB board unused.
 ;-----------------------------------------------------------------------------
+SIG_MARK        equ #A5
+
 mem_detect:
         ld a,(cur_bank)
         push af
-        ld c,64
+        ld c,255
 .wr     call cand_desc
+        jr z,.wn
         call bank_set
+        ld hl,BANK_SIG-2
+        ld (hl),c
+        inc hl
+        ld (hl),SIG_MARK
+        inc hl
         ld a,c
-        ld (BANK_SIG),a
         cpl
-        ld (BANK_SIG+1),a
+        ld (hl),a
+        inc hl
+        ld (hl),SIG_MARK ^ #FF
+.wn     ld a,c
         dec c
+        or a
         jr nz,.wr
         ld a,BANK_BASE
         call bank_set
-        xor a
-        ld (BANK_SIG),a
-        cpl
-        ld (BANK_SIG+1),a
+        ld hl,0
+        ld (BANK_SIG-2),hl
+        ld (BANK_SIG),hl
         ld hl,bank_tab
         ld (hl),BANK_BASE
         inc hl
-        ld b,1
-        ld c,1
+        ld b,1                          ; banks found
+        ld c,0
 .rd     call cand_desc
+        jr z,.no
         ld e,a
         call bank_set
+        ld a,(BANK_SIG-2)
+        cp c
+        jr nz,.no
+        ld a,(BANK_SIG-1)
+        cp SIG_MARK
+        jr nz,.no
         ld a,(BANK_SIG)
+        cpl
         cp c
         jr nz,.no
         ld a,(BANK_SIG+1)
-        cpl
-        cp c
+        cp SIG_MARK ^ #FF
         jr nz,.no
         ld (hl),e
         inc hl
         inc b
-.no     inc c
-        ld a,c
-        cp 65
-        jr c,.rd
         ld a,b
+        cp MAXBANK
+        jr nc,.full
+.no     inc c
+        jr nz,.rd
+.full   ld a,b
         ld (nbanks),a
         pop af
         jp bank_set
-; cand_desc - C = candidate 1..64 -> A = bank descriptor. Keeps BC, HL.
+
+; cand_desc - C = candidate (segment * 32 + block * 4 + page) -> A = its
+; bank descriptor. Z for the one that reads as BANK_BASE. Keeps BC, HL.
 cand_desc:
         ld a,c
-        dec a
-        ld d,a
         and 3
-        or 4
-        ld e,a                          ; page select 4-7
-        ld a,d
-        rrca
-        rrca
-        and 15
-        ld d,a                          ; 64K block 0-15
-        and 7
-        rlca
-        rlca
-        rlca
+        ld e,a                          ; page
+        ld a,c
+        add a,a
+        and #38                         ; block
         or e
         ld e,a
-        bit 3,d
-        ld a,e
-        jr nz,.seg1
-        or #C0
+        ld a,c
+        rlca
+        rlca
+        rlca
+        and 7                           ; segment
+        cp 4
+        jr nc,.high
+        cpl                             ; segments 0-3: xx = 3 - segment, s = 1
+        and 3
+        rrca
+        rrca
+        or 4
+        or e
         ret
-.seg1   or #80
+.high   and 3                           ; segments 4-7: xx = segment - 4, s = 0
+        rrca
+        rrca
+        or e
+        cp BANK_BASE
         ret
 
 ;-----------------------------------------------------------------------------
@@ -873,6 +1059,7 @@ cand_desc:
 ;-----------------------------------------------------------------------------
 kpanic:
         di
+        ld (panic_sp),sp                ; for whoever looks at the memory afterwards
         ld hl,panic_msg
         ld de,0
 .loop   ld a,(hl)
@@ -962,7 +1149,9 @@ sys_table:
         SYSENT sys_klog         ; 51
         SYSLOW sys_yield        ; 52
         SYSENT sys_seek         ; 53
-        SYSLOW sys_sync         ; 54
+        SYSENT sys_sync         ; 54
+        SYSENT sys_reboot       ; 55
+        SYSENT sys_swap         ; 56
         SYSLOW sys_nosys        ; NSYS
 
 ; sleep(HL = jiffies): CF=1 A=EINTR if a signal cut it short
@@ -1002,6 +1191,3 @@ sys_uptime:
         xor a
         ret
 
-sys_sync:
-        xor a
-        ret

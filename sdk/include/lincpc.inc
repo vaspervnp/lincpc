@@ -1,0 +1,159 @@
+; LinCPC SDK - the kernel's numbers (written by tools/mksdk.py from
+; src/defs.asm: do not edit)
+
+HZ              equ 50    
+U_CWD           equ 0       ; 48 bytes absolute path
+U_ERRNO         equ 48      ; set by perror: the program's status is 1
+U_ARGP          equ 49    
+U_LIBBUF        equ 51      ; scratch pointer for libc
+U_KTMP          equ 53      ; 3 bytes of per-process kernel scratch
+U_USER          equ 56    
+UY_ERRNO        equ -8      ; as IY displacement
+UY_CWD          equ -56   
+O_RDONLY        equ 1     
+O_WRONLY        equ 2     
+O_RDWR          equ 3     
+O_CREAT         equ 4     
+O_TRUNC         equ 8     
+O_APPEND        equ 16    
+O_DIR           equ 32    
+O_EXCL          equ 64    
+S_IFMT          equ 61440 
+S_IFDIR         equ 16384 
+S_IFREG         equ 32768 
+S_IFCHR         equ 8192  
+S_IFIFO         equ 4096  
+TL_ICANON       equ 0       ; bit numbers in T_LFLAGS
+TL_ECHO         equ 1     
+TL_ISIG         equ 2     
+TL_MASK         equ 3       ; echo '*' instead of the character
+TL_NDELAY       equ 4       ; raw reads return at once when empty
+COOKED          equ 7     
+SIGHUP          equ 1     
+SIGINT          equ 2     
+SIGQUIT         equ 3     
+SIGKILL         equ 9     
+SIGTERM         equ 15    
+SIGCONT         equ 18    
+SIGSTOP         equ 19    
+SIGTSTP         equ 20    
+EPERM           equ 1     
+ENOENT          equ 2     
+ESRCH           equ 3     
+EINTR           equ 4     
+EIO             equ 5     
+ENXIO           equ 6     
+E2BIG           equ 7     
+ENOEXEC         equ 8     
+EBADF           equ 9     
+ECHILD          equ 10    
+EAGAIN          equ 11    
+ENOMEM          equ 12    
+EACCES          equ 13    
+EBUSY           equ 16    
+EEXIST          equ 17    
+ENODEV          equ 19    
+ENOTDIR         equ 20    
+EISDIR          equ 21    
+EINVAL          equ 22    
+ENFILE          equ 23    
+EMFILE          equ 24    
+ENOTTY          equ 25    
+ENOSPC          equ 28    
+ESPIPE          equ 29    
+EROFS           equ 30    
+EPIPE           equ 32    
+ENAMETOOLONG    equ 36    
+ENOSYS          equ 38    
+ENOTEMPTY       equ 39    
+ENETDOWN        equ 40    
+ECONNREFUSED    equ 41    
+ETIMEDOUT       equ 42    
+EHOSTUNREACH    equ 43    
+EPROTO          equ 44    
+EADDRINUSE      equ 45    
+ENOTCONN        equ 46    
+EMAX            equ 46    
+NR_EXIT         equ 0     
+NR_SPAWN        equ 1     
+NR_WAIT         equ 2     
+NR_GETPID       equ 3     
+NR_KILL         equ 4     
+NR_SLEEP        equ 5     
+NR_OPEN         equ 6     
+NR_CLOSE        equ 7     
+NR_READ         equ 8     
+NR_WRITE        equ 9     
+NR_DUP2         equ 10    
+NR_PIPE         equ 11    
+NR_STAT         equ 12    
+NR_FSTAT        equ 13    
+NR_CHDIR        equ 14    
+NR_MKDIR        equ 15    
+NR_UNLINK       equ 16    
+NR_RMDIR        equ 17    
+NR_RENAME       equ 18    
+NR_CHMOD        equ 19    
+NR_CHOWN        equ 20    
+NR_READDIR      equ 21    
+NR_GETUID       equ 22    
+NR_GETGID       equ 23    
+NR_SETUID       equ 24    
+NR_SETGID       equ 25    
+NR_SETGROUPS    equ 26    
+NR_GETGROUPS    equ 27    
+NR_UMASK        equ 28    
+NR_TIME         equ 29    
+NR_STIME        equ 30    
+NR_UPTIME       equ 31    
+NR_IOCTL        equ 32    
+NR_MOUNT        equ 33    
+NR_UMOUNT       equ 34    
+NR_SYSINFO      equ 35    
+NR_NICE         equ 36    
+NR_VT           equ 37    
+NR_WM           equ 38    
+NR_SOCKET       equ 39    
+NR_CONNECT      equ 40    
+NR_BIND         equ 41    
+NR_LISTEN       equ 42    
+NR_ACCEPT       equ 43    
+NR_RESOLVE      equ 44    
+NR_NETINFO      equ 45    
+NR_NETCFG       equ 46    
+NR_EXEC         equ 47    
+NR_SIGNAL       equ 48    
+NR_SETPGID      equ 49    
+NR_SIGEXIT      equ 50    
+NR_KLOG         equ 51    
+NR_YIELD        equ 52    
+NR_SEEK         equ 53    
+NR_SYNC         equ 54    
+NR_REBOOT       equ 55    
+NR_SWAP         equ 56    
+TIOCGFLAGS      equ 1       ; -> A = line flags
+TIOCSFLAGS      equ 2       ; C = line flags
+TIOCSPGRP       equ 3       ; C = pgid
+TIOCGPGRP       equ 4     
+TIOCGWINSZ      equ 5       ; -> B = cols, C = rows
+TIOCSLOGIN      equ 6       ; mark session owner (root): HL = uid, C = 1 login / 0 logout
+TIOCGTTY        equ 7       ; -> A = terminal number
+TIOCFLUSH       equ 8     
+TIOCRDOUT       equ 9       ; remote terminal (root): HL = buffer, C = its size -> A = bytes of output
+TIOCSTI         equ 10      ; remote terminal (root): C = a character, as if typed
+SI_MEM          equ 0     
+SI_PROC         equ 1       ; C = slot -> copy of the PCB
+SI_TERM         equ 2       ; C = terminal -> copy of the terminal struct
+SI_UNAME        equ 3     
+SI_BANK         equ 4     
+SI_MOUNT        equ 5     
+SI_HW           equ 6     
+SI_LOAD         equ 7     
+SI_STRERR       equ 8       ; C = errno -> message text
+WNOHANG         equ 1     
+WUNTRACED       equ 2     
+
+macro SYS nr
+        rst #08
+        db {nr}
+mend

@@ -24,6 +24,7 @@ C_OPEN          equ #4301
 C_READ          equ #4302
 C_WRITE         equ #4303
 C_CLOSE         equ #4304
+C_SEEK          equ #4305
 C_READDIR       equ #4306
 C_ERASEFILE     equ #430E
 C_MAKEDIR       equ #4310
@@ -255,6 +256,7 @@ m4fs_stat:
         ld a,100                        ; gid "users"
         ld (statbuf+ST_GID),a
         pop hl
+        ld (mo_stat),hl
         ld a,(hl)
         or a
         jr nz,.file
@@ -299,8 +301,16 @@ m4fs_stat:
         and #6D                         ; read-only file: drop the w bits
         ld e,a
 .rw     ld (statbuf+ST_MODE),de
+        call m4_done
+        ld hl,(mo_stat)                 ; the store's own files are root's
+        call sv_guard
+        jr nz,.done
+        ld hl,S_IFREG | #180
+        ld (statbuf+ST_MODE),hl
         xor a
-        jp m4_done
+        ld (statbuf+ST_GID),a
+.done   xor a
+        ret
 .nf     call m4_done
         ld a,ENOENT
         scf
@@ -588,11 +598,11 @@ m4f_write:
         ld a,b
         or a
         jr z,.c1
-        ld c,120
+        ld c,128
 .c1     ld a,c
-        cp 121
+        cp 129
         jr c,.c2
-        ld c,120
+        ld c,128
 .c2     ld b,0
         ld a,c
         ld (mr_n),a
@@ -1022,11 +1032,11 @@ sock_write:
         ld a,b
         or a
         jr z,.c1
-        ld c,120
+        ld c,128
 .c1     ld a,c
-        cp 121
+        cp 129
         jr c,.c2
-        ld c,120
+        ld c,128
 .c2     ld b,0
         ld a,c
         ld (mr_n),a

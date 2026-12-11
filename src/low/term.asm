@@ -237,6 +237,8 @@ term_out:
         ld a,b
         or c
         ret z
+        bit 7,(ix+T_DESK)
+        jr nz,rt_out
         call tmap
         push hl
         push bc
@@ -266,6 +268,108 @@ term_out:
 .vis    call cur_show
         call ptr_show
         jp tunmap
+
+; rt_out - the same for a remote terminal (see wm_call 8): the bytes go on
+; its output ring as they are, for the process that serves the line. What
+; does not fit is dropped: tty_write waits for room first, echo does not.
+rt_out: call tmap
+.loop   ld a,(ix+T_OH)
+        inc a
+        cp (ix+T_OT)
+        jr z,.full
+        push hl
+        call rt_slot
+        ex de,hl
+        pop hl
+        ld a,(hl)
+        ld (de),a
+        inc hl
+        inc (ix+T_OH)
+        dec bc
+        ld a,b
+        or c
+        jr nz,.loop
+.full   jp tunmap
+; rt_slot - A = index + 1 -> HL = that place on the ring (block mapped)
+rt_slot:
+        dec a
+        ld l,(ix+T_BUF)
+        ld h,(ix+T_BUF+1)
+        ld de,TB_CELLS
+        add hl,de
+        ld e,a
+        ld d,0
+        add hl,de
+        ret
+
+; rt_wait - sleep until the ring of remote terminal IX has room for BC (at
+; most 128) bytes, a signal arrives or the line is gone. Keeps HL and BC.
+rt_wait:
+        bit TF_USED,(ix+T_FLAGS)
+        ret z
+        ld a,(ix+T_OT)
+        sub (ix+T_OH)
+        dec a                           ; free places
+        cp c
+        ret nc
+        push hl
+        push bc
+        push ix
+        pop hl
+        inc hl
+        ld de,0
+        call ksleep
+        pop bc
+        pop hl
+        ret c
+        jr rt_wait
+
+; rt_take - HL = user buffer, C = its size: move what waits on the ring of
+; remote terminal IX there. A = bytes moved (0: nothing waits). Writers that
+; waited for room go on.
+rt_take:
+        push hl
+        ld a,c
+        cp 129
+        jr c,.n
+        ld c,128
+.n      call tmap
+        ld de,kbuf
+        ld b,0
+.loop   ld a,b
+        cp c
+        jr z,.done
+        ld a,(ix+T_OT)
+        cp (ix+T_OH)
+        jr z,.done
+        push de
+        inc a
+        call rt_slot
+        pop de
+        ld a,(hl)
+        ld (de),a
+        inc de
+        inc (ix+T_OT)
+        inc b
+        jr .loop
+.done   call tunmap
+        ld c,b
+        ld b,0
+        pop de                          ; user buffer
+        push bc
+        ld a,c
+        or a
+        jr z,.none
+        ld hl,kbuf
+        call uto
+.none   push ix
+        pop hl
+        inc hl
+        call wakeup
+        pop bc
+        ld a,c
+        or a
+        ret
 
 ; tputc - one character through the ANSI/VT state machine
 tputc:
@@ -912,7 +1016,9 @@ tty_write:
         cp 129
         jr c,.small
 .big    ld bc,128
-.small  push hl
+.small  bit 7,(ix+T_DESK)
+        call nz,rt_wait                 ; a remote line: not faster than it goes
+        push hl
         push bc
         ld de,kbuf
         call ufrom

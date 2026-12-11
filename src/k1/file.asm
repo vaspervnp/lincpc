@@ -254,7 +254,12 @@ spec_stat:
         ld hl,(n_rest)
         FARCALL procfs_stat
         ret
-.n3     ld hl,(n_rest)
+.n3     cp FS_CPMFS
+        jr nz,.n4
+        ld hl,(n_rest)
+        FARCALL cpmfs_stat
+        ret
+.n4     ld hl,(n_rest)
         FARCALL m4fs_stat
         ret
 
@@ -464,9 +469,14 @@ file_unref:
         jr z,.m4
         cp FT_SOCK
         jr z,.sock
+        cp FT_CPM
+        jr z,.cpm
         cp FT_M4DIR
         ret nz
         FARCALL m4d_close
+        ret
+.cpm    ld a,(iy+F_ID)
+        FARCALL cpm_close
         ret
 .proc   ld l,(iy+F_ID)
         ld h,(iy+F_ID+1)
@@ -565,15 +575,22 @@ sys_open:
         jr z,.bin
         cp FS_PROCFS
         jr z,.proc
-        call .want                      ; m4fs: FAT has no owners, so the
-        ld a,c                          ; mount is root:users rwxrwxr-x
-        call m4_perm
+        push af
+        call .want                      ; m4fs, cpmfs: no owners on the
+        ld a,c                          ; medium, so the mount is root:users
+        call m4_perm                    ; rwxrwxr-x
+        pop de
         ret c
         ld hl,(n_rest)
         ld a,(op_flags)
         ld c,a
+        ld a,d
+        cp FS_CPMFS
+        jr z,.cpm
         FARCALL m4fs_open               ; -> A = type, HL = id; CF = error
-        ret c
+        jr .spec
+.cpm    FARCALL cpmfs_open
+.spec   ret c
         ld de,0
         ld c,0
         jp file_new
@@ -728,8 +745,13 @@ sys_read:
         jr z,.m4
         cp FT_SOCK
         jr z,.sock
+        cp FT_CPM
+        jr z,.cpm
         ld bc,0                         ; binfs entries have no contents
         xor a
+        ret
+.cpm    ld a,(iy+F_ID)
+        FARCALL cpm_read
         ret
 .m4     ld a,(iy+F_ID)
         FARCALL m4f_read
@@ -820,7 +842,11 @@ sys_write:
         jr z,.m4
         cp FT_SOCK
         jr z,.sock
-        jr io_ebadf
+        cp FT_CPM
+        jp nz,io_ebadf
+        ld a,(iy+F_ID)
+        FARCALL cpm_write
+        ret
 .m4     ld a,(iy+F_ID)
         FARCALL m4f_write
         ret
@@ -910,7 +936,7 @@ sys_readdir:
         push hl                         ; user buffer
         ld a,(iy+F_TYPE)
         cp FT_RAMFS
-        jr z,.ram
+        jp z,.ram
         cp FT_DEV
         jr z,.dev
         cp FT_BIN
@@ -919,10 +945,18 @@ sys_readdir:
         jr z,.proc
         cp FT_M4DIR
         jr z,.m4
+        cp FT_CPMDIR
+        jr z,.cpm
         pop hl
         ld a,ENOTDIR
         scf
         ret
+.cpm    ld a,(iy+F_POS)                 ; where the listing is
+        FARCALL cpmfs_readdir           ; name -> kbuf, CF=1 at the end
+        jp c,.named
+        ld (iy+F_POS),a
+        or a
+        jp .named
 .m4     FARCALL m4fs_readdir            ; name -> kbuf, CF=1 at the end
         jp .named
 .proc   ld l,(iy+F_ID)                  ; directory id
@@ -1417,8 +1451,20 @@ dev_write:
         xor a
         ret
 
-; m4_perm - A = wanted access on the SD card mount (root:users, 0775)
+; m4_perm - A = wanted access on the SD card mount (root:users, 0775).
+; The files of the store (they contain /etc/shadow) are root's alone.
 m4_perm:
+        push af
+        call is_root
+        jr z,.open
+        ld hl,(n_rest)
+        FARCALL sv_guard
+        jr nz,.open
+        pop af
+        ld a,EACCES
+        scf
+        ret
+.open   pop af
         ld hl,0
         ld (pc_uid),hl
         ld hl,100
@@ -1553,8 +1599,27 @@ sys_ioctl:
         jr z,.gtty
         cp TIOCFLUSH
         jr z,.flush
-        ld a,EINVAL
+        cp TIOCRDOUT
+        jr z,.remote
+        cp TIOCSTI
+        jr z,.remote
+.einval ld a,EINVAL
         scf
+        ret
+.remote bit 7,(ix+T_DESK)               ; the two ends of a remote terminal's
+        jr z,.einval                    ; line, for the server (root)
+        push hl
+        push bc
+        call is_root
+        pop bc
+        pop hl
+        jp nz,vfs_eperm
+        ld a,b
+        cp TIOCSTI
+        jp nz,rt_take
+        ld a,c
+        call term_input
+        xor a
         ret
 .notty  ld a,ENOTTY
         scf
@@ -1672,7 +1737,9 @@ sys_vt:
         jr z,.anone
         ld e,(ix+T_UID)
         ld d,(ix+T_UID+1)
-        ld c,(ix+T_DESK)
+        ld a,(ix+T_DESK)
+        and #7F                         ; (a remote terminal: no desktop)
+        ld c,a
         pop ix
         call is_root
         jr z,.aok
@@ -1797,12 +1864,26 @@ sys_mount:
         jr z,.tmpfs
         cp FS_M4FS
         jr z,.m4
+        cp FS_CPMFS
+        jr z,.cpm
         cp FS_DEVFS
         jr z,.plain
         cp FS_PROCFS
         jr z,.plain
         ld a,ENODEV
         scf
+        ret
+.cpm    push bc
+        FARCALL cpm_mount               ; the disc in drive A: read it in
+        pop bc
+        ret c
+        ld a,FS_CPMFS
+        ld hl,0
+        call mnt_add
+        ret nc
+        push af
+        FARCALL cpm_umount
+        pop af
         ret
 .m4     ld a,(hw_m4)
         or a
@@ -1852,7 +1933,14 @@ sys_umount:
         scf
         ret
 .found  ld a,(iy+M_FS)
-        cp FS_RAMFS
+        cp FS_CPMFS
+        jr nz,.notfd
+        push iy
+        FARCALL cpm_umount              ; EBUSY while files on it are open
+        pop iy
+        ret c
+        jr .drop
+.notfd  cp FS_RAMFS
         jr nz,.drop
         ld l,(iy+M_ROOT)                ; tmpfs: must be empty
         ld h,(iy+M_ROOT+1)
@@ -1884,7 +1972,7 @@ sys_sysinfo:
         dec a
         jr z,.term
         dec a
-        jr z,.uname
+        jp z,.uname
         dec a
         jp z,.bank
         dec a
@@ -1921,9 +2009,15 @@ sys_sysinfo:
         inc hl
         ld a,(nprocs)
         ld (hl),a
+        inc hl
+        ld a,(sw_pages)                 ; swap: pages of the map (32K each),
+        ld (hl),a                       ; slots in use
+        inc hl
+        ld de,(sw_used)
+        call .w
         pop de
         ld hl,si_buf
-        ld bc,9
+        ld bc,12
         jp .out
 .w      ld (hl),e
         inc hl

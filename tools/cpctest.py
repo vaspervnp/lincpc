@@ -131,6 +131,17 @@ class LinCPC:
     def text(self):
         return "\n".join(self.screen())
 
+    def settle(self, quiet=50, limit=1500):
+        """Run until nothing below the status line has changed for `quiet` frames:
+        the program on the screen is waiting for input (or thinking for long)."""
+        last, same, n = self.screen()[1:], 0, 0
+        while same < quiet and n < limit:
+            self.frames(10)
+            n += 10
+            now = self.screen()[1:]
+            same = same + 10 if now == last else 0
+            last = now
+
     def wait_for(self, needle, frames=1500, step=10):
         """Run until the screen contains needle. Returns True if it appeared."""
         for _ in range(0, frames, step):
@@ -193,14 +204,42 @@ class LinCPC:
         return path
 
 
-def run_script(path):
+def disc_free(path):
+    """What is left on a DATA format disc image: (bytes, directory entries).
+    iDSK does not complain when a file does not fit: it just loses the end."""
+    d = open(path, "rb").read()
+    ext = d[:8] == b"EXTENDED"
+    size0 = d[0x34] * 256 if ext else d[0x32] | d[0x33] << 8
+    t = d[0x100:0x100 + size0]              # track 0: the first four sectors are the catalogue
+    pos, sectors = 0x100, {}
+    for i in range(t[0x15]):
+        info = t[0x18 + 8 * i:0x20 + 8 * i]
+        length = (info[6] | info[7] << 8) if ext else 128 << info[3]
+        sectors[info[2]] = t[pos:pos + length]
+        pos += length
+    cat = b"".join(sectors[n] for n in (0xC1, 0xC2, 0xC3, 0xC4))
+    used = [cat[j:j + 32] for j in range(0, 2048, 32) if cat[j] != 0xE5]
+    return (178 - sum(1 for e in used for b in e[16:32] if b)) * 1024, 64 - len(used)
+
+
+def disc_remove(path, *names):
+    """Take files off a disc image: a test's copy of the boot disc has room for
+    its own files once what it does not use is gone."""
+    import subprocess
+    for n in names:
+        subprocess.run(["iDSK", path, "-r", n], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+
+
+def run_script(path, dsk=None):
     """A script is lines of:  > text to type (Enter appended)
                               ? text that must appear (waits up to 30 s)
                               ! text that must NOT be on the screen
+                              < text     type it without Enter (single keys)
+                              + KEY      press UP, DOWN, LEFT, RIGHT or CLR
                               ~ N        run N frames
                               ^X         Ctrl+X        @N  Ctrl+fN
                               = title    print the screen"""
-    s = LinCPC()
+    s = LinCPC(dsk=dsk)
     ok = True
     for raw in open(path):
         line = raw.rstrip("\n")
@@ -223,6 +262,13 @@ def run_script(path):
                 ok = False
                 break
             print("ok:   (absent) %s" % arg)
+        elif op == "<":
+            s.type(arg)
+            s.frames(30)
+        elif op == "+":
+            s.press({"UP": K_UP, "DOWN": K_DOWN, "LEFT": K_LEFT,
+                     "RIGHT": K_RIGHT, "CLR": K_CLR}[arg.strip()])
+            s.frames(20)
         elif op == "~":
             s.frames(int(arg))
         elif op == "^":
@@ -243,4 +289,5 @@ if __name__ == "__main__":
         s.frames(int(sys.argv[2]) if len(sys.argv) > 2 else 200)
         s.show("after boot")
     elif cmd == "run":
-        sys.exit(0 if run_script(sys.argv[2]) else 1)
+        # run SCRIPT [DISC]: the disc image defaults to dist/lincpc.dsk
+        sys.exit(0 if run_script(sys.argv[2], sys.argv[3] if len(sys.argv) > 3 else None) else 1)

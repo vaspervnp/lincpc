@@ -1,0 +1,8 @@
+# /etc/login.defs - password and login policy
+# shortest password that passwd accepts
+PASS_MIN_LEN 6
+# days a password lasts before login asks for a new one (0: for ever)
+PASS_MAX_DAYS 0
+# failed logins in a row that lock an account (0: never; root is never
+# locked). "usermod -U name" unlocks.
+LOGIN_RETRIES 5

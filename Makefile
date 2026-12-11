@@ -4,8 +4,15 @@
 #    make            assemble everything, build dist/lincpc.dsk and the ROMs
 #    make dsk        Extended DSK image only
 #    make rom        ROM images only
+#    make src        the source disc dist/lincpc-src.dsk and dist/sd/src for the M4's SD card
 #    make check      list the DSK catalogue and the ROM headers
 #    make test       run tests/smoke.lcs against the DSK in the headless emulator
+#    make test-sdk   compile tests/sdk/*.cpp with tools/lcc.py and run them in LinCPC
+#    make test-parts the same programs, each built in several parts (code in several banks)
+#    make test-cc    test cc, the compiler that runs on the CPC, with its stages built on the PC
+#    make test-cc-native   the same with cc itself running inside LinCPC (576K emulator)
+#    make test-fm    fm, the file manager, put through its keys
+#    make sdk        write sdk/include/lincpc.inc and lincpc.h from src/defs.asm
 #    make rvm        boot in Retro Virtual Machine with M4 + SYMBiFACE II
 #    make clean
 #
@@ -23,7 +30,7 @@ SRC    := $(shell find src rootfs -type f)
 # system images: name on disc, load address
 IMAGES := LCLOW.BIN LCROOT.BIN LCK1.BIN LCK2.BIN LCU1.BIN LCU2.BIN
 
-all: dsk rom
+all: dsk rom src
 
 # ---- 1. assemble --------------------------------------------------------------
 # One RASM run assembles the kernel core, both kernel banks, both user banks
@@ -39,13 +46,48 @@ $(BUILD)/LCLOAD.BIN: src/loader.asm
 	@mkdir -p $(BUILD)
 	$(RASM) src/loader.asm -o $(BUILD)/loader
 
+# ---- 1b. the SDK ----------------------------------------------------------------
+# Programs that are loaded from files are built outside the system image:
+# tools/lcc.py compiles C++ to assembler, tools/mklx.py assembles it with the
+# library in sdk/lib into an LX executable. The kernel's numbers come from
+# src/defs.asm. Two examples go on the disc: HELLO, and FM, the file manager
+# (sdk/examples/fm.cpp).
+SDKSRC := $(shell find sdk -type f) tools/lcc.py tools/mklx.py
+sdk: sdk/include/lincpc.inc
+sdk/include/lincpc.inc: src/defs.asm tools/mksdk.py
+	$(PYTHON) tools/mksdk.py
+
+$(BUILD)/HELLO: sdk/include/lincpc.inc $(SDKSRC)
+	@mkdir -p $(BUILD)
+	$(PYTHON) tools/lcc.py sdk/examples/hello.cpp -o $(BUILD)/HELLO
+
+$(BUILD)/FM: sdk/include/lincpc.inc $(SDKSRC)
+	@mkdir -p $(BUILD)
+	$(PYTHON) tools/lcc.py sdk/examples/fm.cpp -o $(BUILD)/FM --pages 24
+
+# ---- 1c. cc: the C compiler that runs on the CPC ---------------------------------
+# Its three stages (sdk/cc/cc0.c, cc1.c, cc2.c) are C that tools/lcc.py turns
+# into the LX programs CC, CC1 and CC2. CC1, the parser, is larger than a bank:
+# it is a program in two parts, and its data needs 44 pages of private memory. tools/mklib.py links the C library
+# once into LIBC.LIB, which the last stage puts in front of every program.
+# These, the compiler's own small headers and the script that installs it all
+# (sh /media/fd0/ccinst.sh) go on the disc.
+CCDISC := $(BUILD)/cc/disc
+$(CCDISC)/CC: sdk/include/lincpc.inc $(SDKSRC) tools/mklib.py tools/cpmtext.py
+	@mkdir -p $(CCDISC)
+	$(PYTHON) tools/lcc.py sdk/cc/cc0.c -o $(CCDISC)/CC --pages 32
+	$(PYTHON) tools/lcc.py sdk/cc/cc1.c -o $(CCDISC)/CC1 --pages 44
+	$(PYTHON) tools/lcc.py sdk/cc/cc2.c -o $(CCDISC)/CC2 --pages 32
+	$(PYTHON) tools/mklib.py -o $(CCDISC)/LIBC.LIB
+	$(PYTHON) tools/cpmtext.py sdk/cc/include/* sdk/cc/ccinst.sh -d $(CCDISC)
+
 # ---- 2. Extended DSK ------------------------------------------------------------
 # iDSK -n creates and formats a blank DATA format image; -i imports a file,
 # -t 1 = binary with an AMSDOS header, -c = load address, -e = entry point.
 dsk: $(DSK)
 # LINCPC.BAS is a three line ASCII BASIC program (-t 0) that loads and calls
 # the machine code loader, so RUN"LINCPC" keeps the disc ROM initialised.
-$(DSK): $(BUILD)/LCLOW.BIN $(BUILD)/LCLOAD.BIN src/boot/LINCPC.BAS
+$(DSK): $(BUILD)/LCLOW.BIN $(BUILD)/LCLOAD.BIN $(BUILD)/HELLO $(BUILD)/FM $(CCDISC)/CC src/boot/LINCPC.BAS
 	@mkdir -p $(DIST)
 	rm -f $(DSK)
 	$(IDSK) $(DSK) -n
@@ -57,7 +99,28 @@ $(DSK): $(BUILD)/LCLOW.BIN $(BUILD)/LCLOAD.BIN src/boot/LINCPC.BAS
 	$(IDSK) $(DSK) -i $(BUILD)/LCK2.BIN   -t 1 -c 4000
 	$(IDSK) $(DSK) -i $(BUILD)/LCU1.BIN   -t 1 -c 4000
 	$(IDSK) $(DSK) -i $(BUILD)/LCU2.BIN   -t 1 -c 4000
+	$(IDSK) $(DSK) -i $(BUILD)/HELLO      -t 2
+	$(IDSK) $(DSK) -i $(BUILD)/FM         -t 2
+	for f in $(CCDISC)/*; do $(IDSK) $(DSK) -i $$f -t 2 >/dev/null || exit 1; done
 	$(IDSK) $(DSK) -l
+
+# ---- 2b. the source disc ---------------------------------------------------------
+# The boot disc is nearly full, so sources have a disc of their own: the
+# sample programs (what cc on the CPC compiles), with room left for the
+# user's. The same files are laid out as a directory for the M4's SD card:
+# copy dist/sd/src to the card and LinCPC shows it as /mnt/src.
+# tools/mksrc.py writes both, each with a script that copies the files to
+# /usr/src (sh /media/fd0/srcinst.sh or sh /mnt/src/srcinst.sh).
+SRCFILES := $(wildcard sdk/examples/*.cpp) $(wildcard sdk/examples/*.c) $(wildcard tests/cc/*.c)
+SRCDSK   := $(DIST)/lincpc-src.dsk
+src: $(SRCDSK)
+$(SRCDSK): $(SRCFILES) tools/mksrc.py
+	@mkdir -p $(DIST)
+	$(PYTHON) tools/mksrc.py $(SRCFILES) --disc $(BUILD)/srcdisc --sd $(DIST)/sd/src
+	rm -f $(SRCDSK)
+	$(IDSK) $(SRCDSK) -n
+	for f in $(BUILD)/srcdisc/*; do $(IDSK) $(SRCDSK) -i $$f -t 2 >/dev/null || exit 1; done
+	$(IDSK) $(SRCDSK) -l
 
 # ---- 3. ROM images ---------------------------------------------------------------
 # src/rom/stub.asm is the RAM part of the ROM boot; src/rom/roms.asm wraps the
@@ -93,6 +156,32 @@ check: $(DSK) $(ROMS)
 test: $(DSK)
 	$(PYTHON) tools/cpctest.py run tests/smoke.lcs
 
+test-sdk: $(DSK) $(BUILD)/cpcemu576/libcpcheadless.so
+	CPCEMU_DIR=$(BUILD)/cpcemu576 $(PYTHON) tests/sdk.py
+
+# the same programs, each cut into as many parts as a program may have
+test-parts: $(DSK) $(BUILD)/cpcemu576/libcpcheadless.so
+	CPCEMU_DIR=$(BUILD)/cpcemu576 $(PYTHON) tests/sdk.py --parts
+
+# cc: first its logic (stages built by gcc, their output run in LinCPC), then
+# the real thing, cc compiling inside LinCPC. A plain 128K machine has no room
+# for either, so both use a copy of the emulator with a 512K RAM expansion
+# (tools/cpcemu576.sh builds it from the one in ~/cpcemu).
+$(BUILD)/cpcemu576/libcpcheadless.so:
+	tools/cpcemu576.sh
+
+test-cc: $(DSK) $(BUILD)/cpcemu576/libcpcheadless.so
+	CPCEMU_DIR=$(BUILD)/cpcemu576 $(PYTHON) tests/cc.py
+
+test-cc-native: $(DSK) $(BUILD)/cpcemu576/libcpcheadless.so
+	CPCEMU_DIR=$(BUILD)/cpcemu576 $(PYTHON) tests/cc.py --native
+
+# fm, the file manager: the FM of the boot disc put through its keys, then
+# the program that cc makes of the same source (stages built on the PC).
+test-fm: $(DSK) $(BUILD)/cpcemu576/libcpcheadless.so
+	CPCEMU_DIR=$(BUILD)/cpcemu576 $(PYTHON) tests/fm.py
+	CPCEMU_DIR=$(BUILD)/cpcemu576 $(PYTHON) tests/fm.py --cc
+
 rvm: $(DSK)
 	tools/rvm.sh run
 
@@ -100,4 +189,4 @@ clean:
 	rm -f $(BUILD)/*.BIN $(BUILD)/*.sym $(BUILD)/*.cpr $(BUILD)/*.rom $(BUILD)/*.bin
 	rm -rf $(DIST)
 
-.PHONY: all dsk rom check test clean rvm
+.PHONY: all dsk rom src check test test-sdk test-parts test-cc test-cc-native test-fm sdk clean rvm

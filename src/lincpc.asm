@@ -31,6 +31,8 @@
         include "k1/init.asm"
         include "k1/proc.asm"
         include "k1/vfs.asm"
+        include "k1/swap.asm"
+        include "k1/exec.asm"
         include "k1/file.asm"
         include "k1/progs.asm"
         include "k1/data.asm"
@@ -42,6 +44,9 @@
         include "k2/clock.asm"
         include "k2/disp.asm"
         include "k2/m4.asm"
+        include "k2/fdc.asm"
+        include "k2/cpmfs.asm"
+        include "k2/store.asm"
         include "k2/procfs.asm"
         include "k2/data.asm"
         save "build/LCK2.BIN",WIN_BASE,CODE_LIMIT-WIN_BASE
@@ -54,6 +59,7 @@
         include "u1/login.asm"
         include "u1/sh.asm"
         include "u1/account.asm"
+        include "u1/edit.asm"
 u1_end:
         print "U1 bytes: ",u1_end-WIN_BASE
         assert u1_end <= CODE_LIMIT, "user bank 1 is full"
@@ -66,6 +72,7 @@ u1_end:
         include "u2/proc.asm"
         include "u2/sys.asm"
         include "u2/net.asm"
+        include "u2/telnetd.asm"
 u2_end:
         print "U2 bytes: ",u2_end-WIN_BASE
         assert u2_end <= CODE_LIMIT, "user bank 2 is full"

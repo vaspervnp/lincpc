@@ -92,6 +92,8 @@ prog_resolve:
         call namei
         ret c
         ld a,(n_fs)
+        cp FS_RAMFS
+        jp z,ld_load                    ; a program in a file
         cp FS_BINFS
         jr nz,.noexec
         ld hl,(n_rest)
@@ -125,7 +127,11 @@ prog_resolve:
 
 ; prog_ptr - A = index -> HL = table entry
 prog_ptr:
-        ld l,a
+        cp PG_LOADED
+        jr nz,.table
+        ld hl,ld_prog
+        ret
+.table  ld l,a
         ld h,0
         add hl,hl
         add hl,hl
@@ -212,6 +218,8 @@ sys_spawn:
         ld de,kpath1
         call ustr
         jr c,.err2
+        xor a                           ; (its area will be a new one)
+        ld (ld_tag),a
         call prog_resolve
         jr c,.err2
         ld (sp_prog),a
@@ -258,6 +266,7 @@ proc_create:
         add ix,de
         inc c
         djnz .find
+        call ld_abort
         ld a,EAGAIN
         scf
         ret
@@ -279,10 +288,25 @@ proc_create:
         ld b,(iy+PG_PAGES)
         call area_alloc
         jr nc,.mem
+        call ld_abort
         ld a,ENOMEM
         scf
         ret
-.mem    ld (ix+P_AREA),a
+.mem    ld e,a
+        call ld_chk
+        jr z,.mem1
+        call area_free
+        call ld_abort
+        ld a,EAGAIN
+        scf
+        ret
+.mem1   push de
+        ld a,c
+        dec a
+        call ld_take                    ; a program from a file: its pages
+        pop de                          ; belong to this process now
+        ld a,e
+        ld (ix+P_AREA),a
         ld a,(iy+PG_PAGES)
         ld (ix+P_APAGES),a
         call pid_new
@@ -406,6 +430,8 @@ proc_create:
         pop hl
         ld bc,48
         ldir
+        xor a                           ; U_ERRNO: nothing has failed yet
+        ld (de),a
         ld e,(iy+PG_ENTRY)
         ld d,(iy+PG_ENTRY+1)
         call proc_frame
@@ -479,6 +505,18 @@ proc_frame:
         ld (hl),0
         ret
 
+; exec_find - kpath1 = path: find or load the program for the current
+; process. out: (sp_prog); CF=1 A=errno
+exec_find:
+        ld ix,(cur_proc)                ; (its area will be where the caller's
+        call cur_slot                   ; fits once that is free)
+        inc a
+        ld (ld_tag),a
+        call prog_resolve
+        ret c
+        ld (sp_prog),a
+        ret
+
 ;-----------------------------------------------------------------------------
 ; exec(HL = path, DE = arguments or 0) - replace the current program.
 ; Keeps pid, fds, cwd, terminal; applies setuid/setgid of the new file.
@@ -487,20 +525,24 @@ sys_exec:
         push de
         ld de,kpath1
         call ustr
+        call nc,exec_find
         pop hl
         ret c
-        ld a,h
-        or l
+        ld a,h                          ; the arguments only now: loading a
+        or l                            ; program from a file goes through kbuf
         ld (kbuf),a
-        jr z,do_exec
+        jr z,exec_go
         ld de,kbuf
         ld b,120
         call ustrn
-; do_exec - kpath1 = path, kbuf = arguments (kernel memory)
+        jr exec_go
+; do_exec - kpath1 = path, kbuf = arguments (kernel memory). Only for a
+; program of the system image: loading one from a file would overwrite kbuf
 do_exec:
-        call prog_resolve
+        call exec_find
         ret c
-        ld (sp_prog),a
+exec_go:
+        ld a,(sp_prog)
         call prog_ptr
         push hl
         pop iy
@@ -515,12 +557,24 @@ do_exec:
         push bc
         call area_free
         pop bc
+        push bc
+        ld a,c
+        dec a
+        push af
+        call ld_free                    ; the old program, if it came from a
+        pop af                          ; file; the new one, if it does
+        call ld_take
+        pop bc
         ld b,(iy+PG_PAGES)
         call area_alloc
-        jr nc,.ok
-        ld a,127                        ; no room for the new image
+        jr c,.lost
+        ld e,a
+        call ld_chk
+        jr z,.ok
+.lost   ld a,127                        ; no room for the new image
         jp do_exit
-.ok     ld (ix+P_AREA),a
+.ok     ld a,e
+        ld (ix+P_AREA),a
         ld a,(iy+PG_PAGES)
         ld (ix+P_APAGES),a
         call area_base
@@ -528,6 +582,8 @@ do_exec:
         ld hl,kpath2
         ld bc,48
         ldir
+        xor a                           ; U_ERRNO: nothing has failed yet
+        ld (de),a
         ld a,(iy+PG_MODE+1)
         bit 3,a
         jr z,.nosuid
@@ -584,9 +640,12 @@ do_exit:
         djnz .close
         ld ix,(cur_proc)
         call cur_slot
+        push af
         inc a
         ld c,a
         call area_free
+        pop af
+        call ld_free                    ; and the code, if it came from a file
         ld a,(ix+P_TTY)                 ; leave the terminal
         ld (ix+P_TTY),#FF
         cp NTERM

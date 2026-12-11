@@ -1,3 +1,4 @@
 # device  mountpoint  type   options
 none      /tmp        tmpfs  rw
 /dev/m4   /mnt        m4fs   rw,user,noauto
+/dev/fd0  /media/fd0  cpmfs  rw,user,noauto

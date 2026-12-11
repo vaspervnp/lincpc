@@ -253,7 +253,8 @@ str_lincpc:
 ; run_cmd - start a program from a command line.
 ;   HL = "name arguments...", BC = spawn attribute block or 0,
 ;   A = 0 to spawn a child, 1 to exec (replace the caller)
-; A name without '/' is looked for in /bin, then in /sbin.
+; A name without '/' is looked for in /bin, in /sbin, then in /usr/bin
+; (programs in files, see k1/exec.asm).
 ; out: A = pid of the child; CF=1 A=errno
 ;-----------------------------------------------------------------------------
 run_cmd:
@@ -298,6 +299,9 @@ run_cmd:
         or a
         jr z,.dir
         ld hl,rc_sbin
+        dec a
+        jr z,.dir
+        ld hl,rc_usr
 .dir    call strcpy
         pop hl
 .copy   ld b,40
@@ -338,8 +342,8 @@ run_cmd:
         or a
         jr nz,.enoent
         ld a,c
-        or a
-        jr nz,.enoent
+        cp 2
+        jr nc,.enoent
         inc c
         jr .try
 .enoent ld a,ENOENT
@@ -350,3 +354,4 @@ run_cmd:
 rc_bin: db "/bin/",0
 rc_sbin:
         db "/sbin/",0
+rc_usr: db "/usr/bin/",0

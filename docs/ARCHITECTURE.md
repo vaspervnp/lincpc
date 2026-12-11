@@ -18,13 +18,15 @@ LinCPC replaces the CPC firmware completely: once the loader has copied the syst
 | `#C5` K2 | kernel bank 2: clock/RTC, display and window manager, M4 storage and sockets, `/proc` |
 | `#C6` U1 | user bank 1: `init`, `getty`, `login`, `sh`, `su`, `sudo`, account tools |
 | `#C7` U2 | user bank 2: all other commands |
-| expansion banks | data pages (512K: `#C4–#FF` on port `#7Fxx`; a second 512K on `#7Exx`) |
+| expansion banks | data pages: 64K blocks 0–7 on port `#7Fxx`, and seven more 512K segments on `#7Exx` … `#78xx` |
 
 **LOW** holds everything that must be reachable whatever bank is in the window: the RST vectors, the interrupt handler, the context switch and scheduler, the system call gate, the far-call gate, the page allocator, the terminal driver, the keyboard scanner and the shared library that user programs call directly. Code and constants take 6.5K, variables about 3.5K, and the 1K font sits at `#3C00`.
 
 **Pages.** All dynamic kernel memory is 256-byte pages inside banks. The last page of every bank is its page table: 63 words, one per page — 0 free, `#FFFF` end of chain, otherwise the id of the next page. A page id is `bank index << 8 | page`, so a chain can run across banks, and id 0 means "no page". Files, directories, the inode table, pipe buffers, console and window buffers and the kernel log are all page chains. Code banks give the pages their code does not use to the pool. `far_rd` / `far_wr` copy between a page and kernel memory; because they switch the window, their other operand must be in LOW or HIGH — the one rule banked kernel code has to respect.
 
-**Detection.** At boot the kernel writes a signature into every candidate bank on ports `#7Fxx` and `#7Exx`, and keeps those that hold it without aliasing an earlier one. A plain 6128 reports 128K and 5 banks; with a SYMBiFACE II it reports 576K and 33 banks.
+**Detection.** RAM expansions follow the dk'tronics scheme: the value `11bbb1pp` written to a port with A15 = 0 maps 16K page `pp` of 64K block `bbb` at `#4000`, and the 4MB boards use A10–A8 of the port to choose one of eight 512K segments, `#7Fxx` the first and `#78xx` the last. At boot the kernel writes a number and a marker into all 256 combinations, highest first, and reads them back lowest first: a bank that is real and new still holds its own number, a mirror holds a lower one, and where there is no memory nothing matches. So nothing is assumed about the board: the 6128's own 64K, 256K, 512K, 1MB, 2MB and 4MB all come out of the same probe. A plain 6128 reports 128K and 5 banks, with a SYMBiFACE II 576K and 33 banks, with 4MB 4128K and 255 banks (the table's size; the board's last two banks stay unused).
+
+A bank is named by one byte, `xx bbb s pp`: with `s` = 1 the port is `#7C + xx`, with `s` = 0 it is `#7B − xx`, so that `11bbb1pp` is the plain value for port `#7Fxx` and `#C4`–`#C7` are the four code banks. `#C0` means base RAM. Ports below `#7Cxx` have A10 = 0, which also selects the disc controller when A7 = 0, so the low byte of the port is always `#FF`.
 
 **Process memory.** Each process gets 2–5 consecutive 256-byte pages of HIGH, fixed by its entry in the program table. The area starts with a 56-byte header (current directory, kernel scratch); the program's private data follows at `IY`; the argument string is at the top and the stack grows down from it. The kernel runs a process's system calls on that same stack. HIGH is never remapped, so a context switch does not copy memory.
 
@@ -40,7 +42,11 @@ The scheduler is round-robin over ready processes. A time slice is `(44 − nice
 
 **Signals.** `SIGHUP INT QUIT KILL TERM CONT STOP TSTP`. They can be ignored (except KILL and STOP) but not caught: the default action is exit, stop or continue. A fatal signal is taken on the way out of a system call, or by redirecting the saved PC of a preempted process. A user may signal only processes with the same uid.
 
-**Programs.** There is no loader. `/bin` and `/sbin` are a file system view (`binfs`) of the program table in K1: name, bank, entry point, pages of private memory, mode. `spawn(path, args, fd map)` creates a child running a program; `exec` replaces the caller. The setuid bit of the entry gives the new process effective uid 0. A program starts with `HL` = argument string and `IY` = private data, and a plain `RET` exits with `A` as status.
+**Programs.** `/bin` and `/sbin` are a file system view (`binfs`) of the program table in K1: name, bank, entry point, pages of private memory, mode. `spawn(path, args, fd map)` creates a child running a program; `exec` replaces the caller. The setuid bit of the entry gives the new process effective uid 0. A program starts with `HL` = argument string and `IY` = private data, and a plain `RET` exits with `A` as status. One that printed an error with the library's `perror` and returns 0 anyway exits with 1, so `$?`, `&&` and `||` can be trusted.
+
+**Programs in files.** When the path given to `spawn` or `exec` names a regular file of the RAM file system, `ld_load` (`k1/exec.asm`) reads its `LX` header, allocates a run of pool pages in one bank for code plus zeroed memory, copies the code there, adds the load address to every word the relocation table names, and builds a program table entry for it on the fly: that bank becomes the process's window bank. The runs are recorded with their owner in one table (`ld_tab`) and freed at exit or at the next `exec`. Such a program reaches the kernel through `RST #08` only.
+
+A program larger than a bank comes as several *parts*, and `ld_load` gives each a run in a bank of its own. What all parts share, the program's data, cannot be in a bank: it is in the process area, and the words of the code that point there are relocated with the address of that area. The loader therefore has to know where the area will be before the process has one: `area_probe` answers that without allocating (for `exec`, counting the caller's own area as free), and since nothing runs between the loader and `area_alloc`, the answer holds. A call from one part into another is a call to a 4 byte record in the data, `RST #20` / address / bank, which the loader fills in. `ufar` (`low/core.asm`) runs in user mode, where it can be preempted at any instruction, so it uses no kernel variable: it pushes the caller's return address and bank on a *far stack* in the process area (IY+0 is its pointer), puts `ufar_ret` in place of the return address, maps the routine's bank and jumps. The routine sees the stack exactly as after a plain call; its `RET` lands in `ufar_ret`, which maps the caller's bank again. The scheduler and the system call gate needed no change: both already save the bank that is in the window per process. Besides the `x` bit, the owner decides who may start a file: root starts any; another user a file owned by root or by himself, and neither if group or others can write it. Nothing else stands between a loaded program and the rest of the machine, so this rule is about whose code a user ends up running, not a sandbox. The format, the C library and the compilers are described in [SDK.md](SDK.md): one on the PC, and `cc`, three such loaded programs that hand over to each other with `exec` and compile C on the CPC.
 
 **System calls.** `RST #08` followed by the call number; arguments in A, HL, DE, BC; carry set and `A` = errno on failure; IX and IY preserved. The gate saves the caller's bank, maps K1 and dispatches through a table; bodies in K2 are reached with the far-call gate (`RST #10`).
 
@@ -58,9 +64,11 @@ The scheduler is round-robin over ready processes. A time slice is `(44 − nice
 | 9 write | 20 chown | 31 uptime | 42 listen | 53 seek |
 | 10 dup2 | 21 readdir | 32 ioctl | 43 accept | 54 sync |
 
+and 55 reboot, 56 swap.
+
 ## 3. Display, consoles and desktops
 
-The CRTC is programmed once for Mode 2 and the mode bits are never changed. Row 0 is the status bar: what is on screen, the desktop, the session's user, process count, free memory, date and time.
+The CRTC is programmed once for Mode 2 and the mode bits are never changed. Row 0 is the status bar: what is on screen, the desktop, the session's user, process count, free memory, the date and the time to the minute.
 
 **Terminals.** There are 14: tty1–tty6 are full-screen consoles (80x24 under the status bar), pts0–pts7 are windows (38x10). Each has a far block holding its input queue, its line-edit buffer and a cell buffer, so a terminal that is not on screen keeps accepting output; showing it repaints from the cells. A console's buffer is allocated the first time it is used. The visible console scrolls in hardware (CRTC R12/R13); windows scroll in software. Output understands the ANSI subset the tools use: cursor positioning and movement, erase display/line, inverse video, save/restore, reset.
 
@@ -69,6 +77,8 @@ The CRTC is programmed once for Mode 2 and the mode bits are never changed. Row 
 **Switching.** CTRL (or COPY) + f1–f6 shows a console, + f7 f8 f9 f0 a desktop; `chvt` does the same from a program. When a console comes on screen with nothing running on it — or loses its last process while on screen — the kernel tells `init`, which starts a `getty`. Consoles that are never visited cost nothing.
 
 **Windows.** A desktop shows the windows assigned to it, drawn back to front with frames, a title (`pts1:top`) and a close box. The top window has the keyboard. COPY+key manages them; so does the mouse (click to raise, drag the title bar, click `[x]`), and `wmctrl`. COPY+RETURN asks `init` for a new terminal: owned by the user of the top window, or with a login prompt on an empty desktop. A window closes itself when its last process exits. Processes follow their window when it is sent to another desktop; that is the `WSID` column of `ps`.
+
+**Remote terminals.** WM operation 8 (root) gives a pts that has no window: it counts as 80x24, and what programs write to it is not drawn but waits, as the bytes they are, on a 256-byte ring in its far block. Writers sleep while the ring is full. Two `ioctl`s are its other end: `TIOCRDOUT` takes bytes off the ring, `TIOCSTI` puts a character through the line discipline as if it was typed, so echo, line editing and Ctrl+C work unchanged. `telnetd` joins the two to a socket: it starts `getty` on the terminal as `init` does for a window, strips the telnet commands from what the client sends, turns LF into CR LF on the way out, and closes the terminal — which hangs up what is left on it — when the session's first process or the client is gone. A remote terminal does not close itself when its last process exits, so the last output still reaches the client.
 
 **Mouse.** The SYMBiFACE II PS/2 mouse (port `#FD10`) is polled in the bottom half; the pointer is an inverted character cell, shown on desktops only.
 
@@ -82,13 +92,22 @@ Paths are resolved from `/` through a mount table (8 entries).
 | devfs | `/dev` | `null zero tty console tty0 tty1–6 pts0–7 rtc mem m4 fd0 net0 kmsg mouse` |
 | procfs | `/proc` | text generated at `open`: `meminfo uptime version consoles desktops mounts net/tcp net/dev <pid>/status <pid>/cmdline` |
 | binfs | `/bin` `/sbin` | the program table; `chmod` by root changes a program's mode bits |
-| m4fs | `/mnt` (on request) | the M4 Board's SD card (FAT); files appear as `root:users`, mode 0664/0775 |
+| m4fs | `/mnt` (on request) | the M4 Board's SD card (FAT); files appear as `root:users`, mode 0664/0775. `rmdir` is the board's command that erases a file: it also removes a directory that is empty |
+| cpmfs | `/media/fd0` (on request) | the disc in drive A: AMSDOS / CP/M 2.2, DATA or SYSTEM format; one flat directory, files as on the SD card |
 
-The root file system is unpacked at boot from a seed image built from `rootfs/` (records of type, mode, uid, gid, length, path, data), and its files are dated when the clock has been set. Permission checks use the effective uid, the effective gid and the supplementary groups; root bypasses them; the sticky bit restricts deletion in `/tmp`. Terminal devices belong to whoever is logged in on them (mode 0620), so one user cannot read or write another's console.
+A file of the ramfs is a chain of pages; the page found last is remembered for the four files used most recently, so reading or writing from start to end does not walk the chain again for every piece.
+
+**The root file system across boots.** A tree is described by a stream of records: type, mode, uid, gid, length, time, path, data. The seed image built from `rootfs/` is such a stream, and so is `LINCPC.SAV`: `fs_save` walks the root file system (not what is mounted on it) and writes one record per directory and file, behind a header with the seed image's checksum and before a checksum of its own. The file is written twice, as `LINCPC.NEW` and then as `LINCPC.SAV`. At boot `fs_init` reads a stored file through once to check it and then unpacks it instead of the seed; if the seed's checksum in the header is not the current one — the system image was rebuilt — the seed is unpacked on top, which adds only what is missing. The store is the M4's SD card, or without an M4 the disc in drive A through cpmfs. Both hide those two files from everyone but root. `iput` marks the tree changed; `init` asks for a save every ten seconds, which the kernel honours for an SD card only, and `sync`, `shutdown` and `reboot` ask for one on either store.
+
+The files of the seed are dated when the clock has been set; restored files keep their times. Permission checks use the effective uid, the effective gid and the supplementary groups; root bypasses them; the sticky bit restricts deletion in `/tmp`. Terminal devices belong to whoever is logged in on them (mode 0620), so one user cannot read or write another's console.
+
+**Swap.** `swapon` opens `LINCPC.SWP` on the M4's SD card and allocates a map for it in the pool (two bytes a slot, 128 slots a page). When `pg_alloc` finds no free page it calls `sw_out`: the first page in memory of some regular file is written to a free slot and its place in the file's chain is taken by a swap id - a page id with bit 7 of the page number set, whose chain entry lives in the map. `pg_next`, `pg_link` and `pg_free` treat both kinds alike, so truncating or deleting a file needs nothing new. `rf_page` passes swap ids while it walks a chain and calls `sw_in` only for the page it was asked for: a pool page is allocated (which may send another page out), filled from the slot and linked where the swap id was. The page `rf_page` stands on is pinned, so the file being written can itself give up pages and grow past the size of memory. Only file data moves; the code touches neither `kbuf` nor the loaded inode, and the M4 never sleeps, so all of this can happen in the middle of any file operation. `fs_save` reads swapped pages straight from the swap file; `fs_load` counts the pages an image needs on its first pass and starts the swap file before the second if they are not there.
 
 ## 5. Hardware
 
 **M4 Board.** Detected by its ROM signature. A command is sent byte by byte to port `#FE00` and kicked with `#FC00`; the answer is read from the board's ROM at the address stored at `#FF02`, with the upper ROM paged in for that moment. Storage commands implement `m4fs`. Sockets are the board's four TCP sockets: `socket connect bind listen accept read write close`, DNS through `resolve`, interface data through `netinfo`. Blocking operations poll the socket's state in the board's table and sleep between polls. Binding below port 1024, raw sockets and changing the interface are refused unless the caller is root.
+
+**Disc drive.** The uPD765 has no DMA on the CPC: each byte of a sector has to be taken within 27 µs, so a sector is transferred with interrupts off. The loop that waits for the sector to come round counts its passes, and the kernel's tick counters are advanced by that time afterwards, which keeps the clock within 1% during disc work. Motor spin-up and seeks are waited out with interrupts on, but without sleeping: the kernel's file system code keeps its state in static variables, so nothing else may run in the middle of an operation. One sector is cached; the directory of the disc in use is held in eight pool pages and written back when a file is closed or removed.
 
 **SYMBiFACE II.** The DS12885 clock is probed at `#FD15`/`#FD14`. If it answers with a valid date not before 11/12/2026, the kernel takes date and time from it and boots straight through. The mouse is described above; the board's RAM is found by the bank detection.
 
@@ -97,29 +116,35 @@ The root file system is unpacked at boot from a seed image built from `rootfs/` 
 ## 6. Security
 
 - **Identity.** Real and effective uid and gid and up to four supplementary groups per process, inherited by children. Only root may change them, except to return to the real uid.
-- **Login.** `init` (pid 1) → `getty` on a terminal → `login`, which checks `/etc/shadow`, marks the terminal as the user's, sets groups, gid and uid, changes to the home directory and execs the shell. Three failures, each delayed two seconds, end the `getty`.
+- **Login.** `init` (pid 1) → `getty` on a terminal → `login`, which checks `/etc/shadow`, marks the terminal as the user's, sets groups, gid and uid, changes to the home directory and execs the shell. Three failures, each delayed two seconds, end the `getty`. A login shell (`sh -l`) runs `/etc/profile` and `~/.profile`.
 - **Passwords.** `/etc/shadow` is mode 0600 root. A field is `$S$<salt>$<hash>`: the password, padded, is used block by block as the key of Speck64/128 in a Davies–Meyer chain started from the salt, and the chain is run 32 times. `tools/mkpasswd.py` is the reference implementation and checks the cipher against its published test vector. `!` in front locks an account (`usermod -L`).
-- **Privilege.** `su`, `sudo`, `passwd`, `mount`, `umount` and `openvt` are setuid root. `sudo` admits the users and `%groups` listed in `/etc/sudoers` after asking for the caller's own password; `mount` lets non-root users mount only `/etc/fstab` entries marked `user`. `login`, `su`, `sudo`, `passwd` and the account tools append to `/var/log/auth.log` (0640 root).
+- **Password policy.** A line of `/etc/shadow` is `name:hash:fails,changed`: failed logins since the last good one, and the day the password was set (days since 1/1/2000; 0 = change it at the next login; absent = not known, never expires). `/etc/login.defs` sets `PASS_MIN_LEN` (checked by `passwd`), `PASS_MAX_DAYS` and `LOGIN_RETRIES` (applied by `login`, which locks an account other than root's after that many failures in a row and starts `passwd` before the session when the password is too old). `login` reaches the account tools' code by placing their work area above its own.
+- **Homes.** `useradd` creates the home with the mode of `/etc/skel` (0700 as built) and copies the files of that directory into it.
+- **The saved system.** `LINCPC.SAV` and `LINCPC.NEW` contain `/etc/shadow`. Through `/mnt` and `/media/fd0` only root can open, replace or remove them, whatever case or trailing dots the name is given with. That protects them from the other users of the running system, not from someone who takes the card or the disc.
+- **Privilege.** `su`, `sudo`, `passwd`, `mount`, `umount` and `openvt` are setuid root. `shutdown` and `reboot` are for root. `sudo` admits the users and `%groups` listed in `/etc/sudoers` after asking for the caller's own password; `mount` lets non-root users mount only `/etc/fstab` entries marked `user`. `login`, `su`, `sudo`, `passwd` and the account tools append to `/var/log/auth.log` (0640 root).
 - **What it does not do.** There is no hardware protection on this CPU: the guarantees hold for the programs in the system image, which only use system calls.
 
 ## 7. Boot
 
 `LINCPC.BAS` loads and calls `LCLOAD.BIN`. The loader reads the four code banks into `#C4–#C7` and stages the seed image and the kernel core, then disables interrupts, copies the core to `#0000` and the seed to bank `#C0`, and jumps to 0. The ROM path does the same from a small routine copied to RAM, which pages the five ROMs in one after another.
 
-The kernel then clears its variables, takes the font, programs the hardware, finds the RAM, builds the page pool, creates tty1, probes the RTC and the M4, unpacks the root file system, mounts `/dev /proc /bin /sbin /tmp`, settles the date and executes `/sbin/init`.
+The kernel then clears its variables, takes the font, programs the hardware, finds the RAM, builds the page pool, creates tty1, probes the RTC and the M4, restores the root file system from the store or unpacks the seed, mounts `/dev /proc /bin /sbin /tmp`, settles the date and executes `/sbin/init`.
 
 ## 8. Source map
 
 ```
 src/defs.asm        constants, structure offsets, macros
 src/low/            kernel core: core page term kbd lib ulib data
-src/k1/             init proc vfs file progs data
-src/k2/             clock disp m4 procfs data
-src/u1/             init crypt login sh account
-src/u2/             file proc sys net
+src/k1/             init proc vfs swap exec file progs data
+src/k2/             clock disp m4 fdc cpmfs store procfs data
+src/u1/             init crypt login sh account edit
+src/u2/             file proc sys net telnetd
 src/rootfs.asm      seed image manifest (files under rootfs/)
 src/loader.asm      disc loader          src/boot/   BASIC stubs
 src/rom/            ROM boot stub, ROM images, SYMBiFACE II installer
-tools/              fixjr.py mkpasswd.py cpctest.py rvm.sh
+tools/              fixjr.py mkpasswd.py lcsav.py cpctest.py rvm.sh
+                    lcc.py (C++ compiler) mklx.py mksdk.py mklib.py (the library file of cc)
+sdk/                include/ lib/ examples/: what programs in files are built with
 tests/smoke.lcs     scripted test for the headless emulator
+tests/sdk.py        compiles tests/sdk/*.cpp and runs them inside LinCPC
 ```

@@ -1,0 +1,318 @@
+# LinCPC SDK: programs of your own
+
+The system's commands are part of its image. Besides them LinCPC runs programs from files, and this directory tree is what you write them with, on the PC:
+
+```
+tools/lcc.py        a small C++ compiler: source -> LinCPC executable
+tools/mklx.py       the same for assembler sources
+sdk/include/        headers: stdio.h string.h stdlib.h math.h unistd.h iostream lincpc.h
+sdk/lib/            crt0.asm (start-up), libc.asm (the library, in assembler) and
+                    libx.asm (long, float and what classes need: C++ programs only)
+sdk/examples/       hello.cpp, hello.asm; fm.cpp, a file manager (section 1)
+tests/sdk/          the test programs, tests/sdk.py runs them inside LinCPC
+sdk/cc/             cc, a C compiler that runs on the CPC itself (section 8)
+tools/mksrc.py      puts the sample sources on a disc of their own and in a
+                    directory for the M4's SD card (make src; docs/USAGE.md 14)
+```
+
+It needs Python 3 and RASM, like the system itself. With a RAM expansion in the CPC you can also do without the PC: `cc`, on the boot disc, compiles C inside LinCPC.
+
+## 1. From source to a running program
+
+```bash
+tools/lcc.py sdk/examples/hello.cpp -o HELLO
+```
+
+```
+HELLO: 859 bytes (code 779, zeroed 0, 56 relocations, 4 pages of memory)
+```
+
+Put the file where LinCPC can read it — on the M4's SD card, or on a disc with `iDSK disc.dsk -i HELLO -t 2` — and, as root on the CPC:
+
+```
+root@lincpc:/root# mount /media/fd0
+root@lincpc:/root# cp /media/fd0/hello /usr/bin/hello
+root@lincpc:/root# chmod 755 /usr/bin/hello
+root@lincpc:/root# hello one two
+Hello from C++ on LinCPC!
+I am process 9 and got 2 arguments
+  1: one
+  2: two
+```
+
+The boot disc already carries this `HELLO`. `/usr/bin` is the third place the shell looks for a command, after `/bin` and `/sbin`; a program anywhere else is started by its path. What is in `/usr/bin` is saved with the rest of the system.
+
+**Who may run what.** Like any program the file needs its `x` bit (`chmod 755`). Beyond that its owner decides:
+
+| the file belongs to | who can start it |
+|---|---|
+| root | everybody: a program root installed, in `/usr/bin` for example |
+| a user | that user, and root |
+| anybody, but group or others can write it | only root |
+
+```
+cpc@lincpc:/home/cpc$ cp /media/fd0/hello hello
+cpc@lincpc:/home/cpc$ ./hello
+sh: ./hello: Permission denied              (no x bit yet)
+cpc@lincpc:/home/cpc$ chmod 755 hello; ./hello
+Hello from C++ on LinCPC!
+root@lincpc:/root# chown guest /home/cpc/hello     (now it is guest's: cpc gets Permission denied)
+```
+
+So a user runs programs of his own, root hands one to a user with `chown`, and nobody runs a file that others could have changed. Keep in mind what this means on a Z80, which has no memory protection: a program in a file can read and change everything in the machine, whoever starts it. File permissions protect users from each other only as long as they run programs they have reason to trust.
+
+**Where a program must be.** On the RAM file system (`/usr/bin`, `/tmp`, a home directory), not on `/mnt` or `/media/fd0`: copy it first.
+
+`tools/lcc.py` options: `-o name`, `-I dir` (more include directories), `-S` (keep the assembler as `name.s`), `--pages N` (the program's private memory, see below).
+
+**A larger example.** `sdk/examples/fm.cpp` is `fm`, the file manager with two panels that is on the boot disc as `FM` ([USAGE.md](USAGE.md), section 14): 850 lines, 14.4K as a program.
+
+```bash
+tools/lcc.py sdk/examples/fm.cpp -o FM --pages 24
+```
+
+It is meant to be read. A class `Screen` collects what is written and sends it in pieces, places the cursor and reads keys with the terminal in raw mode (`ttymode`); a class `Frame` draws a border with a title and leaves the inside to a virtual function; `Panel` and `Viewer` extend it, and `App` holds two panels made with `new`. Directories are read with `opendir`, `readdir` and `stat`, programs started with `spawn` and `wait`, and what the system refuses is reported with `strerror_r(errno, ...)`. It keeps to the C++ that `cc` on the CPC knows as well (section 8: no references, no two functions of one name), so the same file compiles there: `cc fm.cpp -m 24`.
+
+Three things in it are for the Z80's sake, and worth copying. Text goes to the output buffer with `memcpy` and `memset`, not a character at a time through a function. The cursor position is written without a division (the Z80 has none: the library's takes about 1400 T-states, and a screen full of positions needed a thousand of them). And a key redraws only what it changes: two rows when the bar moves, not the panel. The terminal itself writes about 4000 characters a second, so a whole screen takes half a second whatever the program does.
+
+## 2. The language
+
+The C core and a good part of C++.
+
+| | |
+|---|---|
+| types | `void`, `char` (8 bits, unsigned), `int` and `short` (16 bits), `long` (32 bits), `float` (32 bits, IEEE 754; `double` is the same), `unsigned`, `bool`, pointers, arrays (also of several dimensions), `struct` / `class`, references (`int &r`), `typedef` and `using Name = type;` |
+| functions | prototypes, recursion, `...` for functions like `printf`; several functions with one name, chosen by their arguments; structs as arguments and as results |
+| statements | `if` `else`, `while`, `do`, `for`, `switch` `case` `default`, `break`, `continue`, `return`, blocks, declarations anywhere |
+| expressions | every C operator: arithmetic, comparisons, `&& \|\| !`, bit operations and shifts, `?:`, `=` and `+=` … `>>=`, `++` `--`, `sizeof`, casts (also written `float(x)`), the comma |
+| classes | data members, member functions (written inside the class or as `Name::f`), `this`, constructors (several, with `: Base(args), member(value)` lists), destructors, one base class, virtual functions (also `= 0`), `Base::f()`, `public:` / `private:` / `protected:` (read, not enforced); `new T`, `new T(args)`, `new T[n]`, `delete` |
+| operators | `operator+ - * / % == != < > <= >= [] () = += -= … << >> ! ~ ++ --`, as member functions or as functions of their own; `ostream &operator<<(ostream &, const T &)` makes a class printable with `cout` |
+| templates | `template <class T>` (or `typename`, or `<int N>`) in front of a function or a class: `biggest(3, 7)`, `biggest<long>(a, b)`, `Stack<int, 8> s;`, `Box<Box<int>>` |
+| streams | `cout << a << "text" << endl;` for characters, strings, `int`, `long`, `float`, `bool` and classes with an `operator<<`; `cin >> number;` (`int`, `long`, `float`), `cin >> buffer;` |
+| the rest | `//` and `/* */`, escapes in strings and characters (`\n \t \r \a \b \e \\ \' \"`, `\x1B`, octal `\0` to `\377`), `#include`, `#define NAME value`, `#ifdef` `#ifndef` `#else` `#endif`, `enum` (its name is a type), `const int N = 5;` (also `long` and `float`), `true` `false` `nullptr`, `std::` and `using namespace std;` (accepted and ignored) |
+
+Not there: more than one base class; exceptions; namespaces of your own; function pointers; default values for arguments; `static` members and `static` locals; lambdas; the standard containers and `string`; special versions of a template, and member functions of a template class written outside it; references as members; `long long`; macros with parameters; `goto`.
+
+Things that differ from a PC:
+
+- `int` is 16 bits: −32768 to 32767, `unsigned` 0 to 65535. Arithmetic wraps. For more there is `long`, 32 bits. A decimal constant that does not fit an `int` is a `long` (`100000`, or `5L`); `0x8000` to `0xFFFF` are unsigned ints.
+- `float` has between six and seven digits, and `double` is the same thing. The four operations round as IEEE 754 says (to the nearest, a half to the even side) and give the same bits as a PC. There are no numbers below 1.2e-38 (they are 0) and no NaN; a division by 0 gives `inf`.
+- `long` and `float` arithmetic is done by library routines: they take 24 to 32 steps for a multiplication or a division, and they add to the program: the smallest one that multiplies and prints a `float` is 1.5K, with a `long` 0.6K.
+- `cout` prints a `float` the way a PC does (six digits that count, `1e+06` from a million on). `printf` knows `%d %u %x %c %s %%`; when the format is written in the call itself it also takes `%ld %lu %lx`, `%f` and `%.2f`: the compiler splits such a format into the calls it needs. `%f` shows 2^32 and more with an exponent.
+- `char` is unsigned. `sizeof(int)` and `sizeof(char *)` are 2, `sizeof(long)` and `sizeof(float)` 4.
+- The arguments of a call are evaluated last one first.
+- `free` and `delete` do not give memory back (it comes back when the program ends); `delete` does run the destructor.
+- Destructors run at `delete` and where the block of a local object ends, also when it is left with `return`, `break` or `continue`. They do not run for globals, for objects without a name and for the elements of arrays.
+- A struct that is passed or returned by value is copied byte for byte. A constructor that takes another object (`T(const T &)`) is used for `T a = b;` and `T a(b);`, an `operator=` for assignments.
+- A call through a pointer or a reference to an object goes through the object's table of virtual functions (`obj.f()` on a named object does not need to). A class with virtual functions is 2 bytes larger; a class that needs a constructor and has none gets one.
+- A member function of a template class that makes no sense for some type is an error only if it is called, as in C++.
+- A compiled function starts with `call __enter` and a word (minus the bytes of its locals) and ends with `jp __leave`; one without arguments and locals has neither. Jumps inside a function are written short and made long where they do not reach.
+
+## 3. Memory
+
+A program has two pieces of memory.
+
+- **Its image**: code, constants and global variables, loaded into a run of free pages of one RAM bank (up to 15.8K, and as much as a bank has free in a row — on an unexpanded 6128 that is a few kilobytes).
+- **Its private memory**: the stack, which grows down from the top, and the heap of `malloc` / `new`, which grows up from the bottom. `--pages N` sets its size in 256-byte pages; the default is 4 (about 950 bytes), the most 48. All processes together have 64 such pages.
+
+`malloc` returns `NULL` when the heap would come within 128 bytes of the stack. Deep recursion and large local arrays need more pages; a large table is better made a global, which lives in the image.
+
+### Programs larger than a bank
+
+Only one bank is in the window at a time, so 15.8K is all the code that can be in sight at once. A program that is larger is loaded as up to 8 **parts**, each in a bank of its own, and you do not have to do anything for it: when the functions do not fit in one part, the compiler's linker spreads them over several, in the order of the source, and fills each to the brim.
+
+```
+BIG: 41809 bytes in 3 parts (code 15787 + 15705 + 9196, data 869, 111 far call records, 1063 relocations, 8 pages of memory)
+```
+
+What changes for such a program:
+
+- **Its data is in private memory.** Global variables, strings and the tables of virtual functions must be where every part sees them, and that is not a bank. So `--pages` has to cover the data as well as the stack and the heap (the linker says how many it takes if there are too few), and the data of one program cannot pass about 11K. Part 0 carries the data's first values behind its code and copies them when the program starts.
+- **A call into another part costs more.** It goes through the kernel, which changes the bank and changes it back on return: about 800 clock cycles there and back, a fifth of a millisecond, against 27 for a plain call and return. Calls inside a part are as they were. A function is never divided, and functions that follow each other in the source usually end up together.
+- **Every part has its own copy of the library functions it calls**, so the parts together are somewhat larger than the same program would be in one piece.
+- **Calls between parts nest 64 deep** by default; `--far-stack N` changes it (3 bytes of private memory each). A program that goes deeper ends with `far call stack overflow`.
+- The file can be 65535 bytes, which is about 50K of code with its relocation tables.
+
+`--split N` makes parts even of a small program, a new one whenever the functions of one would pass N bytes. That is how the tests run every test program in parts.
+
+## 4. The library
+
+Everything is declared in `sdk/include`. A kernel call that fails returns −1 and leaves the reason in `errno` (numbers in `lincpc.h`: `ENOENT`, `EACCES`, …). Only the functions a program calls are put into it.
+
+**stdio.h**
+
+| | |
+|---|---|
+| `int printf(const char *format, ...)` | `%d %u %x %c %s %%`; with the format written in the call also `%ld %lu %lx %f %.2f` |
+| `int puts(const char *s)` | the string and a newline |
+| `int putchar(int c)` | |
+| `int getchar(void)` | a character, or `EOF` |
+| `int getline(char *buf, int size)` | a line without its newline; its length, or `EOF` |
+
+**string.h** — `strlen strcpy strcat strcmp strchr memcpy memset`, and `strerror_r(errno, buf, 40)`: the system's text for an error number
+
+**stdlib.h** — `exit malloc free atoi itoa abs rand srand`, and for `long` and `float`: `atol atof labs`
+
+**math.h** — `fabs sqrt floor` (float)
+
+**unistd.h** — the kernel
+
+| | |
+|---|---|
+| files | `open(path, flags, mode)` `close` `read` `write` `lseek(fd, position)` `dup2` `pipe(int fd[2])` |
+| names | `unlink` `rename` `mkdir` `rmdir` `chdir` `getcwd(buf, 48)` `chmod` `chown(path, uid, gid)` `stat(path, struct stat *)` `sync` |
+| directories | `opendir(path)` gives a descriptor, `readdir(fd, name)` the next name (1) or the end (0) |
+| processes | `getpid` `getuid` `spawn(path, args)` `exec(path, args)` `wait(int *status)` `kill(pid, sig)` `signal(sig, ignore)` (1: this process ignores the signal, as `signal(SIGINT, 1)` for CTRL+C; a program it starts does not) `sleep(seconds)` `msleep(ms)` |
+| clock | `gettime(struct lc_time *)` |
+| terminals | `isatty(fd)` `ttymode(fd, flags)` — `COOKED`, or `TL_` bits for raw input |
+
+`struct stat` has `st_mode` (`S_IFMT` cuts out the kind: `S_IFDIR`, `S_IFREG` …; the rest are the permission bits), `st_uid`, `st_gid`, `st_size`, `st_time` and `st_date` (FAT style: `hour << 11 | minute << 5 | second / 2` and `(year - 1980) << 9 | month << 5 | day`; 0 on a file system that keeps no dates, like a CP/M disc), `st_nlink` and `st_fs`.
+
+`open` flags: `O_RDONLY`, `O_WRONLY`, `O_RDWR`, with `O_CREAT`, `O_TRUNC`, `O_APPEND`. A program's arguments arrive as one string that the start-up code splits at blanks (quotes keep a part together): `main(int argc, char **argv)`, with up to 11 arguments.
+
+## 5. In assembler
+
+```
+        include "crt0.asm"          ; first
+
+_main:  ld hl,text                  ; int main(int argc, char **argv)
+        push hl
+        call _puts
+        pop bc
+        ld hl,0
+        ret
+text:   db "Hello",0
+
+        include "libc.asm"          ; last
+```
+
+```bash
+tools/mklx.py hello.asm -o HELLO
+```
+
+The conventions are the compiler's: arguments are pushed last one first and removed by the caller, the result is in HL, a function keeps IX and IY, the C name `f` is the label `_f`. The kernel is reached with `SYS NR_...` (`rst #08`, then the call number) and its register conventions are in `docs/ARCHITECTURE.md`; no address inside the kernel is part of the interface.
+
+A program is assembled twice at different addresses to find what must be relocated, so it may only use whole 16-bit addresses of its own labels: no `ld a,label >> 8`.
+
+An assembler program larger than a bank has to tell the linker what it may move: `;;unit` lines in front of its routines, `;;data` and `;;bss` in front of its data. The comment at the top of `tools/mklx.py` describes them; the compiler's output (`lcc.py -S`) is an example.
+
+## 6. The executable file
+
+```
++0   "LX", 2     magic and version
++3   pages       pages of private memory (2-48)
++4   parts       how many parts the code is in (1-8)
++5   0
++6   entry       start, as an offset into part 0
++8   far         offset in part 0 of the far call records
++10  nfar        how many of them
++12  4 bytes     0
++16  the parts, one after the other; each is
+       size      bytes of code and data that follow
+       bss       bytes of zeroed memory behind them
+       nrel      length of the first relocation table
+       ndrel     length of the second
+     then the bytes, assembled for address 0, and the two tables
+```
+
+The kernel loads every part into free pages of a RAM bank of its own and starts the program in part 0 with HL = its argument string and IY = its private memory. A `RET` from the start-up code, or `exit`, ends it and frees the pages.
+
+The first table of a part names the 16-bit words that hold addresses inside the part: the address it was loaded at is added to them. The second names the words that hold addresses in private memory: the address in IY is added to those (the kernel knows where the process's memory will be before it loads the program). A table has one byte per word, the distance from the end of the word before it; 255 means "255 further, and no word yet".
+
+A program in one part, which is nearly every program, has one part, no second table and no far call records, and keeps its data in the part.
+
+In a program of several parts, the first four bytes of private memory are the pointer and the limit of the *far stack*, and a call into another part is a call to a *far call record* in private memory: `RST #20`, the address of the routine, the bank it is in. In the file a record holds the routine's offset and the number of its part; the loader fills in the rest. `RST #20` puts the caller's return address and bank on the far stack, maps the routine's bank and runs it with the stack as the caller left it, so arguments are found where they always are; when the routine returns, the caller's bank comes back. All registers pass through both ways.
+
+Version 1 of the format, which the compiler on the CPC writes (section 8), is still loaded: one part, described by the header itself (`+4` size, `+6` entry, `+8` number of relocations, `+10` bss), and a table of 16-bit offsets.
+
+## 7. Tests
+
+```bash
+make test-sdk
+```
+
+compiles `tests/sdk/*.cpp`, puts them on a copy of the disc, runs each inside LinCPC in the headless emulator and compares what it prints with the same source compiled by the PC's `g++` (programs that use LinCPC's own calls carry their expected lines in `// expect:` comments). There are eleven: the C core, classes, kernel calls, input, `long`, `float` (one of them compares the bits of 400 results with the PC's), references and overloading, inheritance and virtual functions, templates. Some are larger than a plain 6128 can load, so the tests run in the emulator with the RAM expansion (`tools/cpcemu576.sh`).
+
+```bash
+make test-parts
+```
+
+runs the same eleven built with `--split`, each cut into as many parts as it has functions for (up to 7 here), so that calls, virtual calls, constructors and destructors cross from bank to bank and all data is in private memory; and one more program, written by the test itself, that is too large for a bank: 120 functions, 41K, which the linker divides into three parts.
+
+```bash
+make test-fm
+```
+
+puts `fm`, the file manager of section 1, through its keys: once the program on the boot disc, once what `cc` (section 8, its stages built on the PC) makes of the same source.
+
+## 8. cc: the compiler on the CPC
+
+`cc` compiles a C program, or a C++ program with classes, inside LinCPC: write it with `edit`, compile, run. It is on the boot disc and lives in the RAM file system, so it is installed after every boot, as root:
+
+```
+root@lincpc:/root# mount /media/fd0
+root@lincpc:/root# sh /media/fd0/ccinst.sh
+cc is installed: cc file.c
+```
+
+Then any user can compile:
+
+```
+cpc@lincpc:/home/cpc$ edit p.c
+cpc@lincpc:/home/cpc$ cc p.c
+p: 1759 bytes of program, 0 of zeroed memory
+cpc@lincpc:/home/cpc$ ./p alpha beta
+```
+
+`cc file.c [-o program] [-m pages]`: without `-o` the program gets the source's name without its extension, in the current directory, with mode 755. `-m` is the program's private memory in pages, as `--pages` in section 3 (default 4, at most 48). A mistake is reported as `file:line: message` (a function that exists nowhere: by its name, when the program is linked) and the exit status is 1.
+
+**What it needs.** The installed files take 46K of the RAM file system. While it works, its largest stage needs two runs of free pages in two RAM banks (14K and 11K) and 11K of process memory, 44 of the 64 pages that all processes share: with a shell or two running that fits, with much else it answers `Cannot allocate memory`. A 6128 by itself has about 20K free, so this is for machines with a RAM expansion; it was tested with 512K (576K in all). A program of 130 lines with classes takes about 15 seconds.
+
+**The language** is the C core with classes and a few more things of C++:
+
+| | |
+|---|---|
+| types | `void`, `char` (8 bits, unsigned), `int` and `short` (16 bits), `unsigned`, `bool`, pointers, arrays of one dimension |
+| functions | recursion, any number of arguments; a function that was not declared returns `int`, so the headers only declare the ones that return a pointer |
+| statements | `if` `else`, `while`, `do`, `for`, `switch` `case` `default`, `break`, `continue`, `return`, blocks, declarations anywhere (also in `for (int i = 0; ...)`) |
+| expressions | every C operator, as in section 2 |
+| data | globals with initial values: numbers, strings, arrays, pointers to strings and to other globals; `enum`; `const int N = 5;` |
+| classes | `class` and `struct` with fields (also arrays, and objects of other classes) and member functions, written inside the class or outside as `void Name::f() { }`; a constructor with `: field(value), ...` and a destructor; `this`; `public:` `private:` `protected:`; objects as globals, locals, in arrays and from `new Name(arguments)`; `object = object`; `a.b`, `p->b`; a class that extends another (`class D : public B`), `Base::f()`, `virtual` functions and `= 0` |
+| from C++ | `//`, `bool` `true` `false`, `new T[n]`, `new T`, `delete`, `cout << a << "text" << endl;`, `cin >> number;`, `cin >> buffer;`, `std::` and `using namespace std;` |
+| preprocessor | `#include "file"` and `<file>` (from `/usr/include`), `#define NAME text`, `#ifdef` `#ifndef` `#else` `#endif`; `__LINCPC__` is defined |
+
+Not there, besides what section 2 lists: `union`; arrays of arrays; initial values for local arrays and for objects (`Point p = {1, 2}`); `#if` and `#undef`; and of classes: references, objects as arguments or results of functions (pass a pointer), several functions of one name, operators, templates, static members, more than one base class. For those there is the compiler on the PC.
+
+How classes behave where it is not obvious:
+
+- A destructor runs when the block of a local object ends, also when it is left with `return`, `break` or `continue`, and at `delete`. The destructors of objects outside functions do not run when the program ends, and such an object, if it has a constructor, must be declared before `main()`.
+- A function written inside a class may use members that are declared further down, as in C++.
+- `private` and `protected` are read and not checked.
+- An array of objects is not given constructors: a class with a constructor or with virtual functions cannot be the element of an array or a field of another class. Use pointers and `new` there.
+- In one program: 16 classes, 112 members in all, 48 virtual functions counted once per class that has them, 20 functions with their code inside one class, 8 objects with constructors outside functions.
+
+- The arguments of a call are evaluated first one first (the PC compiler: last one first). Do not depend on either.
+- A character constant has type `char`, as in C++: `cout << 'x'` prints x.
+- In sight at one place: 48 local variables, 64 `case`s of the switches that are open, 64 initial values for an array of pointers; strings of 255 characters; includes 4 deep. How many names a program and its headers may have depends on memory: about 450, after which `cc` says `out of memory: too many names`.
+- A function may have the name of a struct, as `stat()` beside `struct stat`.
+- `/usr/include` has `stdio.h`, `string.h`, `stdlib.h`, `unistd.h` (with `fcntl.h` and `errno.h`: the `O_` flags, `errno`, `struct stat`) and `iostream`. They are kept short on purpose: every name costs memory and time. The kernel's other numbers are in `sdk/include/lincpc.h` on the PC.
+- Every program carries the whole C library, 1.6K: the smallest program is about 1.7K. `cc` makes programs of one part: at most 15.8K. `fm.cpp`, 850 lines, becomes 15.2K, so that is about as large as a program for `cc` gets.
+
+**How it works.** Three programs that hand over with `exec`:
+
+| | | |
+|---|---|---|
+| `cc` | `sdk/cc/cc0.c` | reads the source, obeys the `#` lines, drops comments: tokens to `/tmp/cc.t`. Every name becomes a number, the names go to `/tmp/cc.n` |
+| `cc1` | `sdk/cc/cc1.c` | the parser. One pass, no tree: each part of an expression leaves behind where its value is, and code is written as late as possible, so constants and plain variables cost nothing until they are needed. It writes code for a stack machine whose top is HL to `/tmp/cc.i`. A member function is a function that gets the object's address as its first argument; a class with virtual functions has a table of their addresses. Only the code of functions written inside a class is not read in order: it is skipped until the class is complete |
+| `cc2` | `sdk/cc/cc2.c` | has the Z80 code of every operation in a table, and writes the LX file: the library, the code, the data, the relocation table. It reads the intermediate code five times instead of keeping anything in memory |
+
+The library is not linked function by function: `tools/mklib.py` assembles `crt0.asm` and all of `libc.asm` once into `LIBC.LIB` (`/usr/lib/libc.lib`), with a table of its names and the place where the address of `main` goes, and `cc2` puts that in front of the program.
+
+The three stages are C that the compiler of section 1 translates. `cc1` is 25K of code, more than a bank holds: it is a program in two parts (section 3), and the first thing that needed one. The same sources compile with `gcc`, which is how they are tested:
+
+```bash
+make test-cc            # stages built on the PC; the programs they produce run in LinCPC
+make test-cc-native     # cc itself, installed from the disc, compiling inside LinCPC
+```
+
+(`make test-fm` adds a program of real size: the file manager.) Both compare the output of `tests/cc/*.c` with `g++`'s: nine programs, three of them with classes (fields and member functions, constructors and destructors, a linked list, a table of objects that is sorted, a class that extends another, virtual functions). They use a copy of the headless emulator with a 512K RAM expansion, which `tools/cpcemu576.sh` builds from the one in `~/cpcemu`.

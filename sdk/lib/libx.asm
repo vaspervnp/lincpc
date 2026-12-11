@@ -1,0 +1,1676 @@
+;=============================================================================
+; LinCPC SDK - the part of the library that only the C++ compiler needs:
+; long (32 bits) and float (IEEE 754 single) numbers, and classes.
+; tools/lcc.py includes it before libc.asm; as there, every routine sits in
+; an "ifused" block and must come before the ones it uses.
+;
+; A long or a float lives in DEHL (DE the high word). An operation with two
+; operands finds the left one on the stack (pushed DE first, then HL) and the
+; right one in DEHL; it takes the left one off and leaves the result in DEHL.
+; float follows IEEE 754 with rounding to the nearest (halves to even);
+; numbers below 1.2e-38 count as 0 and there is no NaN.
+;=============================================================================
+
+;---- for C: stdlib.h and math.h -------------------------------------------
+ifused _atof                            ; float atof(const char *s)
+_atof:  pop bc
+        pop hl
+        push hl
+        push bc
+        jp __atofh
+endif
+ifused __cin_f                          ; DEHL = a float typed on a line of its own
+__cin_f: call __xline
+        jp __atofh
+endif
+ifused __atofh                          ; DEHL = the float that the text at HL spells
+__atofh: ld b,h
+        ld c,l
+.sp     ld a,(bc)
+        cp ' '
+        jr nz,.sign
+        inc bc
+        jr .sp
+.sign   cp '-'
+        push af                         ; Z: negative
+        jr z,.skip
+        cp '+'
+        jr nz,.start
+.skip   inc bc
+.start  xor a
+        ld (__fdx),a                    ; the power of ten still to apply
+        ld (__fst),a                    ; not 0 once the point has been seen
+        ld h,a
+        ld l,a
+        ld d,a
+        ld e,a                          ; DEHL: the digits as a whole number
+.dig    ld a,(bc)
+        cp '.'
+        jr nz,.nodot
+        ld (__fst),a
+        inc bc
+        jr .dig
+.nodot  sub '0'
+        jr c,.exp
+        cp 10
+        jr nc,.exp
+        inc bc
+        push af
+        ld a,d
+        cp 12                           ; room for one more digit?
+        jr nc,.full
+        call __lmul10
+        pop af
+        add a,l
+        ld l,a
+        jr nc,.cnt
+        inc h
+        jr nz,.cnt
+        inc de
+.cnt    ld a,(__fst)                    ; behind the point: a tenth each
+        or a
+        jr z,.dig
+        ld a,(__fdx)
+        dec a
+        ld (__fdx),a
+        jr .dig
+.full   pop af                          ; a digit too many only moves the point
+        ld a,(__fst)
+        or a
+        jr nz,.dig
+        ld a,(__fdx)
+        inc a
+        ld (__fdx),a
+        jr .dig
+.exp    ld a,(bc)
+        or 32
+        cp 'e'
+        jr nz,.done
+        inc bc
+        ld a,(bc)
+        cp '-'
+        push af                         ; Z: a negative exponent
+        jr z,.es
+        cp '+'
+        jr nz,.e0
+.es     inc bc
+.e0     xor a
+        ld (__fex),a
+.ed     ld a,(bc)
+        sub '0'
+        jr c,.ee
+        cp 10
+        jr nc,.ee
+        inc bc
+        push hl
+        ld l,a
+        ld a,(__fex)
+        ld h,a
+        add a,a
+        add a,a
+        add a,h
+        add a,a
+        add a,l
+        ld (__fex),a
+        pop hl
+        jr .ed
+.ee     pop af
+        ld a,(__fex)
+        jr nz,.ep
+        neg
+.ep     push hl
+        ld hl,__fdx
+        add a,(hl)
+        ld (hl),a
+        pop hl
+.done   call __ultof
+.scale  ld a,(__fdx)
+        or a
+        jr z,.fin
+        push de
+        push hl
+        ld hl,0
+        ld de,#4120                     ; 10.0
+        jp m,.down
+        dec a
+        ld (__fdx),a
+        call __fmul
+        jr .scale
+.down   inc a
+        ld (__fdx),a
+        call __fdiv
+        jr .scale
+.fin    pop af
+        ret nz
+        ld a,d
+        xor 128
+        ld d,a
+        ret
+endif
+ifused _sqrt                            ; float sqrt(float x)
+_sqrt:  pop bc
+        pop hl
+        pop de
+        push de
+        push hl
+        push bc
+        bit 7,d
+        jr nz,.zero
+        ld a,d
+        or e
+        or h
+        or l
+        ret z
+        ld (.x),hl
+        ld (.x+2),de
+        srl d                           ; a first guess: half the exponent
+        rr e
+        rr h
+        rr l
+        ld a,e
+        add a,#C0
+        ld e,a
+        ld a,d
+        adc a,#1F
+        ld d,a
+        ld b,5                          ; five steps of Newton: g = (g + x / g) / 2
+.step   push bc
+        ld (.g),hl
+        ld (.g+2),de
+        ld hl,(.x+2)
+        push hl
+        ld hl,(.x)
+        push hl
+        ld hl,(.g)
+        ld de,(.g+2)
+        call __fdiv
+        push de
+        push hl
+        ld hl,(.g)
+        ld de,(.g+2)
+        call __fadd
+        ld a,e
+        sub 128
+        ld e,a
+        jr nc,.half
+        dec d
+.half   pop bc
+        djnz .step
+        ret
+.zero   ld hl,0
+        ld d,h
+        ld e,l
+        ret
+.x      ds 4
+.g      ds 4
+endif
+ifused _floor                           ; float floor(float x)
+_floor: pop bc
+        pop hl
+        pop de
+        push de
+        push hl
+        push bc
+        ld a,e
+        add a,a
+        ld a,d
+        adc a,a
+        cp 151
+        ret nc                          ; 2^24 and more: whole already
+        ld (.x),hl
+        ld (.x+2),de
+        call __ftol
+        call __ltof
+        ld a,(.x+3)
+        rla
+        ret nc                          ; not negative: cutting off was right
+        push hl
+        ld bc,(.x)
+        or a
+        sbc hl,bc
+        pop hl
+        jr nz,.less
+        push hl
+        ld h,d
+        ld l,e
+        ld bc,(.x+2)
+        or a
+        sbc hl,bc
+        pop hl
+        ret z                           ; it was whole
+.less   push de
+        push hl
+        ld hl,0
+        ld de,#3F80                     ; 1.0
+        call __fsub
+        ret
+.x      ds 4
+endif
+ifused _fabs                            ; float fabs(float x)
+_fabs:  pop bc
+        pop hl
+        pop de
+        push de
+        push hl
+        push bc
+        res 7,d
+        ret
+endif
+ifused _atol                            ; long atol(const char *s)
+_atol:  pop bc
+        pop hl
+        push hl
+        push bc
+        jp __atolh
+endif
+ifused __cin_l                          ; DEHL = a long typed on a line of its own
+__cin_l: call __xline
+        jp __atolh
+endif
+ifused __atolh
+__atolh: ld b,h
+        ld c,l
+        ld hl,0
+        ld d,h
+        ld e,l
+.sp     ld a,(bc)
+        cp ' '
+        jr nz,.sign
+        inc bc
+        jr .sp
+.sign   cp '-'
+        push af
+        jr z,.skip
+        cp '+'
+        jr nz,.dig
+.skip   inc bc
+.dig    ld a,(bc)
+        sub '0'
+        jr c,.end
+        cp 10
+        jr nc,.end
+        inc bc
+        call __lmul10
+        add a,l
+        ld l,a
+        jr nc,.dig
+        inc h
+        jr nz,.dig
+        inc de
+        jr .dig
+.end    pop af
+        ret nz
+        jp __lneg
+endif
+ifused _labs                            ; long labs(long n)
+_labs:  pop bc
+        pop hl
+        pop de
+        push de
+        push hl
+        push bc
+        bit 7,d
+        ret z
+        jp __lneg
+endif
+ifused __xline                          ; a line from the keyboard: HL -> it
+__xline: ld hl,__xbuf
+        ld bc,31
+        xor a
+        SYS NR_READ
+        jr nc,.got
+        ld bc,0
+.got    ld hl,__xbuf
+        add hl,bc
+        ld (hl),0
+        ld hl,__xbuf
+        ret
+__xbuf: ds 32
+endif
+
+;---- printing ----------------------------------------------------------------
+ifused __pfix                           ; print the float DEHL with A digits behind the point (%f)
+__pfix: push af
+        call __fsgn
+        call __fexp
+        cp 159
+        jr c,.ok
+        pop af
+        jp __pfloat                     ; 2^32 and up: with an exponent
+.ok     call __fdig
+        pop af
+        cp 16
+        jr c,.p
+        ld a,15
+.p      push af
+        add a,10
+        call __frnd
+        ld hl,__fdg
+        ld b,9
+.z      ld a,(hl)
+        cp '0'
+        jr nz,.int
+        inc hl
+        djnz .z
+.int    inc b
+.i      ld a,(hl)
+        call __putc
+        inc hl
+        djnz .i
+        pop af
+        or a
+        ret z
+        ld b,a
+        ld a,'.'
+        call __putc
+.f      ld a,(hl)
+        call __putc
+        inc hl
+        djnz .f
+        ret
+endif
+ifused __pfloat                         ; print the float DEHL as cout does: six digits that
+__pfloat:                               ; count, no zeros at the end, an exponent when needed
+        call __fsgn
+        xor a
+        ld (__fdx),a
+.range  call __fexp
+        cp 255
+        jr nz,.num
+        ld hl,.inf
+        jp __pstr
+.num    or a
+        jr z,.dig
+        cp 159
+        jr c,.small
+        push de                         ; 2^32 and more: take 10^9 out
+        push hl
+        ld hl,#6B28
+        ld de,#4E6E
+        call __fdiv
+        ld a,(__fdx)
+        add a,9
+        ld (__fdx),a
+        jr .range
+.small  cp 102
+        jr nc,.dig
+        push de                         ; below 2^-25: put 10^9 in
+        push hl
+        ld hl,#6B28
+        ld de,#4E6E
+        call __fmul
+        ld a,(__fdx)
+        sub 9
+        ld (__fdx),a
+        jr .range
+.dig    call __fdig
+        ld hl,__fdg                     ; C = the place of the first digit that counts
+        ld bc,26*256
+.first  ld a,(hl)
+        cp '0'
+        jr nz,.found
+        inc hl
+        inc c
+        djnz .first
+        jp __putc                       ; nothing but zeros: 0
+.found  ld a,c
+        add a,6
+        cp 26
+        jr nc,.kept                     ; fewer than seven digits: nothing to round
+        push bc
+        call __frnd
+        pop bc
+        ld a,c
+        or a
+        jr z,.kept
+        ld hl,__fdg-1
+        ld b,0
+        add hl,bc
+        ld a,(hl)                       ; 9.999996 became 10.0000: it starts a place earlier
+        cp '0'
+        jr z,.kept
+        dec c
+.kept   ld hl,__fdg
+        ld b,0
+        add hl,bc
+        push hl                         ; -> the first digit
+        ld de,5
+        add hl,de
+        ld b,6                          ; B = how many are worth printing
+.tail   ld a,(hl)
+        cp '0'
+        jr nz,.count
+        dec hl
+        djnz .tail
+.count  pop hl
+        ld a,9
+        sub c
+        ld e,a
+        ld a,(__fdx)
+        add a,e
+        ld e,a                          ; E = the power of ten of the first digit
+        add a,4
+        cp 10
+        jr nc,.exp                      ; below 0.0001 or a million and more
+        ld a,c
+        add a,b
+        dec a
+        ld e,a                          ; E = the place of the last digit that counts
+        ld a,c
+        cp 10
+        jr c,.st
+        ld a,9
+.st     ld c,a
+        ld b,0
+        ld hl,__fdg
+        add hl,bc
+        ld a,10
+        sub c
+        ld b,a
+.pi     ld a,(hl)
+        call __putc
+        inc hl
+        djnz .pi
+        ld a,e
+        sub 9
+        ret c
+        ret z
+        ld b,a
+        ld a,'.'
+        call __putc
+.pf     ld a,(hl)
+        call __putc
+        inc hl
+        djnz .pf
+        ret
+.exp    ld a,(hl)
+        call __putc
+        inc hl
+        dec b
+        jr z,.e
+        ld a,'.'
+        call __putc
+.pe     ld a,(hl)
+        call __putc
+        inc hl
+        djnz .pe
+.e      ld a,'e'
+        call __putc
+        ld a,e
+        ld c,'+'
+        or a
+        jp p,.es
+        neg
+        ld c,'-'
+.es     ld e,a
+        ld a,c
+        call __putc
+        ld a,e
+        ld b,'0'-1
+.tens   inc b
+        sub 10
+        jr nc,.tens
+        add a,10+'0'
+        ld e,a
+        ld a,b
+        call __putc
+        ld a,e
+        jp __putc
+.inf    db "inf",0
+endif
+ifused __fsgn                           ; print the sign of the float DEHL and take it away
+__fsgn: bit 7,d
+        ret z
+        res 7,d
+        ld a,'-'
+        jp __putc
+endif
+ifused __fexp                           ; A = the exponent of the float DEHL as it is stored
+__fexp: ld a,e
+        add a,a
+        ld a,d
+        adc a,a
+        ret
+endif
+ifused __fdig                           ; the float DEHL (not negative, below 2^32) as digits at
+__fdig: call __funp                     ; __fdg: 10 before the point, 16 behind it. __fst is
+        ld a,h                          ; not 0 if more would follow.
+        ld (__fq),a
+        ld a,e
+        ld (__fq+1),a
+        ld a,d
+        ld (__fq+2),a
+        ld hl,__fx                      ; the number with 32 bits before and 48 behind the point
+        ld c,10
+.clr    ld (hl),0
+        inc hl
+        dec c
+        jr nz,.clr
+        ld a,b
+        sub 102                         ; where its lowest bit goes: 25 + the exponent
+        jr c,.conv                      ; too small to show, or 0
+        ld c,a
+        rrca
+        rrca
+        rrca
+        and 31
+        ld e,a
+        ld d,0
+        ld hl,__fx
+        add hl,de
+        ex de,hl
+        ld hl,__fq
+        push bc
+        ld bc,3
+        ldir
+        pop bc
+        ld a,c
+        and 7
+        jr z,.conv
+        ld c,a
+.shift  ld hl,__fx
+        ld b,10
+        or a
+.sh     rl (hl)
+        inc hl
+        djnz .sh
+        dec c
+        jr nz,.shift
+.conv   ld hl,(__fx+6)
+        ld (__la),hl
+        ld hl,(__fx+8)
+        ld (__la+2),hl
+        ld hl,10
+        ld (__lb),hl
+        ld hl,0
+        ld (__lb+2),hl
+        ld hl,__fdg+9
+        ld b,10
+.int    push bc
+        push hl
+        call __ludm                     ; / 10: what is left is the digit
+        ld a,l
+        add a,'0'
+        pop hl
+        ld (hl),a
+        dec hl
+        pop bc
+        djnz .int
+        ld hl,__fdg+10
+        ld b,16
+.frac   push bc
+        push hl
+        ld de,__fx                      ; the part behind the point * 10: what comes out on
+        ld c,0                          ; top is the next digit
+        ld b,6
+.m      ld a,(de)
+        push de
+        ld l,a
+        ld h,0
+        ld d,h
+        ld e,l
+        add hl,hl
+        add hl,hl
+        add hl,de
+        add hl,hl
+        ld e,c
+        ld d,0
+        add hl,de
+        pop de
+        ld a,l
+        ld (de),a
+        ld c,h
+        inc de
+        djnz .m
+        pop hl
+        ld a,c
+        add a,'0'
+        ld (hl),a
+        inc hl
+        pop bc
+        djnz .frac
+        ld b,6
+.pad    ld (hl),'0'
+        inc hl
+        djnz .pad
+        ld hl,__fx
+        ld b,6
+        xor a
+.st     or (hl)
+        inc hl
+        djnz .st
+        ld (__fst),a
+        ret
+endif
+ifused __frnd                           ; keep A digits of __fdg, rounded to the nearest
+__frnd: ld e,a                          ; (a half goes to the even digit)
+        ld d,0
+        ld hl,__fdg
+        add hl,de
+        push hl                         ; -> the first digit that goes
+        ld c,(hl)
+        ld a,26
+        sub e
+        ld b,a
+        ld a,(__fst)
+        ld e,a                          ; E: not 0 when something follows that digit
+.zero   ld (hl),'0'
+        inc hl
+        dec b
+        jr z,.judge
+        ld a,(hl)
+        sub '0'
+        or e
+        ld e,a
+        jr .zero
+.judge  pop hl
+        ld a,c
+        cp '5'
+        ret c
+        jr nz,.up
+        ld a,e
+        or a
+        jr nz,.up
+        dec hl
+        bit 0,(hl)
+        inc hl
+        ret z
+.up     dec hl
+        inc (hl)
+        ld a,(hl)
+        cp '9'+1
+        ret nz
+        ld (hl),'0'
+        jr .up
+endif
+ifused __fx
+__fx:   ds 10
+endif
+ifused __fdg
+__fdg:  ds 32
+endif
+ifused __fst
+__fst:  db 0
+endif
+ifused __fdx
+__fdx:  db 0
+endif
+ifused __plong                          ; print the long DEHL
+__plong: bit 7,d
+        jp z,__pulong
+        ld a,'-'
+        call __putc
+        call __lneg
+        jp __pulong
+endif
+ifused __pulong                         ; print the unsigned long DEHL
+__pulong: ld (__la),hl
+        ld (__la+2),de
+        ld hl,10
+        ld (__lb),hl
+        ld hl,0
+        ld (__lb+2),hl
+        ld c,0
+.div    push bc
+        call __ludm
+        pop bc
+        ld a,l
+        add a,'0'
+        push af
+        inc c
+        ld hl,(__la)
+        ld a,h
+        or l
+        ld hl,(__la+2)
+        or h
+        or l
+        jr nz,.div
+.out    pop af
+        call __putc
+        dec c
+        jr nz,.out
+        ret
+endif
+ifused __plhex                          ; print the long DEHL in hexadecimal
+__plhex: ld a,d
+        or e
+        jp z,__phex
+        push hl
+        ex de,hl
+        call __phex
+        pop hl
+        ld a,h
+        call .byte
+        ld a,l
+.byte   push af
+        rrca
+        rrca
+        rrca
+        rrca
+        call .nib
+        pop af
+.nib    and 15
+        add a,'0'
+        cp '9'+1
+        jp c,__putc
+        add a,39
+        jp __putc
+endif
+
+;---- float ---------------------------------------------------------------------
+ifused __fsub                           ; DEHL = left - DEHL
+__fsub: ld a,d
+        xor 128
+        ld d,a
+        jp __fadd
+endif
+ifused __fadd                           ; DEHL = left + DEHL
+__fadd: call __funp
+        ld (__fb),hl
+        ld (__fb+2),de
+        ld (__fb+4),bc
+        pop bc
+        pop hl
+        pop de
+        push bc
+        ld a,(__fb+5)
+        or a
+        ret z                           ; + 0: the left one as it is
+        call __funp
+        ld a,b
+        or a
+        jr nz,.both
+        ld hl,(__fb)                    ; 0 + right: the right one
+        ld de,(__fb+2)
+        ld bc,(__fb+4)
+        jp .pack
+.both   ld a,(__fb+5)
+        cp b
+        jr c,.ordered
+        jr z,.ordered
+        ld (__fa),hl                    ; the right one is the larger: change places
+        ld (__fa+2),de
+        ld (__fa+4),bc
+        ld hl,(__fb+4)
+        push hl
+        ld hl,(__fb+2)
+        push hl
+        ld hl,(__fb)
+        push hl
+        ld hl,(__fa)
+        ld (__fb),hl
+        ld hl,(__fa+2)
+        ld (__fb+2),hl
+        ld hl,(__fa+4)
+        ld (__fb+4),hl
+        pop hl
+        pop de
+        pop bc
+.ordered ld a,(__fb+5)
+        sub b
+        neg                             ; so many bits the smaller one moves down
+        jr z,.aligned
+        cp 32
+        jr nc,.pack                     ; too small to count
+        push hl
+.down   ld hl,__fb+3
+        srl (hl)
+        dec hl
+        rr (hl)
+        dec hl
+        rr (hl)
+        dec hl
+        rr (hl)
+        jr nc,.kept
+        set 0,(hl)                      ; what falls off is remembered
+.kept   dec a
+        jr nz,.down
+        pop hl
+.aligned ld a,(__fb+4)
+        xor c
+        push bc
+        ld bc,(__fb)
+        jr nz,.diff
+        add hl,bc                       ; the same sign: add
+        ex de,hl
+        ld bc,(__fb+2)
+        adc hl,bc
+        ex de,hl
+        pop bc
+        jr nc,.pack
+        rr d
+        rr e
+        rr h
+        rr l
+        jr nc,.up
+        set 0,l
+.up     inc b
+        jr .pack
+.diff   or a                            ; different signs: subtract
+        sbc hl,bc
+        ex de,hl
+        ld bc,(__fb+2)
+        sbc hl,bc
+        ex de,hl
+        pop bc
+        jr nc,.norm
+        call __lneg
+        ld a,c
+        xor 128
+        ld c,a
+.norm   ld a,d
+        or e
+        or h
+        or l
+        ret z
+.left   bit 7,d
+        jr nz,.pack
+        add hl,hl
+        rl e
+        rl d
+        dec b
+        jr nz,.left
+        ld hl,0
+        ld d,h
+        ld e,l
+        ret
+.pack   ld a,c
+        ld (__fsg),a
+        ld c,b
+        ld b,0
+        ld (__fex),bc
+        jp __fpack
+endif
+ifused __fmul                           ; DEHL = left * DEHL
+__fmul: call __funp
+        ld a,h
+        ld (__fm),a
+        ld a,e
+        ld (__fm+1),a
+        ld a,d
+        ld (__fm+2),a
+        ld (__fb+4),bc
+        pop bc
+        pop hl
+        pop de
+        push bc
+        call __funp
+        ld a,(__fb+4)
+        xor c
+        ld (__fsg),a
+        ld a,(__fb+5)
+        or a
+        jr z,.zero
+        ld a,b
+        or a
+        jr z,.zero
+        ld a,h
+        ld (__fn),a
+        ld a,e
+        ld (__fn+1),a
+        ld a,d
+        ld (__fn+2),a
+        ld l,b
+        ld h,0
+        ld a,(__fb+5)
+        ld e,a
+        ld d,h
+        add hl,de
+        ld de,-126
+        add hl,de
+        ld (__fex),hl
+        ld hl,0
+        ld d,h
+        ld e,l
+        ld b,24
+.loop   push hl
+        ld hl,__fn+2
+        srl (hl)
+        dec hl
+        rr (hl)
+        dec hl
+        rr (hl)
+        pop hl
+        jr nc,.shift
+        push bc
+        ld bc,(__fm)
+        add hl,bc
+        ld a,(__fm+2)
+        adc a,e
+        ld e,a
+        pop bc
+.shift  rr e
+        rr h
+        rr l
+        rr d
+        jr nc,.next
+        set 0,d
+.next   djnz .loop
+        bit 7,e
+        jr nz,.top
+        sla d
+        rl l
+        rl h
+        rl e
+        ld bc,(__fex)
+        dec bc
+        ld (__fex),bc
+.top    ld a,d
+        ld d,e
+        ld e,h
+        ld h,l
+        ld l,a
+        jp __fpack
+.zero   ld hl,0                         ; a zero with the sign of the result
+        ld e,l
+        ld a,(__fsg)
+        ld d,a
+        ret
+endif
+ifused __fdiv                           ; DEHL = left / DEHL
+__fdiv: call __funp
+        ld a,h
+        ld (__fm),a
+        ld a,e
+        ld (__fm+1),a
+        ld a,d
+        ld (__fm+2),a
+        ld (__fb+4),bc
+        pop bc
+        pop hl
+        pop de
+        push bc
+        call __funp
+        ld a,(__fb+4)
+        xor c
+        ld (__fsg),a
+        ld a,(__fb+5)
+        or a
+        jp z,.inf
+        ld a,b
+        or a
+        jp z,.zero
+        ld l,h
+        ld h,e
+        ld e,d                          ; E H L = the 24 bits of the left one
+        push hl
+        ld l,b
+        ld h,0
+        ld a,(__fb+5)
+        ld c,a
+        ld b,h
+        or a
+        sbc hl,bc
+        ld bc,127
+        add hl,bc
+        ld (__fex),hl
+        pop hl
+        ld bc,(__fm)
+        ld a,(__fm+2)
+        ld d,a                          ; D B C = those of the right one
+        or a
+        sbc hl,bc
+        ld a,e
+        sbc a,d
+        jr nc,.first
+        add hl,bc                       ; the left one is smaller: start a bit lower
+        add hl,hl
+        rl e
+        push hl
+        ld hl,(__fex)
+        dec hl
+        ld (__fex),hl
+        pop hl
+        or a
+        sbc hl,bc
+        ld a,e
+        sbc a,d
+.first  ld e,a
+        ld a,3                          ; the first bit is 1; the 1 below it leaves at the end
+        ld (__fq),a
+        xor a
+        ld (__fq+1),a
+        ld (__fq+2),a
+        ld (__fq+3),a
+.loop   add hl,hl
+        rl e
+        jr c,.sub                       ; 25 bits: more than the divisor for sure
+        or a
+        sbc hl,bc
+        ld a,e
+        sbc a,d
+        jr nc,.one
+        add hl,bc
+        or a
+        jr .bit
+.one    ld e,a
+        scf
+        jr .bit
+.sub    or a
+        sbc hl,bc
+        ld a,e
+        sbc a,d
+        ld e,a
+        scf
+.bit    push hl
+        ld hl,__fq
+        rl (hl)
+        inc hl
+        rl (hl)
+        inc hl
+        rl (hl)
+        inc hl
+        rl (hl)
+        pop hl
+        jr nc,.loop
+        ld a,e
+        or h
+        or l
+        ld hl,(__fq)
+        ld de,(__fq+2)
+        jr z,.exact
+        set 0,l                         ; something is left over
+.exact  jp __fpack
+.zero   ld hl,0                         ; a zero with the sign of the result
+        ld e,l
+        ld a,(__fsg)
+        ld d,a
+        ret
+.inf    ld hl,0
+        ld e,128
+        ld a,(__fsg)
+        or 127
+        ld d,a
+        ret
+endif
+ifused __itof                           ; DEHL = the int HL as a float
+__itof: ld a,h
+        rla
+        sbc a,a
+        ld e,a
+        ld d,a
+        jp __ltof
+endif
+ifused __ltof                           ; DEHL = the long DEHL as a float
+__ltof: xor a
+        bit 7,d
+        jr z,.pos
+        call __lneg
+        ld a,128
+.pos    ld (__fsg),a
+        jp __fnorm
+endif
+ifused __ultof                          ; the same for an unsigned long
+__ultof: xor a
+        ld (__fsg),a
+        jp __fnorm
+endif
+ifused __fnorm
+__fnorm: ld a,d
+        or e
+        or h
+        or l
+        ret z
+        ld bc,127+31
+.left   bit 7,d
+        jr nz,.ok
+        add hl,hl
+        rl e
+        rl d
+        dec bc
+        jr .left
+.ok     ld (__fex),bc
+        jp __fpack
+endif
+ifused __ftol                           ; DEHL = the float DEHL as a long (what is behind the
+__ftol: call __funp                     ; point is cut off)
+        ld a,b
+        cp 127
+        jr c,.zero
+        ld a,158
+        sub b
+        jr nc,.sh
+        xor a
+.sh     or a
+        jr z,.sign
+        ld b,a
+.right  srl d
+        rr e
+        rr h
+        rr l
+        djnz .right
+.sign   bit 7,c
+        ret z
+        jp __lneg
+.zero   ld hl,0
+        ld d,h
+        ld e,l
+        ret
+endif
+ifused __fkey                           ; the float DEHL as a long that compares the same way
+__fkey: bit 7,d
+        ret z
+        res 7,d
+        jp __lneg
+endif
+ifused __fpack                          ; DEHL = the float with sign __fsg, exponent __fex and
+__fpack: ld a,l                         ; the 32 bits DEHL (the top one set), rounded to 24
+        cp 128
+        jr c,.done
+        jr nz,.up
+        bit 0,h
+        jr z,.done                      ; exactly half: to the even one
+.up     inc h
+        jr nz,.done
+        inc e
+        jr nz,.done
+        inc d
+        jr nz,.done
+        ld d,128
+        ld bc,(__fex)
+        inc bc
+        ld (__fex),bc
+.done   ld bc,(__fex)
+        bit 7,b
+        jr nz,.zero
+        ld a,b
+        or a
+        jr nz,.inf
+        ld a,c
+        or a
+        jr z,.zero
+        cp 255
+        jr z,.inf
+        ld l,h
+        ld h,e
+        ld a,d
+        add a,a
+        srl c
+        rra
+        ld e,a
+        ld a,(__fsg)
+        or c
+        ld d,a
+        ret
+.zero   ld hl,0
+        ld d,h
+        ld e,l
+        ret
+.inf    ld hl,0
+        ld e,128
+        ld a,(__fsg)
+        or 127
+        ld d,a
+        ret
+endif
+ifused __funp                           ; take the float DEHL apart: C = its sign (0 or 128),
+__funp: ld a,d                          ; B = its exponent as stored (0: the number is 0),
+        and 128                         ; DEHL = its 24 bits on top of 32
+        ld c,a
+        ld a,e
+        add a,a
+        ld a,d
+        adc a,a
+        ld b,a
+        ld a,e
+        or 128
+        ld d,a
+        ld e,h
+        ld h,l
+        ld l,0
+        ld a,b
+        or a
+        ret nz
+        ld d,a
+        ld e,a
+        ld h,a
+        ret
+endif
+ifused __fa
+__fa:   ds 6
+endif
+ifused __fb
+__fb:   ds 6
+endif
+ifused __fm
+__fm:   ds 3
+endif
+ifused __fn
+__fn:   ds 3
+endif
+ifused __fq
+__fq:   ds 4
+endif
+ifused __fsg
+__fsg:  db 0
+endif
+ifused __fex
+__fex:  dw 0
+endif
+
+;---- long ------------------------------------------------------------------------
+ifused __ldiv                           ; DEHL = left / DEHL
+__ldiv: ld a,2
+        jp __ldm
+endif
+ifused __lmod                           ; DEHL = left % DEHL
+__lmod: ld a,3
+        jp __ldm
+endif
+ifused __ludiv                          ; the same, unsigned
+__ludiv: xor a
+        jp __ldm
+endif
+ifused __lumod
+__lumod: ld a,1
+        jp __ldm
+endif
+ifused __ldm                            ; A: bit 0 = what is left is wanted, bit 1 = signed
+__ldm:  ld (__lb),hl
+        ld (__lb+2),de
+        pop bc
+        pop hl
+        ld (__la),hl
+        pop hl
+        ld (__la+2),hl
+        push bc
+        ld c,a                          ; C bit 7: the quotient is negative, bit 6: the rest is
+        bit 1,a
+        jr z,.go
+        ld hl,__lb+3
+        bit 7,(hl)
+        jr z,.bpos
+        ld hl,__lb
+        call __lnegm
+        ld a,c
+        xor 128
+        ld c,a
+.bpos   ld hl,__la+3
+        bit 7,(hl)
+        jr z,.go
+        ld hl,__la
+        call __lnegm
+        ld a,c
+        xor 128+64
+        ld c,a
+.go     push bc
+        call __ludm
+        pop bc
+        bit 0,c
+        jr nz,.rest
+        ld hl,(__la)
+        ld de,(__la+2)
+        bit 7,c
+        ret z
+        jp __lneg
+.rest   bit 6,c
+        ret z
+        jp __lneg
+endif
+ifused __lnegm                          ; negate the long at HL
+__lnegm: ld b,4
+        or a
+.l      ld a,0
+        sbc a,(hl)
+        ld (hl),a
+        inc hl
+        djnz .l
+        ret
+endif
+ifused __ludm                           ; __la / __lb, unsigned: the quotient in __la, the rest in DEHL
+__ludm: ld hl,0
+        ld d,h
+        ld e,l
+        ld b,32
+.loop   push hl
+        ld hl,__la
+        sla (hl)
+        inc hl
+        rl (hl)
+        inc hl
+        rl (hl)
+        inc hl
+        rl (hl)
+        pop hl
+        adc hl,hl
+        rl e
+        rl d
+        push bc
+        ld bc,(__lb)
+        or a
+        sbc hl,bc
+        ex de,hl
+        ld bc,(__lb+2)
+        sbc hl,bc
+        ex de,hl
+        jr nc,.fits
+        ld bc,(__lb)
+        add hl,bc
+        ex de,hl
+        ld bc,(__lb+2)
+        adc hl,bc
+        ex de,hl
+        pop bc
+        jr .next
+.fits   pop bc
+        ld a,(__la)
+        inc a
+        ld (__la),a
+.next   djnz .loop
+        ret
+endif
+ifused __lmul                           ; DEHL = left * DEHL
+__lmul: ld (__la),hl
+        ld (__la+2),de
+        pop bc
+        pop hl
+        ld (__lb),hl
+        pop hl
+        ld (__lb+2),hl
+        push bc
+        ld hl,0
+        ld d,h
+        ld e,l
+        ld b,32
+.loop   add hl,hl
+        rl e
+        rl d
+        push hl
+        ld hl,__la
+        sla (hl)
+        inc hl
+        rl (hl)
+        inc hl
+        rl (hl)
+        inc hl
+        rl (hl)
+        pop hl
+        jr nc,.next
+        push bc
+        ld bc,(__lb)
+        add hl,bc
+        ex de,hl
+        ld bc,(__lb+2)
+        adc hl,bc
+        ex de,hl
+        pop bc
+.next   djnz .loop
+        ret
+endif
+ifused __lmul10                         ; DEHL = DEHL * 10 (A and BC are kept)
+__lmul10: push bc
+        add hl,hl
+        rl e
+        rl d
+        push de
+        push hl
+        add hl,hl
+        rl e
+        rl d
+        add hl,hl
+        rl e
+        rl d
+        pop bc
+        add hl,bc
+        ex de,hl
+        pop bc
+        adc hl,bc
+        ex de,hl
+        pop bc
+        ret
+endif
+ifused __la
+__la:   ds 4
+endif
+ifused __lb
+__lb:   ds 4
+endif
+ifused __lcmp                           ; compare left with DEHL as signed longs:
+__lcmp: ld a,d                          ; Z if they are equal, carry if left is the smaller
+        xor 128
+        ld d,a
+        push hl
+        ld hl,7
+        add hl,sp
+        ld a,(hl)
+        xor 128
+        ld (hl),a
+        pop hl
+        jp __lucmp
+endif
+ifused __lucmp                          ; the same, unsigned
+__lucmp: pop bc
+        ex de,hl
+        ex (sp),hl
+        or a
+        sbc hl,de
+        pop de
+        ex (sp),hl
+        sbc hl,de
+        pop de
+        push bc
+        ret nz
+        ld a,d
+        or e
+        ret
+endif
+ifused __lshl                           ; DEHL = left << L
+__lshl: pop bc
+        ld a,l
+        pop hl
+        pop de
+        push bc
+        and 31
+        ret z
+        ld b,a
+.l      add hl,hl
+        rl e
+        rl d
+        djnz .l
+        ret
+endif
+ifused __lshr                           ; DEHL = left >> L, unsigned
+__lshr: pop bc
+        ld a,l
+        pop hl
+        pop de
+        push bc
+        and 31
+        ret z
+        ld b,a
+.l      srl d
+        rr e
+        rr h
+        rr l
+        djnz .l
+        ret
+endif
+ifused __lsar                           ; DEHL = left >> L, signed
+__lsar: pop bc
+        ld a,l
+        pop hl
+        pop de
+        push bc
+        and 31
+        ret z
+        ld b,a
+.l      sra d
+        rr e
+        rr h
+        rr l
+        djnz .l
+        ret
+endif
+ifused __land                           ; DEHL = left & DEHL
+__land: pop bc
+        ex de,hl
+        ex (sp),hl
+        ld a,h
+        and d
+        ld h,a
+        ld a,l
+        and e
+        ld l,a
+        pop de
+        ex (sp),hl
+        ld a,h
+        and d
+        ld d,a
+        ld a,l
+        and e
+        ld e,a
+        pop hl
+        push bc
+        ret
+endif
+ifused __lor                            ; DEHL = left | DEHL
+__lor:  pop bc
+        ex de,hl
+        ex (sp),hl
+        ld a,h
+        or d
+        ld h,a
+        ld a,l
+        or e
+        ld l,a
+        pop de
+        ex (sp),hl
+        ld a,h
+        or d
+        ld d,a
+        ld a,l
+        or e
+        ld e,a
+        pop hl
+        push bc
+        ret
+endif
+ifused __lxor                           ; DEHL = left ^ DEHL
+__lxor: pop bc
+        ex de,hl
+        ex (sp),hl
+        ld a,h
+        xor d
+        ld h,a
+        ld a,l
+        xor e
+        ld l,a
+        pop de
+        ex (sp),hl
+        ld a,h
+        xor d
+        ld d,a
+        ld a,l
+        xor e
+        ld e,a
+        pop hl
+        push bc
+        ret
+endif
+ifused __ladd                           ; DEHL = left + DEHL
+__ladd: pop bc
+        ex de,hl
+        ex (sp),hl
+        add hl,de
+        pop de
+        ex (sp),hl
+        adc hl,de
+        ex de,hl
+        pop hl
+        push bc
+        ret
+endif
+ifused __lsub                           ; DEHL = left - DEHL
+__lsub: pop bc
+        ex de,hl
+        ex (sp),hl
+        or a
+        sbc hl,de
+        pop de
+        ex (sp),hl
+        sbc hl,de
+        ex de,hl
+        pop hl
+        push bc
+        ret
+endif
+ifused __lneg                           ; DEHL = -DEHL
+__lneg: call __lcom
+        inc hl
+        ld a,h
+        or l
+        ret nz
+        inc de
+        ret
+endif
+ifused __lcom                           ; DEHL = ~DEHL
+__lcom: ld a,l
+        cpl
+        ld l,a
+        ld a,h
+        cpl
+        ld h,a
+        ld a,e
+        cpl
+        ld e,a
+        ld a,d
+        cpl
+        ld d,a
+        ret
+endif
+ifused __lload                          ; DEHL = the long at HL
+__lload: ld e,(hl)
+        inc hl
+        ld d,(hl)
+        inc hl
+        ld a,(hl)
+        inc hl
+        ld h,(hl)
+        ld l,a
+        ex de,hl
+        ret
+endif
+ifused __lstore                         ; the long DEHL to the address BC
+__lstore: ld a,l
+        ld (bc),a
+        inc bc
+        ld a,h
+        ld (bc),a
+        inc bc
+        ld a,e
+        ld (bc),a
+        inc bc
+        ld a,d
+        ld (bc),a
+        ret
+endif
+
+;---- flags to 1 or 0 in HL, after a comparison of longs or floats ---------------
+ifused __bc
+__bc:   ld hl,0
+        adc hl,hl
+        ret
+endif
+ifused __bnc
+__bnc:  ccf
+        ld hl,0
+        adc hl,hl
+        ret
+endif
+ifused __bz
+__bz:   ld hl,1
+        ret z
+        dec l
+        ret
+endif
+ifused __bnz
+__bnz:  ld hl,0
+        ret z
+        inc l
+        ret
+endif
+
+;---- classes ---------------------------------------------------------------------
+ifused __pure                           ; a virtual function that no class filled in
+__pure: ret
+endif

@@ -10,6 +10,13 @@
 ;
 ; All routines run in LOW and restore the caller's window bank, so banked
 ; kernel code can call them freely.
+;
+; A chain can also hold swap ids: pages of file data that were written to
+; the swap file to make room (see k1/swap.asm). A swap id has bit 7 of L
+; set and names slot H*128 + (L and 127) of the file. Its chain entry is in
+; the swap map, a run of pool pages laid out so that the entry of (H, L) is
+; word (L and 127) of map page H. pg_next, pg_link and pg_free take either
+; kind; the data behind a swap id is reached only through sw_in.
 ;=============================================================================
 
 ; pg_enter - map the bank of page id HL. Pushes nothing; the previous bank
@@ -35,8 +42,23 @@ pg_leave:
         ret
 
 ; pg_alloc - allocate one page.  out: HL = page id, CF=1 if memory is full.
-; Preserves BC, DE.
+; Preserves BC, DE. With a swap file, a full pool sends a page of file data
+; there first.
 pg_alloc:
+        call pg_take
+        ret nc
+        ld a,(sw_on)
+        or a
+        scf
+        ret z
+        push bc
+        push de
+        FARCALL sw_out
+        pop de
+        pop bc
+        ret c
+        jr pg_alloc
+pg_take:
         push bc
         push de
         ld a,(cur_bank)
@@ -94,7 +116,26 @@ pg_alloc:
 
 ; pg_alloc_run - allocate B contiguous pages inside one bank (terminal
 ; buffers, the inode table).  out: HL = first page id, CF=1 if impossible.
+; With a swap file a few pages are sent there before giving up.
 pg_alloc_run:
+        ld c,24
+.again  push bc
+        call pg_take_run
+        pop bc
+        ret nc
+        ld a,(sw_on)
+        or a
+        scf
+        ret z
+        push bc
+        FARCALL sw_out
+        pop bc
+        ret c
+        dec c
+        jr nz,.again
+        scf
+        ret
+pg_take_run:
         ld a,(cur_bank)
         push af
         ld a,b
@@ -179,17 +220,42 @@ pg_alloc_run:
         or a
         ret
 
-; pg_free - release page HL (one page, not the chain)
-pg_free:
-        push de
+; pg_ent - HL = page id or swap id: map the bank that holds its chain entry
+; and point HL at the entry. Uses A, DE. Leave with pg_leave.
+pg_ent: bit 7,l
+        jr nz,.swap
         push hl
         call pg_enter
         pop hl
-        push hl
         ld a,l
         add a,a
         ld l,a
         ld h,BANK_HDR >> 8
+        ret
+.swap   ld a,l
+        add a,a
+        push af
+        ld a,(sw_map)
+        add a,h
+        ld l,a
+        ld a,(sw_map+1)
+        ld h,a
+        push hl
+        call pg_enter
+        pop hl
+        ld a,l
+        add a,WIN_BASE >> 8
+        ld h,a
+        pop af
+        ld l,a
+        ret
+
+; pg_free - release page HL (one page, not the chain), or the slot of a
+; swap id
+pg_free:
+        push de
+        push hl
+        call pg_ent
         xor a
         ld (hl),a
         inc hl
@@ -197,6 +263,8 @@ pg_free:
         call pg_leave
         pop hl
         push hl
+        bit 7,l
+        jr nz,.swap
         ld l,h
         ld h,0
         ld de,bank_free
@@ -205,6 +273,12 @@ pg_free:
         ld hl,(pages_free)
         inc hl
         ld (pages_free),hl
+        pop hl
+        pop de
+        ret
+.swap   ld hl,(sw_used)
+        dec hl
+        ld (sw_used),hl
         pop hl
         pop de
         ret
@@ -228,13 +302,7 @@ pg_free_chain:
 ; pg_next - HL = page id -> HL = next page id (#FFFF = end). Z if end.
 pg_next:
         push de
-        push hl
-        call pg_enter
-        pop hl
-        ld a,l
-        add a,a
-        ld l,a
-        ld h,BANK_HDR >> 8
+        call pg_ent
         ld e,(hl)
         inc hl
         ld d,(hl)
@@ -250,19 +318,83 @@ pg_next:
 pg_link:
         push hl
         push de
-        call pg_enter
+        call pg_ent
         pop de
-        pop hl
-        push hl
-        ld a,l
-        add a,a
-        ld l,a
-        ld h,BANK_HDR >> 8
         ld (hl),e
         inc hl
         ld (hl),d
         call pg_leave
         pop hl
+        ret
+
+; sw_slot - HL = the swap id of a free slot of the swap file, marked as the
+; end of a chain. CF=1: the file is full. (Here in LOW because it maps the
+; pages of the swap map.)
+sw_slot:
+        ld a,(sw_pages)
+        ld b,a
+        ld c,0
+.page   push bc
+        ld hl,(sw_map)
+        ld a,l
+        add a,c
+        ld l,a
+        push hl
+        call pg_enter
+        pop hl
+        ld a,l
+        add a,WIN_BASE >> 8
+        ld h,a
+        ld l,0
+        ld b,128
+.scan   ld a,(hl)
+        inc hl
+        or (hl)
+        jr z,.found
+        inc hl
+        djnz .scan
+        call pg_leave
+        pop bc
+        inc c
+        djnz .page
+        scf
+        ret
+.found  ld (hl),#FF
+        dec hl
+        ld (hl),#FF
+        call pg_leave
+        ld a,l
+        srl a
+        or #80
+        ld l,a
+        pop bc
+        ld h,c
+        push hl
+        ld hl,(sw_used)
+        inc hl
+        ld (sw_used),hl
+        pop hl
+        or a
+        ret
+
+; ld_fix - add DE to the word at HL in the bank of descriptor A (the loader
+; relocating a program, see k1/exec.asm)
+ld_fix: push bc
+        ld c,a
+        ld a,(cur_bank)
+        ld b,a
+        ld a,c
+        call bank_set
+        ld a,(hl)
+        add a,e
+        ld (hl),a
+        inc hl
+        ld a,(hl)
+        adc a,d
+        ld (hl),a
+        ld a,b
+        call bank_set
+        pop bc
         ret
 
 ; far_rd - copy from a page to kernel memory.
@@ -354,15 +486,19 @@ bank_init_hdr:
 ; Process areas: 256 byte pages of HIGH (#8000-#BFFF), first fit.
 ; high_map holds the owner slot + 1 per page, 0 = free.
 ;-----------------------------------------------------------------------------
-; area_alloc - B = pages, C = owner tag.  out: A = first page, CF=1 if full
-area_alloc:
+; area_probe - where would B pages for owner tag C go, once the pages C
+; holds now are free again?  out: A = first page, CF=1 if there is no room.
+; Nothing changes. (HL = the map entry of the last of them.)
+area_probe:
         ld hl,high_map
         ld e,0                          ; page
         ld d,0                          ; run
 .scan   ld a,(hl)
         or a
+        jr z,.free
+        cp c
         jr nz,.used
-        inc d
+.free   inc d
         ld a,d
         cp b
         jr z,.found
@@ -378,14 +514,16 @@ area_alloc:
 .found  ld a,e
         sub b
         inc a
-        ld e,a
-        push de
+        or a
+        ret
+
+; area_alloc - B = pages, C = owner tag.  out: A = first page, CF=1 if full
+area_alloc:
+        call area_probe
+        ret c
 .mark   ld (hl),c
         dec hl
         djnz .mark
-        pop de
-        ld a,e
-        or a
         ret
 
 ; area_free - release every HIGH page owned by tag C

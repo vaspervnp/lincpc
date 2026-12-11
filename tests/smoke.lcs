@@ -1,6 +1,7 @@
 # LinCPC smoke test for the headless emulator (base CPC 6128: no M4, no RTC)
 #   python3 tools/cpctest.py run tests/smoke.lcs        (or: make test)
 #   > type a line    ? wait for text    ! text must be absent    ~ frames
+#   < type keys (no Enter)   + UP DOWN LEFT RIGHT CLR
 #   ^X Ctrl+X        @N Ctrl+fN         = print the screen
 
 # ---- boot: no RTC, so the date is asked for; nothing before 11/12/2026 ----
@@ -70,6 +71,45 @@
 > echo status=$?
 ? status=130
 
+# ---- the shell: wildcards, && and ||, scripts, the cursor keys ---------------
+> clear
+> touch w1 w2 x1; echo w? : *1 : "w*" : q*
+? w1 w2 : w1 x1 : w* : q*
+> true && echo a$?b; false || echo c$?d; ls /nofile && echo no; echo e$?f
+? a0b
+? c1d
+? e1f
+> echo 'echo in $USER script; V=7' > s1; sh s1; . s1; echo v=$V
+? in cpc script
+? v=7
+> echo abcd
++ UP
++ LEFT
++ LEFT
+> _
+? ab_cd
+> mkdir d1; mkdir d1/d2; touch d1/d2/f; chmod -R 700 d1; ls -l d1/d2
+? -rwx------
+> ls -ld d1
+? drwx------
+
+# ---- the editor ---------------------------------------------------------------
+> clear
+> echo alpha > t; echo beta >> t; edit t
+~ 150
++ DOWN
+< e
+> 2
+~ 150
+< a
+> gamma
+~ 150
+< q
+~ 60
+> cat t
+? beta2
+? gamma
+
 # ---- su, sudo, accounts ----------------------------------------------------
 > clear
 > sudo id
@@ -84,6 +124,17 @@
 ? alice:x:1002:1002:alice:/home/alice:/bin/sh
 > usermod -aG wheel alice; grep wheel /etc/group
 ? wheel:x:10:cpc,alice
+> ls -ld /home/alice; ls -a /home/alice
+? drwx------
+? .profile
+> passwd alice
+? New password:
+> abc
+? passwd: use at least 6 characters
+> passwd -e alice; grep alice /etc/shadow
+? alice:!:0,0
+> swapon
+? swapon: No such device
 > userdel -r alice; grep -c alice /etc/group
 > date 10/12/2026 10:00
 ? 11/12/2026 or later
@@ -103,6 +154,51 @@
 > uname -a
 ? LinCPC lincpc 0.9.0
 
+# ---- the floppy: the boot disc as a file system ------------------------------
+> clear
+> mount /media/fd0; cd /media/fd0; echo m$?1
+~ 200
+? m01
+> ls -l
+? LINCPC.BAS
+> echo kept on the disc > note.txt; cat note.txt
+~ 100
+? kept on the disc
+> echo more >> note.txt; grep -c e note.txt
+~ 100
+? 2
+> rm note.txt; cat note.txt
+? note.txt: No such file or directory
+> cp /media/fd0/hello /tmp/hello; /tmp/hello
+~ 200
+? sh: /tmp/hello: Permission denied
+> chmod 755 /tmp/hello; /tmp/hello a b
+~ 100
+? Hello from C++ on LinCPC!
+? 2: b
+> clear
+> sudo sh -c "cp /media/fd0/hello /usr/bin/hello; chmod 755 /usr/bin/hello"
+? [sudo] password for cpc:
+> amstrad
+~ 250
+> hello x y z
+? 3: z
+> chmod 777 /tmp/hello; /tmp/hello; echo w$?1
+? w1271
+> clear
+> chmod 755 /tmp/hello; sudo chown guest /tmp/hello
+? [sudo] password for cpc:
+> amstrad
+~ 100
+> /tmp/hello; echo g$?1
+? sh: /tmp/hello: Permission denied
+? g1271
+> cd; umount /media/fd0; echo u$?1
+~ 100
+? u01
+> shutdown
+? shutdown: Operation not permitted
+
 # ---- a second console, a second user ---------------------------------------
 @2
 ? lincpc login:
@@ -114,8 +210,10 @@
 ? guest     tty2
 > cat /home/cpc/p
 ? /home/cpc/p: Permission denied
-> kill 3
-? 3: Operation not permitted
+> /tmp/hello q
+? 1: q
+> kill 4
+? 4: Operation not permitted
 @1
 > clear
 > fgconsole

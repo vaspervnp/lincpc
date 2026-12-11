@@ -17,6 +17,7 @@ LG_PASS         equ 48                  ; 64: typed password / line buffer
 LG_PW           equ 112                 ; 128: line of /etc/passwd
 LG_SH           equ 240                 ; 128: line of /etc/shadow / reader
 LG_CR           equ 368                 ; 72: hash work area
+LG_TAREA        equ 448                 ; the account tools' work area (lg_tools)
 
 ;-----------------------------------------------------------------------------
 ; ask - HL = prompt, DE = buffer, B = buffer size, C = 1: echo '*' only
@@ -309,6 +310,22 @@ lg_auth:
         or 1
         ret
 
+; lg_tools - call the routine HL of the account tools (account.asm) for the
+; user LG_NAME, with their work area placed above ours. Its flags come back.
+lg_tools:
+        push hl
+        ld hl,LG_NAME
+        call ivar
+        ex de,hl
+        pop hl
+        push iy
+        ld bc,LG_TAREA
+        add iy,bc
+        call .go
+        pop iy
+        ret
+.go     jp (hl)
+
 ; lg_ids - LG_UID, LG_GID and the supplementary groups of the user whose
 ; passwd line is in LG_PW (name in LG_NAME)
 lg_ids: ld a,2
@@ -411,7 +428,7 @@ lg_become:
         or a
         jr nz,.exec
         ld hl,lg_s_sh
-.exec   ld de,0
+.exec   ld de,lg_s_dashl               ; a login shell: it runs the profiles
         SYS NR_EXEC
         ld hl,lg_s_sh
         jp die
@@ -443,7 +460,7 @@ cmd_login:
         ex de,hl
         pop hl
         call getpwuid
-        jr nc,.session
+        jp nc,.session
 .ask    ld (iy+LG_FLAG),1
         ld (iy+LG_TRIES),3
 .again  ld hl,LG_PASS
@@ -470,10 +487,15 @@ cmd_login:
         call ask
         jr c,.quit
         call lg_auth
-        jr z,.session
+        jr z,.good
         ld hl,lg_s_failed
         call lg_log
-        ld hl,2*HZ
+        ld hl,pol_fail                  ; too many in a row lock the account
+        call lg_tools
+        jr nz,.wait
+        ld hl,lg_s_locked
+        call lg_log
+.wait   ld hl,2*HZ
         SYS NR_SLEEP
         ld hl,lg_s_incorrect
         call puts
@@ -481,6 +503,23 @@ cmd_login:
         jr nz,.again
 .quit   ld a,1
         ret
+.good   ld hl,pol_good
+        call lg_tools
+        jr z,.session
+        ld hl,lg_s_expired              ; the password is too old: a new one
+        call puts                       ; first, or no session
+        ld hl,LG_NAME
+        call ivar
+        ex de,hl
+        ld hl,lg_p_passwd
+        ld bc,0
+        SYS NR_SPAWN
+        jr c,.quit
+        ld b,0
+        SYS NR_WAIT
+        ld a,c
+        or a
+        jr nz,.quit
 .session
         xor a
         call lg_field
@@ -746,12 +785,16 @@ lg_p_authlog:   db "/var/log/auth.log",0
 lg_s_uid:       db " [uid ",0
 lg_s_slash:     db "/",0
 lg_s_sh:        db "/bin/sh",0
+lg_s_dashl:     db "-l",0
 lg_s_rootname:  db "root",0
 lg_s_login:     db " login: ",0
 lg_s_pass:      db "Password: ",0
 lg_s_incorrect: db "Login incorrect",10,10,0
 lg_s_notroot:   db "login: must be run by root",10,0
 lg_s_failed:    db "login: FAILED LOGIN for ",0
+lg_s_locked:    db "login: too many failed logins, LOCKED ",0
+lg_s_expired:   db "Your password has expired. Choose a new one.",10,0
+lg_p_passwd:    db "/bin/passwd",0
 lg_s_opened:    db "login: session opened for ",0
 lg_s_nouser:    db "su: unknown user",10,0
 lg_s_sufail:    db "su: FAILED su to ",0

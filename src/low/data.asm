@@ -29,6 +29,7 @@ idle_ticks:     ds 2
 cur_proc:       ds 2
 last_proc:      ds 2
 cur_bank:       ds 2            ; second byte is padding (16 bit loads)
+panic_sp:       ds 2            ; the stack pointer when kpanic was entered
 fc_hl:          ds 2
 fc_tgt:         ds 2
 fc_a:           ds 1
@@ -118,13 +119,24 @@ hostname:       ds 16
 ino:            ds I_SIZEOF     ; the inode being worked on
 dent:           ds 16           ; one directory entry
 statbuf:        ds 16
-ird_hdr:        ds 9
+ird_hdr:        ds 14           ; header of a file system record
 sp_attr:        ds 4
 si_buf:         ds 12
+sw_on:          ds 1            ; swap: a file on the SD card takes file data
+sw_fd:          ds 1            ; when memory is full. Its handle on the M4,
+sw_map:         ds 2            ; the first page of its map (128 slots a page),
+sw_pages:       ds 1            ; the pages of the map,
+sw_used:        ds 2            ; slots in use,
+sw_pin:         ds 2            ; a page that must stay in memory (0: none),
+sw_hand:        ds 2            ; and the inode the search for a page starts at
+sw_buf:         ds 256          ; a page on its way to or from the file
+sw_i:           ds I_SIZEOF     ; an inode read without loading it (sw_iget)
 
+fd_de:          ds 32           ; cpmfs: one directory entry of the disc
 proctab:        ds NPROC*P_SIZE
         align 256
 dirbuf:         ds 256          ; one directory page (page aligned)
+fd_buf:         ds 512          ; the floppy's sector buffer (page aligned)
 
 bss_end:
         print "LOW bss end: ",bss_end

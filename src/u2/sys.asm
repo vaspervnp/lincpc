@@ -102,7 +102,37 @@ cmd_free:
         ld e,(ix+7)
         ld d,0
         call .row
-        SAY "RAM: "
+        ld a,(ix+9)                     ; swap: 32K for each page of its map
+        or a
+        jr z,.noswap
+        ld l,a
+        ld h,0
+        add hl,hl
+        add hl,hl
+        add hl,hl
+        add hl,hl
+        add hl,hl
+        push hl
+        ld e,(ix+10)
+        ld d,(ix+11)
+        inc de
+        inc de
+        inc de
+        srl d
+        rr e
+        srl d
+        rr e                            ; K in use, rounded up
+        or a
+        sbc hl,de
+        ex de,hl
+        pop hl
+        push hl
+        push de
+        SAY "Swap (K)  "
+        pop de
+        pop hl
+        call .row
+.noswap SAY "RAM: "
         ld l,(ix+0)
         ld h,(ix+1)
         call put_dec
@@ -1016,6 +1046,8 @@ cmd_wmctrl:
         pop bc
         bit TF_USED,(ix+T_FLAGS)
         jr z,.lnext
+        bit 7,(ix+T_DESK)               ; a remote terminal: not a window
+        jr nz,.lnext
         push bc
         ld a,c
         add a,'0'-NVT
@@ -1067,6 +1099,102 @@ wc_s_usage:
 ;-----------------------------------------------------------------------------
 ; help
 ;-----------------------------------------------------------------------------
+;-----------------------------------------------------------------------------
+; sync                  write the root file system to the SD card now
+; shutdown [-r | -h]    save, then halt (-h, the default) or restart (-r)
+; reboot                save, then restart the CPC
+;-----------------------------------------------------------------------------
+cmd_sync:
+        xor a
+        SYS NR_SYNC
+        ld hl,sy_s_sync
+        jp c,die
+        xor a
+        ret
+
+cmd_reboot:
+        ld c,1
+        ld de,sy_s_reboot
+        jr sd_go
+cmd_shutdown:
+        call u_skip
+        ld de,sy_s_down
+        ld c,0
+        ld a,(hl)
+        or a
+        jr z,sd_go
+        cp '-'
+        jr nz,.usage
+        inc hl
+        ld a,(hl)
+        cp 'h'
+        jr z,sd_go
+        inc c
+        cp 'r'
+        jr z,sd_go
+.usage  ld hl,sy_s_usage
+        jp u_usage
+sd_go:  push bc                         ; C = 1 to restart, DE = our name
+        push de
+        SYS NR_GETUID
+        ld a,d
+        or e
+        pop hl
+        pop bc
+        ld a,EPERM
+        jp nz,die
+        push hl
+        push bc
+        ld hl,sy_s_halt
+        dec c
+        jr nz,.say
+        ld hl,sy_s_boot
+.say    call puts
+        pop bc
+        ld a,c
+        SYS NR_REBOOT
+        pop hl
+        jp die
+sy_s_sync:
+        db "sync",0
+sy_s_down:
+        db "shutdown",0
+sy_s_reboot:
+        db "reboot",0
+sy_s_usage:
+        db "usage: shutdown [-h | -r]   (halt, the default, or restart)",10,0
+sy_s_halt:
+        db 10,"System halted: the CPC can be switched off.",10,0
+sy_s_boot:
+        db 10,"Restarting the CPC...",10,0
+
+;-----------------------------------------------------------------------------
+; swapon [K]      (root) when memory is full, file data goes to LINCPC.SWP
+;                 on the M4's SD card: K kilobytes of it (128; 32 to 1024)
+; swapoff         (root) bring everything back and remove the file
+;-----------------------------------------------------------------------------
+cmd_swapon:
+        call u_skip
+        call atoi
+        jr nc,.size
+        ld de,0
+.size   ex de,hl
+        ld a,1
+        SYS NR_SWAP
+        ld hl,swc_s_on
+        jp c,die
+        xor a
+        ret
+cmd_swapoff:
+        xor a
+        SYS NR_SWAP
+        ld hl,swc_s_off
+        jp c,die
+        xor a
+        ret
+swc_s_on:       db "swapon",0
+swc_s_off:      db "swapoff",0
+
 cmd_help:
         ld hl,help_text
         call puts
@@ -1074,16 +1202,18 @@ cmd_help:
         ret
 help_text:
         db "LinCPC commands",10
-        db " files     ls cat cp mv rm mkdir rmdir touch head tail grep wc",10
-        db "           chmod chown chgrp",10
+        db " files     ls cat cp mv rm mkdir rmdir touch head tail grep wc edit",10
+        db "           chmod chown chgrp   (-R: a whole tree)",10
         db " processes ps top kill nice sleep watch    shell: jobs fg bg",10
         db " users     su sudo passwd id whoami who groups login logout",10
         db "           useradd userdel usermod groupadd groupdel   (root)",10
         db " system    uname free df mount umount date dmesg clear echo pwd",10
+        db "           sync shutdown reboot swapon swapoff",10
         db " screens   chvt openvt fgconsole ws wmctrl xterm",10
-        db " network   ifconfig ping nc wget           (needs an M4 Board)",10
+        db " network   ifconfig ping nc wget telnetd   (needs an M4 Board)",10
         db " shell     a | b   < in   > out   >> out   cmd &   a ; b   $VAR",10
-        db "           cd export unset env umask history exit",10
+        db "           a && b   a || b   * ?   sh file   . file",10
+        db "           cd export unset env umask history true false exit",10
         db "Keys  CTRL+f1..f6 consoles    CTRL+f7 f8 f9 f0 desktops 1-4",10
         db "      CTRL+C interrupt   CTRL+Z suspend   CTRL+D end of input",10
         db "      COPY+RETURN new window   COPY+TAB next   COPY+arrows move",10

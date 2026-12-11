@@ -100,7 +100,13 @@ tty_gone:
         or (hl)
         ld (hl),a
         ret
-.win    sub NVT
+.win    push bc
+        call term_ix
+        pop bc
+        bit 7,(ix+T_DESK)               ; a remote terminal: its server takes
+        ret nz                          ; the last output, then closes it
+        ld a,b
+        sub NVT
         jp wm_close
 
 ;-----------------------------------------------------------------------------
@@ -178,7 +184,7 @@ sb_chr: ld hl,(sb_ptr)
         ret
 
 ; status_build - compose the 80 column status line
-;  LinCPC  [tty1]  ws 1   uid 0   procs 5   free 181K        11/12/2026 13:37:05
+;  LinCPC  [tty1]  ws 1   uid 0   procs 5   free 181K           11/12/2026 13:37
 ; Brackets mark what the screen is showing: a console or a desktop.
 status_build:
         ld hl,status_line
@@ -268,10 +274,10 @@ status_build:
         call sb_dec
         ld a,'K'
         call sb_chr
-        ld hl,status_line+60
+        ld hl,status_line+63            ; the date and the time, to the minute
         call fmt_date
         inc hl
-        jp fmt_time
+        jp fmt_hm
 
 ;-----------------------------------------------------------------------------
 ; windows.  A window is terminal NVT+n (pts n) with T_DESK = 1-4, an inner
@@ -300,9 +306,11 @@ wm_open:
         jr nz,.desk
         ld a,(cur_desk)
         inc a
-.desk   cp NDESK+1
+.desk   cp DESK_REMOTE                  ; (wm_call 8)
+        jr z,.dok
+        cp NDESK+1
         jp nc,.inval
-        ld (wo_desk),a
+.dok    ld (wo_desk),a
         ld (wo_uid),hl
         ld c,0                          ; windows already on that desktop
         ld e,0                          ; highest z order
@@ -336,7 +344,7 @@ wm_open:
         jr c,.scan
         ld a,d
         cp #FF
-        jr z,.full
+        jp z,.full
         ld (wo_slot),a
         ld a,e
         inc a
@@ -345,7 +353,7 @@ wm_open:
         ld (wo_cnt),a
         ld b,2                          ; 38x10 cells + rings = 2 pages
         call pg_alloc_run
-        jr c,.nomem
+        jp c,.nomem
         push hl
         ld a,(wo_slot)
         add a,NVT
@@ -387,7 +395,16 @@ wm_open:
         ld (ix+T_LOGIN),1
         ld a,(wo_z)
         ld (ix+T_ZORD),a
-        call wm_repaint_if
+        ld a,(wo_desk)
+        cp DESK_REMOTE
+        jr nz,.local
+        xor a                           ; a remote terminal: 80x24 at the far
+        ld (ix+T_OH),a                  ; end, no cells here: the block holds
+        ld (ix+T_OT),a                  ; its output ring instead
+        ld (ix+T_LOGIN),a
+        ld (ix+T_W),80
+        ld (ix+T_H),24
+.local  call wm_repaint_if
         ld a,(wo_slot)
         or a
         ret
@@ -858,15 +875,21 @@ wm_refresh:
 ;   6  show desktop C (1-4)
 ;   7  (root) fetch a pending "new terminal" request -> A = desktop (0 none),
 ;      HL = uid the terminal is for (#FFFF = nobody: run login)
+;   8  (root) open a remote terminal -> A = pts number. It has no window:
+;      what is written to it waits on a ring for ioctl TIOCRDOUT, and
+;      TIOCSTI types into it. telnetd serves a network login with these.
+;      Only operation 1 (close) applies to it afterwards.
 ; Windows may only be changed by their owner or root.
 ;-----------------------------------------------------------------------------
 wm_call:
         or a
         jr z,.open
         cp 6
-        jr z,.desk
+        jp z,.desk
         cp 7
         jp z,.req
+        cp 8
+        jp z,.remote
         cp 6
         jp nc,.inval
         ld (wo_op),a
@@ -888,6 +911,10 @@ wm_call:
         ld a,(wo_op)
         dec a
         jr z,.close
+        bit 7,(ix+T_DESK)
+        jp nz,.inval
+        ld a,(wo_op)
+        dec a
         dec a
         jr z,.move
         dec a
@@ -908,6 +935,13 @@ wm_call:
         ld h,(ix+P_RUID+1)
         pop bc
         ld a,c
+        cp NDESK+1
+        jp nc,.inval
+        jp wm_open
+.remote call is_root
+        jp nz,.eperm
+        ld hl,0
+        ld a,DESK_REMOTE
         jp wm_open
 .close  ld a,b
         call wm_close

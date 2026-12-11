@@ -299,8 +299,10 @@ put_hex8:
         add a,7
 .out    jp putc
 
-; perror - HL = prefix, A = errno: "prefix: message" on stderr
+; perror - HL = prefix, A = errno: "prefix: message" on stderr. The program
+; is marked as having failed (see proc_ret).
 perror:
+        ld (iy+UY_ERRNO),1
         push af
         call eputs
         ld hl,str_colon

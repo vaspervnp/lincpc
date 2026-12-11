@@ -61,6 +61,116 @@ u_optn: call u_skip
 .num    jp atoi
 
 ;-----------------------------------------------------------------------------
+; u_tree - HL = a path, DE = handler (HL = path; CF=1 A=errno): call the
+; handler for the path and, if it is a directory, for everything below it.
+; The private memory at TW_ENT (16 bytes) and TW_PATH (96) is used; one
+; descriptor stays open per level. out: CF=1 A=errno of the first failure
+; (the walk goes on). u_optR takes a leading -R off the arguments: Z if so.
+;-----------------------------------------------------------------------------
+TW_ENT          equ 136
+TW_PATH         equ 152
+TW_FN           equ 248                 ; 2: the handler
+TW_ERR          equ 250
+
+u_tree: push hl
+        ld hl,TW_FN
+        call ivar
+        ld (hl),e
+        inc hl
+        ld (hl),d
+        inc hl
+        ld (hl),0
+        ld hl,TW_PATH
+        call ivar
+        ex de,hl
+        pop hl
+        ld b,80
+        call u_strn
+        ex de,hl
+        call .node
+        ld hl,TW_ERR
+        call ivar
+        ld a,(hl)
+        or a
+        ret z
+        scf
+        ret
+; the path in TW_PATH, HL = its end
+.node   push hl
+        ld hl,TW_PATH
+        call ivar
+        call .call
+        call c,.err
+        ld hl,TW_PATH
+        call ivar
+        ld b,O_RDONLY|O_DIR
+        SYS NR_OPEN
+        pop hl
+        ret c                           ; not a directory, or not ours to read
+        ld c,a
+.loop   push hl
+        push bc
+        ld hl,TW_ENT
+        call ivar
+        ld a,c
+        SYS NR_READDIR
+        pop bc
+        pop hl
+        jr c,.done
+        or a
+        jr z,.done
+        push hl
+        push bc
+        ld (hl),'/'
+        inc hl
+        ex de,hl
+        ld hl,TW_ENT
+        call ivar
+        call strcpy
+        ex de,hl
+        call .node
+        pop bc
+        pop hl
+        ld (hl),0
+        jr .loop
+.done   ld a,c
+        SYS NR_CLOSE
+        ret
+.call   push hl
+        ld hl,TW_FN
+        call ivar
+        ld a,(hl)
+        inc hl
+        ld h,(hl)
+        ld l,a
+        ex (sp),hl
+        ret                             ; -> handler, which returns to .node
+.err    push af
+        ld hl,TW_ERR
+        call ivar
+        pop af
+        ld (hl),a
+        ld hl,TW_PATH
+        call ivar
+        jp perror
+
+u_optR: call u_skip
+        cp '-'
+        ret nz
+        inc hl
+        ld a,(hl)
+        cp 'R'
+        jr nz,.no
+        inc hl
+        ld a,(hl)
+        cp ' '
+        ret z
+.no     dec hl
+        dec hl
+        or 1
+        ret
+
+;-----------------------------------------------------------------------------
 ; each_arg - call a handler for every argument.
 ;   HL = arguments, BC = handler (HL = word; CF=1 A=errno to report),
 ;   DE = usage text for "no argument at all"
@@ -270,7 +380,7 @@ u_s_nodate:
 ;-----------------------------------------------------------------------------
 ; ls [-l] [-a] [path...]
 ;-----------------------------------------------------------------------------
-LS_FLAGS        equ 0                   ; bit 0 -l, bit 1 -a
+LS_FLAGS        equ 0                   ; bit 0 -l, bit 1 -a, bit 2 -d
 LS_COL          equ 1
 LS_PER          equ 2                   ; names per row
 LS_FD           equ 3
@@ -310,7 +420,10 @@ cmd_ls: xor a
         cp 'l'
         jr nz,.o1
         set 0,(iy+LS_FLAGS)
-.o1     cp 'a'
+.o1     cp 'd'
+        jr nz,.o2
+        set 2,(iy+LS_FLAGS)
+.o2     cp 'a'
         jr nz,.opt
         set 1,(iy+LS_FLAGS)
         jr .opt
@@ -340,11 +453,13 @@ ls_one: ex de,hl
         call ls_stat
         pop hl
         jp c,perror
+        bit 2,(iy+LS_FLAGS)             ; -d: a directory as itself
+        jr nz,.self
         ld a,(iy+LS_ST+ST_MODE+1)
         and #F0
         cp S_IFDIR >> 8
         jr z,.dir
-        call ls_entry
+.self   call ls_entry
         jp ls_eol
 .dir    push hl
         ld b,O_RDONLY
@@ -1301,14 +1416,21 @@ CM_SYM          equ 7
 CM_ST           equ 8                   ; 16
 
 cmd_chmod:
+        call u_optR
+        ld bc,cm_one
+        jr nz,.mode
+        ld bc,cm_tree
+.mode   push bc
         call arg_next
+        pop bc
         jr z,.usage
+        push bc
         push hl
         ex de,hl
         call cm_parse
         pop hl
+        pop bc
         jr c,.usage
-        ld bc,cm_one
         ld de,cm_s_usage
         jp each_arg
 .usage  ld hl,cm_s_usage
@@ -1421,6 +1543,9 @@ cm_t_perm:
         dw #200
         db 0
 
+cm_tree:
+        ld de,cm_one                    ; -R: the argument and all below it
+        jp u_tree
 cm_one: bit 0,(iy+CM_SYM)
         jr z,.plain
         push hl
@@ -1481,7 +1606,8 @@ cm_one: bit 0,(iy+CM_SYM)
 ;-----------------------------------------------------------------------------
 OW_UID          equ 0                   ; 2 (#FFFF: leave alone)
 OW_GID          equ 2                   ; 2
-OW_BUF          equ 4                   ; 128
+OW_REC          equ 4                   ; -R was given
+OW_BUF          equ 5                   ; 128
 
 ; co_id - HL = name or number, A = 0 user / 1 group -> DE = id. CF=1 unknown.
 co_id:  ld c,a
@@ -1508,7 +1634,7 @@ co_id:  ld c,a
 cmd_chown:
         call co_none
         call arg_next
-        jr z,co_usage
+        jp z,co_usage
         push hl
         ex de,hl
         push hl
@@ -1541,8 +1667,15 @@ cmd_chown:
 co_files:
         pop hl
         ld bc,co_one
-        ld de,co_s_usage
+        ld a,(iy+OW_REC)
+        or a
+        jr z,.go
+        ld bc,co_tree
+.go     ld de,co_s_usage
         jp each_arg
+co_tree:
+        ld de,co_one
+        jp u_tree
 co_usage:
         ld hl,co_s_usage
         jp u_usage
@@ -1565,7 +1698,12 @@ cmd_chgrp:
         ld (iy+OW_GID+1),d
         jr co_files
 
-co_none:
+co_none:                                ; (also takes a leading -R)
+        call u_optR
+        ld a,0
+        jr nz,.flat
+        inc a
+.flat   ld (iy+OW_REC),a
         ld a,#FF
         ld (iy+OW_UID),a
         ld (iy+OW_UID+1),a
@@ -1589,6 +1727,6 @@ mk_s_usage:     db "usage: mkdir directory...",10,0
 rd_s_usage:     db "usage: rmdir directory...",10,0
 to_s_usage:     db "usage: touch file...",10,0
 gr_s_usage:     db "usage: grep [-i] [-v] [-n] [-c] text [file...]",10,0
-cm_s_usage:     db "usage: chmod mode file...   (octal, or [ugoa][+-=][rwxst])",10,0
-co_s_usage:     db "usage: chown owner[:group] file...   chgrp group file...",10,0
+cm_s_usage:     db "usage: chmod [-R] mode file...   (octal, or [ugoa][+-=][rwxst])",10,0
+co_s_usage:     db "usage: chown [-R] owner[:group] file...   chgrp [-R] group file...",10,0
 co_s_unknown:   db "unknown user or group",10,0

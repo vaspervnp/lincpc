@@ -1,0 +1,4 @@
+/* LinCPC SDK - iostream: cout, cin and endl are built into the compiler */
+#ifndef IOSTREAM
+#define IOSTREAM
+#endif

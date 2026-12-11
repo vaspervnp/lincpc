@@ -511,15 +511,17 @@ fmt_date:
         ret
 ; fmt_time - write "HH:MM:SS" at HL. HL -> after.
 fmt_time:
-        ld a,(clk_hour)
+        call fmt_hm
+        ld (hl),':'
+        inc hl
+        ld a,(clk_sec)
+        jr fmt2
+; fmt_hm - write "HH:MM" at HL. HL -> after.
+fmt_hm: ld a,(clk_hour)
         call fmt2
         ld (hl),':'
         inc hl
         ld a,(clk_min)
-        call fmt2
-        ld (hl),':'
-        inc hl
-        ld a,(clk_sec)
 ; fmt2 - write A as two decimal digits at HL
 fmt2:   ld (hl),'0'-1
 .tens   inc (hl)
@@ -535,6 +537,7 @@ fmt2:   ld (hl),'0'-1
 ; clock_second - bottom half, once per second: advance the wall clock
 ;-----------------------------------------------------------------------------
 clock_second:
+        call fd_second                  ; the floppy motor's idle timer
         ld hl,(uptime_sec)
         inc hl
         ld (uptime_sec),hl

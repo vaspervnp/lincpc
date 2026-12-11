@@ -1,6 +1,6 @@
 # LinCPC: usage and test walkthrough
 
-Each section says what to type and what you should see. Sections 1–7 need only a CPC 6128 (or any emulator) and `dist/lincpc.dsk`; sections 8–10 need an M4 Board and a SYMBiFACE II, real or emulated (`make rvm`).
+Each section says what to type and what you should see. Sections 1–7, 11 and 12 need only a CPC 6128 (or any emulator) and `dist/lincpc.dsk`; sections 8–10 need an M4 Board and a SYMBiFACE II, real or emulated (`make rvm`).
 
 ## 1. Boot
 
@@ -13,7 +13,7 @@ The loader prints `Loading LinCPC`, then the kernel takes the screen:
 ```
 LinCPC 0.9 (Z80) - preemptive multi-user kernel for the Amstrad CPC
 console: Mode 2, 80x25, tty1-tty6, 4 desktops
-memory: 128K RAM, 5 switchable 16K banks, 124 free 256-byte pages
+memory: 128K RAM, 5 switchable 16K banks, 78 free 256-byte pages
 sf2: SYMBiFACE II not found
 m4: M4 Board not found (no SD storage, no network)
 vfs: root ramfs ready; devfs, procfs, binfs and tmpfs mounted
@@ -50,11 +50,13 @@ uid=1000(cpc) gid=1000(cpc) groups=1000(cpc),10(wheel),100(users)
 
 A wrong password answers `Login incorrect` after two seconds. `who` lists sessions, `env` the shell's variables (`USER UID GID HOME SHELL PATH TTY DESKTOP`), `logout` or CTRL+D ends the session and a new login prompt appears.
 
+A login shell first runs the commands in `/etc/profile` and then those in `.profile` in your home directory, if there is one: put `umask 077`, `export NAME=value` or a greeting there.
+
 ## 4. Several consoles, several users
 
 - Press **CTRL+f2**: tty2 comes up with its own login prompt; log in as `guest` / `guest`.
 - `who` now shows `cpc tty1` and `guest tty2`; `ps` shows each shell with its `TTY`.
-- As guest, `cat /home/cpc/readme.txt` works (mode 0644) but a file cpc made private does not, and `kill` on cpc's shell says `Operation not permitted`.
+- As guest, `ls /home/cpc` says `Permission denied`: home directories are private (mode 0700) unless their owner opens them with `chmod`. `kill` on cpc's shell says `Operation not permitted`.
 - **CTRL+f1** goes back. `chvt 3` switches from the command line, `fgconsole` prints the number on screen.
 - `openvt top` runs `top` on the first free console as you; `openvt -s` also switches to it. `q` leaves `top`, and the console returns to a login prompt.
 
@@ -91,6 +93,38 @@ cpc@lincpc:/home/cpc$ echo $?
 
 `kill %2` signals a job, `kill -STOP 7` / `kill -CONT 7` a process, `nice -n 10 cmd` lowers a priority (only root may raise one), `watch -n 2 free` repeats a command, `top` shows CPU use per process. Cursor keys, DEL and CLR edit the line; up and down recall the last four lines.
 
+```
+cpc@lincpc:/home/cpc$ touch a1 a2 b1; echo a? : *1 : "a*" : x*
+a1 a2 : a1 b1 : a* : x*
+cpc@lincpc:/home/cpc$ ls /nofile && echo found || echo missing
+/nofile: No such file or directory
+missing
+cpc@lincpc:/home/cpc$ echo 'echo hello $USER; N=5' > s
+cpc@lincpc:/home/cpc$ sh s
+hello cpc
+cpc@lincpc:/home/cpc$ . s; echo $N
+hello cpc
+5
+```
+
+- `*` stands for any run of characters and `?` for one, in the last part of a path (`/etc/p*`, not `/e*/passwd`). The names that fit replace the word, in the order the directory holds them; a word that fits nothing stays as typed. Names that begin with a dot are only matched by a pattern that begins with one. Quotes switch it off.
+- `a && b` runs `b` only if `a` succeeded, `a || b` only if it failed. A program that reported an error leaves with a status other than 0; `true` and `false` do nothing but set it.
+- `sh file` runs the lines of a file in a shell of its own, `. file` in the current one, so that variables it sets stay. A line that starts with `#` is a comment. There is no `if` and no loop.
+
+**The editor.** `edit file` shows the file a screen at a time with a bar on the current line; a file that does not exist starts empty and is created by the first line you add.
+
+| key | |
+|---|---|
+| cursor up, down | move the bar |
+| SPACE, `B` | next page, previous page |
+| RETURN or `E` | change the line: it appears below, ready to edit like a shell line |
+| `I` | a new line above the bar |
+| `A` or `O` | a new line below it |
+| `D` | delete the line |
+| `Q` or CTRL+C | leave |
+
+Every change is written to the file at once, so there is nothing to save. The file keeps its owner and mode. Lines longer than 98 characters are shown but cannot be changed.
+
 ## 7. Permissions, su and sudo
 
 ```
@@ -113,13 +147,26 @@ root@lincpc:/home/cpc# tail -n 5 /var/log/auth.log
 
 `guest` is not in `/etc/sudoers`, so `sudo` answers `guest is not in the sudoers file. This incident will be reported.` and logs it. `chmod` takes octal modes or one symbolic clause (`u+x`, `go-w`, `a=r`, `u+s`, `+t`). `umask 077` makes new files private. `userdel -r`, `usermod -L|-U|-s|-d`, `groupadd`, `groupdel` complete the set.
 
+- **Home directories.** `useradd` gives the new user a home that nobody else can enter (mode 0700) with a copy of every file in `/etc/skel`, owned by the user. To have new homes open, `chmod 755 /etc/skel`: a new home takes the mode of that directory.
+- **Whole trees.** `chmod -R`, `chown -R` and `chgrp -R` go through a directory and everything below it. `ls -d` lists a directory itself, not what is in it.
+- **Password policy.** `/etc/login.defs` holds three numbers:
+
+  | | |
+  |---|---|
+  | `PASS_MIN_LEN 6` | `passwd` refuses a shorter password: `passwd: use at least 6 characters` |
+  | `PASS_MAX_DAYS 0` | days a password lasts; 0 means for ever. When it is older, `login` says `Your password has expired. Choose a new one.` and asks for it before the session starts |
+  | `LOGIN_RETRIES 5` | failed logins in a row that lock the account; 0 means never. root is never locked this way |
+
+  A locked account refuses the right password too, `/var/log/auth.log` has the line `login: too many failed logins, LOCKED name`, and `usermod -U name` (root) opens it again. A good login clears the count. `passwd -e name` (root) makes the user choose a new password at the next login. The third field of a line in `/etc/shadow` holds the count and the day the password was set.
+
 ## 8. Mounting
 
-`mount` and `df` list the file systems. `/etc/fstab` describes two more:
+`mount` and `df` list the file systems. `/etc/fstab` describes three more:
 
 ```
 none      /tmp        tmpfs  rw
 /dev/m4   /mnt        m4fs   rw,user,noauto
+/dev/fd0  /media/fd0  cpmfs  rw,user,noauto
 ```
 
 ```
@@ -131,7 +178,7 @@ mount: only root can do that (no 'user' entry in /etc/fstab)
 cpc@lincpc:/home/cpc$ umount /mnt
 ```
 
-Without an M4 Board `mount /mnt` answers `mount: No such device`. Root can mount a second RAM file system anywhere: `sudo mount -t tmpfs none /mnt`.
+On the SD card files are read, written, renamed and removed, and directories made (`mkdir`) and removed when they are empty (`rmdir`). Without an M4 Board `mount /mnt` answers `mount: No such device`. Root can mount a second RAM file system anywhere: `sudo mount -t tmpfs none /mnt`.
 
 ## 9. Network (M4 Board)
 
@@ -162,9 +209,184 @@ echo: ping lincpc
 
 Host names work wherever an address does (the board resolves them). Any of these can run in the background — `wget http://host/file &`, then `jobs` — while you keep using the shell or another console. `ping` without `-p` probes port 80; a refused connection also counts as a reply, because it proves the host is there. `wget -O name URL` chooses the file, `-O -` prints the body. `nc` relays the terminal — or, in a pipeline, its standard input — to the connection until CTRL+C or the peer closes; `nc -l PORT` waits for one incoming connection. `sudo ifconfig net0 down`, `up`, or an address with optional netmask and gateway change the interface; without root they answer `Operation not permitted`, as does `nc -l` on a port below 1024. `cat /proc/net/tcp` shows the sockets.
 
+**Logging in over the network.** As root, `telnetd` waits for a telnet client on port 23 (`telnetd 2323` for another port) and stays when you log out. From a PC, `telnet <address of the CPC>` then gives a login prompt:
+
+```
+root@lincpc:/root# telnetd
+telnetd: waiting for logins on port 23
+
+pc$ telnet 192.168.1.50
+LinCPC 0.9 - Amstrad CPC 6128 - Mode 2 (80x25)
+
+lincpc login: cpc
+Password: *******
+cpc@lincpc:/home/cpc$ who
+root      tty1
+cpc       pts/0
+```
+
+The session is an ordinary one on its own terminal (`pts/N`, 80x24): the shell's line editing, cursor keys, CTRL+C, jobs and `edit` work as on a console. `logout` closes the connection; closing the client hangs up whatever the session left running. One remote session at a time, and nothing is encrypted: use it on a network you trust.
+
 ## 10. ROM boot (SYMBiFACE II)
 
 Insert `dist/lincpc-rom.dsk` (or enter it on the M4's SD card) and type `RUN"ROMINST"`. It writes `LINCPC.ROM` and the four code ROMs into slots 1–5. After a reset the CPC announces ` LinCPC 0.9 ROM - type |LINCPC to boot`, and `|LINCPC` starts the system without touching a disc. On other ROM boards, load the five files from `dist/rom/` into any free slots with the board's own tools; if a code ROM is missing, `|LINCPC` stops with a red border.
+
+## 11. Discs
+
+```
+cpc@lincpc:/home/cpc$ mount /media/fd0
+cpc@lincpc:/home/cpc$ ls -l /media/fd0
+-rw-rw-r--   1 root     users        128 --/--/---- --:-- LINCPC.BAS
+-rw-rw-r--   1 root     users      16256 --/--/---- --:-- LCK1.BIN
+...
+cpc@lincpc:/home/cpc$ cat /media/fd0/lincpc.bas
+10 MODE 2:PRINT "LinCPC boot loader":MEMORY &7FFF
+cpc@lincpc:/home/cpc$ cp readme.txt /media/fd0/readme.txt
+cpc@lincpc:/home/cpc$ echo one more line >> /media/fd0/readme.txt
+cpc@lincpc:/home/cpc$ rm /media/fd0/readme.txt
+cpc@lincpc:/home/cpc$ umount /media/fd0
+```
+
+The disc in drive A is an AMSDOS or CP/M 2.2 disc in DATA or SYSTEM format. Names are in capitals on the disc and any case finds them; there are no directories and no dates. A file is what is on the disc, byte for byte, an AMSDOS header included if it has one; sizes are in whole 128-byte records, and the `#1A` padding of a text file's last record is left out when it is read. `umount` before you change the disc: the drive has no way to tell LinCPC. While the drive works, everything else waits.
+
+## 12. Keeping the system across resets
+
+```
+root@lincpc:/root# useradd alice; passwd alice
+root@lincpc:/root# sync
+root@lincpc:/root# reboot
+
+Restarting the CPC...
+```
+
+After the next boot `dmesg` has the line `vfs: root file system restored from LINCPC.SAV`, and `alice` can log in. Everything on the root file system is saved — `/etc`, `/home`, `/root`, `/var` — with owners, modes and times; `/tmp` is not.
+
+- **With an M4 Board** the file is on the SD card, and `init` writes it by itself about ten seconds after something changed. `sync` writes it at once.
+- **Without one** the file goes to the disc in drive A (the boot disc has room), and only when you ask: `sync`, `shutdown` or `reboot`.
+- `shutdown` (root) saves and stops; `shutdown -r` and `reboot` save and restart the CPC, which on an M4 with `AUTOEXEC.BAS` comes straight back into LinCPC.
+- The file is written twice, first as `LINCPC.NEW`, and carries a checksum: if a save is cut short the other copy is used, and a damaged file is ignored (`dmesg` says so) rather than half unpacked. Delete `LINCPC.SAV` on the PC to go back to the system as built.
+- `tools/lcsav.py LINCPC.SAV` lists what a save file holds; `-x DIR` unpacks it.
+
+## 13. More files than memory: swap
+
+On a CPC with an M4 Board, as root:
+
+```
+root@lincpc:/root# swapon
+root@lincpc:/root# cp /mnt/BIG.BIN /tmp/big
+root@lincpc:/root# free
+             total    used    free
+Pool (K)        22      22       0
+Pool pages      91      91       0
+Proc pages      64      16      48
+Swap (K)       128      45      83
+RAM: 128K in the machine, 5 switchable 16K banks
+root@lincpc:/root# swapoff
+```
+
+`swapon` creates `LINCPC.SWP` on the SD card (128K; `swapon 512` for another size, 32K to 1024K). From then on a full memory does not mean `No space left on device`: the oldest pages of file data are written to that file, and read back when somebody needs them. A 60K file fits on a machine with 22K free. `free` shows how much of the swap file is in use. `swapoff` brings everything back and removes the file; it answers `Out of memory` if what is out no longer fits.
+
+- To have it at every boot, take the `#` away from `swapon` in `/etc/rc`. That file is a shell script that `init` runs once, as root, before the first login; `telnetd` can go there too.
+- `sync`, `shutdown` and `reboot` save swapped pages with the rest. If the saved system has grown larger than memory, the kernel starts the swap file by itself at the next boot (`dmesg`: `vfs: the saved system is larger than memory: swap file started`).
+- Without an M4 Board `swapon` answers `No such device`.
+
+## 14. Programs of your own
+
+The boot disc carries `HELLO`, a C++ program built with the SDK. As root:
+
+```
+root@lincpc:/root# mount /media/fd0
+root@lincpc:/root# cp /media/fd0/hello /usr/bin/hello; chmod 755 /usr/bin/hello
+root@lincpc:/root# hello one two
+Hello from C++ on LinCPC!
+I am process 9 and got 2 arguments
+  1: one
+  2: two
+```
+
+`/usr/bin` is searched after `/bin` and `/sbin`, and every user can run what root installed there. A user can also run programs of his own:
+
+```
+cpc@lincpc:/home/cpc$ cp /media/fd0/hello hello; chmod 755 hello; ./hello
+Hello from C++ on LinCPC!
+```
+
+The owner of the file decides: root's programs run for everybody, a user's for that user and for root, and a file that group or others can write (`chmod 777`) for nobody but root. `chown guest hello`, as root, makes it guest's program. A program in a file is not held back by anything on this CPU, so run what you trust. Writing such programs — in C++ or assembler, on the PC — is described in [SDK.md](SDK.md).
+
+**The file manager.** `FM` on the boot disc is a file manager with two panels, in the manner of Midnight Commander. Like `cc` below it needs a RAM expansion.
+
+```
+root@lincpc:/root# cp /media/fd0/fm /usr/bin/fm; chmod 755 /usr/bin/fm
+root@lincpc:/root# fm
+```
+
+![fm: two panels, /etc and a disc](img/fm-panels.png)
+
+Each panel shows a directory, the one you start it in and `/`: directories first, then the files with their sizes. The line under the panels says more about the entry under the bar (permissions, owner, size, date), the one below it is for questions and messages, and the last one lists the commands. The f keys of the keypad type the same digits.
+
+| key | |
+|---|---|
+| cursor up, down | move the bar |
+| cursor left, right | a page up, a page down |
+| TAB | the other panel |
+| RETURN | into the directory (`..` leads out again); a program is run |
+| `2` | read both directories again |
+| `3` | view the file a page at a time: SPACE for the next page, `0` to come back |
+| `4` | change it with `edit` |
+| `5` | copy the file to the directory of the other panel |
+| `6` | move it there |
+| `7` | make a directory |
+| `8` | delete the file, or the directory if it is empty |
+| `0` or `Q` | leave |
+
+Copy, move and delete ask first, and `y` does it; the question says so when a file of that name is already there and would be replaced. CTRL+C ends a program that was started with RETURN, not the manager. The manager may do what the user who started it may do; what the system refuses is shown with its reason (`skel: Directory not empty`). A directory moves only within a file system, a file anywhere. A panel shows the first 96 entries of a directory. `fm -a` draws the frames with `+ - |`: use it in a telnet session, where the CPC's line characters do not exist.
+
+`fm` is also the SDK's large example, C++ with classes: `sdk/examples/fm.cpp`, on the source disc as `FM.CPP`. `3` on it shows the program its own text, and `cc`, once installed, builds it on the CPC in about a minute and a quarter: `cc fm.cpp -m 24 -o /usr/bin/fm`.
+
+![fm showing its own source](img/fm-view.png)
+
+**Compiling on the CPC.** The disc also has `cc`, a compiler for C and for C++ with classes that runs inside LinCPC. It needs a RAM expansion (the installed files take 46K), and because the root file system is in RAM it is installed after every boot:
+
+```
+root@lincpc:/root# mount /media/fd0
+root@lincpc:/root# sh /media/fd0/ccinst.sh
+cc is installed: cc file.c
+root@lincpc:/root# su cpc
+cpc@lincpc:/root$ cd
+cpc@lincpc:/home/cpc$ edit sq.c
+cpc@lincpc:/home/cpc$ cc sq.c
+sq: 1759 bytes of program, 0 of zeroed memory
+cpc@lincpc:/home/cpc$ ./sq
+```
+
+The language is the C core with classes (constructors, destructors, a class that extends another, virtual functions), `cout`, `cin`, `new` and `bool`. A mistake comes back as `sq.c:4: not declared: y`. [SDK.md](SDK.md), section 8, has the details.
+
+**Sources.** The boot disc has no room for program texts, so they have a disc of their own, `dist/lincpc-src.dsk`: sample programs that `cc` compiles (`class.c`, `inherit.c` and `objects.c` show classes, `fm.cpp` is the file manager), and about 139K free for yours. `umount` the boot disc, change discs, and:
+
+```
+root@lincpc:/root# mount /media/fd0
+root@lincpc:/root# ls /media/fd0
+BASIC.C         CLASS.C         DATA.C          FILES.C         FLOW.C
+FM.CPP          HELLO.CPP       INHERIT.C       OBJECTS.C       PRE.C
+SRCINST.SH      STREAMS.C
+root@lincpc:/root# sh /media/fd0/srcinst.sh
+the sources are in /usr/src
+root@lincpc:/root# cc /usr/src/hello.cpp -o hello
+hello: 1851 bytes of program, 0 of zeroed memory
+```
+
+`srcinst.sh` copies everything to `/usr/src` (root only); any user can take a single file with `cp /media/fd0/hello.cpp .`, and save his own work on the disc the same way round.
+
+With an M4 Board the same files can live on the SD card: copy the directory `dist/sd/src` to the card as `/src`, and in LinCPC it is `/mnt/src`:
+
+```
+root@lincpc:/root# mount /mnt
+root@lincpc:/root# ls /mnt/src
+root@lincpc:/root# sh /mnt/src/srcinst.sh
+cpc@lincpc:/home/cpc$ cp sq.c /mnt/src/sq.c            keep your own source on the card
+```
+
+`make src` builds both from `sdk/examples` and `tests/cc`; `tools/rvm.sh` puts the directory on the SD card folder of the Retro Virtual Machine rig.
 
 ## Running in Retro Virtual Machine
 

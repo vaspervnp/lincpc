@@ -44,7 +44,7 @@ NMOUNT          equ 8
 NPIPE           equ 6
 NSOCK           equ 4           ; M4 sockets 1..4
 NINODE          equ 96
-MAXBANK         equ 64
+MAXBANK         equ 255         ; base RAM page 1 + 254 banks (4MB)
 PATHMAX         equ 64
 HZ              equ 50
 
@@ -98,7 +98,7 @@ PF_KTHREAD      equ 4
 
 ; ---- process area (HIGH) header; IY points at U_USER -------------------------
 U_CWD           equ 0           ; 48 bytes absolute path
-U_ERRNO         equ 48
+U_ERRNO         equ 48          ; set by perror: the program's status is 1
 U_ARGP          equ 49
 U_LIBBUF        equ 51          ; scratch pointer for libc
 U_KTMP          equ 53          ; 3 bytes of per-process kernel scratch
@@ -124,6 +124,8 @@ FT_BIN          equ 5
 FT_M4           equ 6
 FT_SOCK         equ 7
 FT_M4DIR        equ 8
+FT_CPM          equ 9
+FT_CPMDIR       equ 10
 
 O_RDONLY        equ 1
 O_WRONLY        equ 2
@@ -197,6 +199,9 @@ T_SAVX          equ 24
 T_SAVY          equ 25
 T_CP            equ 26          ; current cell pointer (2)
 T_DESK          equ 28          ; desktop 1-4 (windows), 0 for VTs
+DESK_REMOTE     equ #80         ; ... or a remote terminal: no screen, its
+T_OH            equ T_SAVX      ; output waits on a ring in its far block
+T_OT            equ T_SAVY      ; (head and tail) for the server of the line
 T_ZORD          equ 29          ; z order (higher = nearer)
 T_LOGIN         equ 30          ; uid+1 low byte marker: 0 = nobody logged in
 T_BIDX          equ 31          ; bank table index of the far block
@@ -332,7 +337,9 @@ NR_KLOG        equ 51
 NR_YIELD       equ 52
 NR_SEEK        equ 53
 NR_SYNC        equ 54
-NSYS            equ 55
+NR_REBOOT      equ 55
+NR_SWAP        equ 56
+NSYS            equ 57
 
 ; ioctl requests (terminals)
 TIOCGFLAGS      equ 1           ; -> A = line flags
@@ -343,6 +350,8 @@ TIOCGWINSZ      equ 5           ; -> B = cols, C = rows
 TIOCSLOGIN      equ 6           ; mark session owner (root): HL = uid, C = 1 login / 0 logout
 TIOCGTTY        equ 7           ; -> A = terminal number
 TIOCFLUSH       equ 8
+TIOCRDOUT       equ 9           ; remote terminal (root): HL = buffer, C = its size -> A = bytes of output
+TIOCSTI         equ 10          ; remote terminal (root): C = a character, as if typed
 
 ; sysinfo selectors
 SI_MEM          equ 0
