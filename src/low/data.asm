@@ -1,0 +1,131 @@
+;=============================================================================
+; LinCPC - kernel data in LOW (zeroed at boot, not stored in the images)
+; Only data shared between banks lives here; each kernel bank keeps its
+; private data inside itself.
+;=============================================================================
+
+low_code_end:
+        print "LOW code+const bytes: ",low_code_end
+        assert low_code_end <= LOW_SIZE, "LOW code area overflow"
+
+        org LOW_SIZE
+bss_start:
+
+; ---- scheduler / interrupt ----------------------------------------------------
+irq_stack:      ds 256
+irq_stack_top:
+in_kernel:      ds 1
+softirq_pend:   ds 1
+need_resched:   ds 1
+int_div:        ds 1
+hz_div:         ds 1
+tick_pend:      ds 1
+sec_pend:       ds 1
+slice:          ds 1
+rr_next:        ds 1
+sys_no:         ds 1
+jiffies:        ds 4
+idle_ticks:     ds 2
+cur_proc:       ds 2
+last_proc:      ds 2
+cur_bank:       ds 2            ; second byte is padding (16 bit loads)
+fc_hl:          ds 2
+fc_tgt:         ds 2
+fc_a:           ds 1
+boot_dev:       ds 1
+vt_request:     ds 1
+status_dirty:   ds 1
+wm_dirty:       ds 1
+next_pid:       ds 1
+nprocs:         ds 1
+
+; ---- memory -------------------------------------------------------------------
+pg_old:         ds 1
+pg_want:        ds 1
+nbanks:         ds 1
+ram_kb:         ds 2            ; total RAM in K
+pages_free:     ds 2
+pages_total:    ds 2
+bank_tab:       ds MAXBANK      ; bank descriptors (window values)
+bank_free:      ds MAXBANK      ; free pages per bank
+bank_own:       ds MAXBANK      ; 0 pool, 1 kernel code, 2 user code, pid+16 = process
+high_map:       ds 64           ; owner tag per HIGH page
+
+; ---- screen / terminals ---------------------------------------------------------
+scr_off:        ds 2
+tmap_old:       ds 1
+disp_cur:       ds 1            ; what the screen shows: 0-5 tty, 6-9 desktop
+cur_vt:         ds 1            ; last active console 0-5
+cur_desk:       ds 1            ; last active desktop 0-3
+kbd_focus:      ds 1            ; terminal that receives keys (#FF none)
+vt_wanted:      ds 1            ; bit n: console n was activated with no session
+kcon_on:        ds 1
+echo_buf:       ds 4
+status_line:    ds 80
+terms:          ds NTERM*T_SIZE
+kbuf:           ds 132          ; bounce buffer for user <-> far data
+knum:           ds 8
+
+; ---- keyboard / mouse -------------------------------------------------------------
+kbd_new:        ds 10
+kbd_old:        ds 10
+kbd_mods:       ds 1
+kbd_caps:       ds 1
+kbd_rep:        ds 1
+kbd_rcnt:       ds 1
+kev_head:       ds 1
+kev_tail:       ds 1
+kev_buf:        ds 32
+mouse_on:       ds 1
+mouse_evt:      ds 1
+mouse_dx:       ds 1
+mouse_dy:       ds 1
+mouse_btn:      ds 1
+ptr_on:         ds 1            ; pointer enabled (a desktop is shown)
+ptr_drawn:      ds 1
+ptr_x:          ds 1            ; pointer cell
+ptr_y:          ds 1
+
+; ---- shared kernel state --------------------------------------------------------------
+klog_page:      ds 2
+klog_len:       ds 2
+kpath1:         ds PATHMAX
+kpath2:         ds PATHMAX
+kabs:           ds PATHMAX+2    ; normalised absolute path
+clock:                          ; wall clock, kept by the 50 Hz tick
+clk_year:       ds 2
+clk_month:      ds 1
+clk_day:        ds 1
+clk_hour:       ds 1
+clk_min:        ds 1
+clk_sec:        ds 1
+clk_src:        ds 1            ; 0 unset, 1 SYMBiFACE II RTC, 2 entered by hand
+uptime_sec:     ds 2
+hw_m4:          ds 1            ; M4 ROM slot + 1, 0 = no M4 board
+hw_sf2:         ds 1            ; 1 = SYMBiFACE II RTC found
+m4_resp:        ds 2            ; response buffer address inside the M4 ROM
+m4_sock:        ds 2            ; socket status table inside the M4 ROM
+m4_lock:        ds 1            ; mutex: 0 free, else owner pid
+net_up:         ds 1
+net_rxp:        ds 2            ; interface counters
+net_txp:        ds 2
+net_rxb:        ds 4
+net_txb:        ds 4
+hostname:       ds 16
+
+; ---- buffers of kernel bank 1 that far copies and user copies touch --------
+; (the window is switched during those copies, so they cannot live in a bank)
+ino:            ds I_SIZEOF     ; the inode being worked on
+dent:           ds 16           ; one directory entry
+statbuf:        ds 16
+ird_hdr:        ds 9
+sp_attr:        ds 4
+si_buf:         ds 12
+
+proctab:        ds NPROC*P_SIZE
+        align 256
+dirbuf:         ds 256          ; one directory page (page aligned)
+
+bss_end:
+        print "LOW bss end: ",bss_end
+        assert bss_end <= FONT_BASE, "LOW bss overflow"

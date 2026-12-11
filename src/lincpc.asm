@@ -1,0 +1,72 @@
+;=============================================================================
+; LinCPC - master assembly file (RASM)
+;   rasm src/lincpc.asm -o build/lincpc -s
+; Produces the bank images:  build/LCLOW.BIN  (#0000, kernel core)
+;                            build/LCROOT.BIN (seed root file system)
+;                            build/LCK1.BIN LCK2.BIN LCU1.BIN LCU2.BIN (#4000)
+;=============================================================================
+        include "defs.asm"
+
+;----------------------------------------------------------------- LOW (#0000)
+        bank 0
+        include "low/core.asm"
+        include "low/page.asm"
+        include "low/term.asm"
+        include "low/kbd.asm"
+        include "low/lib.asm"
+        include "low/ulib.asm"
+        include "low/user.asm"
+        include "low/data.asm"
+        save "build/LCLOW.BIN",#0000,LOW_SIZE
+
+;-------------------------------------------------- seed root fs (base page 1)
+        bank 1
+        org WIN_BASE
+        include "rootfs.asm"
+        save "build/LCROOT.BIN",WIN_BASE,INITRD_PAGES*256
+
+;------------------------------------------------------- kernel bank 1 (#C4)
+        bank 4
+        org WIN_BASE
+        include "k1/init.asm"
+        include "k1/proc.asm"
+        include "k1/vfs.asm"
+        include "k1/file.asm"
+        include "k1/progs.asm"
+        include "k1/data.asm"
+        save "build/LCK1.BIN",WIN_BASE,CODE_LIMIT-WIN_BASE
+
+;------------------------------------------------------- kernel bank 2 (#C5)
+        bank 5
+        org WIN_BASE
+        include "k2/clock.asm"
+        include "k2/disp.asm"
+        include "k2/m4.asm"
+        include "k2/procfs.asm"
+        include "k2/data.asm"
+        save "build/LCK2.BIN",WIN_BASE,CODE_LIMIT-WIN_BASE
+
+;--------------------------------------------------------- user bank 1 (#C6)
+        bank 6
+        org WIN_BASE
+        include "u1/init.asm"
+        include "u1/crypt.asm"
+        include "u1/login.asm"
+        include "u1/sh.asm"
+        include "u1/account.asm"
+u1_end:
+        print "U1 bytes: ",u1_end-WIN_BASE
+        assert u1_end <= CODE_LIMIT, "user bank 1 is full"
+        save "build/LCU1.BIN",WIN_BASE,CODE_LIMIT-WIN_BASE
+
+;--------------------------------------------------------- user bank 2 (#C7)
+        bank 7
+        org WIN_BASE
+        include "u2/file.asm"
+        include "u2/proc.asm"
+        include "u2/sys.asm"
+        include "u2/net.asm"
+u2_end:
+        print "U2 bytes: ",u2_end-WIN_BASE
+        assert u2_end <= CODE_LIMIT, "user bank 2 is full"
+        save "build/LCU2.BIN",WIN_BASE,CODE_LIMIT-WIN_BASE

@@ -1,0 +1,3 @@
+# device  mountpoint  type   options
+none      /tmp        tmpfs  rw
+/dev/m4   /mnt        m4fs   rw,user,noauto

@@ -1,0 +1,4 @@
+# /etc/sudoers - who may run commands as root with sudo
+# user  or  %group
+root
+%wheel

@@ -1,0 +1,132 @@
+# LinCPC smoke test for the headless emulator (base CPC 6128: no M4, no RTC)
+#   python3 tools/cpctest.py run tests/smoke.lcs        (or: make test)
+#   > type a line    ? wait for text    ! text must be absent    ~ frames
+#   ^X Ctrl+X        @N Ctrl+fN         = print the screen
+
+# ---- boot: no RTC, so the date is asked for; nothing before 11/12/2026 ----
+? Enter the current date
+> 10/12/2026
+? Date rejected: the earliest date LinCPC accepts is 11/12/2026
+> 31/02/2027
+? Invalid date
+> 11/12/2026
+? current time
+> 25:00
+? Invalid time
+> 13:37:05
+? lincpc login:
+
+# ---- login ---------------------------------------------------------------
+> cpc
+> wrong
+? Login incorrect
+> cpc
+~ 30
+> amstrad
+? cpc@lincpc:/home/cpc$
+> id
+? uid=1000(cpc) gid=1000(cpc) groups=1000(cpc),10(wheel),100(users)
+
+# ---- permissions ---------------------------------------------------------
+> cat /etc/shadow
+? /etc/shadow: Permission denied
+> ls /root
+? /root: Permission denied
+> echo x > /etc/x
+? /etc/x: Permission denied
+> clear
+> touch p; chmod 4750 p; ls -l p
+? -rwsr-x---
+> chown root p
+? p: Operation not permitted
+
+# ---- pipes, redirection, variables ----------------------------------------
+> clear
+> echo one > f; echo two >> f; cat f | grep -n two
+? 2:two
+> cat /etc/hostname | wc -c
+?        7
+> nosuchcmd
+? sh: nosuchcmd: command not found
+> echo $USER-$UID-$?
+? cpc-1000-127
+
+# ---- jobs and signals ------------------------------------------------------
+> clear
+> sleep 60 &
+? [1]
+> jobs
+? Running  sleep 60
+> sleep 50
+^Z
+? Stopped  sleep 50
+> bg
+> kill %1 %2
+~ 60
+> jobs
+? Done     sleep 50
+> sleep 40
+^C
+> echo status=$?
+? status=130
+
+# ---- su, sudo, accounts ----------------------------------------------------
+> clear
+> sudo id
+? [sudo] password for cpc:
+> amstrad
+? uid=0(root) gid=0(root)
+> su
+? Password:
+> lincpc
+? root@lincpc:/home/cpc#
+> useradd alice; grep alice /etc/passwd
+? alice:x:1002:1002:alice:/home/alice:/bin/sh
+> usermod -aG wheel alice; grep wheel /etc/group
+? wheel:x:10:cpc,alice
+> userdel -r alice; grep -c alice /etc/group
+> date 10/12/2026 10:00
+? 11/12/2026 or later
+> tail -n 2 /var/log/auth.log
+? userdel: removed user alice [uid 0]
+> exit
+? cpc@lincpc:/home/cpc$
+
+# ---- system ----------------------------------------------------------------
+> clear
+> mount -t tmpfs none /mnt
+? only root can do that
+> ifconfig
+? NO-M4-BOARD
+> ping -c 1 10.0.0.1
+? ping: No such device
+> uname -a
+? LinCPC lincpc 0.9.0
+
+# ---- a second console, a second user ---------------------------------------
+@2
+? lincpc login:
+> guest
+~ 30
+> guest
+? guest@lincpc:/home/guest$
+> who
+? guest     tty2
+> cat /home/cpc/p
+? /home/cpc/p: Permission denied
+> kill 3
+? 3: Operation not permitted
+@1
+> clear
+> fgconsole
+> ps
+? tty2
+
+# ---- desktops and windows ---------------------------------------------------
+> xterm
+? xterm: window pts/0 opened
+> wmctrl -l
+? 0  pts/0  desktop 1
+> wmctrl -c 0
+> logout
+? lincpc login:

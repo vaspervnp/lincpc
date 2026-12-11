@@ -1,0 +1,8 @@
+# /etc/inittab - consoles started by init
+# tty:action  (respawn = at boot, ondemand = when first switched to)
+tty1:respawn
+tty2:ondemand
+tty3:ondemand
+tty4:ondemand
+tty5:ondemand
+tty6:ondemand

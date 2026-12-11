@@ -1,0 +1,6 @@
+root:x:0:
+wheel:x:10:cpc
+tty:x:5:
+users:x:100:cpc,guest
+cpc:x:1000:
+guest:x:1001:

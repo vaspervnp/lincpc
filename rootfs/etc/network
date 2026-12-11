@@ -1,0 +1,3 @@
+# /etc/network - interface defaults (the M4 board gets its address by DHCP)
+iface net0 dhcp
+hostname lincpc

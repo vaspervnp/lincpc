@@ -1,0 +1,1765 @@
+;=============================================================================
+; LinCPC user bank 1 - sh, the shell
+;
+;   line editing     cursor keys, DEL, CLR, Ctrl+U, history with up/down
+;   syntax           cmd args | cmd | cmd  < in  > out  >> out  &  ;  # comment
+;                    'single' and "double" quotes, $NAME $? $$ and ~
+;   job control      every pipeline is a process group; Ctrl+C and Ctrl+Z act
+;                    on the foreground group; jobs, fg, bg
+;   builtins         cd exit logout umask export unset env set jobs fg bg
+;                    history, and NAME=value
+;
+; Programs get their arguments as one string, so the variables live in the
+; shell: every shell builds HOME USER UID GID SHELL PATH TTY DESKTOP from the
+; kernel's credentials and /etc/passwd when it starts.
+;=============================================================================
+NJOB            equ 4
+JB_STATE        equ 0                   ; 0 free, 1 running, 2 stopped
+JB_PGID         equ 1
+JB_NLIVE        equ 2
+JB_STAT         equ 3
+JB_PIDS         equ 4                   ; 4 process ids
+JB_NAME         equ 8                   ; 11 characters and a NUL
+JB_SIZE         equ 20
+
+HIST_N          equ 4
+LMAX            equ 98
+CMDMAX          equ 126
+VARS_SIZE       equ 200
+
+SH_LEN          equ 0
+SH_POS          equ 1
+SH_STAT         equ 2                   ; $?
+SH_PID          equ 3
+SH_PGID         equ 4
+SH_UID          equ 5                   ; 2
+SH_HN           equ 7                   ; history lines stored
+SH_HI           equ 8                   ; history line on show
+SH_BG           equ 9
+SH_NST          equ 10                  ; stages in the pipeline
+SH_LEFT         equ 11
+SH_JOB          equ 12                  ; foreground job (#FF none)
+SH_PREV         equ 13                  ; read end of the previous pipe
+SH_RIN          equ 14
+SH_ROUT         equ 15
+SH_ATTR         equ 16                  ; 4: spawn attributes
+SH_CUR          equ 20                  ; 2
+SH_DP           equ 22                  ; 2
+SH_ROOM         equ 24
+SH_KEY          equ 25
+SH_WPID         equ 26
+SH_WKIND        equ 27
+SH_WSTAT        equ 28
+SH_VL           equ 29
+SH_VN           equ 30                  ; 2
+SH_VV           equ 32                  ; 2
+SH_NEXT         equ 34                  ; 2
+SH_JOBS         equ 36                  ; NJOB * JB_SIZE
+SH_HOST         equ 116                 ; 17
+SH_LINE         equ 134                 ; 100
+SH_CMD          equ 234                 ; 128
+SH_VARS         equ 362                 ; VARS_SIZE
+SH_HIST         equ 562                 ; HIST_N * 64
+SH_SIZE         equ 818
+
+cmd_sh: push hl
+        ld hl,0
+        call ivar
+        ld b,SH_HOST
+.zero   ld (hl),0
+        inc hl
+        djnz .zero
+        ld hl,SH_VARS
+        call ivar
+        ld (hl),0
+        ld (iy+SH_JOB),#FF
+        SYS NR_GETPID
+        ld (iy+SH_PID),a
+        ld (iy+SH_PGID),c
+        ld c,SIGINT
+        ld b,1
+        SYS NR_SIGNAL
+        ld c,SIGTSTP
+        ld b,1
+        SYS NR_SIGNAL
+        call sh_env
+        pop hl
+        call sh_skipsp
+        ld a,(hl)
+        cp '-'
+        jr nz,.inter
+        inc hl
+        ld a,(hl)
+        cp 'c'
+        jr nz,.inter
+        inc hl                          ; sh -c "command line"
+        call arg_next
+        jp z,sh_exit
+        ex de,hl
+        call sh_run_line
+        jp sh_exit
+.inter  xor a                           ; an interactive shell leads its own
+        ld b,a                          ; process group and owns the terminal
+        SYS NR_SETPGID
+        ld a,(iy+SH_PID)
+        ld (iy+SH_PGID),a
+        call sh_tty
+.loop   call sh_reap
+        call sh_prompt
+        call sh_readline
+        jr c,.eof
+        call sh_addhist
+        ld hl,SH_LINE
+        call ivar
+        call sh_run_line
+        jr .loop
+.eof    ld hl,sh_s_exit
+        call puts
+
+; sh_exit - hang up on the jobs that are left and leave with $?
+sh_exit:
+        ld hl,SH_JOBS
+        call ivar
+        push hl
+        pop ix
+        ld b,NJOB
+.loop   ld a,(ix+JB_STATE)
+        or a
+        jr z,.next
+        push bc
+        ld a,(ix+JB_PGID)
+        ld c,SIGHUP
+        ld b,1
+        SYS NR_KILL
+        ld a,(ix+JB_PGID)
+        ld c,SIGCONT
+        ld b,1
+        SYS NR_KILL
+        pop bc
+.next   ld de,JB_SIZE
+        add ix,de
+        djnz .loop
+        ld a,(iy+SH_STAT)
+        SYS NR_EXIT
+
+sh_tty: xor a
+        ld b,TIOCSPGRP
+        ld c,(iy+SH_PGID)
+        SYS NR_IOCTL
+        ret
+
+sh_skipsp:
+        ld a,(hl)
+        cp ' '
+        ret nz
+        inc hl
+        jr sh_skipsp
+
+;-----------------------------------------------------------------------------
+; environment
+;-----------------------------------------------------------------------------
+sh_env: SYS NR_GETUID
+        ld (iy+SH_UID),e
+        ld (iy+SH_UID+1),d
+        push de
+        ld hl,SH_CMD
+        call ivar
+        ex de,hl
+        pop hl
+        call getpwuid
+        jr c,.nouser
+        push hl
+        ld de,sh_n_user
+        call sh_setz
+        pop hl
+        push hl
+        ld a,2
+        call field_n
+        ld de,sh_n_uid
+        call sh_setz
+        pop hl
+        push hl
+        ld a,3
+        call field_n
+        ld de,sh_n_gid
+        call sh_setz
+        pop hl
+        push hl
+        ld a,5
+        call field_n
+        ld de,sh_n_home
+        call sh_setz
+        pop hl
+        ld a,6
+        call field_n
+        ld de,sh_n_shell
+        call sh_setz
+.nouser ld hl,sh_v_path
+        ld de,sh_n_path
+        call sh_setz
+        xor a
+        ld b,TIOCGTTY
+        SYS NR_IOCTL
+        jr c,.notty
+        push af
+        ld hl,SH_CMD
+        call ivar
+        push hl
+        ex de,hl
+        ld hl,sh_v_tty
+        call strcpy
+        pop hl
+        pop af
+        push af
+        ld c,'1'
+        cp NVT
+        jr c,.con
+        dec de
+        dec de
+        dec de
+        ld a,'p'
+        ld (de),a
+        inc de
+        inc de
+        ld a,'s'
+        ld (de),a
+        inc de
+        ld c,'0'-NVT
+.con    pop af
+        push af
+        add a,c
+        ld (de),a
+        inc de
+        xor a
+        ld (de),a
+        ld de,sh_n_tty
+        call sh_setz
+        pop af
+        ld c,a                          ; desktop of the terminal (0: console)
+        ld hl,SH_CMD
+        call ivar
+        push hl
+        ld a,SI_TERM
+        SYS NR_SYSINFO
+        pop hl
+        push hl
+        ld de,T_DESK
+        add hl,de
+        ld a,(hl)
+        add a,'0'
+        pop hl
+        ld (hl),a
+        inc hl
+        ld (hl),0
+        dec hl
+        ld de,sh_n_desktop
+        call sh_setz
+.notty  ld hl,SH_HOST
+        call ivar
+        ex de,hl
+        jp get_hostname
+
+; sh_setz - DE = name (NUL terminated), HL = value
+sh_setz:
+        push hl
+        ex de,hl
+        call strlen
+        ex de,hl
+        ld b,c
+        pop hl
+
+; sh_setvar - DE = name, B = its length, HL = value
+sh_setvar:
+        ld (iy+SH_VN),e
+        ld (iy+SH_VN+1),d
+        ld (iy+SH_VL),b
+        ld (iy+SH_VV),l
+        ld (iy+SH_VV+1),h
+        call sh_unset
+        ld hl,SH_VARS                   ; the end of the list
+        call ivar
+.e1     ld a,(hl)
+        or a
+        jr z,.add
+.e2     ld a,(hl)
+        inc hl
+        or a
+        jr nz,.e2
+        jr .e1
+.add    ex de,hl
+        ld l,(iy+SH_VV)
+        ld h,(iy+SH_VV+1)
+        call strlen
+        ld a,(iy+SH_VL)
+        add a,c
+        add a,3
+        ld c,a
+        ld hl,SH_VARS+VARS_SIZE
+        call ivar
+        or a
+        sbc hl,de
+        ld a,h
+        or a
+        jr nz,.fits
+        ld a,l
+        cp c
+        jr nc,.fits
+        ld hl,sh_s_envfull
+        jp eputs
+.fits   ld l,(iy+SH_VN)
+        ld h,(iy+SH_VN+1)
+        ld b,(iy+SH_VL)
+.name   ld a,(hl)
+        ld (de),a
+        inc hl
+        inc de
+        djnz .name
+        ld a,CH_EQ
+        ld (de),a
+        inc de
+        ld l,(iy+SH_VV)
+        ld h,(iy+SH_VV+1)
+        call strcpy
+        inc de
+        xor a
+        ld (de),a
+        ret
+
+; sh_unset - DE = name, B = its length
+sh_unset:
+        call sh_find
+        ret c
+        ld d,h
+        ld e,l
+.skip   ld a,(hl)
+        inc hl
+        or a
+        jr nz,.skip
+.move   ld a,(hl)
+        or a
+        jr z,.moved
+.mv1    ld a,(hl)
+        ld (de),a
+        inc hl
+        inc de
+        or a
+        jr nz,.mv1
+        jr .move
+.moved  ld (de),a
+        ret
+
+; sh_find - DE = name, B = its length -> HL = "NAME=value". CF=1 if unset.
+sh_find:
+        ld hl,SH_VARS
+        call ivar
+.next   ld a,(hl)
+        or a
+        scf
+        ret z
+        push hl
+        push de
+        ld c,b
+.cmp    ld a,(de)
+        cp (hl)
+        jr nz,.no
+        inc hl
+        inc de
+        dec c
+        jr nz,.cmp
+        ld a,(hl)
+        cp CH_EQ
+        jr nz,.no
+        pop de
+        pop hl
+        or a
+        ret
+.no     pop de
+        pop hl
+.skip   ld a,(hl)
+        inc hl
+        or a
+        jr nz,.skip
+        jr .next
+
+; sh_isname - CF=0 if A may be part of a variable name
+sh_isname:
+        cp '_'
+        ret z
+        cp '0'
+        ret c
+        cp '9'+1
+        jr c,.yes
+        cp 'A'
+        ret c
+        cp 'Z'+1
+        jr c,.yes
+        cp 'a'
+        ret c
+        cp 'z'+1
+        ccf
+        ret
+.yes    or a
+        ret
+
+;-----------------------------------------------------------------------------
+; prompt and line editor
+;-----------------------------------------------------------------------------
+sh_prompt:
+        ld de,sh_n_user
+        ld b,4
+        call sh_find
+        jr c,.nouser
+        ld de,5
+        add hl,de
+        call puts
+.nouser ld a,'@'
+        call putc
+        ld hl,SH_HOST
+        call ivar
+        call puts
+        ld a,':'
+        call putc
+        ld hl,UY_CWD
+        call ivar
+        call puts
+        ld a,(iy+SH_UID)
+        or (iy+SH_UID+1)
+        ld a,'#'
+        jr z,.put
+        ld a,'$'
+.put    call putc
+        ld a,' '
+        jp putc
+
+; sh_tail - HL = address of the character under the cursor, BC = number of
+; characters from there to the end of the line
+sh_tail:
+        ld hl,SH_LINE
+        call ivar
+        ld c,(iy+SH_POS)
+        ld b,0
+        add hl,bc
+        ld a,(iy+SH_LEN)
+        sub c
+        ld c,a
+        ret
+
+sh_write:
+        ld a,1
+        SYS NR_WRITE
+        ret
+
+sh_bs_n:                                ; A backspaces
+        or a
+        ret z
+        ld b,a
+.loop   ld a,8
+        call putc
+        djnz .loop
+        ret
+
+; sh_erase - take the edited line off the screen and empty it
+sh_erase:
+        ld a,(iy+SH_POS)
+        call sh_bs_n
+        ld a,(iy+SH_LEN)
+        or a
+        ret z
+        ld b,a
+.sp     ld a,' '
+        call putc
+        djnz .sp
+        ld a,(iy+SH_LEN)
+        call sh_bs_n
+        xor a
+        ld (iy+SH_LEN),a
+        ld (iy+SH_POS),a
+        ret
+
+sh_hist_ptr:                            ; A = index -> HL = entry
+        ld l,a
+        ld h,0
+        add hl,hl
+        add hl,hl
+        add hl,hl
+        add hl,hl
+        add hl,hl
+        add hl,hl
+        ld de,SH_HIST
+        add hl,de
+        jp ivar
+
+; sh_readline - edit a line into SH_LINE. CF=1: end of input.
+sh_readline:
+        xor a
+        ld b,TIOCSFLAGS
+        ld c,a                          ; raw, no echo: the shell draws
+        SYS NR_IOCTL
+        xor a
+        ld (iy+SH_LEN),a
+        ld (iy+SH_POS),a
+        ld a,(iy+SH_HN)
+        ld (iy+SH_HI),a
+.key    ld hl,SH_KEY
+        call ivar
+        ld bc,1
+        xor a
+        SYS NR_READ
+        jr nc,.got
+        cp EINTR
+        jr z,.key
+        scf
+        ret
+.got    ld a,b
+        or c
+        scf
+        ret z
+        ld a,(iy+SH_KEY)
+        cp 13
+        jp z,.enter
+        cp 10
+        jp z,.enter
+        cp 127
+        jr z,.bs
+        cp 8
+        jr z,.bs
+        cp 3
+        jp z,.ctrlc
+        cp 4
+        jp z,.ctrld
+        cp 21
+        jp z,.kill
+        cp K_CLR
+        jr z,.del
+        cp K_LEFT
+        jp z,.left
+        cp K_RIGHT
+        jp z,.right
+        cp K_UP
+        jp z,.up
+        cp K_DOWN
+        jp z,.down
+        cp 32
+        jr c,.key
+        cp 127
+        jr nc,.key
+        ld a,(iy+SH_LEN)                ; insert at the cursor
+        cp LMAX
+        jr nc,.key
+        call sh_tail
+        push hl
+        ld a,c
+        or a
+        jr z,.noshift
+        add hl,bc
+        ld d,h
+        ld e,l
+        dec hl
+        lddr
+.noshift
+        pop hl
+        ld a,(iy+SH_KEY)
+        ld (hl),a
+        inc (iy+SH_LEN)
+        call sh_tail
+        push bc
+        call sh_write
+        pop bc
+        inc (iy+SH_POS)
+        ld a,c
+        dec a
+        call sh_bs_n
+        jp .key
+.del    ld a,(iy+SH_POS)                ; CLR: delete under the cursor
+        cp (iy+SH_LEN)
+        jp nc,.key
+        call sh_tail
+        ld a,(hl)
+        call putc
+        inc (iy+SH_POS)
+.bs     ld a,(iy+SH_POS)                ; DEL: delete left of the cursor
+        or a
+        jp z,.key
+        call sh_tail
+        ld d,h
+        ld e,l
+        dec de
+        ld a,c
+        or a
+        jr z,.nomove
+        ldir
+.nomove dec (iy+SH_POS)
+        dec (iy+SH_LEN)
+        ld a,8
+        call putc
+        call sh_tail
+        push bc
+        ld a,c
+        or a
+        call nz,sh_write
+        ld a,' '
+        call putc
+        pop bc
+        ld a,c
+        inc a
+        call sh_bs_n
+        jp .key
+.left   ld a,(iy+SH_POS)
+        or a
+        jp z,.key
+        dec (iy+SH_POS)
+        ld a,8
+        call putc
+        jp .key
+.right  ld a,(iy+SH_POS)
+        cp (iy+SH_LEN)
+        jp nc,.key
+        call sh_tail
+        ld a,(hl)
+        call putc
+        inc (iy+SH_POS)
+        jp .key
+.kill   call sh_erase
+        jp .key
+.up     ld a,(iy+SH_HI)
+        or a
+        jp z,.key
+        dec (iy+SH_HI)
+        jr .show
+.down   ld a,(iy+SH_HI)
+        cp (iy+SH_HN)
+        jp nc,.key
+        inc (iy+SH_HI)
+.show   call sh_erase
+        ld a,(iy+SH_HI)
+        cp (iy+SH_HN)
+        jp nc,.key                      ; below the newest: an empty line
+        call sh_hist_ptr
+        push hl
+        ld hl,SH_LINE
+        call ivar
+        ex de,hl
+        pop hl
+        call strcpy
+        ld hl,SH_LINE
+        call ivar
+        call strlen
+        ld (iy+SH_LEN),c
+        ld (iy+SH_POS),c
+        ld a,c
+        or a
+        call nz,sh_write
+        jp .key
+.ctrlc  ld hl,sh_s_ctrlc
+        call puts
+        xor a
+        ld (iy+SH_LEN),a
+        ld (iy+SH_POS),a
+        jr .done
+.ctrld  ld a,(iy+SH_LEN)
+        or a
+        jp nz,.key
+        scf
+        ret
+.enter  call sh_tail
+        ld a,c
+        or a
+        call nz,sh_write
+        call newline
+.done   ld hl,SH_LINE
+        call ivar
+        ld c,(iy+SH_LEN)
+        ld b,0
+        add hl,bc
+        ld (hl),0
+        or a
+        ret
+
+sh_addhist:
+        ld a,(iy+SH_LEN)
+        or a
+        ret z
+        cp 64
+        ret nc
+        ld a,(iy+SH_HN)
+        cp HIST_N
+        jr c,.room
+        ld hl,SH_HIST+64                ; full: the oldest line goes
+        call ivar
+        push hl
+        ld hl,SH_HIST
+        call ivar
+        ex de,hl
+        pop hl
+        ld bc,64*(HIST_N-1)
+        ldir
+        dec (iy+SH_HN)
+.room   ld a,(iy+SH_HN)
+        call sh_hist_ptr
+        ex de,hl
+        ld hl,SH_LINE
+        call ivar
+        call strcpy
+        inc (iy+SH_HN)
+        ret
+
+;-----------------------------------------------------------------------------
+; parsing
+;-----------------------------------------------------------------------------
+; sh_scan - HL = text, C = character to find outside quotes
+; out: NZ and HL at the character, or Z and HL at the terminating NUL
+sh_scan:
+        ld b,0
+.loop   ld a,(hl)
+        or a
+        ret z
+        ld e,a
+        ld a,b
+        or a
+        jr z,.plain
+        cp e
+        jr nz,.next
+        ld b,0
+        jr .next
+.plain  ld a,e
+        cp '"'
+        jr z,.open
+        cp 39
+        jr z,.open
+        cp c
+        jr nz,.next
+        or a
+        ret
+.open   ld b,a
+.next   inc hl
+        jr .loop
+
+; sh_run_line - HL = command line: pipelines separated by ';'
+sh_run_line:
+.seg    call sh_skipsp
+        ld a,(hl)
+        or a
+        ret z
+        cp '#'
+        ret z
+        push hl
+        ld c,';'
+        call sh_scan
+        jr z,.last
+        ld (hl),0
+        inc hl
+        jr .have
+.last   ld hl,0
+.have   ld (iy+SH_NEXT),l
+        ld (iy+SH_NEXT+1),h
+        pop hl
+        call sh_pipeline
+        ld l,(iy+SH_NEXT)
+        ld h,(iy+SH_NEXT+1)
+        ld a,h
+        or l
+        ret z
+        jr .seg
+
+; sh_emit - append A to the command being built
+sh_emit:
+        push hl
+        dec (iy+SH_ROOM)
+        jr nz,.ok
+        inc (iy+SH_ROOM)
+        pop hl
+        ret
+.ok     ld l,(iy+SH_DP)
+        ld h,(iy+SH_DP+1)
+        ld (hl),a
+        inc hl
+        ld (iy+SH_DP),l
+        ld (iy+SH_DP+1),h
+        pop hl
+        ret
+sh_emits:                               ; append string DE
+        ld a,(de)
+        or a
+        ret z
+        call sh_emit
+        inc de
+        jr sh_emits
+
+; sh_expand - HL = one stage of a pipeline -> SH_CMD with $NAME, $?, $$ and
+; ~ replaced. Nothing is replaced between single quotes.
+sh_expand:
+        push hl
+        ld hl,SH_CMD
+        call ivar
+        ld (iy+SH_DP),l
+        ld (iy+SH_DP+1),h
+        ld (iy+SH_ROOM),CMDMAX
+        pop hl
+        ld c,0
+.loop   ld a,(hl)
+        or a
+        jp z,.end
+        inc hl
+        cp 39
+        jr nz,.nq
+        ld a,c
+        xor 1
+        ld c,a
+        ld a,39
+        jr .put
+.nq     bit 0,c
+        jr nz,.put
+        cp '$'
+        jr z,.var
+        cp '%'
+        jr z,.job
+        cp CH_TILDE
+        jr nz,.put
+        ld a,(hl)
+        or a
+        jr z,.home
+        cp '/'
+        jr z,.home
+        cp ' '
+        jr z,.home
+        ld a,CH_TILDE
+.put    call sh_emit
+        jr .loop
+.home   ld de,sh_n_home
+        ld b,4
+        jr .lookup
+.var    ld a,(hl)
+        cp '?'
+        jr z,.stat
+        cp '$'
+        jr z,.pid
+        call sh_isname
+        ld a,'$'
+        jr c,.put
+        ld d,h
+        ld e,l
+        ld b,0
+.nm     ld a,(hl)
+        call sh_isname
+        jr c,.lookup
+        inc hl
+        inc b
+        jr .nm
+.lookup push hl
+        push bc
+        call sh_find
+        pop bc
+        jr c,.none
+.eq     ld a,(hl)
+        inc hl
+        cp CH_EQ
+        jr nz,.eq
+        ex de,hl
+        call sh_emits
+.none   pop hl
+        jr .loop
+.job    ld a,(hl)                       ; %n: the process group of job n
+        sub '1'
+        cp NJOB
+        ld a,'%'
+        jr nc,.put
+        push ix
+        push hl
+        push bc
+        ld a,(hl)
+        sub '1'
+        call sh_jobix
+        ld e,(ix+JB_STATE)
+        ld d,(ix+JB_PGID)
+        pop bc
+        pop hl
+        pop ix
+        ld a,e
+        or a
+        ld a,'%'
+        jr z,.put
+        inc hl
+        ld a,d
+        jr .num
+.stat   inc hl
+        ld a,(iy+SH_STAT)
+        jr .num
+.pid    inc hl
+        ld a,(iy+SH_PID)
+.num    push hl
+        push bc
+        ld e,a
+        ld d,0
+        ld hl,-6
+        add hl,sp
+        ld sp,hl
+        ex de,hl
+        call utoa
+        ex de,hl
+        call sh_emits
+        ld hl,6
+        add hl,sp
+        ld sp,hl
+        pop bc
+        pop hl
+        jp .loop
+.end    ld l,(iy+SH_DP)
+        ld h,(iy+SH_DP+1)
+        ld (hl),0
+        ret
+
+; sh_redir - take "< file", "> file" and ">> file" out of SH_CMD and open
+; the files: SH_RIN / SH_ROUT = descriptor or #FF. CF=1 after a failure
+; (already reported).
+sh_redir:
+        ld (iy+SH_RIN),#FF
+        ld (iy+SH_ROUT),#FF
+        ld hl,SH_CMD
+        call ivar
+        push hl
+        ld c,'<'
+        call sh_scan
+        jr z,.out
+        ld b,O_RDONLY
+        call .open
+        jr nc,.in
+        pop hl
+        ret
+.in     ld (iy+SH_RIN),a
+.out    pop hl
+        ld c,'>'
+        call sh_scan
+        ret z
+        ld b,O_WRONLY|O_CREAT|O_TRUNC
+        inc hl
+        ld a,(hl)
+        dec hl
+        cp '>'
+        jr nz,.o1
+        ld (hl),' '
+        inc hl
+        ld b,O_WRONLY|O_CREAT|O_APPEND
+.o1     call .open
+        ret c
+        ld (iy+SH_ROUT),a
+        or a
+        ret
+; HL = the operator, B = open flags -> A = descriptor
+.open   ld (hl),' '
+.sk     inc hl
+        ld a,(hl)
+        cp ' '
+        jr z,.sk
+        or a
+        jr z,.syntax
+        ld d,h
+        ld e,l                          ; DE = file name
+.word   ld a,(hl)
+        or a
+        jr z,.wend
+        cp ' '
+        jr z,.wend
+        inc hl
+        jr .word
+.wend   ld c,a
+        ld (hl),0
+        push hl
+        push bc
+        push de
+        ex de,hl
+        ld de,#1B6                      ; rw-rw-rw- less the umask
+        SYS NR_OPEN
+        pop hl
+        jr nc,.ok
+        call perror
+        pop bc
+        pop hl
+        scf
+        ret
+.ok     pop bc
+        ex de,hl                        ; DE = start of the name
+        pop hl
+        ld (hl),c
+        ex de,hl
+        push af
+.blank  ld a,l
+        cp e
+        jr nz,.b1
+        ld a,h
+        cp d
+        jr z,.b2
+.b1     ld (hl),' '
+        inc hl
+        jr .blank
+.b2     pop af
+        or a
+        ret
+.syntax ld hl,sh_s_syntax
+        call eputs
+        scf
+        ret
+
+;-----------------------------------------------------------------------------
+; sh_pipeline - HL = "cmd | cmd | ... [&]"
+;-----------------------------------------------------------------------------
+sh_pipeline:
+        ld (iy+SH_BG),0
+        ld (iy+SH_CUR),l
+        ld (iy+SH_CUR+1),h
+        call strlen
+        add hl,bc
+.trim   ld a,b
+        or c
+        jr z,.trimmed
+        dec hl
+        dec bc
+        ld a,(hl)
+        cp ' '
+        jr z,.cut
+        cp '&'
+        jr nz,.trimmed
+        ld (iy+SH_BG),1
+.cut    ld (hl),0
+        jr .trim
+.trimmed
+        ld l,(iy+SH_CUR)
+        ld h,(iy+SH_CUR+1)
+        ld d,1
+.split  ld c,'|'
+        push de
+        call sh_scan
+        pop de
+        jr z,.counted
+        ld (hl),0
+        inc hl
+        inc d
+        jr .split
+.counted
+        ld a,d
+        cp 5
+        jr c,.nst
+        ld hl,sh_s_stages
+        jp eputs
+.nst    ld (iy+SH_NST),a
+        ld (iy+SH_LEFT),a
+        dec a
+        jr nz,.job
+        ld l,(iy+SH_CUR)                ; one command: perhaps a builtin
+        ld h,(iy+SH_CUR+1)
+        call sh_expand
+        ld hl,SH_CMD
+        call ivar
+        call sh_builtin
+        ret nc
+.job    call sh_newjob
+        jr nc,.slot
+        ld hl,sh_s_jobs
+        jp eputs
+.slot   ld (iy+SH_PREV),#FF
+        call sh_cooked
+.stage  ld l,(iy+SH_CUR)
+        ld h,(iy+SH_CUR+1)
+        push hl
+        call sh_expand
+        pop hl
+.adv    ld a,(hl)
+        inc hl
+        or a
+        jr nz,.adv
+        ld (iy+SH_CUR),l
+        ld (iy+SH_CUR+1),h
+        call sh_redir
+        jp c,.abort
+        ld a,(iy+SH_RIN)                ; standard input
+        cp #FF
+        jr nz,.infile
+        ld a,(iy+SH_PREV)
+        cp #FF
+        jr nz,.in
+        xor a
+        jr .in
+.infile ld e,a
+        ld a,(iy+SH_PREV)
+        cp #FF
+        jr z,.in0
+        push de
+        SYS NR_CLOSE
+        pop de
+.in0    ld a,e
+.in     ld (iy+SH_ATTR),a
+        ld (iy+SH_PREV),#FF
+        ld a,(iy+SH_LEFT)               ; standard output
+        dec a
+        jr z,.last
+        SYS NR_PIPE
+        jp c,.abort2
+        ld (iy+SH_PREV),a
+        ld a,(iy+SH_ROUT)
+        cp #FF
+        jr z,.usepipe
+        push af
+        ld a,b
+        SYS NR_CLOSE
+        pop af
+        jr .out
+.usepipe
+        ld a,b
+        jr .out
+.last   ld a,(iy+SH_ROUT)
+        cp #FF
+        jr nz,.out
+        ld a,1
+.out    ld (iy+SH_ATTR+1),a
+        ld (iy+SH_ATTR+2),2
+        ld a,(ix+JB_NLIVE)
+        or a
+        ld a,0
+        jr nz,.flags
+        inc a                           ; the first process leads the group
+.flags  ld (iy+SH_ATTR+3),a
+        ld hl,SH_ATTR
+        call ivar
+        ld b,h
+        ld c,l
+        ld hl,SH_CMD
+        call ivar
+        xor a
+        call run_cmd
+        jr c,.error
+        call sh_jobadd
+        jr .closefds
+.error  call sh_cmderr
+.closefds
+        ld a,(iy+SH_ATTR)
+        or a
+        jr z,.c1
+        SYS NR_CLOSE
+.c1     ld a,(iy+SH_ATTR+1)
+        cp 1
+        jr z,.c2
+        SYS NR_CLOSE
+.c2     dec (iy+SH_LEFT)
+        jp nz,.stage
+        jr .started
+.abort2 ld a,(iy+SH_ATTR)               ; no pipe: drop what was opened
+        or a
+        jr z,.a2
+        SYS NR_CLOSE
+.a2     ld a,(iy+SH_ROUT)
+        call sh_closeif
+        jr .started
+.abort  ld a,(iy+SH_RIN)
+        call sh_closeif
+        ld a,(iy+SH_PREV)
+        call sh_closeif
+.started
+        ld a,(ix+JB_NLIVE)
+        or a
+        jr nz,.run
+        ld (ix+JB_STATE),a              ; nothing could be started
+        ld (iy+SH_JOB),#FF
+        ld (iy+SH_STAT),127
+        ret
+.run    bit 0,(iy+SH_BG)
+        jp z,sh_fg
+        ld a,'['
+        call putc
+        ld a,(iy+SH_JOB)
+        add a,'1'
+        call putc
+        ld a,']'
+        call putc
+        ld a,' '
+        call putc
+        ld l,(ix+JB_PGID)
+        ld h,0
+        call put_dec
+        call newline
+        ld (iy+SH_JOB),#FF
+        ld (iy+SH_STAT),0
+        ret
+
+sh_closeif:
+        cp #FF
+        ret z
+        SYS NR_CLOSE
+        ret
+
+; sh_cmderr - A = errno of a failed start, SH_CMD = the command
+sh_cmderr:
+        push af
+        ld hl,sh_s_sh
+        call eputs
+        ld hl,SH_CMD
+        call ivar
+        call arg_next
+        jr nz,.word
+        ld de,sh_s_sh+4
+.word   ex de,hl
+        pop af
+        cp ENOENT
+        jp nz,perror
+        call eputs
+        ld hl,sh_s_notfound
+        jp eputs
+
+;-----------------------------------------------------------------------------
+; jobs
+;-----------------------------------------------------------------------------
+; sh_jobix - A = job number -> IX
+sh_jobix:
+        ld l,a
+        ld h,0
+        add hl,hl
+        add hl,hl
+        ld d,h
+        ld e,l
+        add hl,hl
+        add hl,hl
+        add hl,de                       ; * 20
+        ld de,SH_JOBS
+        add hl,de
+        call ivar
+        push hl
+        pop ix
+        ret
+
+; sh_newjob - claim a job slot for the pipeline at SH_CUR: IX = job,
+; SH_JOB = its number. CF=1 if all are taken.
+sh_newjob:
+        xor a
+.loop   push af
+        call sh_jobix
+        pop af
+        ld c,a
+        ld a,(ix+JB_STATE)
+        or a
+        jr z,.free
+        ld a,c
+        inc a
+        cp NJOB
+        jr c,.loop
+        scf
+        ret
+.free   ld (iy+SH_JOB),c
+        ld (ix+JB_STATE),1
+        xor a
+        ld (ix+JB_NLIVE),a
+        ld (ix+JB_PIDS),a
+        ld (ix+JB_PIDS+1),a
+        ld (ix+JB_PIDS+2),a
+        ld (ix+JB_PIDS+3),a
+        push ix
+        pop hl
+        ld bc,JB_NAME
+        add hl,bc
+        ex de,hl
+        ld l,(iy+SH_CUR)
+        ld h,(iy+SH_CUR+1)
+        ld b,11
+        call ap_strn
+        or a
+        ret
+
+; sh_jobadd - A = pid just started for job IX
+sh_jobadd:
+        ld c,a
+        ld a,(ix+JB_NLIVE)
+        or a
+        jr nz,.member
+        ld (ix+JB_PGID),c
+        jr .store
+.member push bc
+        ld a,c
+        ld b,(ix+JB_PGID)
+        SYS NR_SETPGID
+        pop bc
+.store  push ix
+        pop hl
+        ld de,JB_PIDS
+        add hl,de
+        ld e,(ix+JB_NLIVE)
+        ld d,0
+        add hl,de
+        ld (hl),c
+        inc (ix+JB_NLIVE)
+        ret
+
+; sh_jobline - "[n]  <text HL>  <name>" for job IX, number D
+sh_jobline:
+        push hl
+        ld a,'['
+        call putc
+        ld a,d
+        add a,'1'
+        call putc
+        ld a,']'
+        call putc
+        ld a,' '
+        call putc
+        pop hl
+        call puts
+        push ix
+        pop hl
+        ld bc,JB_NAME
+        add hl,bc
+        call puts
+        jp newline
+
+; sh_reaped - wait() reported A = pid, B = 0 exited / 1 stopped, C = status
+sh_reaped:
+        ld (iy+SH_WPID),a
+        ld (iy+SH_WKIND),b
+        ld (iy+SH_WSTAT),c
+        ld d,0
+.job    push de
+        ld a,d
+        call sh_jobix
+        pop de
+        ld a,(ix+JB_STATE)
+        or a
+        jr z,.next
+        push ix
+        pop hl
+        ld bc,JB_PIDS
+        add hl,bc
+        ld b,4
+        ld a,(iy+SH_WPID)
+.pid    cp (hl)
+        jr z,.found
+        inc hl
+        djnz .pid
+.next   inc d
+        ld a,d
+        cp NJOB
+        jr c,.job
+        ret
+.found  ld a,(iy+SH_WKIND)
+        or a
+        jr nz,.stopped
+        ld (hl),a
+        ld a,(iy+SH_WSTAT)
+        ld (ix+JB_STAT),a
+        dec (ix+JB_NLIVE)
+        ret nz
+        ld a,d
+        cp (iy+SH_JOB)
+        ret z                           ; the foreground job: sh_fg sees it
+        ld hl,sh_s_done
+        call sh_jobline
+        ld (ix+JB_STATE),0
+        ret
+.stopped
+        ld a,(ix+JB_STATE)
+        cp 2
+        ret z
+        ld (ix+JB_STATE),2
+        ld hl,sh_s_stopped
+        jp sh_jobline
+
+sh_reap:                                ; news from background jobs
+.loop   xor a
+        ld b,WNOHANG|WUNTRACED
+        SYS NR_WAIT
+        ret c
+        or a
+        ret z
+        call sh_reaped
+        jr .loop
+
+; sh_cooked - line mode for the programs. Done before a job starts: once it
+; runs, the terminal modes are its own business (login, su, top change them).
+sh_cooked:
+        xor a
+        ld b,TIOCSFLAGS
+        ld c,COOKED
+        SYS NR_IOCTL
+        ret
+
+; sh_fg - give job IX (number SH_JOB) the terminal and wait until it has
+; finished or stopped
+sh_fg:  xor a
+        ld b,TIOCSPGRP
+        ld c,(ix+JB_PGID)
+        SYS NR_IOCTL
+.wait   xor a
+        ld b,WUNTRACED
+        SYS NR_WAIT
+        jr c,.lost
+        call sh_reaped
+        ld a,(iy+SH_JOB)
+        call sh_jobix
+        ld a,(ix+JB_NLIVE)
+        or a
+        jr z,.finished
+        ld a,(ix+JB_STATE)
+        cp 2
+        jr nz,.wait
+        ld (iy+SH_STAT),128+SIGTSTP
+        jr .done
+.lost   ld a,(iy+SH_JOB)
+        call sh_jobix
+.finished
+        ld a,(ix+JB_STAT)
+        ld (iy+SH_STAT),a
+        ld (ix+JB_STATE),0
+.done   ld (iy+SH_JOB),#FF
+        jp sh_tty
+
+;-----------------------------------------------------------------------------
+; builtins. Each gets HL = text behind its name and returns CF=0.
+;-----------------------------------------------------------------------------
+; sh_builtin - HL = expanded command. CF=1 if it is not a builtin.
+sh_builtin:
+        call sh_skipsp
+        ld a,(hl)
+        or a
+        ret z
+        push hl                         ; NAME=value ?
+.an     ld a,(hl)
+        call sh_isname
+        jr c,.ae
+        inc hl
+        jr .an
+.ae     pop de
+        cp CH_EQ
+        jr nz,.table
+        ld a,l
+        cp e
+        jr z,.table
+        ex de,hl
+        jp sh_assign
+.table  ex de,hl
+        ld de,sh_bt
+.entry  ld a,(de)
+        or a
+        scf
+        ret z
+        push hl
+.cmp    ld a,(de)
+        or a
+        jr z,.endname
+        cp (hl)
+        jr nz,.nomatch
+        inc hl
+        inc de
+        jr .cmp
+.endname
+        ld a,(hl)
+        or a
+        jr z,.hit
+        cp ' '
+        jr z,.hit
+.nomatch
+        pop hl
+.skipn  ld a,(de)
+        inc de
+        or a
+        jr nz,.skipn
+        inc de
+        inc de
+        jr .entry
+.hit    pop bc
+        inc de
+        ex de,hl
+        ld a,(hl)
+        inc hl
+        ld h,(hl)
+        ld l,a
+        ex de,hl                        ; HL = arguments, DE = handler
+        push de
+        ret
+
+sh_bt:  db "cd",0
+        dw sh_b_cd
+        db "exit",0
+        dw sh_b_exit
+        db "logout",0
+        dw sh_b_exit
+        db "umask",0
+        dw sh_b_umask
+        db "export",0
+        dw sh_b_export
+        db "unset",0
+        dw sh_b_unset
+        db "env",0
+        dw sh_b_env
+        db "set",0
+        dw sh_b_env
+        db "jobs",0
+        dw sh_b_jobs
+        db "fg",0
+        dw sh_b_fg
+        db "bg",0
+        dw sh_b_bg
+        db "history",0
+        dw sh_b_hist
+        db 0
+
+sh_b_cd:
+        call arg_next
+        jr nz,.go
+        ld de,sh_n_home
+        ld b,4
+        call sh_find
+        jr c,.ok
+        ld de,5
+        add hl,de
+        ex de,hl
+.go     ex de,hl
+        push hl
+        SYS NR_CHDIR
+        pop hl
+        ld (iy+SH_STAT),0
+        jr nc,.ok
+        ld (iy+SH_STAT),1
+        call perror
+.ok     or a
+        ret
+
+sh_b_exit:
+        call sh_skipsp
+        call atoi
+        jp c,sh_exit
+        ld (iy+SH_STAT),e
+        jp sh_exit
+
+sh_b_umask:
+        call sh_skipsp
+        ld a,(hl)
+        or a
+        jr z,.show
+        call atoo
+        ex de,hl
+        SYS NR_UMASK
+        or a
+        ret
+.show   ld hl,0
+        SYS NR_UMASK
+        push hl
+        SYS NR_UMASK
+        pop hl
+        ld a,'0'
+        call putc
+        ld a,l
+        rlca
+        rlca
+        and 3
+        ld b,a
+        ld a,h
+        and 1
+        rlca
+        rlca
+        or b
+        call .digit
+        ld a,l
+        rrca
+        rrca
+        rrca
+        call .digit
+        ld a,l
+        call .digit
+        call newline
+        or a
+        ret
+.digit  and 7
+        add a,'0'
+        jp putc
+
+sh_b_export:
+        call sh_skipsp
+        ld a,(hl)
+        or a
+        jr z,sh_b_env
+
+; sh_assign - HL = "NAME=value", value optionally quoted
+sh_assign:
+        ld d,h
+        ld e,l
+        ld b,0
+.name   ld a,(hl)
+        or a
+        ret z
+        cp CH_EQ
+        jr z,.eq
+        inc hl
+        inc b
+        jr .name
+.eq     inc hl
+        ld a,(hl)
+        cp '"'
+        jr z,.quoted
+        cp 39
+        jr nz,.plain
+.quoted ld c,a
+        inc hl
+        push hl
+.q1     ld a,(hl)
+        or a
+        jr z,.end
+        cp c
+        jr z,.end
+        inc hl
+        jr .q1
+.plain  push hl
+.p1     ld a,(hl)
+        or a
+        jr z,.end
+        cp ' '
+        jr z,.end
+        inc hl
+        jr .p1
+.end    ld (hl),0
+        pop hl
+        call sh_setvar
+        or a
+        ret
+
+sh_b_unset:
+        call arg_next
+        jr z,.ret
+        ex de,hl
+        call strlen
+        ex de,hl
+        ld b,c
+        call sh_unset
+.ret    or a
+        ret
+
+sh_b_env:
+        ld hl,SH_VARS
+        call ivar
+.loop   ld a,(hl)
+        or a
+        ret z
+        call puts
+        call newline
+        jr .loop
+
+sh_b_hist:
+        ld c,0
+.loop   ld a,c
+        cp (iy+SH_HN)
+        jr nc,.done
+        push bc
+        call sh_hist_ptr
+        call puts
+        call newline
+        pop bc
+        inc c
+        jr .loop
+.done   or a
+        ret
+
+sh_b_jobs:
+        ld d,0
+.loop   push de
+        ld a,d
+        call sh_jobix
+        pop de
+        ld a,(ix+JB_STATE)
+        or a
+        jr z,.next
+        ld hl,sh_s_running
+        dec a
+        jr z,.print
+        ld hl,sh_s_stopped
+.print  call sh_jobline
+.next   inc d
+        ld a,d
+        cp NJOB
+        jr c,.loop
+        or a
+        ret
+
+; sh_jobarg - HL = "[%]n" or nothing (the newest job) -> A = number, IX = job
+sh_jobarg:
+        call sh_skipsp
+        ld a,(hl)
+        cp '%'
+        jr nz,.digit
+        inc hl
+        ld a,(hl)
+.digit  or a
+        jr z,.newest
+        sub '1'
+        cp NJOB
+        jr nc,.none
+        jr .check
+.newest ld a,NJOB
+.down   dec a
+        jp m,.none
+        push af
+        call sh_jobix
+        pop af
+        ld c,a
+        ld a,(ix+JB_STATE)
+        or a
+        ld a,c
+        jr z,.down
+        ret
+.check  push af
+        call sh_jobix
+        pop af
+        ld c,a
+        ld a,(ix+JB_STATE)
+        or a
+        ld a,c
+        ret nz
+.none   ld hl,sh_s_nojob
+        call eputs
+        scf
+        ret
+
+sh_cont:                                ; let job IX run again
+        ld (ix+JB_STATE),1
+        ld a,(ix+JB_PGID)
+        ld c,SIGCONT
+        ld b,1
+        SYS NR_KILL
+        ret
+
+sh_b_fg:
+        call sh_jobarg
+        jr c,.ret
+        ld (iy+SH_JOB),a
+        push ix
+        pop hl
+        ld bc,JB_NAME
+        add hl,bc
+        call puts
+        call newline
+        call sh_cooked
+        call sh_cont
+        call sh_fg
+.ret    or a
+        ret
+
+sh_b_bg:
+        call sh_jobarg
+        call nc,sh_cont
+        or a
+        ret
+
+sh_n_user:      db "USER",0
+sh_n_uid:       db "UID",0
+sh_n_gid:       db "GID",0
+sh_n_home:      db "HOME",0
+sh_n_shell:     db "SHELL",0
+sh_n_path:      db "PATH",0
+sh_n_tty:       db "TTY",0
+sh_n_desktop:   db "DESKTOP",0
+sh_v_path:      db "/bin:/sbin",0
+sh_v_tty:       db "/dev/tty",0
+sh_s_exit:      db "exit",10,0
+sh_s_ctrlc:     db "^C",10,0
+sh_s_sh:        db "sh: ",0
+sh_s_notfound:  db ": command not found",10,0
+sh_s_syntax:    db "sh: syntax error: file name expected",10,0
+sh_s_stages:    db "sh: at most four commands in a pipeline",10,0
+sh_s_jobs:      db "sh: too many jobs",10,0
+sh_s_envfull:   db "sh: no room for more variables",10,0
+sh_s_nojob:     db "sh: no such job",10,0
+sh_s_done:      db " Done     ",0
+sh_s_running:   db " Running  ",0
+sh_s_stopped:   db " Stopped  ",0
