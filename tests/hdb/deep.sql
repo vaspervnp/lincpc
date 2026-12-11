@@ -1,0 +1,12 @@
+select ((((((((((1)))))))))) as ten;
+select (((((((((((1))))))))))) as eleven;
+select 1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1 as sum24;
+select 1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1 as sum25;
+select - - - - - - 5 as six, -(-(-(4))) as three, !!0 as nn, - + - 7 as pm;
+select - - - - - - - - - - - - - - - - 5 as sixteen;
+select not not not not 1 as n4;
+select length(length(length(length(length(12345))))) as l5;
+select 'abcabcabcabcabcabcabcabd' like '%a%b%c%a%b%c%a%b%d' as l1, 'aaaaaaaaaaaaaaaaaaaaaaab' like '%a%a%a%a%a%a%a%a%a%a%c' as l2;
+select 'x' like '%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%' as many, '' like '%' as e1, '' like '_' as e2, 'a_c' like 'a\_c' as esc, 'abc' like 'a\_c' as esc2;
+select (1+(2*(3+(4*(5+(6*(7+(8*(9+10))))))))) as nest;
+select 1 = 1 and 2 = 2 and 3 = 3 and 4 = 4 and 5 = 5 and 6 = 6 and 7 = 7 and 8 = 8 and 9 = 9 and 10 = 10 and 11 = 11 and 12 = 12 as ands;

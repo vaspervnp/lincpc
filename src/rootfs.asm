@@ -35,6 +35,7 @@ initrd_start:
         RDIR "/tmp",       #3FF,0,0             ; 1777
         RDIR "/var",       #1ED,0,0
         RDIR "/var/log",   #1ED,0,0
+        RDIR "/var/lib",   #1ED,0,0
         RDIR "/home",      #1ED,0,0
         RDIR "/usr",       #1ED,0,0
         RDIR "/usr/bin",   #1ED,0,0             ; programs in files
@@ -84,6 +85,9 @@ rf12_e:
         RFILE "/etc/rc",#1A4,0,0,rf15_e-rf15_s     ; 0644
 rf15_s: incbin "../rootfs/etc/rc"
 rf15_e:
+        RFILE "/etc/svctab",#1A4,0,0,rf16_e-rf16_s     ; 0644
+rf16_s: incbin "../rootfs/etc/svctab"
+rf16_e:
         RFILE "/etc/login.defs",#1A4,0,0,rf14_e-rf14_s     ; 0644
 rf14_s: incbin "../rootfs/etc/login.defs"
 rf14_e:

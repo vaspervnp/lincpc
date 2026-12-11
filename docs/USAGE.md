@@ -209,7 +209,7 @@ echo: ping lincpc
 
 Host names work wherever an address does (the board resolves them). Any of these can run in the background — `wget http://host/file &`, then `jobs` — while you keep using the shell or another console. `ping` without `-p` probes port 80; a refused connection also counts as a reply, because it proves the host is there. `wget -O name URL` chooses the file, `-O -` prints the body. `nc` relays the terminal — or, in a pipeline, its standard input — to the connection until CTRL+C or the peer closes; `nc -l PORT` waits for one incoming connection. `sudo ifconfig net0 down`, `up`, or an address with optional netmask and gateway change the interface; without root they answer `Operation not permitted`, as does `nc -l` on a port below 1024. `cat /proc/net/tcp` shows the sockets.
 
-**Logging in over the network.** As root, `telnetd` waits for a telnet client on port 23 (`telnetd 2323` for another port) and stays when you log out. From a PC, `telnet <address of the CPC>` then gives a login prompt:
+**Logging in over the network.** As root, `telnetd` waits for a telnet client on port 23 (`telnetd 2323` for another port) and stays when you log out; `service telnetd start` does the same and `service telnetd stop` ends it (section 15). From a PC, `telnet <address of the CPC>` then gives a login prompt:
 
 ```
 root@lincpc:/root# telnetd
@@ -286,7 +286,7 @@ root@lincpc:/root# swapoff
 
 `swapon` creates `LINCPC.SWP` on the SD card (128K; `swapon 512` for another size, 32K to 1024K). From then on a full memory does not mean `No space left on device`: the oldest pages of file data are written to that file, and read back when somebody needs them. A 60K file fits on a machine with 22K free. `free` shows how much of the swap file is in use. `swapoff` brings everything back and removes the file; it answers `Out of memory` if what is out no longer fits.
 
-- To have it at every boot, take the `#` away from `swapon` in `/etc/rc`. That file is a shell script that `init` runs once, as root, before the first login; `telnetd` can go there too.
+- To have it at every boot, take the `#` away from `swapon` in `/etc/rc`. That file is a shell script that `init` runs once, as root, before the first login; the services of section 15 start there too.
 - `sync`, `shutdown` and `reboot` save swapped pages with the rest. If the saved system has grown larger than memory, the kernel starts the swap file by itself at the next boot (`dmesg`: `vfs: the saved system is larger than memory: swap file started`).
 - Without an M4 Board `swapon` answers `No such device`.
 
@@ -386,7 +386,89 @@ root@lincpc:/root# sh /mnt/src/srcinst.sh
 cpc@lincpc:/home/cpc$ cp sq.c /mnt/src/sq.c            keep your own source on the card
 ```
 
-`make src` builds both from `sdk/examples` and `tests/cc`; `tools/rvm.sh` puts the directory on the SD card folder of the Retro Virtual Machine rig.
+`make src` builds both from `sdk/examples` and `tests/cc`; `tools/rvm.sh` puts the directory on the SD card folder of the Retro Virtual Machine rig (and `dist/sd/hdb`, HellenDB, beside it).
+
+## 15. Services
+
+A service is a program that stays and answers: `telnetd`, the database of the next section, or one of your own. `/etc/svctab` lists them, a line each, `name:program and its arguments`:
+
+```
+root@lincpc:/root# cat /etc/svctab
+telnetd:/sbin/telnetd
+hellendb:/usr/bin/hellendb -s
+root@lincpc:/root# service
+telnetd: stopped
+hellendb: stopped
+root@lincpc:/root# service hellendb start
+hellendb: running, pid 6
+root@lincpc:/root# ps
+ PID PPID UID      TTY   WSID STAT   TIME CMD
+   1    0 root     ?     -    S      1:13 init
+   4    1 root     tty1  -    S      0:02 sh
+   6    1 root     ?     -    S      0:03 hellendb
+root@lincpc:/root# service hellendb stop
+hellendb: stopped
+```
+
+`service name start`, `stop`, `restart` are root's; `service` alone and `service name status` are for anyone (`status` of one that is down ends with exit status 3). To have a service at every boot, put its start line in `/etc/rc`, which already has them with a `#` in front:
+
+```
+#service telnetd start
+#service hellendb start
+```
+
+The program of a service needs to know nothing about any of this. It is started without a terminal, with `/dev/null` as its input, and what it writes goes to `/var/log/<name>.log`. Nothing is written down about it: a service is up when a process without a terminal has the name of its program, and that is the process `stop` ends, with `SIGTERM` and, if it is still there three seconds later, `SIGKILL`. If the program ends within two seconds of its start, `service` says `did not start` and shows what it wrote:
+
+```
+root@lincpc:/root# service telnetd start
+telnetd: did not start
+telnetd: No such device
+```
+
+(that one is a machine without an M4 Board). A system restored from a `LINCPC.SAV` of before there was `service` has no `/etc/svctab`: root's first use of `service` writes the standard one. To add a service of your own, add its line: the name before the colon is what you call it, the program must stay in the foreground and end when it is told to.
+
+## 16. HellenDB, a database
+
+HellenDB answers a part of MariaDB's SQL, at the keyboard and over the network. It is on its own disc, `dist/lincpc-hdb.dsk` (and in `dist/sd/hdb` for the SD card), and needs a RAM expansion:
+
+```
+root@lincpc:/root# mount /media/fd0
+root@lincpc:/root# sh /media/fd0/hdbinst.sh
+HellenDB is installed: hellendb, or service hellendb start
+root@lincpc:/root# hellendb
+HellenDB 10.6.0-HellenDB-0.1. Statements end with ;  quit leaves.
+
+HellenDB [(none)]> create database shop;
+Query OK, 1 row affected
+
+HellenDB [(none)]> use shop;
+Query OK, 0 rows affected
+
+HellenDB [shop]> create table items (id int primary key auto_increment,
+    -> name varchar(12) not null, price int, city char(8));
+Query OK, 0 rows affected
+
+HellenDB [shop]> insert into items (name, price, city) values
+    -> ('lamp', 1200, 'Athens'), ('desk', 8900, 'Patras');
+Query OK, 2 rows affected
+
+HellenDB [shop]> select * from items where price > 1000 order by price desc;
++----+------+-------+--------+
+| id | name | price | city   |
++----+------+-------+--------+
+|  2 | desk |  8900 | Patras |
+|  1 | lamp |  1200 | Athens |
++----+------+-------+--------+
+2 rows in set
+```
+
+With an M4 Board, `service hellendb start` makes it a server on port 3306, and the `mysql` command of a PC talks to it:
+
+```
+pc> mysql -h 192.168.1.50 -u root -t -e "select * from shop.items"
+```
+
+Give `root` a password before that (`SET PASSWORD = PASSWORD('...');`): a fresh HellenDB asks for none. What it knows of SQL, its limits (tables of 64K, one client at a time, no second `hellendb` while the service runs) and how it is built and tested are in [HELLENDB.md](HELLENDB.md).
 
 ## Running in Retro Virtual Machine
 

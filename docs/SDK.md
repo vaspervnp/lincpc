@@ -127,11 +127,13 @@ BIG: 41809 bytes in 3 parts (code 15787 + 15705 + 9196, data 869, 111 far call r
 
 What changes for such a program:
 
-- **Its data is in private memory.** Global variables, strings and the tables of virtual functions must be where every part sees them, and that is not a bank. So `--pages` has to cover the data as well as the stack and the heap (the linker says how many it takes if there are too few), and the data of one program cannot pass about 11K. Part 0 carries the data's first values behind its code and copies them when the program starts.
+- **Its data is in private memory.** Global variables, the tables of virtual functions and most strings must be where every part sees them, and that is not a bank. So `--pages` has to cover the data as well as the stack and the heap (the linker says how many it takes if there are too few), and the data of one program cannot pass about 11K. Part 0 carries the data's first values behind its code and copies them when the program starts.
+- **Strings stay in the bank where they can.** Private memory is the scarce thing (all processes share 64 pages), and a program's messages can be kilobytes. A string that is written in a call to a library function which uses it and keeps nothing of it (`printf`, `puts`, `strcpy`, `strcat`, `strcmp`, `strlen`, `memcpy`, `open`, `stat`, `mkdir`, `write` and the like) is put behind the function that calls, in its bank: the library function is a copy in the same part and sees it. A string that is stored, returned, or handed to a function of your own goes to private memory as before, because that function may be in another part.
+- **`#pragma everypart name ...`** extends that to functions of your own: every part that calls one of the named functions gets its own copy of it, as of the library's, and a string written in a call to it stays in the bank. That is for the small function that takes a text, uses it at once and returns, like the one that reports an error. Such a function must not keep the pointer and must not pass it on to a function that is not `everypart` or the library's. HellenDB names five (`sdk/hellendb/hdb.h`) and has 6.7K of data where it had 10.9K. The pragma means nothing to `g++`, so put it in `#ifdef __LINCPC__`.
 - **A call into another part costs more.** It goes through the kernel, which changes the bank and changes it back on return: about 800 clock cycles there and back, a fifth of a millisecond, against 27 for a plain call and return. Calls inside a part are as they were. A function is never divided, and functions that follow each other in the source usually end up together.
 - **Every part has its own copy of the library functions it calls**, so the parts together are somewhat larger than the same program would be in one piece.
 - **Calls between parts nest 64 deep** by default; `--far-stack N` changes it (3 bytes of private memory each). A program that goes deeper ends with `far call stack overflow`.
-- The file can be 65535 bytes, which is about 50K of code with its relocation tables.
+- **A program of more than 64K is two files.** A file of LinCPC holds 65535 bytes. What does not fit goes, in whole parts, into a second file with `.1` behind the name (`HELLENDB` and `HELLENDB.1`), and the loader looks for it beside the first: install both in the same directory, both executable. Eight parts are 127K at most.
 
 `--split N` makes parts even of a small program, a new one whenever the functions of one would pass N bytes. That is how the tests run every test program in parts.
 
@@ -149,7 +151,7 @@ Everything is declared in `sdk/include`. A kernel call that fails returns −1 a
 | `int getchar(void)` | a character, or `EOF` |
 | `int getline(char *buf, int size)` | a line without its newline; its length, or `EOF` |
 
-**string.h** — `strlen strcpy strcat strcmp strchr memcpy memset`, and `strerror_r(errno, buf, 40)`: the system's text for an error number
+**string.h** — `strlen strcpy strcat strcmp strchr memcpy memmove memcmp memset`, and `strerror_r(errno, buf, 40)`: the system's text for an error number
 
 **stdlib.h** — `exit malloc free atoi itoa abs rand srand`, and for `long` and `float`: `atol atof labs`
 
@@ -165,8 +167,14 @@ Everything is declared in `sdk/include`. A kernel call that fails returns −1 a
 | processes | `getpid` `getuid` `spawn(path, args)` `exec(path, args)` `wait(int *status)` `kill(pid, sig)` `signal(sig, ignore)` (1: this process ignores the signal, as `signal(SIGINT, 1)` for CTRL+C; a program it starts does not) `sleep(seconds)` `msleep(ms)` |
 | clock | `gettime(struct lc_time *)` |
 | terminals | `isatty(fd)` `ttymode(fd, flags)` — `COOKED`, or `TL_` bits for raw input |
+| network | `socket(SOCK_STREAM)` gives a descriptor for `read`, `write` and `close`; `connect(fd, address, port)` with the address as 4 bytes; `bind(fd, port)` `listen(fd)` `accept(fd)` for a server. With an M4 Board only; see below |
+| memory | `stackroom()`: the bytes the stack may still grow |
 
 `struct stat` has `st_mode` (`S_IFMT` cuts out the kind: `S_IFDIR`, `S_IFREG` …; the rest are the permission bits), `st_uid`, `st_gid`, `st_size`, `st_time` and `st_date` (FAT style: `hour << 11 | minute << 5 | second / 2` and `(year - 1980) << 9 | month << 5 | day`; 0 on a file system that keeps no dates, like a CP/M disc), `st_nlink` and `st_fs`.
+
+**A server** waits with `accept`, which on the M4 Board turns the listening socket itself into the connection and returns the same descriptor: make a new socket for every client, and try `bind` again for a few seconds after a client has gone, because the board frees the port a moment later. `read` waits for bytes (at most 128 a call) and returns 0 when the other side has closed. The board has four sockets for the whole system. `sdk/hellendb/pf_lincpc.cpp` has all of it in thirty lines; `service` (USAGE.md, section 15) starts such a program without a terminal.
+
+**Nothing checks the stack.** It grows down towards the heap and the data, and a function that calls itself too deep writes over them. `stackroom()` says how far it still is: a function that recurses on what a user typed should ask first (`if (stackroom() < 200) ...`).
 
 `open` flags: `O_RDONLY`, `O_WRONLY`, `O_RDWR`, with `O_CREAT`, `O_TRUNC`, `O_APPEND`. A program's arguments arrive as one string that the start-up code splits at blanks (quotes keep a part together): `main(int argc, char **argv)`, with up to 11 arguments.
 
@@ -202,7 +210,7 @@ An assembler program larger than a bank has to tell the linker what it may move:
 +0   "LX", 2     magic and version
 +3   pages       pages of private memory (2-48)
 +4   parts       how many parts the code is in (1-8)
-+5   0
++5   cut         0, or the number of parts in this file: the rest are in "<name>.1"
 +6   entry       start, as an offset into part 0
 +8   far         offset in part 0 of the far call records
 +10  nfar        how many of them
@@ -214,6 +222,8 @@ An assembler program larger than a bank has to tell the linker what it may move:
        ndrel     length of the second
      then the bytes, assembled for address 0, and the two tables
 ```
+
+The second file of a program of more than 64K holds the parts that are left, one after the other, with no header of its own. It must be in the same directory and pass the same test as the first: executable, and owned by root or by whoever starts it.
 
 The kernel loads every part into free pages of a RAM bank of its own and starts the program in part 0 with HL = its argument string and IY = its private memory. A `RET` from the start-up code, or `exit`, ends it and frees the pages.
 
@@ -238,6 +248,8 @@ make test-parts
 ```
 
 runs the same eleven built with `--split`, each cut into as many parts as it has functions for (up to 7 here), so that calls, virtual calls, constructors and destructors cross from bank to bank and all data is in private memory; and one more program, written by the test itself, that is too large for a bank: 120 functions, 41K, which the linker divides into three parts.
+
+The same run builds that program once more with `--file-max 30000`, so that it is two files, and checks that it does not start without the second and runs with it.
 
 ```bash
 make test-fm

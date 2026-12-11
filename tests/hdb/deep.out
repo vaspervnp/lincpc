@@ -1,0 +1,21 @@
+ten
+1
+ERROR 1235 (42000): This version of HellenDB doesn't yet support 'brackets that deep'
+sum24
+24
+ERROR 1436 (HY000): Thread stack overrun: the expression is too deep for HellenDB
+six	three	nn	pm
+5	-4	0	7
+ERROR 1235 (42000): This version of HellenDB doesn't yet support 'that many signs in a row'
+n4
+1
+l5
+1
+l1	l2
+1	0
+many	e1	e2	esc	esc2
+1	1	0	1	0
+nest
+7679
+ands
+1

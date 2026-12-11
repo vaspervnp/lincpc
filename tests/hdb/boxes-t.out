@@ -1,0 +1,62 @@
+Query OK, 1 row affected
+
+Query OK, 0 rows affected
+
+Query OK, 0 rows affected
+
+Query OK, 4 rows affected
+
++----+-----------------+------+-------+
+| id | title           | year | pages |
++----+-----------------+------+-------+
+|  1 | The Odyssey     | -700 |   541 |
+|  2 | Zorba the Greek | 1946 |   320 |
+|  3 | Z               | 1966 |  NULL |
+|  4 | Axion Esti      | 1959 |    96 |
++----+-----------------+------+-------+
+4 rows in set
+
++-----------------+-------+
+| title           | pages |
++-----------------+-------+
+| Zorba the Greek |   320 |
+| The Odyssey     |   541 |
++-----------------+-------+
+2 rows in set
+
++----------+------------+
+| count(*) | sum(pages) |
++----------+------------+
+|        4 |        957 |
++----------+------------+
+1 row in set
+
+Empty set
+
+Query OK, 1 row affected
+
+Query OK, 0 rows affected
+
+Query OK, 1 row affected
+
++----+-----------------+------+
+| id | title           | year |
++----+-----------------+------+
+|  3 | Z               | 1966 |
+|  4 | Axion Esti      | 1959 |
+|  2 | Zorba the Greek | 1946 |
++----+-----------------+------+
+3 rows in set
+
++-------+-------------+------+-----+---------+----------------+
+| Field | Type        | Null | Key | Default | Extra          |
++-------+-------------+------+-----+---------+----------------+
+| id    | int(11)     | NO   | PRI | NULL    | auto_increment |
+| title | varchar(30) | NO   |     | NULL    |                |
+| year  | int(11)     | YES  |     | NULL    |                |
+| pages | int(11)     | YES  |     | NULL    |                |
++-------+-------------+------+-----+---------+----------------+
+4 rows in set
+
+ERROR 1146 (42S02): Table 'lib.nothere' doesn't exist
+

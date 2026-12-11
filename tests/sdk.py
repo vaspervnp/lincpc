@@ -69,6 +69,8 @@ def compile_one(src, out, parts):
     tries = [[]]
     if os.path.basename(src) == "big.cpp":  # the linker divides it by itself; its data needs room
         tries = [["--pages", "8"]]
+    elif os.path.basename(src) == "big2.cpp":       # and so that one file does not hold it
+        tries = [["--pages", "8", "--file-max", "30000"]]
     elif parts:
         tries = [["--split", str(n), "--pages", "16"] for n in (150, 300, 600, 1200, 2400, 4800)]
     for extra in tries:
@@ -95,6 +97,16 @@ def run_disc(dsk, names, want, keys):
     bad = 0
     for n in names:
         s.line("cp /media/fd0/%s /usr/bin/%s; chmod 755 /usr/bin/%s" % (n, n, n)); s.frames(250)
+        if n == "big2":                     # its last parts are in a second file: without it, nothing starts
+            s.line("clear; %s; echo rc=$?" % n)
+            s.wait_for("rc=", frames=3000)
+            s.frames(20)
+            if "Exec format error" not in s.text() or "end " in s.text():
+                bad += 1
+                print("FAIL: big2 without its second file")
+                s.show("screen")
+            s.line("cp /media/fd0/big2.1 /usr/bin/big2.1"); s.frames(250)
+            s.line("chmod 755 /usr/bin/big2.1"); s.frames(60)
         s.line("clear; %s one two; echo rc=$?" % n)      # (clear: the line typed must not be taken for the answer)
         for text in keys[n]:
             s.settle()                      # typed before it is asked for, a line lands in the output
@@ -112,6 +124,8 @@ def run_disc(dsk, names, want, keys):
         else:
             print("ok:   %s (%d lines)" % (n, len(want[n])))
         s.line("rm /usr/bin/%s" % n); s.frames(60)
+        if n == "big2":
+            s.line("rm /usr/bin/big2.1"); s.frames(60)
     return bad
 
 
@@ -123,23 +137,27 @@ def main():
                                    for p in glob.glob(os.path.join(ROOT, "tests", "sdk", "*.cpp")))
     os.makedirs(BUILD, exist_ok=True)
     want, keys, discs = {}, {}, []
-    if parts and not args:                  # and one that needs several parts whatever is asked
-        names.append("big")
+    if parts and not args:                  # and one that needs several parts whatever is asked,
+        names += ["big", "big2"]            # and the same in two files, as a program of more than 64K is
         open(os.path.join(BUILD, "big.cpp"), "w").write(big_source())
+        open(os.path.join(BUILD, "big2.cpp"), "w").write(big_source())
     with tempfile.TemporaryDirectory() as tmp:
         for n in names:
             src = os.path.join(ROOT, "tests", "sdk", n + ".cpp")
-            if n == "big":
-                src = os.path.join(BUILD, "big.cpp")
+            if n in ("big", "big2"):
+                src = os.path.join(BUILD, n + ".cpp")
             exe = os.path.join(tmp, n.upper())
             said = compile_one(src, exe, parts)
             if said is None:
                 return 1
-            if n == "big" and " parts " not in said:
-                print("FAIL: big was not divided: %s" % said)
+            if n in ("big", "big2") and " parts " not in said:
+                print("FAIL: %s was not divided: %s" % (n, said))
+                return 1
+            if n == "big2" and not os.path.exists(exe + ".1"):
+                print("FAIL: big2 is in one file: %s" % said)
                 return 1
             print("built %s" % said)
-            size = os.path.getsize(exe)
+            size = os.path.getsize(exe) + (os.path.getsize(exe + ".1") if os.path.exists(exe + ".1") else 0)
             room = disc_free(discs[-1][0]) if discs else (0, 0)
             if size > room[0] or (size + 16383) // 16384 > room[1]:     # the disc is full: another one
                 dsk = os.path.join(BUILD, "sdk%d.dsk" % (len(discs) + 1))
@@ -147,8 +165,9 @@ def main():
                 cpctest.disc_remove(dsk, "FM", "CC", "CC1", "CC2")     # not used here: 56K more room
                 discs.append((dsk, []))
             dsk = discs[-1][0]
-            subprocess.run(["iDSK", dsk, "-i", exe, "-t", "2"],
-                           stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, check=True)
+            for f in [exe] + ([exe + ".1"] if os.path.exists(exe + ".1") else []):
+                subprocess.run(["iDSK", dsk, "-i", f, "-t", "2"],
+                               stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, check=True)
             if disc_free(dsk)[0] < 0:
                 print("FAIL: %s does not fit on a disc" % n)
                 return 1

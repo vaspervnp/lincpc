@@ -20,6 +20,11 @@ to 8 parts, each in a bank of its own. For that the source must say what
 can be moved about, with lines that start in column 1:
 
     ;;unit      a routine (a function) follows: it stays in one piece
+    ;;each      a routine follows of which every part that names it gets a
+                copy of its own, as of the library's (it and the routines
+                that call it can then hand each other strings that are in
+                the bank instead of in private memory: tools/lcc.py does
+                that for the functions "#pragma everypart" names)
     ;;data      from here: data that starts with given values
     ;;libs      from here: the includes of the libraries (the linker writes
                 its own, so this section is only read by the plain build)
@@ -51,11 +56,12 @@ import argparse, os, re, subprocess, sys, tempfile
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 DELTA = 0x2301                      # both bytes of a relocated word change
 PART_MAX = 62 * 256                 # a bank, without its last two pages
+FILE_MAX = 65535                    # bytes of a file of LinCPC (--file-max: less, to try the second file)
 MAXPARTS = 8
 MAXPAGES = 48                       # of private memory: all processes together have 64
 DORG = 0x8000                       # where the data is assembled: anywhere clear of the code
 U_USER = 56                         # the kernel's own start of a process area
-MARK = re.compile(r"^;;(unit|data|libs|bss)\s*$")
+MARK = re.compile(r"^;;(unit|each|data|libs|bss)\s*$")
 FAR = re.compile(r"^(\s*dw\s+)([A-Za-z_]\w*)\s*;;far\s*$")
 WORD = re.compile(r"(?<![.\w#])[A-Za-z_]\w*")
 LABEL = re.compile(r"^([A-Za-z_]\w*):")
@@ -69,13 +75,16 @@ def w(n):
     return (n & 0xFFFF).to_bytes(2, "little")
 
 
-def rasm(src, defs, incs, cwd, out="out"):
-    """Assemble src in cwd; what it saves is left there. Returns the text RASM printed."""
+def rasm(src, defs, incs, cwd, out="out", fatal=True):
+    """Assemble src in cwd; what it saves is left there. Returns the text RASM printed
+    (None, if fatal is not set, when the code does not fit in the Z80's 64K)."""
     cmd = ["rasm", src, "-o", os.path.join(cwd, out)] + ["-D%s=%d" % d for d in defs.items()]
     for d in incs:
         cmd.append("-I" + d + os.sep)
     r = subprocess.run(cmd, cwd=cwd, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
     if r.returncode != 0:
+        if not fatal and ("output exceed limit" in r.stdout or "Assembling overwrite" in r.stdout):
+            return None
         sys.stderr.write(r.stdout)
         die("the assembler failed")
     return r.stdout
@@ -121,16 +130,26 @@ def table(relocs):
 
 
 def lx(pages, far, nfar, parts):
-    """The file. parts: (bytes, zeroes behind them, relocations, relocations of data)."""
+    """The file, and a second one (or None). parts: (bytes, zeroes behind them,
+    relocations, relocations of data). A file of LinCPC holds 65535 bytes: a
+    program that is larger has its last parts in a second file, which the
+    loader looks for beside the first under the same name with ".1" behind it."""
     if not 2 <= pages <= MAXPAGES:
         die("--pages must be 2 to %d" % MAXPAGES)
-    out = b"LX" + bytes([2, pages, len(parts), 0]) + w(0) + w(far) + w(nfar) + bytes(4)
+    blobs = []
     for code, bss, rel, drel in parts:
         t1, t2 = table(rel), table(drel)
-        out += w(len(code)) + w(bss) + w(len(t1)) + w(len(t2)) + code + t1 + t2
-    if len(out) > 65535:
-        die("the file would be %d bytes; a file holds 65535 at most" % len(out))
-    return out
+        blobs.append(w(len(code)) + w(bss) + w(len(t1)) + w(len(t2)) + code + t1 + t2)
+    head = lambda cut: b"LX" + bytes([2, pages, len(parts), cut]) + w(0) + w(far) + w(nfar) + bytes(4)
+    if 16 + sum(len(b) for b in blobs) <= FILE_MAX:
+        return head(0) + b"".join(blobs), None
+    cut = len(parts)
+    while cut > 1 and 16 + sum(len(b) for b in blobs[:cut]) > FILE_MAX:
+        cut -= 1
+    second = b"".join(blobs[cut:])
+    if cut == len(parts) or len(second) > FILE_MAX or 16 + sum(len(b) for b in blobs[:cut]) > FILE_MAX:
+        die("the program is %d bytes: more than two files hold" % (16 + sum(len(b) for b in blobs)))
+    return head(cut) + b"".join(blobs[:cut]), second
 
 
 # ---- one part: the whole source as it is ---------------------------------------
@@ -139,7 +158,8 @@ def single(src, incs, tmp):
     """-> (image, zeroes behind it, relocations), or None if it is too large for one part."""
     img = []
     for tag, org in (("a", 0), ("b", DELTA)):
-        rasm(src, {"LX_ORG": org}, incs, tmp, tag)
+        if rasm(src, {"LX_ORG": org}, incs, tmp, tag, fatal=False) is None:
+            return None                     # more than 64K: certainly several parts
         img.append(open(os.path.join(tmp, tag + ".bin"), "rb").read())
         if len(img[0]) > PART_MAX:
             return None
@@ -154,18 +174,19 @@ def single(src, incs, tmp):
 # ---- several parts ---------------------------------------------------------------
 
 def sections(text):
-    """The marked source -> units, data, bss (lists of lines), or None if it has no units."""
-    units, data, bss, cur = [], [], [], []
+    """The marked source -> units, data, bss, units for every part (lists of
+    lines), or None if it has no units."""
+    units, each, data, bss, cur = [], [], [], [], []
     for line in text.split("\n"):
         m = MARK.match(line)
         if not m:
             cur.append(line)
-        elif m.group(1) == "unit":
+        elif m.group(1) in ("unit", "each"):
             cur = []
-            units.append(cur)
+            (units if m.group(1) == "unit" else each).append(cur)
         else:
             cur = {"data": data, "libs": [], "bss": bss}[m.group(1)]
-    return (units, data, bss) if units else None
+    return (units, data, bss, each) if units else None
 
 
 def words(lines):
@@ -178,8 +199,9 @@ def words(lines):
 class Parts:
     """A program whose units are spread over parts."""
 
-    def __init__(self, units, data, bss, incs, tmp, farstack):
+    def __init__(self, units, data, bss, incs, tmp, farstack, each=()):
         self.units, self.bss, self.incs, self.tmp, self.farstack = units, bss, incs, tmp, farstack
+        self.each = list(each)              # routines that every part has a copy of
         self.far = set()                    # what the data keeps the address of
         self.data = []
         for l in data:
@@ -195,7 +217,39 @@ class Parts:
                 if m:
                     self.home[m.group(1)] = i
         self.uses = [words(u) & set(self.home) for u in units]
+        ehome = {}                          # label -> the routine for every part that it is in
+        for i, u in enumerate(self.each):
+            for l in u:
+                m = LABEL.match(l)
+                if m:
+                    ehome[m.group(1)] = i
+        if self.far & set(ehome):
+            die("the data keeps the address of %s, of which every part has a copy" % sorted(self.far & set(ehome))[0])
+        copies = lambda u: {ehome[x] for x in words(u) & set(ehome)}
+        self.ucopies = [copies(u) for u in units]
+        self.ecopies = [copies(u) - {i} for i, u in enumerate(self.each)]
+        self.euses = [words(u) & set(self.home) for u in self.each]
         self.n = 0
+
+    def copies(self, part):
+        """The routines for every part that the units of a part need, and those need."""
+        need, todo = set(), set()
+        for u in part:
+            todo |= self.ucopies[u]
+        while todo:
+            e = todo.pop()
+            need.add(e)
+            todo |= self.ecopies[e] - need
+        return sorted(need)
+
+    def names(self, part):
+        """The routines of the program that a part names, its copies included."""
+        seen = set()
+        for u in part:
+            seen |= self.uses[u]
+        for e in self.copies(part):
+            seen |= self.euses[e]
+        return seen
 
     def source(self, k, parts, thunks, extra=()):
         """The source of part k, with the data (which every part is assembled with)."""
@@ -213,16 +267,17 @@ class Parts:
               "__brk:  dw 0", "__argv: ds 26", "__olen: db 0", "__obuf: ds 64"]
         L += self.bss
         L += ["__fstk: ds %d" % (3 * self.farstack), "__fstk_end:", "__dend:"]
-        seen = set(["_main"]) if k == 0 else set()
-        for u in parts[k]:
-            seen |= self.uses[u]
+        seen = (set(["_main"]) if k == 0 else set()) | self.names(parts[k])
         for x in sorted(seen):
             if x in thunks and own(x) != k:
                 L.append("%s equ __T_%s" % (x, x))
         L += ['        include "crt0.asm"'] if k == 0 else ['        include "lincpc.inc"', "        org LX_ORG"]
         for u in parts[k]:
             L += ["__u%d:" % u] + self.units[u]
-        L += ["__uend:", '        include "libx.asm"', '        include "libc.asm"', "__dimg:", "__cend:"]
+        L += ["__uend:"]
+        for e in self.copies(parts[k]):
+            L += self.each[e]
+        L += ['        include "libx.asm"', '        include "libc.asm"', "__dimg:", "__cend:"]
         L += list(extra)
         L += ["__info: dw __dend-__dzero",
               '        save "c.bin",LX_ORG,__cend-LX_ORG',
@@ -230,7 +285,7 @@ class Parts:
               '        save "i.bin",__info,2', ""]
         return "\n".join(L)
 
-    def run(self, text, org, dorg, keep=None):
+    def run(self, text, org, dorg, keep=None, fatal=True):
         self.n += 1
         d = os.path.join(self.tmp, "r%d" % self.n)
         os.mkdir(d)
@@ -238,7 +293,8 @@ class Parts:
         open(src, "w").write(text)
         if keep:
             open(keep, "w").write(text)
-        rasm(src, {"LX_ORG": org, "LX_DORG": dorg, "LX_PARTS": 1}, self.incs, d)
+        if rasm(src, {"LX_ORG": org, "LX_DORG": dorg, "LX_PARTS": 1}, self.incs, d, fatal=fatal) is None:
+            return None
         return [open(os.path.join(d, f), "rb").read() for f in ("c.bin", "d.bin", "i.bin")] + [d]
 
     def thunks(self, parts):
@@ -247,23 +303,44 @@ class Parts:
         where = {u: p for p, us in enumerate(parts) for u in us}
         need = set(self.far)
         for p, us in enumerate(parts):
-            for u in us:
-                need |= {x for x in self.uses[u] if where[self.home[x]] != p}
+            need |= {x for x in self.names(us) if where[self.home[x]] != p}
         if "_main" in self.home and where[self.home["_main"]] != 0:
             need.add("_main")
         return sorted(need)
 
     def measure(self):
-        """-> sizes of the units, of the start-up code, of all library code, of the data."""
+        """-> sizes of the units, of the start-up code, of the library code, of the data.
+        All units are assembled as one part for that; if they are more than the
+        Z80 can address, in two groups, in four ..."""
         n = len(self.units)
-        tab = ["__utab: dw __u0-LX_ORG"] + ["        dw __u%d-__u%d" % (i + 1, i) for i in range(n - 1)] + \
-              ["        dw __uend-__u%d" % (n - 1), "        dw __cend-__uend",
-               '        save "u.bin",__utab,%d' % (2 * (n + 2))]
-        text = self.source(0, [list(range(n))], sorted(self.far), tab)
-        c, d, i, where = self.run(text, 0, 0xE000)
-        u = open(os.path.join(where, "u.bin"), "rb").read()
-        v = [u[j] | u[j + 1] << 8 for j in range(0, len(u), 2)]
-        return v[1:n + 1], v[0], v[n + 1], len(d)
+        step = n
+        while True:
+            got = self.measure_in([list(range(i, min(i + step, n))) for i in range(0, n, step)])
+            if got:
+                return got
+            if step == 1:
+                die("a routine is larger than the memory of the machine")
+            step = (step + 1) // 2
+
+    def measure_in(self, groups):
+        sizes, crt, lib, dsize = [0] * len(self.units), 0, 0, 0
+        th = self.thunks(groups)
+        for k, g in enumerate(groups):
+            tab = ["__utab: dw __u%d-LX_ORG" % g[0]] + \
+                  ["        dw __u%d-__u%d" % (g[j + 1], g[j]) for j in range(len(g) - 1)] + \
+                  ["        dw __uend-__u%d" % g[-1], "        dw __cend-__uend",
+                   '        save "u.bin",__utab,%d' % (2 * (len(g) + 2))]
+            r = self.run(self.source(k, groups, th, tab), 0, 0xA000, fatal=False)
+            if r is None:
+                return None
+            u = open(os.path.join(r[3], "u.bin"), "rb").read()
+            v = [u[j] | u[j + 1] << 8 for j in range(0, len(u), 2)]
+            for j, unit in enumerate(g):
+                sizes[unit] = v[1 + j]
+            if k == 0:
+                crt, dsize = v[0], len(r[1])
+            lib = max(lib, v[len(g) + 1])       # (a part may need more of it: link() is tried again then)
+        return sizes, crt, lib, dsize
 
     def link(self, parts, listing=None):
         """Assemble every part three ways. -> (the parts for lx(), where the far
@@ -315,7 +392,7 @@ def several(text, pages, incs, tmp, split, farstack, listing):
     if not sec:
         die("the program is larger than %d bytes, and its source does not say how it "
             "can be divided (see the ;;unit lines in tools/mklx.py)" % PART_MAX)
-    prog = Parts(sec[0], sec[1], sec[2], incs, tmp, farstack)
+    prog = Parts(sec[0], sec[1], sec[2], incs, tmp, farstack, sec[3])
     sizes, crt, lib, dsize = prog.measure()
     if split:
         caps = [split]
@@ -347,7 +424,8 @@ def several(text, pages, incs, tmp, split, farstack, listing):
     info = {"parts": [len(p[0]) for p in out], "data": dlen + dbss, "far": nfar,
             "relocs": sum(len(p[2]) + len(p[3]) for p in out), "code": sum(len(p[0]) for p in out) - dlen,
             "bss": 0}
-    return lx(pages, far, nfar, out), info
+    data, info["second"] = lx(pages, far, nfar, out)
+    return data, info
 
 
 def build(src, pages=4, incs=(), split=0, farstack=64, listing=None):
@@ -361,17 +439,28 @@ def build(src, pages=4, incs=(), split=0, farstack=64, listing=None):
             return several(open(src).read(), pages, incs, tmp, split, farstack, listing)
     code, bss, relocs = one
     info = {"parts": [len(code)], "data": 0, "far": 0, "relocs": len(relocs), "code": len(code), "bss": bss}
-    return lx(pages, 0, 0, [(code, bss, relocs, [])]), info
+    return lx(pages, 0, 0, [(code, bss, relocs, [])])[0], info
 
 
 def describe(out, data, info, pages):
     if len(info["parts"]) == 1 and not info["data"]:
         return "%s: %d bytes (code %d, zeroed %d, %d relocations, %d pages of memory)" \
                % (out, len(data), info["code"], info["bss"], info["relocs"], pages)
-    return "%s: %d bytes in %d part%s (code %s, data %d, %d far call records, %d relocations, " \
+    second = info.get("second")
+    return "%s: %d bytes%s in %d part%s (code %s, data %d, %d far call records, %d relocations, " \
            "%d pages of memory)" \
-           % (out, len(data), len(info["parts"]), "" if len(info["parts"]) == 1 else "s",
+           % (out, len(data), " and %d in %s.1" % (len(second), os.path.basename(out)) if second else "",
+              len(info["parts"]), "" if len(info["parts"]) == 1 else "s",
               " + ".join(str(n) for n in info["parts"]), info["data"], info["far"], info["relocs"], pages)
+
+
+def write(out, data, info):
+    """The program file; and what does not fit in it, beside it."""
+    open(out, "wb").write(data)
+    if info.get("second"):
+        open(out + ".1", "wb").write(info["second"])
+    elif os.path.exists(out + ".1"):
+        os.remove(out + ".1")               # (of an earlier, larger build)
 
 
 def main():
@@ -381,11 +470,14 @@ def main():
     ap.add_argument("--pages", type=int, default=4)
     ap.add_argument("--split", type=int, default=0, help="start a new part every N bytes of routines")
     ap.add_argument("--far-stack", type=int, default=64, help="how deep calls between parts nest")
+    ap.add_argument("--file-max", type=int, default=FILE_MAX,
+                    help="bytes a file holds: what is more goes to a second file (for testing)")
     ap.add_argument("-I", dest="incs", action="append", default=[])
     args = ap.parse_args()
+    globals()["FILE_MAX"] = args.file_max
     out = args.output or os.path.splitext(args.source)[0]
     data, info = build(args.source, args.pages, args.incs, args.split, args.far_stack)
-    open(out, "wb").write(data)
+    write(out, data, info)
     print(describe(out, data, info, args.pages))
 
 

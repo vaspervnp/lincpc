@@ -70,37 +70,12 @@ LD_PEND         equ #FF                 ; owner of what ld_load just loaded
 ; out: A = PG_LOADED (prog_ptr gives ld_prog). CF=1 A=errno
 ld_load:
         call ld_abort
+        xor a
+        ld (ld_cut),a
         ld hl,(n_ino)
-        ld (ld_ino),hl
-        call iget
-        ld a,(ino+I_MODE+1)
-        and #F0
-        cp S_IFREG >> 8
-        jp nz,.noexec
-        ld a,1
-        call iperm
+        ld (ld_main),hl
+        call ld_check
         ret c
-        call is_root                    ; machine code has the run of the
-        jr z,.trusted                   ; machine, so besides root's own files
-        ld a,(ino+I_MODE)               ; a user starts only his: never one
-        and #12                         ; that group or others can write,
-        jr nz,.denied
-        ld hl,(ino+I_UID)
-        ld a,h
-        or l
-        jr z,.trusted                   ; installed by root,
-        push ix
-        ld ix,(cur_proc)
-        ld e,(ix+P_EUID)
-        ld d,(ix+P_EUID+1)
-        pop ix
-        or a
-        sbc hl,de
-        jr z,.trusted                   ; or the caller's own
-.denied ld a,EACCES
-        scf
-        ret
-.trusted
         ld hl,0
         ld (rw_pos),hl
         ld (ld_nfar),hl
@@ -150,7 +125,17 @@ ld_load:
         ld (ld_far),hl
         ld hl,(dirbuf+10)
         ld (ld_nfar),hl
-.part   ld bc,8                         ; ---- the next part: what it is
+        ld a,(dirbuf+5)
+        ld (ld_cut),a
+.part   ld a,(ld_cut)                   ; ---- the next part: a program of
+        or a                            ; more than 64K has its last ones in
+        jr z,.here                      ; a second file
+        ld hl,ld_seg
+        cp (hl)
+        jr nz,.here
+        call ld_second
+        jp c,.bad
+.here   ld bc,8                         ; what the part is
         call .read
         jp nz,.bad
         ld hl,dirbuf
@@ -380,7 +365,7 @@ ld_load:
         add a,d
         ld d,a
         ld (ld_prog+PG_ENTRY),de
-        ld hl,(ld_ino)
+        ld hl,(ld_main)
         call iget
         ld hl,(ino+I_MODE)
         ld a,h
@@ -544,6 +529,75 @@ ld_run: ld hl,ld_tab
         djnz .zero
         pop hl
         or a
+        ret
+
+; ld_check - HL = the inode of a file with machine code: may the caller
+; start it? out: ld_ino = the inode. CF=1 A=errno
+ld_check:
+        ld (ld_ino),hl
+        call iget
+        ld a,(ino+I_MODE+1)
+        and #F0
+        cp S_IFREG >> 8
+        jr nz,.noexec
+        ld a,1
+        call iperm
+        ret c
+        call is_root                    ; machine code has the run of the
+        jr z,.trusted                   ; machine, so besides root's own files
+        ld a,(ino+I_MODE)               ; a user starts only his: never one
+        and #12                         ; that group or others can write,
+        jr nz,.denied
+        ld hl,(ino+I_UID)
+        ld a,h
+        or l
+        jr z,.trusted                   ; installed by root,
+        push ix
+        ld ix,(cur_proc)
+        ld e,(ix+P_EUID)
+        ld d,(ix+P_EUID+1)
+        pop ix
+        or a
+        sbc hl,de
+        jr z,.trusted                   ; or the caller's own
+.denied ld a,EACCES
+        scf
+        ret
+.noexec ld a,ENOEXEC
+        scf
+        ret
+.trusted
+        or a
+        ret
+; ld_second - the parts that are left are in a second file: the one beside
+; the program that has its name with ".1" behind it (namei left the directory
+; and the name). It is read from its beginning. CF=1: there is no such file,
+; or it may not be started
+ld_second:
+        ld hl,(n_name)
+        ld de,ld_cont
+        ld b,12
+.name   ld a,(hl)
+        or a
+        jr z,.end
+        ld (de),a
+        inc hl
+        inc de
+        djnz .name
+.end    ex de,hl
+        ld (hl),'.'
+        inc hl
+        ld (hl),'1'
+        inc hl
+        ld (hl),0
+        ld hl,(n_dir)
+        ld de,ld_cont
+        call dir_lookup
+        ret c
+        call ld_check
+        ret c
+        ld hl,0
+        ld (rw_pos),hl
         ret
 
 ; ld_tab holds the runs of pages of every loaded program: owner (process

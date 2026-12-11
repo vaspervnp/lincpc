@@ -1,0 +1,5 @@
+# /etc/svctab - services: name:program and its arguments
+# "service" lists them; "service <name> start" (stop, restart, status).
+# To have one at every boot, put its start line in /etc/rc.
+telnetd:/sbin/telnetd
+hellendb:/usr/bin/hellendb -s

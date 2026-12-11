@@ -79,4 +79,5 @@ prog_table:
         PROG "telnetd", cmd_telnetd, 3, X, 1
         PROG "swapon",  cmd_swapon,  2, X, 1
         PROG "swapoff", cmd_swapoff, 2, X, 1
+        PROG "service", cmd_service, 3, X, 1
         db 0

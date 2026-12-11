@@ -12,6 +12,9 @@
 #    make test-cc    test cc, the compiler that runs on the CPC, with its stages built on the PC
 #    make test-cc-native   the same with cc itself running inside LinCPC (576K emulator)
 #    make test-fm    fm, the file manager, put through its keys
+#    make test-hdb   HellenDB built with g++: its answers against SQLite's, its refusals, logins
+#    make test-hdb-cpc   the same SQL scripts through HellenDB inside LinCPC (576K emulator)
+#    make hellendb   HellenDB for this machine (build/hellendb)
 #    make sdk        write sdk/include/lincpc.inc and lincpc.h from src/defs.asm
 #    make rvm        boot in Retro Virtual Machine with M4 + SYMBiFACE II
 #    make clean
@@ -30,7 +33,7 @@ SRC    := $(shell find src rootfs -type f)
 # system images: name on disc, load address
 IMAGES := LCLOW.BIN LCROOT.BIN LCK1.BIN LCK2.BIN LCU1.BIN LCU2.BIN
 
-all: dsk rom src
+all: dsk rom src hdb
 
 # ---- 1. assemble --------------------------------------------------------------
 # One RASM run assembles the kernel core, both kernel banks, both user banks
@@ -122,6 +125,33 @@ $(SRCDSK): $(SRCFILES) tools/mksrc.py
 	for f in $(BUILD)/srcdisc/*; do $(IDSK) $(SRCDSK) -i $$f -t 2 >/dev/null || exit 1; done
 	$(IDSK) $(SRCDSK) -l
 
+# ---- 2c. HellenDB ------------------------------------------------------------------
+# The database (sdk/hellendb) is one source for two machines. tools/lcc.py
+# makes the LinCPC program of it, several parts and more than one file of
+# LinCPC holds, so it comes as HELLENDB and HELLENDB.1; it has a disc of its
+# own and a directory for the SD card (/mnt/hdb), each with the script that
+# installs it (sh /media/fd0/hdbinst.sh) and an example to put to it.
+# "make hellendb" builds the same source with g++, for this machine.
+HDBSRC  := $(wildcard sdk/hellendb/*)
+HDBPROG := $(BUILD)/hdb/HELLENDB
+HDBDSK  := $(DIST)/lincpc-hdb.dsk
+HDBSQL  := tests/hdb/shop.sql
+$(HDBPROG): sdk/include/lincpc.inc $(SDKSRC)
+	@mkdir -p $(BUILD)/hdb
+	$(PYTHON) tools/lcc.py sdk/hellendb/hellendb.cpp -o $(HDBPROG) --pages 32
+hdb: $(HDBDSK)
+$(HDBDSK): $(HDBPROG) $(HDBSQL) tools/mkhdb.py
+	@mkdir -p $(DIST)
+	$(PYTHON) tools/mkhdb.py $(HDBPROG) $(HDBSQL) --disc $(BUILD)/hdbdisc --sd $(DIST)/sd/hdb
+	rm -f $(HDBDSK)
+	$(IDSK) $(HDBDSK) -n
+	for f in $(BUILD)/hdbdisc/*; do $(IDSK) $(HDBDSK) -i $$f -t 2 >/dev/null || exit 1; done
+	$(IDSK) $(HDBDSK) -l
+hellendb: $(BUILD)/hellendb
+$(BUILD)/hellendb: $(HDBSRC)
+	@mkdir -p $(BUILD)
+	g++ -std=c++11 -funsigned-char -O2 -Wall -o $(BUILD)/hellendb sdk/hellendb/hellendb.cpp
+
 # ---- 3. ROM images ---------------------------------------------------------------
 # src/rom/stub.asm is the RAM part of the ROM boot; src/rom/roms.asm wraps the
 # same bank images that go on the disc into five 16K ROMs with CPC headers.
@@ -182,6 +212,14 @@ test-fm: $(DSK) $(BUILD)/cpcemu576/libcpcheadless.so
 	CPCEMU_DIR=$(BUILD)/cpcemu576 $(PYTHON) tests/fm.py
 	CPCEMU_DIR=$(BUILD)/cpcemu576 $(PYTHON) tests/fm.py --cc
 
+# HellenDB: built with g++ and put to the question over the network, against
+# SQLite and MariaDB's error numbers; then the program for LinCPC, installed
+# from its disc inside the emulator and given the same scripts.
+test-hdb:
+	$(PYTHON) tests/hdb.py
+test-hdb-cpc: $(DSK) $(HDBDSK) $(BUILD)/cpcemu576/libcpcheadless.so
+	CPCEMU_DIR=$(BUILD)/cpcemu576 $(PYTHON) tests/hdb.py --cpc
+
 rvm: $(DSK)
 	tools/rvm.sh run
 
@@ -189,4 +227,5 @@ clean:
 	rm -f $(BUILD)/*.BIN $(BUILD)/*.sym $(BUILD)/*.cpr $(BUILD)/*.rom $(BUILD)/*.bin
 	rm -rf $(DIST)
 
-.PHONY: all dsk rom src check test test-sdk test-parts test-cc test-cc-native test-fm sdk clean rvm
+.PHONY: all dsk rom src hdb hellendb check test test-sdk test-parts test-cc test-cc-native test-fm \
+	test-hdb test-hdb-cpc sdk clean rvm

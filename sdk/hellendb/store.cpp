@@ -1,0 +1,364 @@
+// store.cpp - tables on the file system
+//
+// A database is a directory, a table a file in it:
+//
+//   +0  "HDB1"   +4 columns   +6 bytes of a row   +8 the next auto_increment
+//   +12 free rows   (16 bytes in all)
+//   then 20 bytes for every column: its name (16), type, length, flags, 0
+//   then the rows, all of one size: +0 1 if it is in use, +1 a bit for every
+//   column that is NULL (2 bytes), then the columns: an INT 4 bytes, the low
+//   one first; a string its length and then as many bytes as it may have.
+//
+// A file is 64K at most, which is what LinCPC's RAM file system holds and
+// what an unsigned int counts there.
+#include "hdb.h"
+
+enum { HDR = 16, COLREC = 20, ROWHEAD = 3 };
+
+char g_data[PATHLEN];
+char g_db[NAMELEN + 1];
+Table g_tab[MAXTABS];
+
+int name_ok(const char *p, int n, char *out)
+{
+    int i, c;
+    if (n < 1 || n > NAMELEN)
+        return failn(1059, "Identifier name '%s' is too long", p, n);
+    for (i = 0; i < n; i++) {
+        c = p[i];
+        if (c >= 'A' && c <= 'Z')
+            c += 32;
+        if (!((c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') || c == '_' || c == '$'))
+            return failn(1103, "Incorrect table name '%s'", p, n);
+        out[i] = c;
+    }
+    out[n] = 0;
+    return 0;
+}
+
+void db_path(char *out, const char *db, const char *table)
+{
+    strcpy(out, g_data);
+    strcat(out, "/");
+    strcat(out, db);
+    if (table) {
+        strcat(out, "/");
+        strcat(out, table);
+    }
+}
+
+int db_exists(const char *db)
+{
+    char path[PATHLEN];
+    db_path(path, db, 0);
+    return pf_isdir(path);
+}
+
+static int layout(Table *t)             // where the columns are in a row: -1 if it is too long
+{
+    int c;
+    int off = ROWHEAD;
+    for (c = 0; c < t->ncols; c++) {
+        t->col[c].off = off;
+        off += t->col[c].type == T_INT ? 4 : t->col[c].len + 1;
+    }
+    t->rowsize = off;
+    t->hdr = HDR + COLREC * t->ncols;
+    if (off > MAXROW)
+        return fail(1118, "Row size too large. The maximum row size of a HellenDB table is 300 bytes", 0);
+    t->maxslots = (0xFFFF - t->hdr) / off;
+    return 0;
+}
+
+static int io_error(Table *t)
+{
+    return fail(1030, "Got an error from the file of table '%s'", t->name);
+}
+
+int tb_sync(Table *t)
+{
+    char h[HDR];
+    memset(h, 0, HDR);
+    memcpy(h, "HDB1", 4);
+    h[4] = t->ncols;
+    put16(h + 6, t->rowsize);
+    put32(h + 8, t->autoinc);
+    put16(h + 12, t->nfree);
+    t->fpos = NOSLOT;
+    if (pf_seek(t->fd, 0) < 0 || pf_write(t->fd, h, HDR) != HDR)
+        return io_error(t);
+    return 0;
+}
+
+int tb_create(const char *db, const char *name, Table *t)
+{
+    char path[PATHLEN];
+    char rec[COLREC];
+    int c;
+    if (layout(t) < 0)
+        return -1;
+    strcpy(t->name, name);
+    db_path(path, db, name);
+    t->fd = pf_open(path, PF_CREATE);
+    if (t->fd < 0)
+        return fail(1005, "Can't create table '%s'", name);
+    t->autoinc = 1;
+    t->nfree = 0;
+    tb_sync(t);
+    for (c = 0; c < t->ncols; c++) {
+        memset(rec, 0, COLREC);
+        strcpy(rec, t->col[c].name);
+        rec[16] = t->col[c].type;
+        rec[17] = t->col[c].len;
+        rec[18] = t->col[c].flags;
+        if (pf_write(t->fd, rec, COLREC) != COLREC)
+            io_error(t);
+    }
+    tb_close(t);
+    if (g_errno) {
+        pf_unlink(path);
+        return -1;
+    }
+    return 0;
+}
+
+int tb_open(Table *t, const char *db, const char *name)
+{
+    char path[PATHLEN];
+    char rec[COLREC];
+    unsigned size;
+    int c;
+    t->fd = -1;
+    strcpy(t->name, name);
+    db_path(path, db, name);
+    if (pf_size(path, &size) < 0 || pf_isdir(path)) {
+        strcpy(path, db);
+        strcat(path, ".");
+        strcat(path, name);
+        return fail(1146, "Table '%s' doesn't exist", path);
+    }
+    t->fd = pf_open(path, PF_RDWR);
+    if (t->fd < 0 || pf_read(t->fd, rec, HDR) != HDR || memcmp(rec, "HDB1", 4) != 0 || rec[4] > MAXCOLS)
+        return fail(1033, "Incorrect information in the file of table '%s'", name);
+    t->ncols = rec[4];
+    t->autoinc = get32(rec + 8);
+    t->nfree = get16(rec + 12);
+    for (c = 0; c < t->ncols; c++) {
+        if (pf_read(t->fd, rec, COLREC) != COLREC)
+            return io_error(t);
+        memcpy(t->col[c].name, rec, COLNAME);
+        t->col[c].name[COLNAME - 1] = 0;
+        t->col[c].type = rec[16];
+        t->col[c].len = rec[17];
+        t->col[c].flags = rec[18];
+    }
+    if (layout(t) < 0)
+        return -1;
+    t->nslots = (size - t->hdr) / t->rowsize;
+    t->pos = 0;
+    t->fpos = 0;
+    return 0;
+}
+
+void tb_close(Table *t)
+{
+    if (t->fd >= 0)
+        pf_close(t->fd);
+    t->fd = -1;
+}
+
+static int at(Table *t, unsigned slot)  // the file stands at that row
+{
+    if (t->fpos != slot && pf_seek(t->fd, t->hdr + slot * t->rowsize) < 0)
+        return io_error(t);
+    t->fpos = slot;
+    return 0;
+}
+
+void tb_rewind(Table *t)
+{
+    t->pos = 0;
+}
+
+int tb_fetch(Table *t, unsigned slot, char *row)
+{
+    if (at(t, slot) < 0)
+        return -1;
+    t->fpos = NOSLOT;
+    if (pf_read(t->fd, row, t->rowsize) != t->rowsize)
+        return io_error(t);
+    t->fpos = slot + 1;
+    return 0;
+}
+
+int tb_next(Table *t, char *row)
+{
+    while (t->pos < t->nslots) {
+        if (tb_fetch(t, t->pos, row) < 0)
+            return -1;
+        t->pos++;
+        if (row[0])
+            return 1;
+    }
+    return 0;
+}
+
+int tb_store(Table *t, unsigned slot, const char *row)
+{
+    if (slot >= t->maxslots)
+        return fail(1114, "The table '%s' is full", t->name);
+    if (at(t, slot) < 0)
+        return -1;
+    t->fpos = NOSLOT;
+    if (pf_write(t->fd, row, t->rowsize) != t->rowsize)
+        return fail(1021, "Disk full writing table '%s'", t->name);
+    t->fpos = slot + 1;
+    if (slot == t->nslots)
+        t->nslots++;
+    return 0;
+}
+
+int tb_column(Table *t, const char *p, int n)
+{
+    int c;
+    for (c = 0; c < t->ncols; c++)
+        if (ieq(p, n, t->col[c].name))
+            return c;
+    return -1;
+}
+
+void row_clear(Table *t, char *row)
+{
+    memset(row, 0, t->rowsize);
+    row[0] = 1;
+}
+
+void row_get(Table *t, const char *row, int c, Value *v)
+{
+    Column *k = &t->col[c];
+    const char *p = row + k->off;
+    if (row[1 + (c >> 3)] & (1 << (c & 7))) {
+        v->type = V_NULL;
+        return;
+    }
+    if (k->type == T_INT) {
+        v->type = V_INT;
+        v->num = get32(p);
+    } else {
+        v->type = V_STR;
+        v->str = p + 1;
+        v->len = p[0];
+    }
+}
+
+static int at_row(int rowno)            // "... at row 3" behind the error just set
+{
+    strcat(g_errmsg, " at row ");
+    fmt_num(rowno, g_errmsg + strlen(g_errmsg));
+    return -1;
+}
+
+// Put a value into column c of a row, as MariaDB does in its strict mode:
+// what does not fit the column is an error, not something else silently.
+int row_put(Table *t, char *row, int c, const Value *v, int rowno)
+{
+    Column *k = &t->col[c];
+    char *p = row + k->off;
+    char *nulls = row + 1 + (c >> 3);
+    char num[12];
+    const char *s;
+    int n, r;
+    int bit = 1 << (c & 7);
+    i32 x;
+    if (v->type == V_NULL) {
+        if (k->flags & F_NOTNULL)
+            return fail(1048, "Column '%s' cannot be null", k->name);
+        *nulls = *nulls | bit;
+        memset(p, 0, k->type == T_INT ? 4 : k->len + 1);
+        return 0;
+    }
+    *nulls = *nulls & (255 - bit);
+    if (k->type == T_INT) {
+        x = v->num;
+        if (v->type == V_STR) {
+            r = str_num(v->str, v->len, &x);
+            if (r == 0) {
+                failn(1366, "Incorrect integer value: '%s' for column '", v->str, v->len);
+                strcat(g_errmsg, k->name);
+                strcat(g_errmsg, "'");
+                return at_row(rowno);
+            }
+            if (r == 2) {
+                fail(1264, "Out of range value for column '%s'", k->name);
+                return at_row(rowno);
+            }
+        }
+        put32(p, x);
+        return 0;
+    }
+    s = v->str;
+    n = v->len;
+    if (v->type == V_INT) {
+        n = fmt_num(v->num, num);
+        s = num;
+    }
+    if (k->type == T_CHAR)              // a CHAR keeps no blanks at its end
+        while (n > 0 && s[n - 1] == ' ')
+            n--;
+    if (n > k->len) {
+        fail(1406, "Data too long for column '%s'", k->name);
+        return at_row(rowno);
+    }
+    p[0] = n;
+    memmove(p + 1, s, n);               // (UPDATE t SET a = a: from where it goes to)
+    memset(p + 1 + n, 0, k->len - n);
+    return 0;
+}
+
+static int duplicate(Table *t, int c, const Value *v)
+{
+    char num[12];
+    if (v->type == V_INT)
+        failn(1062, "Duplicate entry '%s' for key '", num, fmt_num(v->num, num));
+    else
+        failn(1062, "Duplicate entry '%s' for key '", v->str, v->len);
+    strcat(g_errmsg, t->col[c].flags & F_PRIMARY ? "PRIMARY" : t->col[c].name);
+    strcat(g_errmsg, "'");
+    return -1;
+}
+
+int tb_place(Table *t, const char *row, unsigned self, char *other, unsigned *slot)
+{
+    Value a, b;
+    unsigned s;
+    int c;
+    int keys = 0;
+    *slot = t->nslots;
+    for (c = 0; c < t->ncols; c++)
+        if (t->col[c].flags & (F_PRIMARY | F_UNIQUE))
+            keys = 1;
+    if (!keys && (self != NOSLOT || t->nfree == 0))
+        return 0;                       // nothing to look for in the file
+    for (s = 0; s < t->nslots; s++) {
+        if (s == self)
+            continue;
+        if (tb_fetch(t, s, other) < 0)
+            return -1;
+        if (!other[0]) {
+            if (*slot == t->nslots)
+                *slot = s;              // a free one: the new row can go here
+            continue;
+        }
+        for (c = 0; c < t->ncols; c++) {
+            if (!(t->col[c].flags & (F_PRIMARY | F_UNIQUE)))
+                continue;
+            row_get(t, row, c, &a);
+            row_get(t, other, c, &b);
+            if (a.type == V_NULL || b.type == V_NULL)
+                continue;
+            if (a.type == V_INT ? a.num == b.num : cmp_str(a.str, a.len, b.str, b.len) == 0)
+                return duplicate(t, c, &a);
+        }
+    }
+    return 0;
+}

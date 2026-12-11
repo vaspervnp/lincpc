@@ -54,6 +54,16 @@ int signal(int sig, int ignore);       /* 1: this process ignores the signal (SI
 int sleep(int seconds);
 int msleep(int milliseconds);           /* in steps of 20 */
 
+/* the network (with an M4 Board): a socket is a descriptor for read(), write() and close().
+   read() waits for bytes and gives 0 when the other side has closed. */
+#define SOCK_STREAM 1
+int socket(int type);                   /* a descriptor, or -1 (errno: ENETDOWN ...) */
+int bind(int fd, int port);
+int listen(int fd);
+int accept(int fd);                     /* waits for a client; the listening socket becomes the connection
+                                           (the board's way): the same descriptor comes back */
+int connect(int fd, const char *address, int port);     /* address: 4 bytes, a.b.c.d */
+
 /* the clock */
 struct lc_time {
     int year;
@@ -63,6 +73,7 @@ int gettime(struct lc_time *t);
 
 /* terminals */
 int isatty(int fd);
+unsigned stackroom(void);               /* bytes the stack may still grow: nothing checks it for you */
 int ttymode(int fd, int flags);         /* COOKED, or TL_ bits for raw input */
 
 #endif

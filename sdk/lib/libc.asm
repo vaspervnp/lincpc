@@ -193,6 +193,39 @@ _kill:  call __a3
         SYS NR_KILL
         jp __r0
 endif
+;---- the network (M4 Board): a socket is a descriptor for read, write and close ----
+ifused _socket                          ; int socket(int type)   (SOCK_STREAM: TCP is what the board does)
+_socket:
+        call __a3
+        SYS NR_SOCKET
+        jp __ra
+endif
+ifused _bind                            ; int bind(int fd, int port)
+_bind:  call __a3
+        ex de,hl
+        SYS NR_BIND
+        jp __r0
+endif
+ifused _listen                          ; int listen(int fd)
+_listen:
+        call __a3
+        SYS NR_LISTEN
+        jp __r0
+endif
+ifused _accept                          ; int accept(int fd)   waits for a client. The socket that listened
+_accept:                                ; becomes the connection: the same descriptor comes back
+        call __a3
+        SYS NR_ACCEPT
+        jp __ra
+endif
+ifused _connect                         ; int connect(int fd, const char *address, int port)   (4 bytes: a.b.c.d)
+_connect:
+        call __a3
+        ld d,b
+        ld e,c
+        SYS NR_CONNECT
+        jp __r0
+endif
 ifused _signal                          ; int signal(int sig, int ignore)   (1: ignore it, 0: as usual)
 _signal:
         call __a3
@@ -560,6 +593,62 @@ _memcpy:
         pop hl
         ret
 endif
+ifused _memmove                         ; char *memmove(char *to, const char *from, int n)   (they may overlap)
+_memmove:
+        call __a3                       ; HL = from, BC = n
+        ex de,hl
+        pop af
+        pop hl                          ; to
+        push hl
+        push af
+        ld a,b
+        or c
+        ret z
+        push hl                         ; (the result)
+        push hl
+        or a
+        sbc hl,de
+        pop hl
+        jr c,.down
+        add hl,bc                       ; to is above from: the last byte first
+        dec hl
+        ex de,hl
+        add hl,bc
+        dec hl
+        lddr
+        pop hl
+        ret
+.down   ex de,hl
+        ldir
+        pop hl
+        ret
+endif
+ifused _memcmp                          ; int memcmp(const char *a, const char *b, int n)
+_memcmp:
+        call __a3                       ; HL = b, BC = n
+        ex de,hl
+        pop af
+        pop hl                          ; a
+        push hl
+        push af
+.loop   ld a,b
+        or c
+        jr z,.same
+        ld a,(de)
+        cp (hl)
+        jr nz,.diff
+        inc hl
+        inc de
+        dec bc
+        jr .loop
+.same   ld hl,0
+        ret
+.diff   ld hl,1                         ; a > b
+        ret c
+        dec hl
+        dec hl
+        ret
+endif
 ifused _memset                          ; char *memset(char *to, int c, int n)
 _memset:
         call __a3                       ; L = c, BC = n
@@ -636,6 +725,17 @@ _itoa:  call __p2                       ; HL = n, DE = buf
 endif
 
 ;---- memory and the rest ----------------------------------------------------------
+ifused _stackroom                       ; unsigned stackroom(void)   bytes the stack may still grow
+_stackroom:                             ; (down to the heap, or to the data of a program in parts)
+        ld hl,0
+        add hl,sp
+        ld de,(__brk)
+        or a
+        sbc hl,de
+        ret nc
+        ld hl,0
+        ret
+endif
 ifused _malloc                          ; char *malloc(int n)    (0 when there is no room)
 _malloc:
         pop de

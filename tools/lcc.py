@@ -235,6 +235,7 @@ class Source:
 
     def __init__(self, path, incdirs):
         self.incdirs, self.defines, self.tokens = incdirs, {"__LINCPC__": "1"}, []
+        self.everypart = set()          # #pragma everypart: functions every part gets a copy of
         self.read(path, 0)
         self.tokens.append(("eof", None, path, 0))
 
@@ -288,7 +289,8 @@ class Source:
                 elif cmd == "undef":
                     self.defines.pop(rest, None)
                 elif cmd == "pragma":
-                    pass
+                    if rest.split()[:1] == ["everypart"]:
+                        self.everypart.update(rest.split()[1:])
                 else:
                     raise CError("%s: unknown directive #%s" % (where, cmd))
                 continue
@@ -403,8 +405,10 @@ class Compiler:
         self.globals, self.funcs, self.structs, self.consts = {}, {}, {}, {}
         self.templates, self.inst = {}, {}
         self.aliases = [{"ostream": OSTREAM, "istream": ISTREAM}]   # typedef names; template arguments on top
-        self.code, self.data, self.strs, self.bss = [], [], [], []
+        self.code, self.data, self.strs, self.bss = [], [], {}, []
         self.strdata = {}
+        self.fnstrs = []                # strings that stay with the function being compiled
+        self.everypart = source.everypart
         self.nlabel = self.nstr = self.ntemp = 0
         self.fn = None                  # function being compiled
         self.out = self.code
@@ -1171,14 +1175,38 @@ class Compiler:
     def string(self, data):
         self.nstr += 1
         name = "__s%d" % self.nstr
-        self.strs.append("%s: db %s" % (name, ",".join(str(b) for b in data + [0])))
+        self.strs[name] = "%s: db %s" % (name, ",".join(str(b) for b in data + [0]))
         self.strdata[name] = data
         return name
+
+    # A program in several parts has its data in private memory, where every
+    # part sees it, and private memory is scarce (all processes share 16K). A
+    # string that is only handed to a routine of the same part, which uses it
+    # and keeps nothing of it, need not be there: it can stay in the bank,
+    # behind the function that names it. Such routines are those of the
+    # library (every part has its own copies) and the functions of the program
+    # that "#pragma everypart" names, of which the linker makes copies too.
+    LOCAL_OK = {"puts", "printf", "sprintf", "strcmp", "strncmp", "strcpy", "strncpy", "strcat", "strlen",
+                "memcpy", "memmove", "memcmp", "atoi", "write", "open", "stat", "mkdir", "rmdir", "unlink",
+                "chdir", "rename", "chmod", "opendir", "perror", "spawn", "exec"}
+
+    def stays(self, f):
+        """May a string given to function f stay in the bank of the caller?"""
+        if f.cls:
+            return False
+        return f.name in self.everypart or (not f.defined and f.name in self.LOCAL_OK)
+
+    def keep_local(self, e):
+        while e[0] == "cast":
+            e = e[2]
+        if e[0] == "str" and e[1] in self.strs:
+            self.fnstrs.append(self.strs.pop(e[1]))
 
     # ---- functions -----------------------------------------------------------
     def function_body(self, f, synth=False):
         """The code of f, whose body starts at the token (synth: there is no text, see ctor_start)."""
         saved = (self.fn, self.scopes, self.cleanup, self.frame, self.loops, self.ret_label, self.out, self.this_off)
+        saved_strs, self.fnstrs = self.fnstrs, []
         try:
             f.defined = True
             self.fn = f
@@ -1208,7 +1236,8 @@ class Compiler:
                     self.statement()
                 self.unwind(0)
             self.out = self.code
-            self.code.append(";;unit")      # for the linker: what follows stays in one piece
+            # for the linker: what follows stays in one piece (each: a copy for every part that calls it)
+            self.code.append(";;each" if not f.cls and f.name in self.everypart else ";;unit")
             self.lab(f.label)
             bare = not f.params and not self.frame and not f.cls and not f.sret    # IX is not needed
             if bare:
@@ -1228,8 +1257,10 @@ class Compiler:
                 self.emit("call " + f.cls.base.find("__dtor")[0].label)
                 self.emit("pop bc")
             self.emit("ret" if bare else "jp __leave")
+            self.code.extend(self.fnstrs)
         finally:
             self.fn, self.scopes, self.cleanup, self.frame, self.loops, self.ret_label, self.out, self.this_off = saved
+            self.fnstrs = saved_strs
 
     def ctor_start(self, st, synth):
         """What a constructor does before its body: the base class, the table of
@@ -2022,6 +2053,7 @@ class Compiler:
             return node
         if text:
             parts.append(("text", text))
+        self.strs.pop(args[0][1], None)         # the format itself is not needed any more
         return ("printx", [("text", self.string(p[1])) if p[0] == "text" else p for p in parts])
 
     # ---- which function is meant ----------------------------------------------------
@@ -2585,6 +2617,7 @@ class Compiler:
         elif k == "printx":
             for p in e[1]:
                 if p[0] == "text":
+                    self.keep_local(("str", p[1]))
                     self.emit("ld hl,%s" % p[1])
                     self.emit("call __pstr")
                 elif p[0] in ("d", "u", "x", "c"):
@@ -2736,6 +2769,9 @@ class Compiler:
 
     def call(self, f, args, obj=None, arrow=False, static=True, sret=None):
         n = 0
+        if obj is None and self.stays(f):
+            for a in args:
+                self.keep_local(a)
         for a in reversed(args[len(f.params):]):        # what "..." takes
             t = self.etype(a)
             if t.kind == "struct":
@@ -3146,7 +3182,7 @@ class Compiler:
 
     def assembler(self):
         # the ;; lines tell tools/mklx.py what it may move if the program needs several parts
-        lines = ['        include "crt0.asm"', ""] + self.peephole(self.code) + [";;data"] + self.data + self.strs + \
+        lines = ['        include "crt0.asm"', ""] + self.peephole(self.code) + [";;data"] + self.data + list(self.strs.values()) + \
                 [";;libs", '        include "libx.asm"', '        include "libc.asm"', ";;bss"] + self.bss + [""]
         return "\n".join(lines)
 
@@ -3160,22 +3196,50 @@ def compile_file(path, incdirs):
 
 def relax(asm, incs):
     """The compiler writes every jump inside a function as a short one (jr).
-    Assemble, and turn those that RASM finds too far into jp, until none is left."""
+    Assemble, and turn those that RASM finds too far into jp, until none is left.
+    A program of more than 64K cannot be assembled in one piece: its functions
+    are taken a few thousand lines at a time, with the names of the others
+    given some value (how far a jump reaches depends on its own function only)."""
     ansi = re.compile(r"\x1b\[[0-9;]*m")
     incs = list(incs) + [os.path.join(ROOT, "sdk", "lib"), os.path.join(ROOT, "sdk", "include")]
-    for _ in range(60):
-        with tempfile.TemporaryDirectory() as tmp:
-            r = subprocess.run(["rasm", asm, "-DLX_ORG=0", "-o", os.path.join(tmp, "x")]
-                               + ["-I" + d + os.sep for d in incs],
-                               stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
-        found = re.findall(r"\[([^\]:]+):(\d+)\] relative offset -?\d+ too far", ansi.sub("", r.stdout))
-        far = [int(n) for f, n in found if os.path.basename(f) == os.path.basename(asm)]
-        if not far:
-            return
-        lines = open(asm).read().split("\n")
-        for n in far:
-            lines[n - 1] = lines[n - 1].replace("jr ", "jp ", 1)
-        open(asm, "w").write("\n".join(lines))
+    lines = open(asm).read().split("\n")
+    marks = [i for i, l in enumerate(lines) if l.startswith(";;")]
+    units = [i for i in marks if lines[i].startswith((";;unit", ";;each"))]
+    pieces = [(0, len(lines))]
+    if units and len(lines) > 14000:
+        end = min(i for i in marks if i > units[-1])
+        pieces, start = [], units[0]
+        for i in units[1:] + [end]:
+            if i - start > 8000:
+                pieces.append((start, i))
+                start = i
+        if start < end:
+            pieces.append((start, end))
+    label = re.compile(r"^(_[A-Za-z0-9_]*):")
+    for first, last in pieces:
+        whole = (first, last) == (0, len(lines))
+        for _ in range(60):
+            if whole:
+                text, at = lines, lambda n: n - 1
+            else:                           # the lines before the functions, these functions, the lines behind them
+                others = [m.group(1) for i, l in enumerate(lines[units[0]:end], units[0])
+                          if not first <= i < last for m in [label.match(l)] if m]
+                head = lines[:units[0]] + ["%s equ 0" % x for x in others]
+                text = head + lines[first:last] + lines[end:]
+                at = lambda n, h=len(head): first + n - 1 - h
+            with tempfile.TemporaryDirectory() as tmp:
+                src = os.path.join(tmp, os.path.basename(asm))
+                open(src, "w").write("\n".join(text))
+                r = subprocess.run(["rasm", src, "-DLX_ORG=0", "-o", os.path.join(tmp, "x")]
+                                   + ["-I" + d + os.sep for d in [os.path.dirname(os.path.abspath(asm))] + incs],
+                                   stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
+            found = re.findall(r"\[([^\]:]+):(\d+)\] relative offset -?\d+ too far", ansi.sub("", r.stdout))
+            far = [at(int(n)) for f, n in found if os.path.basename(f) == os.path.basename(asm)]
+            if not far:
+                break
+            for n in far:
+                lines[n] = lines[n].replace("jr ", "jp ", 1)
+    open(asm, "w").write("\n".join(lines))
 
 
 def main():
@@ -3190,6 +3254,8 @@ def main():
     ap.add_argument("--split", type=int, default=0,
                     help="make a program in several parts: a new one every N bytes of functions")
     ap.add_argument("--far-stack", type=int, default=64, help="how deep calls between parts nest")
+    ap.add_argument("--file-max", type=int, default=0,
+                    help="bytes a file holds: what is more goes to a second file (for testing)")
     args = ap.parse_args()
     out = args.output or os.path.splitext(args.source)[0]
     try:
@@ -3198,13 +3264,15 @@ def main():
         sys.exit("lcc: %s" % e)
     sys.path.insert(0, os.path.join(ROOT, "tools"))
     import mklx
+    if args.file_max:
+        mklx.FILE_MAX = args.file_max
     with tempfile.TemporaryDirectory() as tmp:
         asm = (out + ".s") if args.S else os.path.join(tmp, "prog.s")
         open(asm, "w").write(text)
         relax(asm, args.incs)
         data, info = mklx.build(asm, args.pages, args.incs, args.split, args.far_stack,
                                 out if args.S else None)
-    open(out, "wb").write(data)
+    mklx.write(out, data, info)
     print(mklx.describe(out, data, info, args.pages))
 
 

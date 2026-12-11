@@ -1,0 +1,56 @@
+Tables_in_shop
+cities
+items
+Field	Type	Null	Key	Default	Extra
+id	int(11)	NO	PRI	NULL	auto_increment
+name	varchar(20)	NO		NULL	
+price	int(11)	YES		NULL	
+city	char(10)	YES		NULL	
+id	name	price	city
+1	lamp	1200	Athens
+2	desk	8900	Patras
+3	pen	150	NULL
+10	chair	4500	Athens
+11	rug	3000	NULL
+name	twice
+desk	17800
+chair	9000
+rug	6000
+lamp	2400
+count(*)	sum(price)	min(price)	max(name)
+5	17750	150	rug
+city	n	sum(price)
+NULL	2	3150
+Athens	2	5700
+Patras	1	8900
+name	country
+chair	GR
+desk	GR
+lamp	GR
+id	name	price
+10	chair	4510
+2	desk	8900
+1	lamp	1210
+11	rug	3000
+name
+lamp
+chair
+rug
+name
+desk
+chair
+last_insert_id()	database()	7 div 2	7 mod 2	-7 div 2	length('hello')
+11	shop	3	1	-3	5
+1 + 1	'a' = 'A'	null is null	1 and null	0 and null	'abc' like 'A_c'
+2	1	1	NULL	0	1
+ERROR 1062 (23000): Duplicate entry '10' for key 'PRIMARY'
+ERROR 1364 (HY000): Field 'name' doesn't have a default value
+ERROR 1406 (22001): Data too long for column 'name' at row 1
+ERROR 1366 (22007): Incorrect integer value: 'cheap' for column 'price' at row 1
+ERROR 1146 (42S02): Table 'shop.nothere' doesn't exist
+ERROR 1054 (42S22): Unknown column 'nothing' in 'field list'
+ERROR 1690 (22003): INT value is out of range in the expression
+ERROR 1064 (42000): You have an error in your SQL syntax; check the manual that corresponds to your HellenDB server version for the right syntax to use near 'selec 1;' at line 1
+ERROR 1235 (42000): This version of HellenDB doesn't yet support '/ (numbers here are integers: write DIV)'
+Tables_in_shop
+items

@@ -64,7 +64,10 @@ sw_who:         ds 2            ; sw_in: the inode, the swap id, the element
 sw_id2:         ds 2            ; before it, the page
 sw_pred2:       ds 2
 sw_page2:       ds 2
-ld_ino:         ds 2            ; ld_load: the file, its version, parts and
+ld_main:        ds 2            ; ld_load: the file asked for, the part from
+ld_cut:         ds 1            ; which a second file goes on (0: none), the
+ld_cont:        ds 15           ; name of that file,
+ld_ino:         ds 2            ; the file being read, its version, parts and
 ld_ver:         ds 1            ; the one being loaded,
 ld_nseg:        ds 1
 ld_seg:         ds 1

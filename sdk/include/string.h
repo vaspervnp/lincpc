@@ -12,6 +12,8 @@ int strcmp(const char *a, const char *b);
 char *strchr(const char *s, int c);
 char *memcpy(char *to, const char *from, int n);
 char *memset(char *to, int c, int n);
+char *memmove(char *to, const char *from, int n);       /* the two may overlap */
+int memcmp(const char *a, const char *b, int n);
 char *strerror_r(int err, char *buf, int size);    /* the text of an error number (40 bytes are enough) */
 
 #endif
