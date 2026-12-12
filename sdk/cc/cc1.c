@@ -824,6 +824,8 @@ void binary(int minp)           /* operators of precedence minp and up */
             lt = nlab++;
             for (;;) {
                 rval();
+                if (pd == I_NOT)    /* the jump takes the value along: it must be the "not" one */
+                    flush();
                 emitw(op == P_LAND ? I_JZ : I_JNZ, lt);
                 binary(p + 1);
                 if (tk != op)

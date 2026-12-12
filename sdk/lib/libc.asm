@@ -186,12 +186,73 @@ _getuid:
         SYS NR_GETUID
         ret
 endif
+ifused _geteuid                         ; int geteuid(void)   whose rights the process has (su, sudo)
+_geteuid:
+        SYS NR_GETUID
+        ex de,hl
+        ret
+endif
 ifused _kill                            ; int kill(int pid, int sig)
 _kill:  call __a3
         ld c,l
         ld b,0
         SYS NR_KILL
         jp __r0
+endif
+;---- what the system is, for a program that tells (neofetch) -----------------------
+ifused _sysinfo                         ; int sysinfo(int what, int which, char *buf)   what: the SI_ numbers
+_sysinfo:
+        call __a3                       ; A = what, HL = which, BC = the buffer
+        ld e,l
+        ld h,b
+        ld l,c
+        ld c,e
+        SYS NR_SYSINFO
+        jp __r0
+endif
+ifused _ioctl                           ; int ioctl(int fd, int request, int arg)   the TIOC numbers:
+_ioctl: call __a3                       ; what the call leaves in A, or -1
+        ld b,l
+        SYS NR_IOCTL
+        jp __ra
+endif
+ifused _netinfo                         ; int netinfo(char *buf)   52 bytes about the network
+_netinfo:
+        call __p2
+        SYS NR_NETINFO
+        jp __r0
+endif
+ifused _uptime                          ; unsigned uptime(int *seconds)   minutes since the system started
+_uptime:                                ; (the low 16 bits: 45 days), and the seconds beyond them
+        SYS NR_UPTIME                   ; DE:HL = fiftieths of a second
+        ld c,HZ
+        call .div
+        ld c,60
+        call .div                       ; DE:HL = minutes, A = seconds
+        ex de,hl
+        ld hl,2
+        add hl,sp
+        ld c,(hl)
+        inc hl
+        ld b,(hl)
+        ld (bc),a
+        inc bc
+        xor a
+        ld (bc),a
+        ex de,hl
+        ret
+.div    xor a                           ; DE:HL / C -> DE:HL, the rest in A (C below 128)
+        ld b,32
+.bit    add hl,hl
+        rl e
+        rl d
+        rla
+        cp c
+        jr c,.next
+        sub c
+        inc l
+.next   djnz .bit
+        ret
 endif
 ;---- the network (M4 Board): a socket is a descriptor for read, write and close ----
 ifused _socket                          ; int socket(int type)   (SOCK_STREAM: TCP is what the board does)
@@ -260,6 +321,32 @@ ifused _spawn                           ; int spawn(const char *path, const char
 _spawn: call __p2
         ld bc,0
         SYS NR_SPAWN
+        jp __ra
+endif
+ifused _spawnfd                         ; int spawnfd(const char *path, const char *args, const char *fds)
+_spawnfd:                               ; fds: 4 bytes, what becomes descriptor 0, 1 and 2 of the program
+        ld hl,2                         ; (255: closed), then 1 for a process group of its own
+        add hl,sp
+        ld e,(hl)
+        inc hl
+        ld d,(hl)
+        inc hl
+        push de                         ; the path
+        ld e,(hl)
+        inc hl
+        ld d,(hl)
+        inc hl
+        ld c,(hl)
+        inc hl
+        ld b,(hl)
+        pop hl
+        SYS NR_SPAWN
+        jp __ra
+endif
+ifused _vtctl                           ; int vtctl(int operation, int argument)   the consoles; 4: this process
+_vtctl: call __a3                       ; lets go of its terminal
+        ld b,l
+        SYS NR_VT
         jp __ra
 endif
 ifused _exec                            ; int exec(const char *path, const char *args)

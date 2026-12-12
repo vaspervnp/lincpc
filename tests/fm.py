@@ -155,6 +155,7 @@ def main():
                 print("FAIL: fm.cpp does not compile with cc\n%s" % err)
                 return 1
             print("cc built fm: %d bytes" % os.path.getsize(out))
+            cpctest.disc_remove(dsk, "FM", "NEOFETCH", "SERVICE")       # (room for it: the boot disc is nearly full)
             subprocess.run(["iDSK", dsk, "-i", out, "-t", "2"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
                            check=True)
         if cpctest.disc_free(dsk)[0] < 0:

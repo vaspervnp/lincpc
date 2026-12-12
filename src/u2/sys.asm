@@ -1208,7 +1208,7 @@ help_text:
         db " users     su sudo passwd id whoami who groups login logout",10
         db "           useradd userdel usermod groupadd groupdel   (root)",10
         db " system    uname free df mount umount date dmesg clear echo pwd",10
-        db "           sync shutdown reboot swapon swapoff service",10
+        db "           sync shutdown reboot swapon swapoff",10
         db " screens   chvt openvt fgconsole ws wmctrl xterm",10
         db " network   ifconfig ping nc wget telnetd   (needs an M4 Board)",10
         db " shell     a | b   < in   > out   >> out   cmd &   a ; b   $VAR",10

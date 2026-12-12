@@ -44,8 +44,16 @@ int readdir(int fd, char *name);        /* 1, or 0 at the end */
 
 /* processes */
 int getpid(void);
+int geteuid(void);                      /* whose rights the process has: 0 under su and sudo (getuid: who started it) */
 int getuid(void);
 int spawn(const char *path, const char *args);   /* start a program: its pid */
+int spawnfd(const char *path, const char *args, const char *fds);
+                                        /* the same with other descriptors: fds is 4 bytes, the descriptors of this
+                                           process that become 0, 1 and 2 of the program (255: closed), then 1 for a
+                                           process group of its own, else 0 */
+int vtctl(int operation, int argument); /* the consoles: 0 which one the screen shows, 1 switch to `argument` (0-9),
+                                           4 this process lets go of its terminal (what it starts then has none: a
+                                           service), 6 the first console that nobody uses */
 int exec(const char *path, const char *args);    /* become that program */
 int wait(int *status);                  /* wait for a child to end: its pid */
 int kill(int pid, int sig);
@@ -64,6 +72,22 @@ int accept(int fd);                     /* waits for a client; the listening soc
                                            (the board's way): the same descriptor comes back */
 int connect(int fd, const char *address, int port);     /* address: 4 bytes, a.b.c.d */
 
+/* what the system is: the kernel's own answers, as bytes (numbers of two bytes: the low one first) */
+int sysinfo(int what, int which, char *buf);    /* what: SI_ of lincpc.h. 64 bytes hold any answer.
+                                                   SI_UNAME: four texts, each ended by a 0: system, release, version, machine
+                                                   SI_MEM:   +0 K of RAM (2)  +2 pages of 256 bytes for files (2)  +4 free ones (2)
+                                                             +6 RAM banks  +7 free pages of process memory  +8 processes
+                                                   SI_HW:    +0 M4 Board  +1 SYMBiFACE II  +2 mouse  +3 clock  +4 boot device
+                                                   SI_TERM:  terminal `which`: +1 columns  +2 rows  +28 desktop 1-4 of a window,
+                                                             0 on a console, 128 or more for a login over the network
+                                                   SI_PROC:  process slot `which` (0-23), as ps shows it */
+int ioctl(int fd, int request, int arg);        /* TIOC of lincpc.h: what the call answers, or -1.
+                                                   TIOCGTTY: the terminal fd is: 0-5 tty1-6, 6-13 pts/0-7 */
+int netinfo(char *buf);                         /* 52 bytes: +0 bit 0: an M4 Board, bit 1: the network is up
+                                                   +1 address (4)  +5 netmask  +9 gateway  +13 dns  +17 mac (6)  +35 host name */
+unsigned uptime(int *seconds);                  /* minutes since the system started; *seconds: the seconds beyond them */
+
+/* the clock */
 /* the clock */
 struct lc_time {
     int year;

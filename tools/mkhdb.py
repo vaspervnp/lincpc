@@ -1,12 +1,13 @@
 #!/usr/bin/env python3
 """Get HellenDB ready for its disc and for the SD card.
 
-    tools/mkhdb.py HELLENDB FILE.sql ... --disc DIR --sd DIR
+    tools/mkhdb.py HELLENDB FILE.sql ... [--with PROGRAM] --disc DIR --sd DIR
 
 HELLENDB is the program as tools/lcc.py wrote it; if it is larger than a
 file of LinCPC holds, its second file HELLENDB.1 is beside it and comes
-along. The .sql files are examples to put to it. Next to them goes a script
-that installs the program in /usr/bin:
+along. The .sql files are examples to put to it. --with names another
+program to install beside it (SERVICE, which starts it as a service). Next
+to them goes a script that installs the programs in /usr/bin:
 
   --disc DIR   what iDSK puts on dist/lincpc-hdb.dsk: names in capitals,
                texts filled up to whole 128 byte records with #1A (see
@@ -19,6 +20,7 @@ import os, re, sys
 args = sys.argv[1:]
 disc = args[args.index("--disc") + 1]
 sd = args[args.index("--sd") + 1]
+extra = args[args.index("--with") + 1] if "--with" in args else None
 files = [a for i, a in enumerate(args) if not a.startswith("--") and (i == 0 or not args[i - 1].startswith("--"))]
 prog, texts = files[0], files[1:]
 parts = [prog] + ([prog + ".1"] if os.path.exists(prog + ".1") else [])
@@ -29,7 +31,8 @@ for n in names:
 
 
 def script(where, how):
-    progs = ["hellendb"] + (["hellendb.1"] if len(parts) == 2 else [])
+    progs = ["hellendb"] + (["hellendb.1"] if len(parts) == 2 else []) + \
+            ([os.path.basename(extra).lower()] if extra else [])
     lines = ["# Install HellenDB, the database. As root:",
              "#     " + how[0],
              "#     " + how[1],
@@ -55,6 +58,10 @@ for f in parts:
     name = "hellendb" + (".1" if f.endswith(".1") else "")
     open(os.path.join(disc, name.upper()), "wb").write(data)
     open(os.path.join(sd, name), "wb").write(data)
+if extra:
+    data = open(extra, "rb").read()
+    open(os.path.join(disc, os.path.basename(extra).upper()), "wb").write(data)
+    open(os.path.join(sd, os.path.basename(extra).lower()), "wb").write(data)
 for f, n in zip(texts, names):
     data = open(f, "rb").read()
     open(os.path.join(disc, n.upper()), "wb").write(record(data))

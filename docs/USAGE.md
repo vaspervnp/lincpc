@@ -209,7 +209,7 @@ echo: ping lincpc
 
 Host names work wherever an address does (the board resolves them). Any of these can run in the background — `wget http://host/file &`, then `jobs` — while you keep using the shell or another console. `ping` without `-p` probes port 80; a refused connection also counts as a reply, because it proves the host is there. `wget -O name URL` chooses the file, `-O -` prints the body. `nc` relays the terminal — or, in a pipeline, its standard input — to the connection until CTRL+C or the peer closes; `nc -l PORT` waits for one incoming connection. `sudo ifconfig net0 down`, `up`, or an address with optional netmask and gateway change the interface; without root they answer `Operation not permitted`, as does `nc -l` on a port below 1024. `cat /proc/net/tcp` shows the sockets.
 
-**Logging in over the network.** As root, `telnetd` waits for a telnet client on port 23 (`telnetd 2323` for another port) and stays when you log out; `service telnetd start` does the same and `service telnetd stop` ends it (section 15). From a PC, `telnet <address of the CPC>` then gives a login prompt:
+**Logging in over the network.** As root, `telnetd` waits for a telnet client on port 23 (`telnetd 2323` for another port) and stays when you log out; with `service` installed (section 15), `service telnetd start` does the same and `service telnetd stop` ends it. From a PC, `telnet <address of the CPC>` then gives a login prompt:
 
 ```
 root@lincpc:/root# telnetd
@@ -390,7 +390,16 @@ cpc@lincpc:/home/cpc$ cp sq.c /mnt/src/sq.c            keep your own source on t
 
 ## 15. Services
 
-A service is a program that stays and answers: `telnetd`, the database of the next section, or one of your own. `/etc/svctab` lists them, a line each, `name:program and its arguments`:
+A service is a program that stays and answers: `telnetd`, the database of the next section, or one of your own. The command that looks after them, `service`, is on the boot disc, a C++ program like `fm`. As root, once (`/usr/bin` is kept across resets; the script that installs HellenDB does it too):
+
+```
+root@lincpc:/root# mount /media/fd0
+root@lincpc:/root# cp /media/fd0/service /usr/bin/service; chmod 755 /usr/bin/service
+```
+
+It is 5K as a file and as much again while it runs, so it needs a RAM expansion: a 6128 without one answers `Cannot allocate memory`. There, start `telnetd` by its own name, which stays by itself, and end it with `kill`.
+
+`/etc/svctab` lists the services, a line each, `name:program and its arguments`:
 
 ```
 root@lincpc:/root# cat /etc/svctab
@@ -410,10 +419,10 @@ root@lincpc:/root# service hellendb stop
 hellendb: stopped
 ```
 
-`service name start`, `stop`, `restart` are root's; `service` alone and `service name status` are for anyone (`status` of one that is down ends with exit status 3). To have a service at every boot, put its start line in `/etc/rc`, which already has them with a `#` in front:
+`service name start`, `stop`, `restart` are root's; `service` alone and `service name status` are for anyone (`status` of one that is down ends with exit status 3). To have a service at every boot, put its start line in `/etc/rc`, which already has these with a `#` in front (`telnetd` by its own name, so that it needs nothing installed; `service telnetd start` does as well):
 
 ```
-#service telnetd start
+#telnetd
 #service hellendb start
 ```
 
@@ -425,7 +434,7 @@ telnetd: did not start
 telnetd: No such device
 ```
 
-(that one is a machine without an M4 Board). A system restored from a `LINCPC.SAV` of before there was `service` has no `/etc/svctab`: root's first use of `service` writes the standard one. To add a service of your own, add its line: the name before the colon is what you call it, the program must stay in the foreground and end when it is told to.
+(that one is a machine without an M4 Board). A system restored from a `LINCPC.SAV` of before there was `service` has no `/etc/svctab`: root's first use of `service` writes the standard one. One saved while `service` was still part of the system has no `/usr/bin/service`: install it as above, or a `service` line in its `/etc/rc` finds no command at boot. To add a service of your own, add its line: the name before the colon is what you call it, the program must stay in the foreground and end when it is told to. The source of `service` itself, `service.cpp`, is on the source disc and compiles on the CPC: `cc service.cpp -m 6` ([SDK.md](SDK.md)).
 
 ## 16. HellenDB, a database
 
@@ -469,6 +478,24 @@ pc> mysql -h 192.168.1.50 -u root -t -e "select * from shop.items"
 ```
 
 Give `root` a password before that (`SET PASSWORD = PASSWORD('...');`): a fresh HellenDB asks for none. What it knows of SQL, its limits (tables of 64K, one client at a time, no second `hellendb` while the service runs) and how it is built and tested are in [HELLENDB.md](HELLENDB.md).
+
+## 17. neofetch
+
+![neofetch](img/neofetch.png)
+
+`neofetch` is on the boot disc, a C++ program like `fm`. As root, once (`/usr/bin` is kept across resets):
+
+```
+root@lincpc:/root# mount /media/fd0
+root@lincpc:/root# cp /media/fd0/neofetch /usr/bin/neofetch; chmod 755 /usr/bin/neofetch
+root@lincpc:/root# neofetch
+```
+
+It draws the machine and writes beside it what the system is: who and where (`user@host`), the system and kernel version, the RAM in the machine, the time since boot, how many programs `/bin`, `/sbin` and `/usr/bin` hold, the terminal (and the desktop, in a window), the processor, how much of the memory for files is in use, and with an M4 Board or a SYMBiFACE II the boards and the network address. The last line shows what Mode 2 has for colours: two.
+
+The picture is made of the CPC's own line and block characters. Where they would not arrive the same picture comes in `+ - | #`: in a file or a pipe (`neofetch > file`), and over telnet. In a window, which is 38 columns wide, the facts come alone.
+
+It is 7K and needs a RAM expansion: a 6128 without one answers `Cannot allocate memory`. The source, `neofetch.cpp`, is on the source disc and compiles on the CPC as well: `cc neofetch.cpp -m 6` ([SDK.md](SDK.md)).
 
 ## Running in Retro Virtual Machine
 

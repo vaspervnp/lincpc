@@ -73,7 +73,6 @@ u1_end:
         include "u2/sys.asm"
         include "u2/net.asm"
         include "u2/telnetd.asm"
-        include "u2/service.asm"
 u2_end:
         print "U2 bytes: ",u2_end-WIN_BASE
         assert u2_end <= CODE_LIMIT, "user bank 2 is full"

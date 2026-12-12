@@ -22,6 +22,11 @@ int classify(int c)
     return 0;
 }
 
+int same(int n)             /* (a value the compiler cannot know) */
+{
+    return n;
+}
+
 int main(void)
 {
     int i, j, s;
@@ -92,5 +97,20 @@ int main(void)
             break;
     }
     printf("%d\n", i);
+    /* "not" in front of && and ||: what is left when the rest is not run */
+    for (i = 0; i < 2; i++)
+        for (j = 0; j < 2; j++) {
+            printf("%d%d%d%d", !same(i) || same(j), !same(i) && same(j), !i || !j, !i && !j || j);
+            if (!same(i) || same(j))
+                printf("a");
+            if (!same(i) && same(j))
+                printf("b");
+            if (!same(i) || (j && same(j)))
+                printf("c");
+            if (i == 9 || !same(j) || j == 7)
+                printf("d");
+            printf(" ");
+        }
+    printf("\n");
     return 0;
 }

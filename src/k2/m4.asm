@@ -735,6 +735,31 @@ net_nap:
         ld hl,net_nap
         jp ksleep
 
+; sock_nap - net_nap for the routines that keep their socket in ns_sock and
+; their counts in mr_cnt and mr_n. While one process sleeps here another may
+; wait for a socket of its own (two services, each in accept) and puts its
+; numbers in the same places: so they are saved over the sleep and put back.
+; Without that, both woke up looking at the socket of whoever came last.
+sock_nap:
+        ld hl,(mr_cnt)
+        push hl
+        ld a,(mr_n)
+        ld h,a
+        ld a,(ns_sock)
+        ld l,a
+        push hl
+        call net_nap
+        pop hl
+        push af
+        ld a,l
+        ld (ns_sock),a
+        ld a,h
+        ld (mr_n),a
+        pop af
+        pop hl
+        ld (mr_cnt),hl
+        ret
+
 ; net_socket - A = type (1 stream, 2 datagram, 3 raw) -> A = socket number
 net_socket:
         ld b,a
@@ -810,7 +835,7 @@ net_connect:
         jr nz,.refused
         push bc
         ld de,2
-        call net_nap
+        call sock_nap
         pop bc
         ret c
         djnz .wait
@@ -885,7 +910,7 @@ net_accept:
         cp SK_ACCEPTING
         jr nz,.err
         ld de,3
-        call net_nap
+        call sock_nap
         jr nc,.wait
         ret
 .err    ld a,EIO
@@ -916,7 +941,7 @@ sock_read:
         cp SK_ERROR
         jr nc,.err
         ld de,2
-        call net_nap
+        call sock_nap
         jr nc,.wait
         pop bc
         pop hl
@@ -1075,7 +1100,7 @@ sock_write:
         cp SK_SENDING
         jr nz,.sent
         ld de,1
-        call net_nap
+        call sock_nap
         jr nc,.busy
         pop bc
         pop hl

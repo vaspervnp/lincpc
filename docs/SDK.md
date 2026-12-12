@@ -8,7 +8,7 @@ tools/mklx.py       the same for assembler sources
 sdk/include/        headers: stdio.h string.h stdlib.h math.h unistd.h iostream lincpc.h
 sdk/lib/            crt0.asm (start-up), libc.asm (the library, in assembler) and
                     libx.asm (long, float and what classes need: C++ programs only)
-sdk/examples/       hello.cpp, hello.asm; fm.cpp, a file manager (section 1)
+sdk/examples/       hello.cpp, hello.asm; fm.cpp, a file manager; neofetch.cpp and service.cpp (section 1)
 tests/sdk/          the test programs, tests/sdk.py runs them inside LinCPC
 sdk/cc/             cc, a C compiler that runs on the CPC itself (section 8)
 tools/mksrc.py      puts the sample sources on a disc of their own and in a
@@ -71,7 +71,11 @@ So a user runs programs of his own, root hands one to a user with `chown`, and n
 tools/lcc.py sdk/examples/fm.cpp -o FM --pages 24
 ```
 
-It is meant to be read. A class `Screen` collects what is written and sends it in pieces, places the cursor and reads keys with the terminal in raw mode (`ttymode`); a class `Frame` draws a border with a title and leaves the inside to a virtual function; `Panel` and `Viewer` extend it, and `App` holds two panels made with `new`. Directories are read with `opendir`, `readdir` and `stat`, programs started with `spawn` and `wait`, and what the system refuses is reported with `strerror_r(errno, ...)`. It keeps to the C++ that `cc` on the CPC knows as well (section 8: no references, no two functions of one name), so the same file compiles there: `cc fm.cpp -m 24`.
+**A smaller one.** `sdk/examples/neofetch.cpp` (470 lines, 7K, `NEOFETCH` on the boot disc) draws the machine and tells what the system is. It shows how a program asks the kernel about itself: `sysinfo`, `uptime`, `ioctl` and `netinfo` (section 4), a directory counted with `readdir`, `/etc/passwd` read a line at a time by a small class whose destructor closes the file. It compiles with `cc` on the CPC too.
+
+**A command of the system.** `sdk/examples/service.cpp` (330 lines, 5K, `SERVICE` on the boot disc) is the `service` command: it was part of the system, in assembler, and is this program now. It shows how one program starts another and lets it go: `vtctl(4, 0)` gives up its own terminal, `spawnfd` starts the program with `/dev/null` and a log file as its descriptors and in a process group of its own, `sysinfo(SI_PROC, ...)` reads the process table to find it again, `kill` ends it. It compiles with `cc` on the CPC too, and doing that found a mistake in `cc` (`!a || b` gave 0 when `a` was 0 and the value was passed on; fixed in `cc1.c`, tested in `tests/cc/flow.c`).
+
+`fm.cpp` is meant to be read. A class `Screen` collects what is written and sends it in pieces, places the cursor and reads keys with the terminal in raw mode (`ttymode`); a class `Frame` draws a border with a title and leaves the inside to a virtual function; `Panel` and `Viewer` extend it, and `App` holds two panels made with `new`. Directories are read with `opendir`, `readdir` and `stat`, programs started with `spawn` and `wait`, and what the system refuses is reported with `strerror_r(errno, ...)`. It keeps to the C++ that `cc` on the CPC knows as well (section 8: no references, no two functions of one name), so the same file compiles there: `cc fm.cpp -m 24`.
 
 Three things in it are for the Z80's sake, and worth copying. Text goes to the output buffer with `memcpy` and `memset`, not a character at a time through a function. The cursor position is written without a division (the Z80 has none: the library's takes about 1400 T-states, and a screen full of positions needed a thousand of them). And a key redraws only what it changes: two rows when the bar moves, not the panel. The terminal itself writes about 4000 characters a second, so a whole screen takes half a second whatever the program does.
 
@@ -164,9 +168,10 @@ Everything is declared in `sdk/include`. A kernel call that fails returns −1 a
 | files | `open(path, flags, mode)` `close` `read` `write` `lseek(fd, position)` `dup2` `pipe(int fd[2])` |
 | names | `unlink` `rename` `mkdir` `rmdir` `chdir` `getcwd(buf, 48)` `chmod` `chown(path, uid, gid)` `stat(path, struct stat *)` `sync` |
 | directories | `opendir(path)` gives a descriptor, `readdir(fd, name)` the next name (1) or the end (0) |
-| processes | `getpid` `getuid` `spawn(path, args)` `exec(path, args)` `wait(int *status)` `kill(pid, sig)` `signal(sig, ignore)` (1: this process ignores the signal, as `signal(SIGINT, 1)` for CTRL+C; a program it starts does not) `sleep(seconds)` `msleep(ms)` |
+| processes | `getpid` `getuid` `geteuid` `spawn(path, args)` `spawnfd(path, args, fds)` (the same with three of this process's descriptors as the program's 0, 1 and 2, and a process group of its own if asked) `exec(path, args)` `wait(int *status)` `kill(pid, sig)` `signal(sig, ignore)` (1: this process ignores the signal, as `signal(SIGINT, 1)` for CTRL+C; a program it starts does not) `sleep(seconds)` `msleep(ms)` |
 | clock | `gettime(struct lc_time *)` |
-| terminals | `isatty(fd)` `ttymode(fd, flags)` — `COOKED`, or `TL_` bits for raw input |
+| terminals | `isatty(fd)` `ttymode(fd, flags)` — `COOKED`, or `TL_` bits for raw input; `vtctl(operation, argument)`: the consoles (which one shows, switch to one), and 4: this process lets go of its terminal, so that what it starts has none |
+| the system | `sysinfo(what, which, buf)` copies one of the kernel's answers into 64 bytes: `SI_UNAME` (four texts), `SI_MEM` (RAM, pages for files and how many are free, banks, processes), `SI_HW` (the boards), `SI_TERM` (a terminal: columns, rows, desktop), `SI_PROC` (a process, as `ps` shows it); `uptime(&seconds)` gives the minutes since boot; `ioctl(fd, request, arg)` with the `TIOC` numbers (`TIOCGTTY`: which terminal a descriptor is); `netinfo(buf)` the board's address, netmask, gateway. The layouts are in `unistd.h` |
 | network | `socket(SOCK_STREAM)` gives a descriptor for `read`, `write` and `close`; `connect(fd, address, port)` with the address as 4 bytes; `bind(fd, port)` `listen(fd)` `accept(fd)` for a server. With an M4 Board only; see below |
 | memory | `stackroom()`: the bytes the stack may still grow |
 
@@ -250,6 +255,18 @@ make test-parts
 runs the same eleven built with `--split`, each cut into as many parts as it has functions for (up to 7 here), so that calls, virtual calls, constructors and destructors cross from bank to bank and all data is in private memory; and one more program, written by the test itself, that is too large for a bank: 120 functions, 41K, which the linker divides into three parts.
 
 The same run builds that program once more with `--file-max 30000`, so that it is two files, and checks that it does not start without the second and runs with it.
+
+```bash
+make test-neofetch
+```
+
+installs `neofetch` from the boot disc and looks at what it writes on the console, into a file, as another user and in a window, with its numbers checked against `ls` and `free`; then `cc`'s stages compile the source and the result must write the same.
+
+```bash
+make test-service
+```
+
+installs `service` from the boot disc and has it list, start, find again (after a logout too), restart and stop `/bin/sleep` as a service, start one that cannot stay and one that is not there, refuse an ordinary user and write `/etc/svctab` anew; then the program `cc`'s stages make of the source goes through the same and must say the same.
 
 ```bash
 make test-fm

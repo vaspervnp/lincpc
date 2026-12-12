@@ -12,6 +12,8 @@
 #    make test-cc    test cc, the compiler that runs on the CPC, with its stages built on the PC
 #    make test-cc-native   the same with cc itself running inside LinCPC (576K emulator)
 #    make test-fm    fm, the file manager, put through its keys
+#    make test-neofetch   neofetch on the console, into a file, in a window; and as cc builds it
+#    make test-service    service: list, start, stop, restart, refusals; and as cc builds it
 #    make test-hdb   HellenDB built with g++: its answers against SQLite's, its refusals, logins
 #    make test-hdb-cpc   the same SQL scripts through HellenDB inside LinCPC (576K emulator)
 #    make hellendb   HellenDB for this machine (build/hellendb)
@@ -53,8 +55,8 @@ $(BUILD)/LCLOAD.BIN: src/loader.asm
 # Programs that are loaded from files are built outside the system image:
 # tools/lcc.py compiles C++ to assembler, tools/mklx.py assembles it with the
 # library in sdk/lib into an LX executable. The kernel's numbers come from
-# src/defs.asm. Two examples go on the disc: HELLO, and FM, the file manager
-# (sdk/examples/fm.cpp).
+# src/defs.asm. Four of them go on the disc: HELLO, FM, the file manager
+# (sdk/examples/fm.cpp), NEOFETCH and SERVICE (neofetch.cpp, service.cpp).
 SDKSRC := $(shell find sdk -type f) tools/lcc.py tools/mklx.py
 sdk: sdk/include/lincpc.inc
 sdk/include/lincpc.inc: src/defs.asm tools/mksdk.py
@@ -68,6 +70,14 @@ $(BUILD)/FM: sdk/include/lincpc.inc $(SDKSRC)
 	@mkdir -p $(BUILD)
 	$(PYTHON) tools/lcc.py sdk/examples/fm.cpp -o $(BUILD)/FM --pages 24
 
+$(BUILD)/NEOFETCH: sdk/include/lincpc.inc $(SDKSRC)
+	@mkdir -p $(BUILD)
+	$(PYTHON) tools/lcc.py sdk/examples/neofetch.cpp -o $(BUILD)/NEOFETCH --pages 6
+
+$(BUILD)/SERVICE: sdk/include/lincpc.inc $(SDKSRC)
+	@mkdir -p $(BUILD)
+	$(PYTHON) tools/lcc.py sdk/examples/service.cpp -o $(BUILD)/SERVICE --pages 6
+
 # ---- 1c. cc: the C compiler that runs on the CPC ---------------------------------
 # Its three stages (sdk/cc/cc0.c, cc1.c, cc2.c) are C that tools/lcc.py turns
 # into the LX programs CC, CC1 and CC2. CC1, the parser, is larger than a bank:
@@ -78,11 +88,12 @@ $(BUILD)/FM: sdk/include/lincpc.inc $(SDKSRC)
 CCDISC := $(BUILD)/cc/disc
 $(CCDISC)/CC: sdk/include/lincpc.inc $(SDKSRC) tools/mklib.py tools/cpmtext.py
 	@mkdir -p $(CCDISC)
-	$(PYTHON) tools/lcc.py sdk/cc/cc0.c -o $(CCDISC)/CC --pages 32
+	@rm -f $(CCDISC)/CC
 	$(PYTHON) tools/lcc.py sdk/cc/cc1.c -o $(CCDISC)/CC1 --pages 44
 	$(PYTHON) tools/lcc.py sdk/cc/cc2.c -o $(CCDISC)/CC2 --pages 32
 	$(PYTHON) tools/mklib.py -o $(CCDISC)/LIBC.LIB
 	$(PYTHON) tools/cpmtext.py sdk/cc/include/* sdk/cc/ccinst.sh -d $(CCDISC)
+	$(PYTHON) tools/lcc.py sdk/cc/cc0.c -o $(CCDISC)/CC --pages 32
 
 # ---- 2. Extended DSK ------------------------------------------------------------
 # iDSK -n creates and formats a blank DATA format image; -i imports a file,
@@ -90,7 +101,7 @@ $(CCDISC)/CC: sdk/include/lincpc.inc $(SDKSRC) tools/mklib.py tools/cpmtext.py
 dsk: $(DSK)
 # LINCPC.BAS is a three line ASCII BASIC program (-t 0) that loads and calls
 # the machine code loader, so RUN"LINCPC" keeps the disc ROM initialised.
-$(DSK): $(BUILD)/LCLOW.BIN $(BUILD)/LCLOAD.BIN $(BUILD)/HELLO $(BUILD)/FM $(CCDISC)/CC src/boot/LINCPC.BAS
+$(DSK): $(BUILD)/LCLOW.BIN $(BUILD)/LCLOAD.BIN $(BUILD)/HELLO $(BUILD)/FM $(BUILD)/NEOFETCH $(BUILD)/SERVICE $(CCDISC)/CC src/boot/LINCPC.BAS
 	@mkdir -p $(DIST)
 	rm -f $(DSK)
 	$(IDSK) $(DSK) -n
@@ -104,6 +115,8 @@ $(DSK): $(BUILD)/LCLOW.BIN $(BUILD)/LCLOAD.BIN $(BUILD)/HELLO $(BUILD)/FM $(CCDI
 	$(IDSK) $(DSK) -i $(BUILD)/LCU2.BIN   -t 1 -c 4000
 	$(IDSK) $(DSK) -i $(BUILD)/HELLO      -t 2
 	$(IDSK) $(DSK) -i $(BUILD)/FM         -t 2
+	$(IDSK) $(DSK) -i $(BUILD)/NEOFETCH   -t 2
+	$(IDSK) $(DSK) -i $(BUILD)/SERVICE    -t 2
 	for f in $(CCDISC)/*; do $(IDSK) $(DSK) -i $$f -t 2 >/dev/null || exit 1; done
 	$(IDSK) $(DSK) -l
 
@@ -130,7 +143,8 @@ $(SRCDSK): $(SRCFILES) tools/mksrc.py
 # makes the LinCPC program of it, several parts and more than one file of
 # LinCPC holds, so it comes as HELLENDB and HELLENDB.1; it has a disc of its
 # own and a directory for the SD card (/mnt/hdb), each with the script that
-# installs it (sh /media/fd0/hdbinst.sh) and an example to put to it.
+# installs it (sh /media/fd0/hdbinst.sh) and an example to put to it. SERVICE,
+# which starts it as a service, comes along and is installed with it.
 # "make hellendb" builds the same source with g++, for this machine.
 HDBSRC  := $(wildcard sdk/hellendb/*)
 HDBPROG := $(BUILD)/hdb/HELLENDB
@@ -140,9 +154,9 @@ $(HDBPROG): sdk/include/lincpc.inc $(SDKSRC)
 	@mkdir -p $(BUILD)/hdb
 	$(PYTHON) tools/lcc.py sdk/hellendb/hellendb.cpp -o $(HDBPROG) --pages 32
 hdb: $(HDBDSK)
-$(HDBDSK): $(HDBPROG) $(HDBSQL) tools/mkhdb.py
+$(HDBDSK): $(HDBPROG) $(BUILD)/SERVICE $(HDBSQL) tools/mkhdb.py
 	@mkdir -p $(DIST)
-	$(PYTHON) tools/mkhdb.py $(HDBPROG) $(HDBSQL) --disc $(BUILD)/hdbdisc --sd $(DIST)/sd/hdb
+	$(PYTHON) tools/mkhdb.py $(HDBPROG) $(HDBSQL) --with $(BUILD)/SERVICE --disc $(BUILD)/hdbdisc --sd $(DIST)/sd/hdb
 	rm -f $(HDBDSK)
 	$(IDSK) $(HDBDSK) -n
 	for f in $(BUILD)/hdbdisc/*; do $(IDSK) $(HDBDSK) -i $$f -t 2 >/dev/null || exit 1; done
@@ -212,6 +226,17 @@ test-fm: $(DSK) $(BUILD)/cpcemu576/libcpcheadless.so
 	CPCEMU_DIR=$(BUILD)/cpcemu576 $(PYTHON) tests/fm.py
 	CPCEMU_DIR=$(BUILD)/cpcemu576 $(PYTHON) tests/fm.py --cc
 
+# neofetch: the NEOFETCH of the boot disc where its output differs (console,
+# file, window, another user), then what cc makes of the same source.
+test-neofetch: $(DSK) $(BUILD)/cpcemu576/libcpcheadless.so
+	CPCEMU_DIR=$(BUILD)/cpcemu576 $(PYTHON) tests/neofetch.py --cc
+
+# service: the SERVICE of the boot disc lists, starts, finds again, restarts
+# and stops a service, shows why one did not start and refuses an ordinary
+# user; then what cc makes of the same source does the same.
+test-service: $(DSK) $(BUILD)/cpcemu576/libcpcheadless.so
+	CPCEMU_DIR=$(BUILD)/cpcemu576 $(PYTHON) tests/service.py --cc
+
 # HellenDB: built with g++ and put to the question over the network, against
 # SQLite and MariaDB's error numbers; then the program for LinCPC, installed
 # from its disc inside the emulator and given the same scripts.
@@ -228,4 +253,4 @@ clean:
 	rm -rf $(DIST)
 
 .PHONY: all dsk rom src hdb hellendb check test test-sdk test-parts test-cc test-cc-native test-fm \
-	test-hdb test-hdb-cpc sdk clean rvm
+	test-hdb test-hdb-cpc test-neofetch test-service sdk clean rvm
