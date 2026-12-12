@@ -236,6 +236,7 @@ class Source:
     def __init__(self, path, incdirs):
         self.incdirs, self.defines, self.tokens = incdirs, {"__LINCPC__": "1"}, []
         self.everypart = set()          # #pragma everypart: functions every part gets a copy of
+        self.newfn = None               # #pragma new: the function "new Class" gets its memory from
         self.read(path, 0)
         self.tokens.append(("eof", None, path, 0))
 
@@ -291,6 +292,8 @@ class Source:
                 elif cmd == "pragma":
                     if rest.split()[:1] == ["everypart"]:
                         self.everypart.update(rest.split()[1:])
+                    elif rest.split()[:1] == ["new"] and len(rest.split()) == 2:
+                        self.newfn = rest.split()[1]
                 else:
                     raise CError("%s: unknown directive #%s" % (where, cmd))
                 continue
@@ -409,6 +412,7 @@ class Compiler:
         self.strdata = {}
         self.fnstrs = []                # strings that stay with the function being compiled
         self.everypart = source.everypart
+        self.newfn = source.newfn
         self.nlabel = self.nstr = self.ntemp = 0
         self.fn = None                  # function being compiled
         self.out = self.code
@@ -2862,9 +2866,14 @@ class Compiler:
             return
         self.emit("ld hl,%d" % t.size())
         self.emit("push hl")
-        self.emit("call _malloc")
+        if self.newfn and t.kind == "struct":           # (#pragma new: an allocator of the program's own)
+            if self.newfn not in self.funcs:
+                self.err("#pragma new names %s, which is not declared" % self.newfn)
+            self.emit("call _" + self.newfn)
+        else:
+            self.emit("call _malloc")
+            self.need("malloc")
         self.emit("pop bc")
-        self.need("malloc")
         args = e[2] or []
         if t.kind != "struct":
             if args:

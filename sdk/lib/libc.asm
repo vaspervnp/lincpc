@@ -1103,9 +1103,45 @@ __enter: pop hl
         inc hl
         ex de,hl
         add hl,sp
+ifused _stackguard                      ; (a program that asked for it: the frame must stay clear of the heap)
+        ld bc,(__brk)
+        or a
+        sbc hl,bc
+        jr c,__stkover
+        ld a,h
+        or a
+        jr nz,.room
+        ld a,l
+        cp 96
+        jr c,__stkover
+.room   add hl,bc
+endif
         ld sp,hl
         ex de,hl
         jp (hl)
+ifused _stackguard
+__stkover:                              ; what .NET says of a recursion without end, and the program is over
+        ld sp,ix
+        ld a,2
+        ld hl,.text
+        ld bc,16
+        SYS NR_WRITE
+        ld a,1
+        SYS NR_EXIT
+.text   db "Stack overflow.",10
+endif
+endif
+ifused _stackguard                      ; void stackguard(void)   from now on a function that has no room
+_stackguard:                            ; for its variables ends the program (the check itself is in __enter)
+        ret
+endif
+ifused _setbrk                          ; void setbrk(char *p)   where the program's own heap ends now:
+_setbrk: pop de                         ; malloc goes on from there, and the stack may come down to it
+        pop hl
+        push hl
+        push de
+        ld (__brk),hl
+        ret
 endif
 ifused __leave
 __leave: ld sp,ix

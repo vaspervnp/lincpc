@@ -54,6 +54,11 @@ int spawnfd(const char *path, const char *args, const char *fds);
 int vtctl(int operation, int argument); /* the consoles: 0 which one the screen shows, 1 switch to `argument` (0-9),
                                            4 this process lets go of its terminal (what it starts then has none: a
                                            service), 6 the first console that nobody uses */
+void stackguard(void);                  /* from here on, a function that finds no room for its variables between the
+                                           stack and the heap ends the program with "Stack overflow." (a recursion
+                                           without end would otherwise run into the heap, and then into the system) */
+void setbrk(char *p);                   /* a program with a heap of its own says where it ends: malloc and stackguard
+                                           go by that */
 int exec(const char *path, const char *args);    /* become that program */
 int wait(int *status);                  /* wait for a child to end: its pid */
 int kill(int pid, int sig);

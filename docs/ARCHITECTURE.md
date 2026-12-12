@@ -146,8 +146,10 @@ src/loader.asm      disc loader          src/boot/   BASIC stubs
 src/rom/            ROM boot stub, ROM images, SYMBiFACE II installer
 tools/              fixjr.py mkpasswd.py lcsav.py cpctest.py rvm.sh
                     lcc.py (C++ compiler) mklx.py mksdk.py mklib.py (the library file of cc)
+                    lcs.py and cs/ (C# compiler: C# to C++ for lcc.py)
                     mksrc.py mkhdb.py (what goes on the source disc and on HellenDB's)
 sdk/                include/ lib/ examples/: what programs in files are built with
+sdk/cs/             csrt.cpp: what a C# program stands on (heap, garbage collector, strings, List<T>)
 sdk/hellendb/       HellenDB, the database: one source for LinCPC and for Linux
 tests/smoke.lcs     scripted test for the headless emulator
 tests/sdk.py        compiles tests/sdk/*.cpp and runs them inside LinCPC

@@ -1318,10 +1318,52 @@ __lnegm: ld b,4
         ret
 endif
 ifused __ludm                           ; __la / __lb, unsigned: the quotient in __la, the rest in DEHL
-__ludm: ld hl,0
+__ludm: ld hl,(__la+2)
+        ld de,(__lb+2)
+        ld a,h
+        or l
+        or d
+        or e
+        jr nz,.long
+        ld bc,(__la)                    ; both fit in 16 bits, as most numbers do: in the registers
+        ld de,(__lb)
+        ld a,b
+        ld b,16
+.l16    sla c                           ; AC: the dividend goes out at the top, the quotient comes in below
+        rla
+        adc hl,hl
+        jr c,.over
+        sbc hl,de
+        jr nc,.set
+        add hl,de
+        djnz .l16
+        jr .done
+.over   or a
+        sbc hl,de
+.set    inc c
+        djnz .l16
+.done   ld b,a
+        ld (__la),bc
+        ld de,0
+        ret
+.long   ld b,32                         ; a round for every bit; but bytes of zeroes at the top need none
+.skip   ld a,(__la+3)
+        or a
+        jr nz,.go
+        ld hl,(__la+1)
+        ld (__la+2),hl
+        ld a,(__la)
+        ld (__la+1),a
+        xor a
+        ld (__la),a
+        ld a,b
+        sub 8
+        ld b,a
+        cp 8
+        jr nz,.skip
+.go     ld hl,0
         ld d,h
         ld e,l
-        ld b,32
 .loop   push hl
         ld hl,__la
         sla (hl)
@@ -1368,10 +1410,43 @@ __lmul: ld (__la),hl
         pop hl
         ld (__lb+2),hl
         push bc
-        ld hl,0
+        ld de,(__la+2)
+        ld a,h
+        or l
+        or d
+        or e
+        jr nz,.long
+        ld bc,(__lb)                    ; both fit in 16 bits, as most numbers do: in the registers
+        ld de,(__la)
+        ld a,16                         ; (HL is 0)
+.m16    add hl,hl
+        rl e
+        rl d
+        jr nc,.n16
+        add hl,bc
+        jr nc,.n16
+        inc de
+.n16    dec a
+        jr nz,.m16
+        ret
+.long   ld b,32                         ; a round for every bit of __la; bytes of zeroes at its top need none
+.skip   ld a,(__la+3)
+        or a
+        jr nz,.go
+        ld hl,(__la+1)
+        ld (__la+2),hl
+        ld a,(__la)
+        ld (__la+1),a
+        xor a
+        ld (__la),a
+        ld a,b
+        sub 8
+        ld b,a
+        cp 8
+        jr nz,.skip
+.go     ld hl,0
         ld d,h
         ld e,l
-        ld b,32
 .loop   add hl,hl
         rl e
         rl d

@@ -9,6 +9,7 @@ A preemptive, multi-user, Linux-like operating system for the **Amstrad CPC 6128
 - A Unix file tree: RAM root file system, `/dev`, `/proc`, `/bin`, `/sbin`, `/tmp`, the M4 Board's SD card at `/mnt` and CPC discs at `/media/fd0`.
 - The root file system survives a reset: it is saved to the SD card (or, without an M4, to the disc in drive A) and restored at boot.
 - Programs of your own: an SDK with a **C++ compiler** that runs on the PC (the C core, `long` and `float`, classes with inheritance and virtual functions, references, overloading, templates, `cout`), a C library over the kernel calls and headers; the kernel loads the executables it produces from files, and one that is larger than a 16K bank is spread over several, with calls from bank to bank going through the kernel.
+- **C#**, a first version: `tools/lcs.py` compiles a part of C# (classes with inheritance and virtual methods, properties, enums, strings with `$"..."`, arrays, `List<T>`, a garbage collector) to Z80 code, with `int` at 32 bits as in .NET. The tests run every program through .NET 10 on the PC and through LinCPC and want the same output. [docs/CSHARP.md](docs/CSHARP.md) says what is there and what is not yet.
 - **`cc`, a compiler that runs on the CPC itself** (with a RAM expansion): C and C++ with classes, constructors and destructors, inheritance and virtual functions. Edit, compile and run without a PC. A second disc, and a directory for the M4's SD card, carry sample sources.
 - **`fm`, a file manager with two panels** in the manner of Midnight Commander: copy, move, delete, make directories, view, edit and run with single keys. It is the SDK's large example, 850 lines of C++ with classes, and `cc` rebuilds it on the CPC from the source that ships with the system.
 - **HellenDB, a relational database** that speaks a part of MariaDB's SQL and its client protocol: at the keyboard, or as a service on port 3306 that the `mysql` client on a PC connects to. One C++ source for the CPC and for Linux.
@@ -33,7 +34,7 @@ A preemptive, multi-user, Linux-like operating system for the **Amstrad CPC 6128
 | ![neofetch](docs/img/rvm-neofetch.png) | ![neofetch](docs/img/neofetch.png) |
 | `neofetch` with the M4 and SYMBiFACE II | ... and on a 6128 with a 512K expansion |
 
-Documentation: [architecture](docs/ARCHITECTURE.md) · [usage and test walkthrough](docs/USAGE.md) · [SDK: writing programs in C++](docs/SDK.md) · [HellenDB, the database](docs/HELLENDB.md)
+Documentation: [architecture](docs/ARCHITECTURE.md) · [usage and test walkthrough](docs/USAGE.md) · [SDK: writing programs in C++](docs/SDK.md) · [C#](docs/CSHARP.md) · [HellenDB, the database](docs/HELLENDB.md)
 
 ## Build
 
@@ -64,6 +65,7 @@ iDSK dist/lincpc.dsk -i build/LCK2.BIN   -t 1 -c 4000
 iDSK dist/lincpc.dsk -i build/LCU1.BIN   -t 1 -c 4000
 iDSK dist/lincpc.dsk -i build/LCU2.BIN   -t 1 -c 4000
 python3 tools/lcc.py sdk/examples/hello.cpp -o build/HELLO   # the SDK's example (docs/SDK.md)
+python3 tools/lcs.py sdk/examples/hello.cs -o build/HELLOCS  # the same in C# (docs/CSHARP.md)
 iDSK dist/lincpc.dsk -i build/HELLO      -t 2                # -t 2: as it is, no header
 
 # 3. ROMs: the same bank images wrapped in CPC ROM headers, and a second
@@ -84,7 +86,7 @@ make src                                     # dist/lincpc-src.dsk (sample sourc
 
 The files that end up in the root file system are under `rootfs/`. Edit `rootfs/etc/passwd` and friends and rebuild to change the installed system; `tools/mkpasswd.py --shadow user:password ...` prints `/etc/shadow` lines.
 
-`make test` runs `tests/smoke.lcs` (79 checks) in a headless CPC 6128 emulator, `make test-sdk` compiles the C++ test programs and runs them inside LinCPC there, `make test-parts` does it again with every program cut into several parts (code in several RAM banks), `make test-cc` and `make test-cc-native` test the compiler that runs on the CPC (they build a copy of the emulator with a RAM expansion first, `tools/cpcemu576.sh`), `make test-fm` puts the file manager through its keys, `make test-neofetch` and `make test-service` do the same for those two programs, and `make rvm` starts Retro Virtual Machine with the M4 and SYMBiFACE II add-ons (`tools/rvm.sh` explains the setup).
+`make test` runs `tests/smoke.lcs` (79 checks) in a headless CPC 6128 emulator, `make test-sdk` compiles the C++ test programs and runs them inside LinCPC there, `make test-parts` does it again with every program cut into several parts (code in several RAM banks), `make test-cc` and `make test-cc-native` test the compiler that runs on the CPC (they build a copy of the emulator with a RAM expansion first, `tools/cpcemu576.sh`), `make test-fm` puts the file manager through its keys, `make test-neofetch` and `make test-service` do the same for those two programs, `make test-cs` holds the C# compiler against .NET 10 (which it uses if the PC has it), and `make rvm` starts Retro Virtual Machine with the M4 and SYMBiFACE II add-ons (`tools/rvm.sh` explains the setup).
 
 ## Run
 
@@ -118,6 +120,7 @@ Keys: **CTRL+f1…f6** consoles, **CTRL+f7 f8 f9 f0** desktops 1–4, **COPY+RET
 ## Limits you should know about
 
 - A Z80 has no memory protection. Isolation between users is enforced by the kernel's system calls and file permissions, and holds for the programs of the system image. A program loaded from a file can do anything in the machine. Who may start one goes by its owner: root's programs are for everybody, a user's own are for that user (and root), and a file that group or others can write runs for nobody but root. That keeps one user from being handed another's code; it does not stop a user from running code of his own that reads what the permissions hide.
+- C# is a first version: no `try`/`catch`, `long`, `float` or `double`, interfaces, generics of your own, lambdas or files yet; a null reference and a division by zero are not caught; and it is not fast: a loop step with an `int` takes 0.3 ms, a `new` about 3 ms (finding the primes below 2000 takes 18 seconds, the same loop in C++ with its 16-bit `int` 13). The compiler runs on the PC.
 - The C++ compiler is a cross-compiler: it runs on the PC, not on the CPC, and covers a subset of the language (no exceptions, no standard containers, one base class; see [docs/SDK.md](docs/SDK.md)). `double` is a 32-bit `float`. A program larger than 15.8K is loaded as several parts, each in a RAM bank of its own (up to 8, about 120K, in two files when it passes the 64K a file holds); its data must then fit in its private memory, at most 12K. On an unexpanded 6128 only a few kilobytes are free in a row, so anything of size needs a RAM expansion.
 - The programs that come as files need a RAM expansion: `fm`, `neofetch`, `service`, `cc`, HellenDB. A 6128 by itself has 21K for files and loaded programs together, and a program is not run straight from the disc. The 65 commands inside the system (`telnetd` among them) work there as before.
 - `cc`, the compiler on the CPC, takes a smaller language than the one on the PC (classes, but no references, overloading, operators, templates, `long` or `float`), needs a RAM expansion and has to be installed from the disc after every boot.

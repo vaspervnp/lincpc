@@ -14,6 +14,7 @@
 #    make test-fm    fm, the file manager, put through its keys
 #    make test-neofetch   neofetch on the console, into a file, in a window; and as cc builds it
 #    make test-service    service: list, start, stop, restart, refusals; and as cc builds it
+#    make test-cs    lcs, the C# compiler: programs through .NET 10 and through LinCPC must write the same
 #    make test-hdb   HellenDB built with g++: its answers against SQLite's, its refusals, logins
 #    make test-hdb-cpc   the same SQL scripts through HellenDB inside LinCPC (576K emulator)
 #    make hellendb   HellenDB for this machine (build/hellendb)
@@ -237,6 +238,14 @@ test-neofetch: $(DSK) $(BUILD)/cpcemu576/libcpcheadless.so
 test-service: $(DSK) $(BUILD)/cpcemu576/libcpcheadless.so
 	CPCEMU_DIR=$(BUILD)/cpcemu576 $(PYTHON) tests/service.py --cc
 
+# C#: tools/lcs.py compiles the programs of tests/cs; each must write inside
+# LinCPC what "dotnet run" writes for it on the PC (.NET 10; without dotnet
+# that half is left out and the test says so). Five run once more with the
+# garbage collector at every allocation. Then programs that end with an
+# exception, and sources that lcs must refuse.
+test-cs: $(DSK) $(BUILD)/cpcemu576/libcpcheadless.so
+	CPCEMU_DIR=$(BUILD)/cpcemu576 $(PYTHON) tests/cs.py
+
 # HellenDB: built with g++ and put to the question over the network, against
 # SQLite and MariaDB's error numbers; then the program for LinCPC, installed
 # from its disc inside the emulator and given the same scripts.
@@ -253,4 +262,4 @@ clean:
 	rm -rf $(DIST)
 
 .PHONY: all dsk rom src hdb hellendb check test test-sdk test-parts test-cc test-cc-native test-fm \
-	test-hdb test-hdb-cpc test-neofetch test-service sdk clean rvm
+	test-hdb test-hdb-cpc test-neofetch test-service test-cs sdk clean rvm
