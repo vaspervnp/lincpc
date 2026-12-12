@@ -1,0 +1,12 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!-- A library: a project without OutputType Exe. Another project refers to it
+       (<ProjectReference>), and lcs compiles into that program what it uses of this one.
+       No ImplicitUsings here: its files say themselves what they use. -->
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <Nullable>enable</Nullable>
+    <RootNamespace>Money</RootNamespace>
+  </PropertyGroup>
+
+</Project>

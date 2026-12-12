@@ -352,6 +352,8 @@ TIOCGTTY        equ 7           ; -> A = terminal number
 TIOCFLUSH       equ 8
 TIOCRDOUT       equ 9           ; remote terminal (root): HL = buffer, C = its size -> A = bytes of output
 TIOCSTI         equ 10          ; remote terminal (root): C = a character, as if typed
+SIOCSTIMEO      equ 16          ; a socket: HL = jiffies connect, accept and read may wait (1: not at all, 0: no limit)
+SIOCSWTIMEO     equ 17          ; a socket: C = how long write may wait, in units of 16 jiffies (0: no limit)
 
 ; sysinfo selectors
 SI_MEM          equ 0

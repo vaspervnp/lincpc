@@ -1,12 +1,20 @@
 #!/usr/bin/env python3
 """lcc - a small C++ compiler for LinCPC programs.
 
-    tools/lcc.py prog.cpp [-o prog] [--pages N] [-I dir ...] [-S]
+    tools/lcc.py prog.cpp [-o prog] [--pages N] [-I dir ...] [-S] [--small | --fast]
 
 It runs on the PC and writes a LinCPC executable (format LX, see
 src/k1/exec.asm): the source is translated to Z80 assembler, which RASM
 assembles together with the start-up code and the functions of the C
 library that the program uses (sdk/lib). -S keeps the assembler as prog.s.
+
+For size: functions that compile to the same bytes are kept once, and
+lines that are repeated in many places become routines those places call
+(outline). That is done outside loops; --small does it inside loops too
+(the smallest program, somewhat slower), --fast not at all. A source can
+name functions that are to be left alone: #pragma speed name ... (the
+whole function), #pragma loops name ... (its loops); name* stands for
+every function that starts so.
 
 The language is the C core plus a good part of C++:
 
@@ -238,6 +246,8 @@ class Source:
         self.everypart = set()          # #pragma everypart: functions every part gets a copy of
         self.newfn = None               # #pragma new: the function "new Class" gets its memory from
         self.checks = {}                # #pragma nonzero: functions that are a test for zero, done in line
+        self.speed = set()              # #pragma speed, #pragma loops: functions (name, or start*) that stay as they are
+                                        # compiled, or whose loops do: ("speed" or "loops", name)
         self.read(path, 0)
         self.tokens.append(("eof", None, path, 0))
 
@@ -297,6 +307,8 @@ class Source:
                         self.newfn = rest.split()[1]
                     elif rest.split()[:1] == ["nonzero"] and len(rest.split()) == 3:
                         self.checks[rest.split()[1]] = rest.split()[2]
+                    elif rest.split()[:1] in (["speed"], ["loops"]):
+                        self.speed.update((rest.split()[0], x) for x in rest.split()[1:])
                 else:
                     raise CError("%s: unknown directive #%s" % (where, cmd))
                 continue
@@ -417,6 +429,9 @@ class Compiler:
         self.everypart = source.everypart
         self.newfn = source.newfn
         self.checks = source.checks
+        self.speed = source.speed
+        self.cleans = set()             # labels of the functions that take their arguments off the stack themselves
+        self.share = 1                  # see compile_file
         self.nlabel = self.nstr = self.ntemp = 0
         self.fn = None                  # function being compiled
         self.out = self.code
@@ -1232,6 +1247,11 @@ class Compiler:
                 if name:
                     self.scopes[0][name] = Var(name, t, "local", off=off)
                 off += 4 if t.wide() else 2
+            words = (off - 4) // 2          # of arguments: the function takes them off the stack itself, unless
+            if f.varargs or (f.name == "main" and not f.cls):   # it cannot know how many there are, or is called
+                words = 0                   # by the start-up code
+            if words:
+                self.cleans.add(f.label)
             body = self.out = []
             if f.name == "main" and not f.cls:
                 for v, args in self.global_ctors:
@@ -1247,13 +1267,20 @@ class Compiler:
             # for the linker: what follows stays in one piece (each: a copy for every part that calls it)
             self.code.append(";;each" if not f.cls and f.name in self.everypart else ";;unit")
             self.lab(f.label)
+            if not f.cls:                   # (for outline: time counts in this one, or in its loops)
+                kinds = {k for k, x in self.speed if f.name == x or (x.endswith("*") and f.name.startswith(x[:-1]))}
+                if kinds:
+                    self.emit(";;speed" if "speed" in kinds else ";;loops")
             bare = not f.params and not self.frame and not f.cls and not f.sret    # IX is not needed
             if bare:
                 leave = "        jr " + self.ret_label
                 body = ["        ret" if l == leave else l for l in body]
             else:
-                self.emit("call __enter")
-                self.emit("dw %d" % (-self.frame & 0xFFFF))
+                if self.frame:
+                    self.emit("call __enter")
+                    self.emit("dw %d" % (-self.frame & 0xFFFF))
+                else:
+                    self.emit("call __enter0")
             self.code.extend(body)
             if f.name == "main" and not f.cls:
                 self.emit("ld hl,0")
@@ -1263,8 +1290,10 @@ class Compiler:
                 self.emit("ld h,(ix%+d)" % (self.this_off + 1))
                 self.emit("push hl")
                 self.emit("call " + f.cls.base.find("__dtor")[0].label)
-                self.emit("pop bc")
-            self.emit("ret" if bare else "jp __leave")
+                self.clean(f.cls.base.find("__dtor")[0].label, 1)
+            if words > 4:
+                self.emit("ld a,%d" % words)
+            self.emit("ret" if bare else "jp __leave" + ("" if not words else str(words) if words <= 4 else "n"))
             self.code.extend(self.fnstrs)
         finally:
             self.fn, self.scopes, self.cleanup, self.frame, self.loops, self.ret_label, self.out, self.this_off = saved
@@ -1649,7 +1678,7 @@ class Compiler:
         self.emit("push hl")
         self.emit("push hl")
         self.emit("call " + f.label)
-        self.emit("pop bc")
+        self.clean(f.label, 1)
         self.emit("pop hl")
         self.emit("ld de,%d" % st.size)
         self.emit("add hl,de")
@@ -2355,7 +2384,11 @@ class Compiler:
 
     def wconst(self, v):
         self.emit("ld hl,%d" % (v & 0xFFFF))
-        self.emit("ld de,%d" % ((v >> 16) & 0xFFFF))
+        if (v >> 16) & 0xFFFF == v & 0xFFFF:    # (0 and -1: a byte less)
+            self.emit("ld d,h")
+            self.emit("ld e,l")
+        else:
+            self.emit("ld de,%d" % ((v >> 16) & 0xFFFF))
 
     def push(self, t):
         if t.wide():
@@ -2657,7 +2690,24 @@ class Compiler:
         if t.kind == "char" and e[2][0] == "num":
             e = (e[0], e[1], ("num", e[2][1] & 255))
         if t.wide():
-            if self.simple(e[1]):
+            if t.kind == "long" and e[2][0] == "num" and not need and self.simple(e[1]) and e[1][1].kind == "local" \
+                    and self.near(e[1][1]):
+                zero = False                # a constant, a byte at a time: the registers are not needed
+                value, tv = e[2][1], self.etype(e[2])
+                if not tv.wide():           # (a short constant: widened as a conversion would)
+                    value &= 0xFFFF
+                    if value & 0x8000 and not tv.unsigned and tv.kind == "int":
+                        value -= 0x10000
+                for i in range(4):
+                    byte = (value >> (8 * i)) & 255
+                    if byte:
+                        self.emit("ld (ix%+d),%d" % (e[1][1].off + i, byte))
+                    else:
+                        if not zero:
+                            self.emit("xor a")
+                            zero = True
+                        self.emit("ld (ix%+d),a" % (e[1][1].off + i))
+            elif self.simple(e[1]):
                 self.gen_as(e[2], t)
                 self.store_var(e[1][1])
             else:
@@ -2716,6 +2766,21 @@ class Compiler:
 
     def incdec(self, e, need):
         k, t = e[0], self.etype(e[2])
+        if not need and self.simple(e[2]) and self.near(e[2][1]) and e[2][1].kind == "local":
+            # a variable of the function counted up or down where it stands, when its value is not
+            # wanted here: shorter than fetching, counting and putting back, and quicker
+            off = e[2][1].off
+            if t.kind == "char":
+                self.emit("%s (ix%+d)" % ("inc" if e[1] == "+" else "dec", off))
+                return
+            if e[1] == "+" and (t.kind == "long" or (t.kind == "int") or (t.ptrlike() and t.to.size() == 1)):
+                l = self.label()
+                for i in range(4 if t.kind == "long" else 2):
+                    if i:
+                        self.jump(l, "nz")
+                    self.emit("inc (ix%+d)" % (off + i))
+                self.lab(l)
+                return
         if t.wide():
             back = "-" if e[1] == "+" else "+"
             if self.simple(e[2]):
@@ -2841,19 +2906,33 @@ class Compiler:
             self.emit("call __jphl")
         else:
             self.emit("call " + f.label)
-        self.drop(n, f.ret.wide())
+        self.clean("*" if virtual else f.label, n, f.ret.wide())
 
-    def drop(self, n, wide=False):
-        """Take n words off the stack; HL (and DE, for a long or float result) is kept."""
+    def clean(self, label, n, wide=False):
+        """The n words of arguments are to come off the stack after a call of label ("*": through a
+        table of virtual functions). Who does that is known when the whole program has been read: a
+        function that is compiled here takes its arguments off itself, on its way out (its callers are
+        many, it is one); for one of the library, and one with "...", the caller does it. See settle()."""
+        if n:
+            self.emit(";;drop %s %d %d" % (label, n, wide))
+
+    @staticmethod
+    def drop(n, wide=False):
+        """The lines that take n words off the stack; HL (and DE, for a long or float result) is kept."""
         if n <= 4 or wide:
-            for _ in range(n):
-                self.emit("pop bc")
-        else:
-            self.emit("ex de,hl")
-            self.emit("ld hl,%d" % (2 * n))
-            self.emit("add hl,sp")
-            self.emit("ld sp,hl")
-            self.emit("ex de,hl")
+            return ["        pop bc"] * n
+        return ["        ex de,hl", "        ld hl,%d" % (2 * n), "        add hl,sp", "        ld sp,hl", "        ex de,hl"]
+
+    def settle(self, lines):
+        """Who cleans up after each call, now that it is known which functions have a body here."""
+        out = []
+        for l in lines:
+            m = re.match(r"\s+;;drop (\S+) (\d+) (\d)$", l)
+            if not m:
+                out.append(l)
+            elif m.group(1) != "*" and m.group(1) not in self.cleans:
+                out += self.drop(int(m.group(2)), m.group(3) == "1")
+        return out
 
     def new(self, e):
         t = e[1]
@@ -2885,10 +2964,11 @@ class Compiler:
             if self.newfn not in self.funcs:
                 self.err("#pragma new names %s, which is not declared" % self.newfn)
             self.emit("call _" + self.newfn)
+            self.clean("_" + self.newfn, 1)
         else:
             self.emit("call _malloc")
             self.need("malloc")
-        self.emit("pop bc")
+            self.emit("pop bc")
         args = e[2] or []
         if t.kind != "struct":
             if args:
@@ -2934,6 +3014,18 @@ class Compiler:
         """Compare two numbers of which one is a long or a float: the condition
         (z, nz, c, nc) under which a op b is true."""
         ct = self.arith_type(self.etype(a), self.etype(b))
+        if ct.kind == "long":           # against 0: its bytes, or its sign, say it all
+            if op in ("==", "!=") and (a[0] == "num" and a[1] == 0 or b[0] == "num" and b[1] == 0):
+                self.gen_as(b if a[0] == "num" and a[1] == 0 else a, ct)
+                self.emit("ld a,h")
+                self.emit("or l")
+                self.emit("or e")
+                self.emit("or d")
+                return "z" if op == "==" else "nz"
+            if op in ("<", ">=") and b[0] == "num" and b[1] == 0 and not ct.unsigned:
+                self.gen_as(a, ct)
+                self.emit("bit 7,d")
+                return "nz" if op == "<" else "z"
         if op in (">", "<="):           # a > b is b < a
             a, b, op = b, a, {">": "<", "<=": ">="}[op]
         self.gen_as(a, ct)
@@ -3204,16 +3296,284 @@ class Compiler:
             out.append(l)
         return out
 
+    @staticmethod
+    def reload(lines):
+        """A variable of the function that is fetched right after it was stored: the registers still
+        hold it (a long, a word, or the low word of a long), so the fetching goes."""
+        out, i = [], 0
+        while i < len(lines):
+            out.append(lines[i])
+            m = re.match(r"\s+ld \(ix([+-]\d+)\),l$", lines[i])
+            i += 1
+            if not m:
+                continue
+            o = int(m.group(1))
+            n = 1
+            while n < 4 and i < len(lines) and lines[i].strip() == "ld (ix%+d),%s" % (o + n, "lhed"[n]):
+                out.append(lines[i])
+                i, n = i + 1, n + 1
+            if n == 3:
+                continue
+            k = 0
+            while k < n and i + k < len(lines) and lines[i + k].strip() == "ld %s,(ix%+d)" % ("lhed"[k], o + k):
+                k += 1
+            if k == n or (k == 2 and n == 4) or (k == 1 and n == 1):
+                i += k
+        return out
+
+    @staticmethod
+    def weight(line):
+        """About how many bytes an instruction is (it only decides what is worth sharing)."""
+        l = line.strip()
+        op, _, a = l.partition(" ")
+        if l.endswith(":") or not l or l.startswith(";"):
+            return 0
+        if op in ("call", "jp"):
+            return 4                        # (with the byte of its relocation)
+        if op in ("jr", "djnz"):
+            return 2
+        if op in ("push", "pop"):
+            return 2 if a in ("ix", "iy") else 1
+        if op in ("ret", "ex", "rla", "rra", "cpl", "ccf", "scf", "exx", "nop", "rlca", "rrca"):
+            return 1
+        ix = "(ix" in a
+        if op == "ld":
+            d, _, src = a.partition(",")
+            if ix:
+                return 4 if src[:1].isdigit() or src[:1] == "-" else 3
+            if d in ("hl", "de", "bc"):
+                if src.startswith("("):
+                    return 4 if d == "hl" else 5        # an address: its relocation too, usually
+                return 3 if not src[:1].isdigit() and src[:1] != "-" and src not in ("hl", "de", "bc") else 3
+            if d.startswith("(") and d not in ("(hl)", "(de)", "(bc)"):
+                return 4 if src in ("hl", "a") else 5
+            if src.startswith("(") and src not in ("(hl)", "(de)", "(bc)"):
+                return 4
+            if len(src) == 1 or src in ("(hl)", "(de)", "(bc)"):
+                return 1
+            return 2
+        if op in ("inc", "dec"):
+            return 3 if ix else 1
+        if op in ("add", "adc", "sbc", "sub", "and", "or", "xor", "cp"):
+            if ix:
+                return 3
+            if a.startswith("hl,"):
+                return 1 if op == "add" else 2
+            last = a.rpartition(",")[2]
+            return 1 if len(last) == 1 or last == "(hl)" else 2
+        if op in ("bit", "set", "res", "rl", "rr", "sla", "sra", "srl", "rlc", "rrc"):
+            return 4 if ix else 2
+        return 2
+
+    # calls that a shared piece of code may hold anywhere: these routines take nothing from the stack
+    FREE = {"__lload", "__lstore", "__lneg", "__lnot", "__neg", "__not"}
+    FIXED = re.compile(r"(pop|ret|jr|jp|djnz|rst|dw|db|ds|ex \(sp\)|ld sp|inc sp|dec sp|add hl,sp|add ix,sp|add iy,sp|push bc)\b")
+    USES_BC = re.compile(r"\w+ (.*,)?\(?(bc|b|c)\)?(,.*)?$")
+
+    def outline(self, code, small):
+        """Lines that stand in many places, one after the other and the same, become a routine of
+        their own that those places call: the long of a variable fetched (12 bytes, a call is 3), a
+        field of this fetched, an argument pushed, and whatever else a program repeats. A call costs
+        27 clock cycles, so where time is spent - inside loops - nothing is touched, unless small
+        says size is all that counts. What can go into such a routine: no jumps, no labels, nothing
+        that reaches into the stack. It may push (the way back waits in BC meanwhile, so nothing in
+        it may use BC), and it may end in a call, which becomes a jump: the stack is then as the
+        function called expects it. Done twice: the second time a call of such a routine is a line
+        like any other, and routines are made of routines."""
+        kinds = {}                          # a routine made here: "plain", "plain bc" (it uses BC), "tail", "push"
+        for _ in range(2):
+            code = self.outline_once(code, small, kinds)
+        return code
+
+    def outline_once(self, code, small, kinds):
+        least = 6 if small else 8           # bytes: below that a call saves too little for what it costs
+        units, cur = [], None               # [marker, lines]; what comes before the first one stays in head
+        head = []
+        for l in code:
+            if l in (";;unit", ";;each"):
+                cur = [l, []]
+                units.append(cur)
+            elif cur is None:
+                head.append(l)
+            else:
+                cur[1].append(l)
+        total = sum(self.weight(l) for u in units for l in u[1])
+        parts = total // 14000 + 1          # every part that uses a routine gets a copy of it
+        checks = set("_" + x for x in self.checks.values())
+        found = {}                          # the lines -> [(unit, first, behind, bytes, it pushes), ...]
+        for ui, (_, lines) in enumerate(units):
+            if lines and (lines[0][:3] == "__o" or "        ;;speed" in lines[:2]):
+                continue                    # (a routine made the time before; a function that is to be quick)
+            at = {l[:-1]: i for i, l in enumerate(lines) if l.endswith(":") and l[:1] != " "}
+            loop = [False] * len(lines)
+            if not small or "        ;;loops" in lines[:2]:
+                for i, l in enumerate(lines):
+                    m = re.match(r"\s+(?:jr|jp) (?:\w+,)?(LL\d+)$", l)
+                    if m and at.get(m.group(1), i) < i:
+                        loop[at[m.group(1)]:i + 1] = [True] * (i + 1 - at[m.group(1)])
+            text = [l.strip() for l in lines]
+            sizes = [self.weight(l) for l in lines]
+            aims = {}                       # a label of the function -> how many jumps go there
+            for t in text:
+                m = re.match(r"(?:jr|jp) (?:\w+,)?(LL\d+)$", t)
+                if m:
+                    aims[m.group(1)] = aims.get(m.group(1), 0) + 1
+            for i in range(len(lines)):
+                n, size = 0, 0
+                pushes = bc = False         # it pushes (then BC holds the way back meanwhile); it uses BC
+                ahead, jumps, seq = None, 0, []     # jumps forward to one label, where the piece then ends
+                while i + n < len(lines) and n < 14:
+                    t = text[i + n]
+                    m = re.match(r"jr (\w+,)?(LL\d+)$", t)
+                    if m and not loop[i + n] and not pushes and ahead in (None, m.group(2)) and at.get(m.group(2), 0) > i + n:
+                        ahead, jumps = m.group(2), jumps + 1        # (in the routine: a return)
+                        seq.append("ret " + m.group(1)[:-1] if m.group(1) else "ret")
+                        size += 1
+                        n += 1
+                        continue
+                    if ahead:
+                        if t == ahead + ":":            # all the jumps to it are in the piece: it is whole
+                            if aims[ahead] == jumps and size >= least:
+                                found.setdefault(tuple(seq), []).append((ui, i, i + n + 1, size, False, bc))
+                            break
+                        if lines[i + n][:1] != " " or t.startswith(("push ", "call ")):
+                            break
+                    if lines[i + n][:1] != " " or t[:1] == ";" or loop[i + n] or self.FIXED.match(t):
+                        break
+                    seq.append(t)
+                    last = False
+                    if t.startswith("call "):
+                        name = t[5:].rpartition(",")[2]
+                        kind = kinds.get(name)
+                        if name in ("__enter", "__enter0") or kind == "push":   # (they take their way back off the stack)
+                            break
+                        last = kind == "tail" if kind else name not in checks and name not in self.FREE
+                        if last and "," in t:
+                            break
+                        if not last and name != "__lload" and name not in checks and kind != "plain":
+                            bc = True               # (the routine may use BC)
+                    elif t.startswith("push "):
+                        pushes = True
+                    elif self.USES_BC.match(t):
+                        bc = True
+                    if pushes and bc:
+                        break
+                    size += sizes[i + n]
+                    n += 1
+                    if size >= least and not ahead:
+                        found.setdefault(tuple(seq), []).append((ui, i, i + n, size, pushes, bc))
+                    if last:
+                        break
+
+        def tail_of(seq):
+            if not seq[-1].startswith("call ") or "," in seq[-1]:
+                return False
+            name = seq[-1][5:]
+            return kinds[name] == "tail" if name in kinds else name not in self.FREE
+
+        def gain(seq, places, n):           # bytes saved by n calls of a routine made of seq
+            size, pushes = places[0][3], places[0][4]
+            return n * (size - 4) - min(parts, n) * (size + (0 if tail_of(seq) else 1) + (2 if pushes else 0))
+        taken, made = set(), []
+        often = [kv for kv in found.items() if len(kv[1]) > 1 and gain(kv[0], kv[1], len(kv[1])) >= 4]
+        # the longest first: where a long piece is taken, a short one inside it would have saved less
+        for seq, places in sorted(often, key=lambda kv: (-kv[1][0][3], -len(kv[1]), kv[0])):
+            free = []
+            for ui, a, b, _, _, _ in places:
+                if not any((ui, k) in taken for k in range(a, b)) and not (free and free[-1][0] == ui and free[-1][2] > a):
+                    free.append((ui, a, b))
+            if len(free) < 2 or gain(seq, places, len(free)) < 4:
+                continue
+            name = "__o%d" % len(kinds)
+            kinds[name] = "tail" if tail_of(seq) else "push" if places[0][4] else "plain bc" if places[0][5] else "plain"
+            made.append((name, seq, tail_of(seq), places[0][4]))
+            for ui, a, b in free:
+                taken.update((ui, k) for k in range(a, b))
+                units[ui][1][a] = "        call " + name
+                for k in range(a + 1, b):
+                    units[ui][1][k] = None
+        if not made:
+            return code
+        out = list(head)
+        for marker, lines in units:
+            out.append(marker)
+            out += [l for l in lines if l is not None]
+        for name, seq, tail, pushes in made:
+            out += [";;each", name + ":"] + (["        pop bc"] if pushes else [])
+            out += ["        " + l for l in (seq[:-1] if tail else seq)] + (["        push bc"] if pushes else [])
+            out.append("        jp " + seq[-1][5:] if tail else "        ret")
+        return out
+
+    @staticmethod
+    def merge(code, data):
+        """Functions that came out the same to the last byte are one function. Templates make such:
+        a list of this and a list of that are the same code when this and that are both pointers,
+        and so are their callers once the two have one name. -> the code and the data without the
+        copies, every mention of a copy turned into the one that stays."""
+        head, units, cur = [], [], None
+        for l in code:
+            if l in (";;unit", ";;each"):
+                cur = [l, None, []]
+                units.append(cur)
+            elif cur is None:
+                head.append(l)
+            else:
+                if cur[1] is None:
+                    m = re.match(r"(_\w+):$", l)
+                    cur[1] = m.group(1) if m else ""
+                cur[2].append(l)
+        word, label = re.compile(r"[A-Za-z_]\w*"), re.compile(r"([A-Za-z_]\w*):")
+        same = {}                           # a copy -> the function it is a copy of
+
+        def text(u):                        # the unit with its own labels numbered and the copies renamed
+            own = {u[1]: "@"}
+            for l in u[2]:
+                m = label.match(l)
+                if m and m.group(1) not in own:
+                    own[m.group(1)] = "@%d" % len(own)
+            return u[0] + "\n" + "\n".join(word.sub(lambda m: own.get(m.group(0)) or same.get(m.group(0), m.group(0)), l)
+                                           for l in u[2][1:])
+        while True:
+            seen, found = {}, False
+            for u in units:
+                if not u[1] or u[1] == "_main" or u[1] in same:
+                    continue
+                key = text(u)
+                if key in seen:
+                    same[u[1]], found = seen[key], True
+                else:
+                    seen[key] = u[1]
+            if not found:
+                break
+        if not same:
+            return code, data
+        for name in same:                   # (a copy of a copy)
+            while same[name] in same:
+                same[name] = same[same[name]]
+        rename = lambda l: word.sub(lambda m: same.get(m.group(0), m.group(0)), l)
+        out = list(head)
+        for u in units:
+            if u[1] not in same:
+                out.append(u[0])
+                out += [rename(l) for l in u[2]]
+        return out, [rename(l) for l in data]
+
     def assembler(self):
         # the ;; lines tell tools/mklx.py what it may move if the program needs several parts
-        lines = ['        include "crt0.asm"', ""] + self.peephole(self.code) + [";;data"] + self.data + list(self.strs.values()) + \
+        code, data = self.merge(self.reload(self.peephole(self.settle(self.code))), self.data)
+        if self.share:
+            code = self.outline(code, self.share > 1)
+        lines = ['        include "crt0.asm"', ""] + code + [";;data"] + data + list(self.strs.values()) + \
                 [";;libs", '        include "libx.asm"', '        include "libc.asm"', ";;bss"] + self.bss + [""]
         return "\n".join(lines)
 
 
-def compile_file(path, incdirs):
+def compile_file(path, incdirs, share=1):
+    """share: 0 leaves every function as it was compiled, 1 makes routines of what is repeated
+    outside loops, 2 of what is repeated anywhere (the smallest program, and a slower one)."""
     src = Source(path, list(incdirs) + [os.path.join(ROOT, "sdk", "include")])
     c = Compiler(src)
+    c.share = share
     c.program()
     return c.assembler()
 
@@ -3272,6 +3632,9 @@ def main():
     ap.add_argument("-o", "--output")
     ap.add_argument("--pages", type=int, default=4, help="private memory in 256 byte pages (stack and malloc)")
     ap.add_argument("-I", dest="incs", action="append", default=[])
+    ap.add_argument("--small", action="store_true",
+                    help="the smallest program: repeated code is shared inside loops too (slower)")
+    ap.add_argument("--fast", action="store_true", help="no repeated code is shared (larger, somewhat faster)")
     ap.add_argument("-S", action="store_true",
                     help="keep the assembler as <output>.s (a program in parts: also what the linker "
                          "made of it, <output>.part0 ...)")
@@ -3283,7 +3646,7 @@ def main():
     args = ap.parse_args()
     out = args.output or os.path.splitext(args.source)[0]
     try:
-        text = compile_file(args.source, args.incs)
+        text = compile_file(args.source, args.incs, 2 if args.small else 0 if args.fast else 1)
     except CError as e:
         sys.exit("lcc: %s" % e)
     sys.path.insert(0, os.path.join(ROOT, "tools"))

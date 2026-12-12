@@ -54,6 +54,21 @@ namespace System
         public InvalidOperationException(string message, Exception innerException) : base(message, innerException) { }
     }
 
+    public class ObjectDisposedException : InvalidOperationException
+    {
+        public ObjectDisposedException(string objectName)
+            : base("Cannot access a disposed object.\nObject name: '" + objectName + "'.") { }
+        public ObjectDisposedException(string objectName, string message)
+            : base(objectName == null ? message : message + "\nObject name: '" + objectName + "'.") { }
+    }
+
+    public class OperationCanceledException : SystemException
+    {
+        public OperationCanceledException() : base("The operation was canceled.") { }
+        public OperationCanceledException(string message) : base(message) { }
+        public OperationCanceledException(string message, Exception innerException) : base(message, innerException) { }
+    }
+
     public class NotSupportedException : SystemException
     {
         public NotSupportedException() : base("Specified method is not supported.") { }
@@ -149,12 +164,28 @@ namespace System
     {
         public TimeoutException() : base("The operation has timed out.") { }
         public TimeoutException(string message) : base(message) { }
+        public TimeoutException(string message, Exception innerException) : base(message, innerException) { }
     }
 
     public class UnauthorizedAccessException : SystemException
     {
         public UnauthorizedAccessException() : base("Attempted to perform an unauthorized operation.") { }
         public UnauthorizedAccessException(string message) : base(message) { }
+    }
+
+    public class UriFormatException : FormatException
+    {
+        public UriFormatException(string message) : base(message) { }
+    }
+}
+
+namespace System.Threading.Tasks
+{
+    public class TaskCanceledException : OperationCanceledException
+    {
+        public TaskCanceledException() : base("A task was canceled.") { }
+        public TaskCanceledException(string message) : base(message) { }
+        public TaskCanceledException(string message, Exception innerException) : base(message, innerException) { }
     }
 }
 
@@ -1107,6 +1138,20 @@ namespace System
         {
             for (int i = 0; i < array.Length; i++)
                 array[i] = value;
+        }
+
+        public static void Clear<T>(T[] array)
+        {
+            for (int i = 0; i < array.Length; i++)
+                array[i] = default;
+        }
+
+        public static void Clear<T>(T[] array, int index, int length)
+        {
+            if (index < 0 || length < 0 || index + length > array.Length)
+                throw new IndexOutOfRangeException();
+            for (int i = index; i < index + length; i++)
+                array[i] = default;
         }
 
         public static void Copy<T>(T[] source, T[] destination, int length)
@@ -2067,6 +2112,9 @@ namespace System
         [DllImport("libc")] public static extern short open(string path, short flags, short mode);
         [DllImport("libc")] public static extern short close(short fd);
         [DllImport("libc")] public static extern short read(short fd, char[] buffer, short count);
+        [DllImport("libc")] public static extern short lseekl(short fd, int position);
+        [DllImport("libc")] public static extern short cs_readat(short fd, byte[] buffer, ushort at, ushort count);
+        [DllImport("libc")] public static extern short cs_writeat(short fd, byte[] buffer, ushort at, ushort count);
         [DllImport("libc")] public static extern short unlink(string path);
         [DllImport("libc")] public static extern short rename(string from, string to);
         [DllImport("libc")] public static extern short mkdir(string path, short mode);
@@ -2087,7 +2135,11 @@ namespace System
         [DllImport("libc")] public static extern string cs_cwd();
         [DllImport("libc")] public static extern string cs_hostname();
         [DllImport("libc")] public static extern int cs_ticks();
-        [DllImport("libc")] public static extern short cs_readkey(bool wait);
+        [DllImport("libc")] public static extern short getuid();
+        [DllImport("libc")] public static extern short cs_readkey(byte mode);
+        [DllImport("libc")] public static extern void cs_gotoxy(short left, short top);
+        [DllImport("libc")] public static extern short cs_termsize(bool rows);
+        [DllImport("libc")] public static extern string cs_pwfield(byte field);
         [DllImport("libc")] public static extern void cs_write2(short fd, string text);
 
         // the system said no: the exception .NET has for that
@@ -2116,10 +2168,19 @@ namespace System
         A = 65, B, C, D, E, F, G, H, I, J, K, L, M, N, O, P, Q, R, S, T, U, V, W, X, Y, Z
     }
 
+    public enum ConsoleModifiers { None = 0, Alt = 1, Shift = 2, Control = 4 }
+
+    public enum ConsoleColor
+    {
+        Black, DarkBlue, DarkGreen, DarkCyan, DarkRed, DarkMagenta, DarkYellow, Gray,
+        DarkGray, Blue, Green, Cyan, Red, Magenta, Yellow, White
+    }
+
     public class ConsoleKeyInfo
     {
         public char KeyChar { get; }
         public ConsoleKey Key { get; }
+        public ConsoleModifiers Modifiers { get; }
 
         public ConsoleKeyInfo(short code)
         {
@@ -2140,6 +2201,13 @@ namespace System
                 Key = ConsoleKey.Enter;
             else if (c == 8 || c == 127)
                 Key = ConsoleKey.Backspace;
+            else if (c >= 1 && c <= 26)         // CTRL and a letter (with Console.TreatControlCAsInput, CTRL+C too)
+            {
+                Key = (ConsoleKey)(c + 64);
+                Modifiers = ConsoleModifiers.Control;
+            }
+            if (c >= 'A' && c <= 'Z')
+                Modifiers = ConsoleModifiers.Shift;
         }
     }
 
@@ -2155,18 +2223,54 @@ namespace System
 
         public static ConsoleKeyInfo ReadKey(bool intercept)
         {
-            short k = cs_C.cs_readkey(true);
+            short k = cs_C.cs_readkey((byte)(ctrlc ? 3 : 1));
             if (!intercept && k >= 32 && k < 256)
                 Console.Write((char)k);
             return new ConsoleKeyInfo(k);
         }
 
-        public static bool KeyAvailable => cs_C.cs_readkey(false) >= 0;
+        // From the first of these two on, keys are not echoed and wait to be read, also while the program
+        // sleeps or works: what a game needs. Console.ReadLine brings the lines and the echo back.
+        public static bool KeyAvailable => cs_C.cs_readkey((byte)(ctrlc ? 2 : 0)) >= 0;
+
+        static bool ctrlc;
+        public static bool TreatControlCAsInput { get => ctrlc; set => ctrlc = value; }
+
         public static void Clear() { Console.Write("\e[2J\e[H"); }
-        public static void SetCursorPosition(int left, int top) { Console.Write("\e[" + (top + 1) + ";" + (left + 1) + "H"); }
+        public static void SetCursorPosition(int left, int top) { cs_C.cs_gotoxy((short)left, (short)top); }
         public static void Beep() { Console.Write('\a'); }
-        public static int WindowWidth => 80;
-        public static int WindowHeight => 24;
+        public static int WindowWidth => cs_C.cs_termsize(false);
+        public static int WindowHeight => cs_C.cs_termsize(true);
+
+        static bool shown = true;
+        public static bool CursorVisible
+        {
+            get => shown;
+            set { shown = value; Console.Write(value ? "\e[?25h" : "\e[?25l"); }
+        }
+
+        // The screen has one ink and one paper. Colours are kept as they are set, and what is written
+        // comes out in inverse video where the background is the lighter of the two (black on white,
+        // say): Console.BackgroundColor = ConsoleColor.White; Console.ForegroundColor = ConsoleColor.Black;
+        static ConsoleColor fore = ConsoleColor.Gray, back = ConsoleColor.Black;
+        static bool inverse;
+        public static ConsoleColor ForegroundColor { get => fore; set { fore = value; Paint(); } }
+        public static ConsoleColor BackgroundColor { get => back; set { back = value; Paint(); } }
+
+        public static void ResetColor()
+        {
+            fore = ConsoleColor.Gray;
+            back = ConsoleColor.Black;
+            Paint();
+        }
+
+        static void Paint()
+        {
+            bool now = back > fore;
+            if (now != inverse)
+                Console.Write(now ? "\e[7m" : "\e[0m");
+            inverse = now;
+        }
     }
 
     // Environment's members beyond Exit and NewLine
@@ -2174,10 +2278,217 @@ namespace System
     {
         public static string CurrentDirectory => cs_C.cs_cwd();
         public static string MachineName => cs_C.cs_hostname();
+        public static string UserName => cs_C.cs_pwfield(0) ?? cs_C.getuid().ToString();
+
+        // LinCPC has no environment. Two of the names a program asks for can be answered all the same,
+        // from the user's line in /etc/passwd: HOME and USER. For the rest: null.
+        public static string GetEnvironmentVariable(string variable)
+        {
+            if (variable == "HOME")
+                return cs_C.cs_pwfield(5);
+            if (variable == "USER")
+                return cs_C.cs_pwfield(0);
+            return null;
+        }
         public static int TickCount => cs_C.cs_ticks();
         public static long TickCount64 => cs_C.cs_ticks();
         public static int ProcessId => cs_C.getpid();
         public static int ProcessorCount => 1;
+    }
+
+    // A length of time, to the millisecond (24 days at the most).
+    public struct TimeSpan
+    {
+        int ms;
+
+        TimeSpan(int milliseconds) { ms = milliseconds; }
+
+        public static TimeSpan Zero => new TimeSpan(0);
+        public static TimeSpan FromMilliseconds(int value) => new TimeSpan(value);
+        public static TimeSpan FromMilliseconds(double value) => new TimeSpan((int)value);
+        public static TimeSpan FromSeconds(int value) => new TimeSpan(value * 1000);
+        public static TimeSpan FromSeconds(double value) => new TimeSpan((int)(value * 1000));
+        public static TimeSpan FromMinutes(int value) => new TimeSpan(value * 60000);
+        public static TimeSpan FromHours(int value) => new TimeSpan(value * 3600000);
+
+        public double TotalMilliseconds => ms;
+        public double TotalSeconds => ms / 1000.0;
+        public double TotalMinutes => ms / 60000.0;
+        public int Milliseconds => ms % 1000;
+        public int Seconds => ms / 1000 % 60;
+        public int Minutes => ms / 60000 % 60;
+        public int Hours => ms / 3600000 % 24;
+        public int Days => ms / 86400000;
+        public int cs_ms() { return ms; }               // (for the library: the whole of it, without a double)
+
+        public static TimeSpan operator +(TimeSpan a, TimeSpan b) => new TimeSpan(a.ms + b.ms);
+        public static TimeSpan operator -(TimeSpan a, TimeSpan b) => new TimeSpan(a.ms - b.ms);
+        public static bool operator ==(TimeSpan a, TimeSpan b) => a.ms == b.ms;
+        public static bool operator !=(TimeSpan a, TimeSpan b) => a.ms != b.ms;
+        public static bool operator <(TimeSpan a, TimeSpan b) => a.ms < b.ms;
+        public static bool operator >(TimeSpan a, TimeSpan b) => a.ms > b.ms;
+        public static bool operator <=(TimeSpan a, TimeSpan b) => a.ms <= b.ms;
+        public static bool operator >=(TimeSpan a, TimeSpan b) => a.ms >= b.ms;
+
+        // as .NET writes it: 00:00:10, 00:00:01.5000000, 1.02:03:04
+        public override string ToString()
+        {
+            int t = ms < 0 ? -ms : ms;
+            string s = ms < 0 ? "-" : "";
+            if (t >= 86400000)
+                s += t / 86400000 + ".";
+            s += (t / 3600000 % 24).ToString("D2") + ":" + (t / 60000 % 60).ToString("D2") + ":" + (t / 1000 % 60).ToString("D2");
+            if (t % 1000 != 0)
+                s += "." + (t % 1000).ToString("D3") + "0000";
+            return s;
+        }
+    }
+
+    public enum UriKind { RelativeOrAbsolute, Absolute, Relative }
+
+    // An address of the web: http://host:port/path?query#fragment. It is kept as one text, with the
+    // scheme and the host in small letters, the scheme's own port left out and the "." and ".." of
+    // the path worked out, and its parts are cut from that when they are asked for. A path is taken as
+    // it is written (nothing is escaped or unescaped). One that is not whole ("/top", "page?x=1":
+    // UriKind.Relative) has its text and nothing else, and becomes whole behind another:
+    // new Uri(baseUri, relative).
+    public class Uri
+    {
+        string text;                    // the whole address; null: one that is not whole
+        string original;
+        short hostAt, hostEnd, pathAt, queryAt, fragAt;         // where its parts begin in the text
+        int port;
+
+        public Uri(string uriString) : this(uriString, UriKind.Absolute) { }
+
+        public Uri(string uriString, UriKind uriKind)
+        {
+            if (uriString == null)
+                throw new ArgumentNullException("uriString");
+            original = uriString;
+            if (uriKind == UriKind.Absolute || (uriKind == UriKind.RelativeOrAbsolute && uriString.Contains("://")))
+                Take(uriString);
+            else if (uriString.Contains("://"))
+                throw new UriFormatException("A relative URI cannot be created because the 'uriString' parameter represents an absolute URI.");
+        }
+
+        public Uri(Uri baseUri, Uri relativeUri) : this(baseUri, relativeUri == null ? null : relativeUri.original) { }
+
+        // an address written beside another one: "/top", "page", "../up", "?q=1", or one that is whole
+        public Uri(Uri baseUri, string relativeUri)
+        {
+            if (baseUri == null)
+                throw new ArgumentNullException("baseUri");
+            if (relativeUri == null)
+                throw new ArgumentNullException("relativeUri");
+            if (baseUri.text == null)
+                throw new ArgumentOutOfRangeException("baseUri", "A relative URI cannot be created because the 'uriString' parameter represents an absolute URI.");
+            original = relativeUri;
+            string front = baseUri.text.Substring(0, baseUri.pathAt);
+            if (relativeUri.Contains("://"))
+                Take(relativeUri);
+            else if (relativeUri.StartsWith("//"))
+                Take(baseUri.Scheme + ":" + relativeUri);
+            else if (relativeUri.StartsWith("/"))
+                Take(front + relativeUri);
+            else if (relativeUri.Length == 0 || relativeUri[0] == '?' || relativeUri[0] == '#')
+                Take(front + baseUri.AbsolutePath + (relativeUri.Length == 0 || relativeUri[0] == '#' ? baseUri.Query : "") + relativeUri);
+            else
+            {
+                string path = baseUri.AbsolutePath;
+                Take(front + path.Substring(0, path.LastIndexOf('/') + 1) + relativeUri);
+            }
+        }
+
+        static int Standard(string scheme) => scheme == "http" ? 80 : scheme == "https" ? 443 : scheme == "ftp" ? 21 : -1;
+
+        void Take(string s)
+        {
+            int at = s.IndexOf("://");
+            if (at <= 0)
+                throw new UriFormatException("Invalid URI: The format of the URI could not be determined.");
+            string scheme = s.Substring(0, at).ToLower();
+            at += 3;
+            int end = at;
+            while (end < s.Length && s[end] != '/' && s[end] != '?' && s[end] != '#')
+                end++;
+            string host = s.Substring(at, end - at);
+            int who = host.LastIndexOf('@');
+            string user = host.Substring(0, who + 1);           // (with its @, or nothing)
+            host = host.Substring(who + 1);
+            port = Standard(scheme);
+            int colon = host.LastIndexOf(':');
+            if (colon >= 0)
+            {
+                if (!int.TryParse(host.Substring(colon + 1), out port) || port < 0 || port > 65535)
+                    throw new UriFormatException("Invalid URI: Invalid port specified.");
+                host = host.Substring(0, colon);
+            }
+            if (host.Length == 0)
+                throw new UriFormatException("Invalid URI: The hostname could not be parsed.");
+            host = host.ToLower();
+            at = end;
+            while (end < s.Length && s[end] != '?' && s[end] != '#')
+                end++;
+            string path = Level(s.Substring(at, end - at));
+            string front = scheme + "://" + user;
+            string whole = front + host + (port == Standard(scheme) ? "" : ":" + port) + path + s.Substring(end);
+            text = whole == s ? s : whole;                      // (as it was written, most of the time: one text, not two)
+            hostAt = (short)front.Length;
+            hostEnd = (short)(hostAt + host.Length);
+            pathAt = (short)text.IndexOf('/', hostEnd);
+            fragAt = (short)text.IndexOf('#', pathAt);
+            if (fragAt < 0)
+                fragAt = (short)text.Length;
+            queryAt = (short)text.IndexOf('?', pathAt);
+            if (queryAt < 0 || queryAt > fragAt)
+                queryAt = fragAt;
+        }
+
+        // a path without its "." and ".." parts
+        static string Level(string path)
+        {
+            if (path.Length == 0)
+                return "/";
+            if (!path.Contains("/."))
+                return path;
+            var parts = new List<string>();
+            string[] all = path.Split('/');
+            for (int i = 1; i < all.Length; i++)
+            {
+                bool last = i == all.Length - 1;
+                if (all[i] == "..")
+                {
+                    if (parts.Count > 0)
+                        parts.RemoveAt(parts.Count - 1);
+                    if (last)
+                        parts.Add("");
+                }
+                else if (all[i] == ".")
+                {
+                    if (last)
+                        parts.Add("");
+                }
+                else
+                    parts.Add(all[i]);
+            }
+            return "/" + string.Join("/", parts);
+        }
+
+        public string OriginalString => original;
+        public bool IsAbsoluteUri => text != null;
+        public string Scheme => text.Substring(0, text.IndexOf(':'));
+        public string UserInfo => hostAt > text.IndexOf(':') + 3 ? text.Substring(text.IndexOf(':') + 3, hostAt - text.IndexOf(':') - 4) : "";
+        public string Host => text.Substring(hostAt, hostEnd - hostAt);
+        public int Port => port;
+        public bool IsDefaultPort => port == Standard(Scheme);
+        public string Authority => text.Substring(hostAt, pathAt - hostAt);
+        public string AbsolutePath => text.Substring(pathAt, queryAt - pathAt);
+        public string Query => text.Substring(queryAt, fragAt - queryAt);
+        public string Fragment => text.Substring(fragAt);
+        public string PathAndQuery => text.Substring(pathAt, fragAt - pathAt);
+        public string AbsoluteUri => text;
+        public override string ToString() => text ?? original;
     }
 
     public class DateTime
@@ -2430,6 +2741,34 @@ namespace System.IO
                 cs_C.Fail(sourceFileName);
         }
 
+        public static byte[] ReadAllBytes(string path)
+        {
+            using var file = new FileStream(path, FileMode.Open, FileAccess.Read);
+            var bytes = new byte[(int)file.Length];
+            file.ReadExactly(bytes, 0, bytes.Length);
+            return bytes;
+        }
+
+        public static void WriteAllBytes(string path, byte[] bytes)
+        {
+            if (bytes == null)
+                throw new ArgumentNullException("bytes");
+            using var file = new FileStream(path, FileMode.Create, FileAccess.Write);
+            file.Write(bytes, 0, bytes.Length);
+        }
+
+        public static FileStream OpenRead(string path) => new FileStream(path, FileMode.Open, FileAccess.Read);
+        public static FileStream OpenWrite(string path) => new FileStream(path, FileMode.OpenOrCreate, FileAccess.Write);
+        public static FileStream Create(string path) => new FileStream(path, FileMode.Create, FileAccess.ReadWrite);
+        public static FileStream Open(string path, FileMode mode) => new FileStream(path, mode);
+        public static FileStream Open(string path, FileMode mode, FileAccess access) => new FileStream(path, mode, access);
+
+        // (one thread: these have done their work when they come back)
+        public static Task<string> ReadAllTextAsync(string path) => Task.FromResult(ReadAllText(path));
+        public static Task<byte[]> ReadAllBytesAsync(string path) => Task.FromResult(ReadAllBytes(path));
+        public static Task WriteAllTextAsync(string path, string contents) { WriteAllText(path, contents); return Task.CompletedTask; }
+        public static Task WriteAllBytesAsync(string path, byte[] bytes) { WriteAllBytes(path, bytes); return Task.CompletedTask; }
+
         public static StreamReader OpenText(string path) => new StreamReader(path);
         public static StreamWriter CreateText(string path) => new StreamWriter(path);
         public static StreamWriter AppendText(string path) => new StreamWriter(path, true);
@@ -2532,6 +2871,313 @@ namespace System.IO
         public static string GetFullPath(string path) => cs_C.cs_fullpath(path);
     }
 
+    public enum SeekOrigin { Begin, Current, End }
+    public enum FileMode { CreateNew = 1, Create, Open, OpenOrCreate, Truncate, Append }
+    public enum FileAccess { Read = 1, Write, ReadWrite }
+    public enum FileShare { None, Read, Write, ReadWrite }
+
+    // What bytes come from and go to: a file (FileStream) or a connection (NetworkStream, of the library
+    // System.Net.Sockets). What a kind of stream must have is declared without a body, and the rest is
+    // compiled where it is called, so a program that only reads files with File carries nothing of it.
+    public abstract class Stream : IDisposable
+    {
+        public abstract int Read(byte[] buffer, int offset, int count);
+        public abstract void Write(byte[] buffer, int offset, int count);
+        public abstract void Flush();
+        public abstract void Close();
+        public abstract bool CanRead { get; }
+        public abstract bool CanWrite { get; }
+        public abstract short cs_handle();          // the system's descriptor, for a reader or a writer
+
+        // What only some streams can do stands behind small methods, so that a stream which cannot
+        // carries a line for each and not the exceptions:
+        // a stream with a place in it (a file): how long it is, and going to a place (counted from
+        // origin: 0 the start, 1 the place now, 2 the end), which gives the new place. -1: no such
+        // thing, -2: it is closed;
+        public virtual int cs_length() { return -1; }
+        public virtual int cs_seek(int offset, int origin) { return -1; }
+        // a connection: what to throw when the system refused a read of its descriptor (a time limit
+        // that ran out, say; a StreamReader over the stream asks).
+        public virtual void cs_failed() { }
+
+        public bool CanSeek => cs_length() >= 0;
+
+        public long Length
+        {
+            get
+            {
+                int n = cs_length();
+                if (n < 0)
+                    cs_noplace(n);
+                return n;
+            }
+        }
+
+        public long Seek(long offset, SeekOrigin origin)
+        {
+            int to = cs_seek((int)offset, (int)origin);
+            if (to < 0)
+                cs_noplace(to);
+            return to;
+        }
+
+        static void cs_noplace(int why)
+        {
+            if (why == -2)
+                throw new ObjectDisposedException(null, "Cannot access a closed file.");
+            throw new NotSupportedException("This stream does not support seek operations.");
+        }
+
+        public long Position
+        {
+            get => Seek(0, SeekOrigin.Current);
+            set => Seek(value, SeekOrigin.Begin);
+        }
+
+        public void Dispose() { Close(); }
+
+        public int Read(byte[] buffer) => Read(buffer, 0, buffer.Length);
+        public void Write(byte[] buffer) { Write(buffer, 0, buffer.Length); }
+
+        public int ReadByte()
+        {
+            var one = new byte[1];
+            return Read(one, 0, 1) == 1 ? one[0] : -1;
+        }
+
+        public void WriteByte(byte value)
+        {
+            var one = new byte[1];
+            one[0] = value;
+            Write(one, 0, 1);
+        }
+
+        // count bytes, however many reads that takes; the stream ends before: EndOfStreamException
+        public void ReadExactly(byte[] buffer, int offset, int count)
+        {
+            while (count > 0)
+            {
+                int n = Read(buffer, offset, count);
+                if (n <= 0)
+                    throw new EndOfStreamException("Unable to read beyond the end of the stream.");
+                offset += n;
+                count -= n;
+            }
+        }
+
+        public void ReadExactly(byte[] buffer) { ReadExactly(buffer, 0, buffer.Length); }
+
+        // all that is left of this stream, to another one (256 bytes at a time)
+        public void CopyTo(Stream destination)
+        {
+            if (destination == null)
+                throw new ArgumentNullException("destination");
+            var piece = new byte[256];
+            int n;
+            while ((n = Read(piece, 0, 256)) > 0)
+                destination.Write(piece, 0, n);
+        }
+
+        // The same with await: one thread, so each has done its work when it comes back. (A token
+        // with a time limit ends a read that waits on a connection: NetworkStream has its own ReadAsync.)
+        public Task<int> ReadAsync(byte[] buffer, int offset, int count) => Task.FromResult(Read(buffer, offset, count));
+
+        public Task<int> ReadAsync(byte[] buffer, int offset, int count, System.Threading.CancellationToken cancellationToken)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            return Task.FromResult(Read(buffer, offset, count));
+        }
+
+        public ValueTask<int> ReadAsync(byte[] buffer) => Task.FromResult(Read(buffer, 0, buffer.Length));
+        public ValueTask<int> ReadAsync(byte[] buffer, System.Threading.CancellationToken cancellationToken)
+            => ReadAsync(buffer, 0, buffer.Length, cancellationToken);
+
+        public Task WriteAsync(byte[] buffer, int offset, int count) { Write(buffer, offset, count); return Task.CompletedTask; }
+
+        public ValueTask WriteAsync(byte[] buffer) { Write(buffer, 0, buffer.Length); return Task.CompletedTask; }
+
+        public ValueTask WriteAsync(byte[] buffer, System.Threading.CancellationToken cancellationToken)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            Write(buffer, 0, buffer.Length);
+            return Task.CompletedTask;
+        }
+
+        public Task FlushAsync() { Flush(); return Task.CompletedTask; }
+        public Task CopyToAsync(Stream destination) { CopyTo(destination); return Task.CompletedTask; }
+        public ValueTask DisposeAsync() { Close(); return Task.CompletedTask; }
+    }
+
+    // A file as a stream of bytes with a place in it: read, written, or both, from any position. The
+    // files of the RAM file system and of the SD card can be sought in; the ones of a floppy disc are
+    // read and written from front to back (CanSeek says which). Nothing is held back: what is written
+    // is in the file when Write comes back.
+    public class FileStream : Stream
+    {
+        short fd = -1;
+        int pos, len;
+        bool reads, writes, seeks;
+        int floor = -1;                 // opened to append: the place nothing may be written before
+        string name;
+
+        public FileStream(string path, FileMode mode)
+            : this(path, mode, mode == FileMode.Append ? FileAccess.Write : FileAccess.ReadWrite) { }
+
+        public FileStream(string path, FileMode mode, FileAccess access, FileShare share) : this(path, mode, access) { }
+
+        public FileStream(string path, FileMode mode, FileAccess access)
+        {
+            if (path == null)
+                throw new ArgumentNullException("path");
+            if (path.Length == 0)
+                throw new ArgumentException("The value cannot be an empty string.", "path");
+            if (mode == FileMode.Append && access != FileAccess.Write)
+                throw new ArgumentException("Append access can be requested only in write-only mode.", "access");
+            if (access == FileAccess.Read && mode != FileMode.Open && mode != FileMode.OpenOrCreate)
+                throw new ArgumentException("Combining FileMode: " + mode + " with FileAccess: " + access + " is invalid.", "access");
+            name = cs_C.cs_fullpath(path);
+            short kind = cs_C.cs_isdir(path);           // 0: a file, 1: a directory, below 0: nothing there
+            if (kind == 1)
+                throw new UnauthorizedAccessException("Access to the path '" + name + "' is denied.");
+            if (kind == 0 && mode == FileMode.CreateNew)
+                throw new IOException("The file '" + name + "' already exists.");
+            // (1: to read, 2: to write, 4: made if it is not there, 8: emptied first, 16: added at its end)
+            short flags = (short)access;
+            if (mode == FileMode.CreateNew || mode == FileMode.OpenOrCreate)
+                flags += 4;
+            else if (mode == FileMode.Create)
+                flags += 12;
+            else if (mode == FileMode.Truncate)
+                flags += 8;
+            else if (mode == FileMode.Append)
+                flags += 20;
+            fd = cs_C.open(path, flags, 420);
+            if (fd < 0)
+                cs_C.Fail(path);
+            reads = access != FileAccess.Write;
+            writes = access != FileAccess.Read;
+            if (kind == 0 && mode != FileMode.Create && mode != FileMode.Truncate)
+                len = cs_C.cs_fsize(path);
+            if (mode == FileMode.Append)
+                floor = pos = len;
+            seeks = cs_C.lseekl(fd, pos) == 0;
+        }
+
+        public string Name => name;
+        public override bool CanRead => fd >= 0 && reads;
+        public override bool CanWrite => fd >= 0 && writes;
+        public override short cs_handle() { return fd; }
+
+        void Check(byte[] buffer, int offset, int count)
+        {
+            if (buffer == null)
+                throw new ArgumentNullException("buffer");
+            if (offset < 0)
+                throw new ArgumentOutOfRangeException("offset", "Non-negative number required.");
+            if (count < 0 || count > buffer.Length - offset)
+                throw new ArgumentOutOfRangeException("count", "Offset and length were out of bounds for the array or count is greater than the number of elements from index to the end of the source collection.");
+            Open();
+        }
+
+        void Open()
+        {
+            if (fd < 0)
+                throw new ObjectDisposedException(null, "Cannot access a closed file.");
+        }
+
+        public override int Read(byte[] buffer, int offset, int count)
+        {
+            Check(buffer, offset, count);
+            if (!reads)
+                throw new NotSupportedException("Stream does not support reading.");
+            if (pos > len)                      // a place beyond the end: nothing is there
+                return 0;
+            int got = 0;
+            while (got < count)
+            {
+                int now = count - got > 16384 ? 16384 : count - got;
+                short n = cs_C.cs_readat(fd, buffer, (ushort)(offset + got), (ushort)now);
+                if (n < 0)
+                    throw new IOException("The system refused to read '" + name + "' (error " + cs_C.cs_errno() + ").");
+                if (n == 0)
+                    break;
+                got += n;
+            }
+            pos += got;
+            return got;
+        }
+
+        public override void Write(byte[] buffer, int offset, int count)
+        {
+            Check(buffer, offset, count);
+            if (!writes)
+                throw new NotSupportedException("Stream does not support writing.");
+            if (pos > len)                      // the place is beyond the end: zeros fill what lies between
+            {
+                int gap = pos - len;
+                pos = len;
+                Go(len);
+                var zeros = new byte[gap > 256 ? 256 : gap];
+                while (gap > 0)
+                {
+                    int now = gap > 256 ? 256 : gap;
+                    Put(zeros, 0, now);
+                    gap -= now;
+                }
+            }
+            Put(buffer, offset, count);
+        }
+
+        void Put(byte[] buffer, int offset, int count)
+        {
+            while (count > 0)
+            {
+                int now = count > 16384 ? 16384 : count;
+                short n = cs_C.cs_writeat(fd, buffer, (ushort)offset, (ushort)now);
+                if (n <= 0)
+                    throw new IOException("The system refused to write '" + name + "' (error " + cs_C.cs_errno() + ").");
+                offset += n;
+                count -= n;
+                pos += n;
+            }
+            if (pos > len)
+                len = pos;
+        }
+
+        void Go(int place)
+        {
+            if (cs_C.lseekl(fd, place) != 0)
+                throw new IOException("The system refused to seek in '" + name + "' (error " + cs_C.cs_errno() + ").");
+        }
+
+        // (Seek, Position, Length and CanSeek of Stream come here)
+        public override int cs_length() { return fd < 0 ? -2 : seeks ? len : -1; }
+
+        public override int cs_seek(int offset, int origin)
+        {
+            if (fd < 0 || !seeks)
+                return fd < 0 ? -2 : -1;
+            int to = offset + (origin == 0 ? 0 : origin == 1 ? pos : len);
+            if (to < 0)
+                throw new IOException("An attempt was made to move the file pointer before the beginning of the file.");
+            if (to < floor)
+                throw new IOException("Unable seek backward to overwrite data that previously existed in a file opened in Append mode.");
+            if (to != pos && to <= len)         // (a place beyond the end is gone to when something is written there)
+                Go(to);
+            pos = to;
+            return to;
+        }
+
+        public override void Flush() { Open(); }
+
+        public override void Close()
+        {
+            if (fd >= 0)
+                cs_C.close(fd);
+            fd = -1;
+        }
+    }
+
     // Console.Error, Console.Out and, with a file behind it, StreamWriter
     public class TextWriter : IDisposable
     {
@@ -2551,6 +3197,21 @@ namespace System.IO
 
     public class StreamWriter : TextWriter
     {
+        IDisposable under;              // written over a stream: closing the writer closes it
+
+        public bool AutoFlush { get; set; }     // (nothing is held back here: what is written goes out)
+
+        public StreamWriter(Stream stream) : base(stream.cs_handle())
+        {
+            if (!stream.CanWrite)
+                throw new ArgumentException("Stream was not writable.");
+            under = stream;
+        }
+
+        public Task WriteAsync(string value) { Write(value); return Task.CompletedTask; }
+        public Task WriteLineAsync(string value) { WriteLine(value); return Task.CompletedTask; }
+        public Task FlushAsync() { return Task.CompletedTask; }
+
         public StreamWriter(string path) : this(path, false) { }
 
         public StreamWriter(string path, bool append) : base(-1)
@@ -2565,7 +3226,10 @@ namespace System.IO
         {
             if (fd >= 0)
             {
-                cs_C.close(fd);
+                if (under != null)
+                    under.Dispose();
+                else
+                    cs_C.close(fd);
                 fd = -1;
             }
         }
@@ -2577,6 +3241,8 @@ namespace System.IO
         char[] buf = new char[128];
         short pos, len;
         bool done;
+        IDisposable under;              // read from a stream: closing the reader closes it,
+        Action failed;                  // and when a read fails, the stream says why (a time limit, for one)
 
         public StreamReader(string path)
         {
@@ -2585,12 +3251,29 @@ namespace System.IO
                 cs_C.Fail(path);
         }
 
+        public StreamReader(Stream stream)
+        {
+            if (!stream.CanRead)
+                throw new ArgumentException("Stream was not readable.");
+            fd = stream.cs_handle();
+            under = stream;
+            failed = stream.cs_failed;
+        }
+
+        public Task<string> ReadLineAsync() => Task.FromResult(ReadLine());
+        public Task<string> ReadToEndAsync() => Task.FromResult(ReadToEnd());
+
         bool Fill()
         {
             if (done)
                 return false;
             len = cs_C.read(fd, buf, 128);
             pos = 0;
+            if (len < 0 && failed != null)
+            {
+                len = 0;
+                failed();               // (throws; a reader of a file takes a failed read for the end)
+            }
             if (len <= 0)
             {
                 len = 0;
@@ -2639,7 +3322,10 @@ namespace System.IO
         {
             if (fd >= 0)
             {
-                cs_C.close(fd);
+                if (under != null)
+                    under.Dispose();
+                else
+                    cs_C.close(fd);
                 fd = -1;
             }
         }
@@ -2648,9 +3334,93 @@ namespace System.IO
     }
 }
 
+namespace System.Text
+{
+    // Text as bytes and back. A char is a byte here, so ASCII and Latin1 copy (ASCII gives ? for what
+    // is above 127, as in .NET), and UTF8 writes the characters from 128 to 255 as the two bytes they are.
+    public class Encoding
+    {
+        byte kind;                      // 0 ASCII, 1 Latin1, 2 UTF8
+        static Encoding ascii, latin1, utf8;
+
+        Encoding(byte kind) { this.kind = kind; }
+
+        public static Encoding ASCII => ascii ??= new Encoding(0);
+        public static Encoding Latin1 => latin1 ??= new Encoding(1);
+        public static Encoding UTF8 => utf8 ??= new Encoding(2);
+        public static Encoding Default => UTF8;
+
+        public int GetByteCount(string s)
+        {
+            if (s == null)
+                throw new ArgumentNullException("s");
+            int n = s.Length;
+            if (kind == 2)
+                for (int i = 0; i < s.Length; i++)
+                    if (s[i] > 127)
+                        n++;
+            return n;
+        }
+
+        public byte[] GetBytes(string s)
+        {
+            var bytes = new byte[GetByteCount(s)];
+            int at = 0;
+            for (int i = 0; i < s.Length; i++)
+            {
+                char c = s[i];
+                if (c < 128 || kind == 1)
+                    bytes[at++] = (byte)c;
+                else if (kind == 0)
+                    bytes[at++] = (byte)'?';
+                else
+                {
+                    bytes[at++] = (byte)(0xC0 | (c >> 6));
+                    bytes[at++] = (byte)(0x80 | (c & 63));
+                }
+            }
+            return bytes;
+        }
+
+        public string GetString(byte[] bytes)
+        {
+            if (bytes == null)
+                throw new ArgumentNullException("bytes");
+            return GetString(bytes, 0, bytes.Length);
+        }
+
+        public string GetString(byte[] bytes, int index, int count)
+        {
+            if (bytes == null)
+                throw new ArgumentNullException("bytes");
+            if (index < 0 || count < 0 || index + count > bytes.Length)
+                throw new ArgumentOutOfRangeException("count");
+            var sb = new StringBuilder();
+            int end = index + count;
+            while (index < end)
+            {
+                byte b = bytes[index++];
+                if (b < 128 || kind == 1)
+                    sb.Append((char)b);
+                else if (kind == 0)
+                    sb.Append('?');
+                else if ((b & 0xFC) == 0xC0 && index < end && (bytes[index] & 0xC0) == 0x80)
+                    sb.Append((char)(((b & 3) << 6) | (bytes[index++] & 63)));
+                else                    // a character this machine has no place for
+                {
+                    sb.Append('?');
+                    while (index < end && (bytes[index] & 0xC0) == 0x80)
+                        index++;
+                }
+            }
+            return sb.ToString();
+        }
+    }
+}
+
 namespace System.Diagnostics
 {
-    // time in steps of a second: that is the clock the system has
+    // time in steps of 20 ms: that is the clock the system has
     public class Stopwatch
     {
         int start;
@@ -2686,6 +3456,7 @@ namespace System.Diagnostics
         public void Restart() { total = 0; start = cs_C.cs_ticks(); running = true; }
         public bool IsRunning => running;
         public long ElapsedMilliseconds => running ? total + (cs_C.cs_ticks() - start) : total;
+        public TimeSpan Elapsed => TimeSpan.FromMilliseconds(running ? total + (cs_C.cs_ticks() - start) : total);
     }
 
     // a program started from this one
@@ -2731,5 +3502,71 @@ namespace System.Diagnostics
         }
 
         public void Kill() { cs_C.kill((short)Id, 9); }
+    }
+}
+
+namespace System.Threading
+{
+    public static class Timeout
+    {
+        public const int Infinite = -1;
+        public static TimeSpan InfiniteTimeSpan => TimeSpan.FromMilliseconds(-1);
+    }
+
+    // What can call an operation off. There is one thread here, so nothing calls Cancel while an
+    // operation waits; what does end a wait is the time limit a source was made with (or CancelAfter):
+    // the operations of the library that wait (a connection being made, a read from one, a request of
+    // HttpClient) take what is left of it as the longest they may wait.
+    public class CancellationTokenSource : IDisposable
+    {
+        bool cancelled, timed;
+        int until;
+
+        public CancellationTokenSource() { }
+        public CancellationTokenSource(int millisecondsDelay) { CancelAfter(millisecondsDelay); }
+        public CancellationTokenSource(TimeSpan delay) { CancelAfter(delay.cs_ms()); }
+
+        public CancellationToken Token => new CancellationToken(this);
+        public bool IsCancellationRequested => cancelled || (timed && cs_C.cs_ticks() - until >= 0);
+        public void Cancel() { cancelled = true; }
+
+        public void CancelAfter(int millisecondsDelay)
+        {
+            timed = millisecondsDelay >= 0;
+            until = cs_C.cs_ticks() + millisecondsDelay;
+        }
+
+        public void CancelAfter(TimeSpan delay) { CancelAfter(delay.cs_ms()); }
+        public void Dispose() { }
+
+        // milliseconds until it is called off: 0 if it is, -1 if no time is set
+        public int cs_left()
+        {
+            if (cancelled)
+                return 0;
+            if (!timed)
+                return -1;
+            int left = until - cs_C.cs_ticks();
+            return left < 0 ? 0 : left;
+        }
+    }
+
+    public struct CancellationToken
+    {
+        CancellationTokenSource source;
+
+        public CancellationToken(CancellationTokenSource source) { this.source = source; }
+
+        public static CancellationToken None => new CancellationToken(null);
+        public bool CanBeCanceled => source != null;
+        public bool IsCancellationRequested => source != null && source.IsCancellationRequested;
+
+        public void ThrowIfCancellationRequested()
+        {
+            if (IsCancellationRequested)
+                throw new OperationCanceledException();
+        }
+
+        public int cs_left() { return source == null ? -1 : source.cs_left(); }
     }
 }

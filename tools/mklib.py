@@ -29,6 +29,9 @@ DELTA = 0x2301
 HELPERS = ["__enter", "__rev", "__neg", "__not", "__eq", "__ne", "__lt", "__gt", "__le", "__ge",
            "__shl", "__sar", "__mul", "__sdiv", "__ult", "__ugt", "__ule", "__uge", "__shr", "__div",
            "__jphl"]
+# routines that the code of lcc.py calls and the code of cc never does: they stay out of the file, since
+# every program cc builds carries all of it
+PC_ONLY = ["__leave1", "__leave2", "__leave3", "__leave4", "__leaven", "__enter0", "_div64"]
 # what cc1 calls for cout and cin (sdk/cc/cc0.c: first[])
 STREAMS = ["__pstr", "__pint", "__puns", "__phex", "__putc", "__flush", "__cin_i", "__cin_s"]
 
@@ -47,8 +50,9 @@ def assemble(src, org, tmp, tag):
 def build():
     libc = open(os.path.join(LIB, "libc.asm")).read()
     crt0 = open(os.path.join(LIB, "crt0.asm")).read()
-    # every function, used or not
-    whole = re.sub(r"(?m)^ifused\s+\w+", "if 1", libc)
+    # every function, used or not - but for what only the compiler on the PC makes use of
+    whole = re.sub(r"(?m)^ifused\s+(%s)\b" % "|".join(PC_ONLY), "if 0", libc)
+    whole = re.sub(r"(?m)^ifused\s+\w+", "if 1", whole)
     names = {}                  # RASM writes symbols in capitals: the real spelling
     for m in re.finditer(r"(?m)^(_\w+):", crt0 + "\n" + libc):
         names[m.group(1).upper()] = m.group(1)

@@ -244,47 +244,34 @@ cs_Q *cs_qmul(cs_Q *d, cs_Q *a, cs_Q *b)        // the low 64 bits of a * b (the
 #ifdef CS_cs_qdm
 void cs_qdm(cs_Q *q, cs_Q *r, cs_Q *a, cs_Q *b) // q = a / b and r = a % b for ulongs; b is not 0
 {
-    unsigned long al = a->lo;
-    unsigned long ah = a->hi;
-    unsigned long bl = b->lo;
-    unsigned long bh = b->hi;
-    unsigned long ql = 0;
-    unsigned long qh = 0;
-    unsigned long rl = 0;
-    unsigned long rh = 0;
-    unsigned long cur;
-    cs_Q x, y, z;
-    if (!ah && !bh) {                   // both fit in 32 bits
-        ql = al / bl;
-        rl = al % bl;
-    } else if (!bh && bl < 0x10000) {   // a short divisor: four digits of 16 bits, one after the other
-        cur = ah >> 16;
-        qh = (cur / bl) << 16;
-        cur = ((cur % bl) << 16) | (ah & 0xFFFF);
-        qh = qh | (cur / bl);
-        cur = ((cur % bl) << 16) | (al >> 16);
-        ql = (cur / bl) << 16;
-        cur = ((cur % bl) << 16) | (al & 0xFFFF);
-        ql = ql | (cur / bl);
-        rl = cur % bl;
-    } else if (ah < bh || (ah == bh && al < bl)) {     // a < b
-        rl = al;
-        rh = ah;
-    } else {                            // bit by bit: the library does that, in assembler
-        x.lo = al;
-        x.hi = ah;
-        y.lo = bl;
-        y.hi = bh;
+    cs_Q x, y, z;                       // (q and r may be a or b themselves)
+    unsigned long cur, d;
+    x.lo = a->lo;
+    x.hi = a->hi;
+    y.lo = b->lo;
+    y.hi = b->hi;
+    z.hi = 0;
+    if (!x.hi && !y.hi) {               // both fit in 32 bits: the compiler's own division
+        z.lo = x.lo % y.lo;
+        x.lo = x.lo / y.lo;
+    } else if (!y.hi && y.lo < 0x10000) {       // a short divisor (the 10 of a number being written):
+        d = y.lo;                               // four digits of 16 bits, one after the other
+        cur = x.hi >> 16;
+        y.hi = (cur / d) << 16;
+        cur = ((cur % d) << 16) | (x.hi & 0xFFFF);
+        y.hi = y.hi | (cur / d);
+        cur = ((cur % d) << 16) | (x.lo >> 16);
+        y.lo = (cur / d) << 16;
+        cur = ((cur % d) << 16) | (x.lo & 0xFFFF);
+        x.lo = y.lo | (cur / d);
+        x.hi = y.hi;
+        z.lo = cur % d;
+    } else                              // the library's, in assembler: a bit at a time
         div64((unsigned *)&x, (unsigned *)&y, (unsigned *)&z);
-        ql = x.lo;
-        qh = x.hi;
-        rl = z.lo;
-        rh = z.hi;
-    }
-    q->lo = ql;
-    q->hi = qh;
-    r->lo = rl;
-    r->hi = rh;
+    q->lo = x.lo;
+    q->hi = x.hi;
+    r->lo = z.lo;
+    r->hi = z.hi;
 }
 #endif
 

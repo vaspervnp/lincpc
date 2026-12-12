@@ -756,7 +756,7 @@ sys_read:
 .m4     ld a,(iy+F_ID)
         FARCALL m4f_read
         ret
-.sock   ld a,(iy+F_ID)
+.sock   call sock_limit
         FARCALL sock_read
         ret
 .ram    bit 0,(iy+F_AUX)
@@ -850,7 +850,20 @@ sys_write:
 .m4     ld a,(iy+F_ID)
         FARCALL m4f_write
         ret
-.sock   ld a,(iy+F_ID)
+.sock   push hl                         ; the time limit of a write: F_AUX units of 16 jiffies
+        ld l,(iy+F_AUX)
+        ld h,0
+        ld a,l
+        or a
+        jr z,.wlim
+        add hl,hl
+        add hl,hl
+        add hl,hl
+        add hl,hl
+        inc hl
+.wlim   ld (ns_left),hl
+        pop hl
+        ld a,(iy+F_ID)
         FARCALL sock_write
         ret
 .ram    ld (rw_buf),hl
@@ -880,7 +893,8 @@ sys_write:
         xor a
         ret
 
-; seek(A = fd, HL = absolute position)
+; seek(A = fd, HL = absolute position; for a file of the SD card DE:HL, which
+; may be beyond 64K)
 sys_seek:
         call fd_file
         ret c
@@ -889,8 +903,13 @@ sys_seek:
         jr z,.ok
         cp FT_PROC
         jr z,.ok
+        cp FT_M4
+        jr z,.m4
         ld a,ESPIPE
         scf
+        ret
+.m4     ld a,(iy+F_ID)
+        FARCALL m4f_seek
         ret
 .ok     ld (iy+F_POS),l
         ld (iy+F_POS+1),h
@@ -1570,7 +1589,19 @@ sys_ioctl:
         ld a,(iy+F_TYPE)
         cp FT_SOCK
         jr nz,.nsock
-        ld a,(iy+F_ID)                  ; sockets: FIONREAD style status
+        ld a,b
+        cp SIOCSTIMEO
+        jr nz,.swt
+        ld (iy+F_POS),l                 ; the time limit of connect, accept and read on this
+        ld (iy+F_POS+1),h               ; socket: HL jiffies (1: do not wait), 0: none
+        xor a
+        ret
+.swt    cp SIOCSWTIMEO
+        jr nz,.sstat
+        ld (iy+F_AUX),c                 ; and of write: C units of 16 jiffies, 0: none
+        xor a
+        ret
+.sstat  ld a,(iy+F_ID)                  ; sockets: FIONREAD style status
         FARCALL sock_ioctl
         ret
 .nsock  cp FT_DEV
@@ -2145,16 +2176,26 @@ sys_stime:
         ret
 
 ; ---- network: descriptors here, the M4 socket work in kernel bank 2 ----------
-; fd_sock - A = fd -> A = M4 socket number. CF=1 A=errno
+; fd_sock - A = fd -> A = M4 socket number, and its time limit in ns_left.
+; CF=1 A=errno
 fd_sock:
         call fd_file
         ret c
         ld a,(iy+F_TYPE)
         cp FT_SOCK
-        ld a,(iy+F_ID)
-        ret z
         ld a,EBADF
         scf
+        ret nz
+; sock_limit - the time limit of socket IY to ns_left -> A = M4 socket number.
+; Keeps the other registers.
+sock_limit:
+        push hl
+        ld l,(iy+F_POS)
+        ld h,(iy+F_POS+1)
+        ld (ns_left),hl
+        pop hl
+        ld a,(iy+F_ID)
+        or a
         ret
 ; socket(A = type: 1 TCP stream, 2 UDP datagram, 3 raw) -> A = fd
 sys_socket:

@@ -14,6 +14,8 @@ from .funcs import Arg
 INT_MIN = -2147483648
 
 
+from .names import BUILTIN_NS
+
 class Exprs:
     # ---- small things ----
     def expr(self, n, want=None):
@@ -434,21 +436,50 @@ class Exprs:
                 return m
             if self.methods_of(self.cls, name):
                 return self.group_of(n, want, "%s is a method: call it, or hand it over where a delegate is wanted" % name)
+        v = self.type_ref(n, missing=False)
+        if v is None:
+            owner = self.static_find(name, False, n)    # using static Type: a static member of it
+            if owner is not None:
+                return self.e_member(Node("member", n.line, obj=owner, name=name, targs=None), want)
+            if name in self.spaces:
+                self.err("%s is a namespace: a type of it must follow (%s.Type)" % (name, name), n)
+            self.err("the name %s does not exist here" % name, n)
+        return v
+
+    def type_ref(self, n, missing=True):
+        """A name that stands for a type (Console, Point, Color, List<int>): a Val that says which.
+        n.qual, where there is one: the namespace written in front of it."""
+        name = n.name
+        qual = getattr(n, "qual", None)
         v = Val("", VOID)
-        if n.targs:                             # Name<int>: a generic class
-            t = self.type(Node("type", n.line, name=name, args=n.targs, rank=0))
+        other = self.alias(name) if not n.targs and not qual and name not in self.binds_now() else None
+        if other is not None and other[0] == "type":    # using Name = Type;
+            t = other[1]
+            v.typeinfo = ("class", t.info) if t.is_cls() else ("enum", t.info) if t.kind == "enum" else ("type", t)
+        elif n.targs:                           # Name<int>: a generic class
+            t = self.type(Node("type", n.line, name=name, args=n.targs, rank=0, qual=qual))
             v.typeinfo = ("class", t.info) if t.is_cls() else ("type", t)
         elif name in self.classes:
+            self.see(name, self.classes[name].namespace, n)
             self.cls_type(self.classes[name])
             v.typeinfo = ("class", self.classes[name])
         elif name in self.enums:
+            self.see(name, self.enums[name].namespace, n)
             v.typeinfo = ("enum", self.enums[name])
         elif name in self.BUILTIN_CLASSES:
+            if name in BUILTIN_NS:
+                self.see(name, BUILTIN_NS[name], n)
             v.typeinfo = ("builtin", name)
         else:
-            t = self.binds_now().get(name) or self.type_by_name(name)
+            t = (None if qual else self.binds_now().get(name)) or self.type_by_name(name)
             if t is None:
-                self.err("the name %s does not exist here" % name, n)
+                if not missing:
+                    return None
+                if qual:
+                    self.space_of(qual, n)
+                self.err("there is no type %s" % ".".join((qual or []) + [name]), n)
+            if name in BUILTIN_NS:
+                self.see(name, BUILTIN_NS[name], n)
             v.typeinfo = ("class", t.info) if t.is_cls() else ("type", t)
         return v
 
@@ -459,6 +490,7 @@ class Exprs:
         if f is not None:
             if f.is_const:
                 return self.const(self.const_value(f), f.t)
+            f.cls.touched = cls.touched = True      # (the class must be there in the C++: gen.py, dormant)
             if f.static:
                 return self.at(f.cname, f.t)
             if obj is None:
@@ -497,6 +529,11 @@ class Exprs:
 
     def e_member(self, n, want=None):
         name = n.name
+        space = self.space_chain(n.obj) if n.obj.kind in ("name", "member") else None
+        if space is not None:                   # System.IO.File: a type named with its namespace in front
+            if space + "." + name in self.spaces and name not in self.classes and name not in self.enums:
+                self.err("%s.%s is a namespace: a type of it must follow" % (space, name), n)
+            return self.type_ref(Node("name", n.line, name=name, targs=getattr(n, "targs", None), qual=space.split(".")))
         if n.obj.kind == "name" and self.lookup(n.obj.name) is None:
             first = n.obj.name          # Color.Red where a property is called Color too: the type is meant
             if first in self.enums and name in self.enums[first].members:
@@ -694,6 +731,10 @@ class Exprs:
             if not group and name == "ReferenceEquals":     # object's own, which every class has
                 return self.lib_static_call("object", name, n.args, n)
             if not group:
+                owner = self.static_find(name, True, n)     # using static Type: a static method of it
+                if owner is not None:
+                    return self.e_call(Node("call", n.line, args=n.args,
+                                            fn=Node("member", fn.line, obj=owner, name=name, targs=fn.targs)))
                 self.err("there is no method %s here" % name, n)
             args = self.arg_vals(n.args)
             m = self.pick(group, args, name, n, targs=fn.targs)

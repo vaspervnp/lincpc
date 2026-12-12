@@ -1,35 +1,56 @@
-// net.cs - a page from a web server, through the C library's sockets (it needs an M4 Board).
-// tools/lcs.py sdk/examples/net.cs -o NET     The server here: python3 -m http.server 8642, on the PC
+// net.cs - a page from a web server, with the network library of the SDK (sdk/cs/lib/System.Net.cs),
+// which a program gets by saying "using System.Net.Sockets;". The names are .NET's, so the same file
+// runs on a PC:  dotnet run net.cs -- 127.0.0.1 8642 /hello.txt
+//
+//     tools/lcs.py sdk/examples/net.cs -o NET
+//     net [host [port [path]]]         (the network is the M4 Board's)
+//
+// It waits five seconds for the connection and five for each piece of the answer, not for ever.
 using System;
-using System.Runtime.InteropServices;
+using System.IO;
+using System.Net.Sockets;
+using System.Text;
+using System.Threading;
 
-short fd = Lin.socket(1);
-byte[] host = { 127, 0, 0, 1 };
-if (fd < 0 || Lin.connect(fd, host, 8642) != 0)
+string host = args.Length > 0 ? args[0] : "127.0.0.1";
+int port = args.Length > 1 ? int.Parse(args[1]) : 8642;
+string path = args.Length > 2 ? args[2] : "/hello.txt";
+try
 {
-    Console.WriteLine("no connection");
+    using var client = new TcpClient();
+    using var limit = new CancellationTokenSource(TimeSpan.FromSeconds(5));
+    await client.ConnectAsync(host, port, limit.Token);         // five seconds to get through,
+    client.ReceiveTimeout = 5000;                               // and five for whatever the server says
+    NetworkStream stream = client.GetStream();
+    byte[] ask = Encoding.ASCII.GetBytes($"GET {path} HTTP/1.0\r\nHost: {host}\r\n\r\n");
+    stream.Write(ask, 0, ask.Length);
+    using var reader = new StreamReader(stream);        // lines, over the same connection
+    string status = reader.ReadLine() ?? "";
+    string last = "";
+    int lines = 1;
+    string? line;
+    while ((line = reader.ReadLine()) != null)
+    {
+        lines++;
+        last = line;
+    }
+    Console.WriteLine($"{lines} lines from {host}:{port}");
+    Console.WriteLine(status);
+    Console.WriteLine(last);
+    return 0;
+}
+catch (SocketException e)
+{
+    Console.WriteLine("no connection: " + e.Message);
     return 1;
 }
-string ask = "GET /hello.txt HTTP/1.0\r\n\r\n";
-Lin.write(fd, ask, (short)ask.Length);
-var buf = new byte[128];
-var page = new System.Text.StringBuilder();
-short n;
-while ((n = Lin.read(fd, buf, 128)) > 0)
-    for (int i = 0; i < n; i++)
-        page.Append((char)buf[i]);
-Lin.close(fd);
-string[] lines = page.ToString().Split('\n');
-Console.WriteLine($"{page.Length} bytes in {lines.Length} lines");
-Console.WriteLine(lines[0].Trim());
-Console.WriteLine(lines[lines.Length - 2].Trim());
-return 0;
-
-static class Lin
+catch (OperationCanceledException)
 {
-    [DllImport("libc")] public static extern short socket(short type);
-    [DllImport("libc")] public static extern short connect(short fd, byte[] address, short port);
-    [DllImport("libc")] public static extern short write(short fd, string text, short count);
-    [DllImport("libc")] public static extern short read(short fd, byte[] buffer, short count);
-    [DllImport("libc")] public static extern short close(short fd);
+    Console.WriteLine("no connection: nobody there within 5 seconds");
+    return 1;
+}
+catch (IOException)
+{
+    Console.WriteLine("no answer: the server said nothing for 5 seconds");
+    return 1;
 }

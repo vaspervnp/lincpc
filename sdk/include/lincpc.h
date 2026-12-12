@@ -135,6 +135,8 @@
 #define TIOCFLUSH       8     
 #define TIOCRDOUT       9       /* remote terminal (root): HL = buffer, C = its size -> A = bytes of output */
 #define TIOCSTI         10      /* remote terminal (root): C = a character, as if typed */
+#define SIOCSTIMEO      16      /* a socket: HL = jiffies connect, accept and read may wait (1: not at all, 0: no limit) */
+#define SIOCSWTIMEO     17      /* a socket: C = how long write may wait, in units of 16 jiffies (0: no limit) */
 #define SI_MEM          0     
 #define SI_PROC         1       /* C = slot -> copy of the PCB */
 #define SI_TERM         2       /* C = terminal -> copy of the terminal struct */

@@ -25,6 +25,7 @@ from .lib import Lib
 from .nums import Nums
 from .funcs import Funcs, Generic, LocalFn, ENUMERABLE, walk
 from .more import More
+from .names import Names, BUILTIN_SPACES, BUILTIN_NS
 
 # names a C# program may use that mean something else in the C++ it becomes
 RESERVED = set("""auto register signed unsigned union typedef template typename friend inline delete asm mutable
@@ -55,8 +56,15 @@ class Region:
         self.handler, self.final, self.brk, self.loop = handler, final, brk, loop
 
 
-class Gen(Exprs, Lib, Nums, Funcs, More):
-    def __init__(self, unit, path, reserve=512, stress=False, lib=None, lib_path=None, checks=True):
+class Gen(Exprs, Lib, Nums, Funcs, More, Names):
+    def __init__(self, unit, path, reserve=512, stress=False, lib=None, lib_path=None, checks=True, more=(),
+                 finder=None, libs=(), fileopts=None):
+        """unit, path: the program's file (more: its other files, [(unit, path)]); lib, lib_path: the
+        library that is built in; finder: what looks for the library a using line names (lcs.py).
+        libs: files that are libraries from the start, [(unit, path)]: the projects a project refers to.
+        fileopts: for the files of projects, path -> (the group of files a global using of it holds for,
+        the namespaces it sees without a using line)."""
+        self.libs, self.fileopts = list(libs), dict(fileopts or {})
         self.konsts = {}
         self.frames, self.lam, self.boxed, self.extra_binds = [], None, set(), {}
         self.generics, self.delegates, self.sigs, self.boxes = {}, {}, {}, {}
@@ -68,12 +76,23 @@ class Gen(Exprs, Lib, Nums, Funcs, More):
         self.nullables = {}
         self.tuples = {}
         self.includes = []              # headers that extern methods ask for: [DllImport("name.h")]
+        self.sources = [(unit, path)] + list(more)
+        for u, p in self.sources:       # the statements outside a class are in one file: that is "the" file
+            if u.stmts:
+                if unit.stmts and u is not unit:
+                    raise CsError("statements outside a class in two files (%s is the other): they are the "
+                                  "program's Main, and there is one" % os.path.basename(path), u.stmts[0].line, p)
+                unit, path = u, p
         self.unit, self.path, self.reserve, self.stress = unit, path, reserve, stress
         self.libunit, self.lib_path, self.user_path, self.checks = lib, lib_path, path, checks
-        self.has_try = "try" in getattr(unit, "flags", ())
+        self.has_try = any("try" in getattr(u, "flags", ()) for u, _ in self.sources)
+        self.finder = finder
+        self.files, self.spaces = {}, set(BUILTIN_SPACES)
         self.pending, self.resolving, self.order, self.work = [], 0, [], 0
         self.regions, self.catching, self.loop_depth, self.brk_depth = [], [], 0, 0
         self.uses_tname = False
+        self.far = 0                    # inside what a throw throws: its string constants stay in the code (lit)
+        self.main_at = 0                # compiling Main: how deep its outermost block is among the scopes (forget)
         self.classes, self.enums = {}, {}
         self.lits, self.lit_lines = {}, []
         self.used = set()
@@ -95,18 +114,34 @@ class Gen(Exprs, Lib, Nums, Funcs, More):
     def need_isa(self):
         self.uses_isa = True
 
-    def lit(self, text):
-        """A string constant: the C++ for a reference to it."""
+    def lit(self, text, rare=False):
+        """A string constant: the C++ for a reference to it.
+
+        The constants of a program are in its private memory, where its heap is too, and that is the
+        scarce thing. A constant that is seldom needed - the message of an exception, the name of a
+        class - is left in the code instead, in the bank of the function that names it, and copied to
+        the heap each time it is asked for (cs_far of the runtime; lcc.py: #pragma everypart)."""
+        body = ""
+        for ch in text:
+            c = ord(ch)
+            body += ch if 32 <= c < 127 and ch not in '"\\?' else "\\%03o" % c
+        if len(text) >= self.FAR_MIN and (rare or self.rare()):
+            return '%s("%s")' % (self.rt("cs_far"), body)
         if text not in self.lits:
             name = "cs_L%d" % (len(self.lits) + 1)
             self.lits[text] = name
             n = len(text)
-            body = "\\%03o\\%03o" % (n & 255, n >> 8)
-            for ch in text:
-                c = ord(ch)
-                body += ch if 32 <= c < 127 and ch not in '"\\?' else "\\%03o" % c
-            self.lit_lines.append('const char %s[] = "%s";' % (name, body))
+            self.lit_lines.append('const char %s[] = "\\%03o\\%03o%s";' % (name, n & 255, n >> 8, body))
         return "((char *)%s + 2)" % self.lits[text]
+
+    FAR_MIN = 8                         # a shorter one is not worth the call
+
+    def rare(self):
+        """Is what is being compiled seldom run: what a throw throws, or a member of an exception class?"""
+        if self.far:
+            return True
+        c, exc = getattr(self, "cls", None), self.classes.get("Exception")
+        return c is not None and exc is not None and c.node is not None and c.derives(exc)
 
     def temp(self, ctype):
         """A variable of the function for a value that has to wait; free again at the next statement."""
@@ -126,6 +161,15 @@ class Gen(Exprs, Lib, Nums, Funcs, More):
             m.needed = True
             self.work += 1
         return m
+
+    def need_impl(self, c, m):
+        """Method m is what an interface of class c calls. That happens without the method being named, so
+        it has to be compiled; in a library's class once an object of the class is made (compile_bodies):
+        without one there is nothing to call it on."""
+        if c.lazy:
+            c.impls.append(m)
+        else:
+            self.need(m)
 
     def cls_type(self, c):
         """The type that class c is. Naming a class is what makes the compiler look at its members."""
@@ -215,7 +259,7 @@ class Gen(Exprs, Lib, Nums, Funcs, More):
                         acc = p.get if im.kind == "get" else p.set
                         if acc is None:
                             self.err("%s.%s has no %s, which %s asks for" % (c.name, im.name[4:], im.kind, what), c.node)
-                        self.need(acc)
+                        self.need_impl(c, acc)
                         body = "%sthis->%s(%s);" % ("return " if im.kind == "get" else "", acc.cname, args)
                 else:
                     impl = next((m for m in c.method_group(im.name) if not m.static and m.sig() == im.sig()), None)
@@ -225,14 +269,18 @@ class Gen(Exprs, Lib, Nums, Funcs, More):
                     if impl.ret is not im.ret:
                         self.err("%s.%s gives %s %s, and %s asks for %s %s"
                                  % (c.name, im.name, self.a(impl.ret), impl.ret, what, self.a(im.ret), im.ret), c.node)
-                    self.need(impl)
+                    self.need_impl(c, impl)
                     body = "%sthis->%s(%s);" % ("" if im.ret is VOID else "return ", impl.cname, args)
                 c.thunks.append((im, body))
 
     def type(self, tn):
         name = tn.name
         binds = self.binds_now()
-        if name in binds and not tn.args:       # a type parameter that stands for something here
+        qual = getattr(tn, "qual", None)
+        other = self.alias(name) if not tn.args and not qual and name not in binds else None
+        if other is not None and other[0] == "type":    # using Name = Type;
+            t = other[1]
+        elif name in binds and not tn.args and not qual:   # a type parameter that stands for something here
             t = binds[name]
         elif name in NOT_YET:
             self.err(NOT_YET[name], tn)
@@ -247,28 +295,36 @@ class Gen(Exprs, Lib, Nums, Funcs, More):
         elif name == "Nullable" and len(tn.args) == 1:
             t = self.nullable_of(self.type(tn.args[0]), tn)
         elif (name, len(tn.args)) in self.generics:
+            self.see(name, self.generics[(name, len(tn.args))].node.namespace, tn)
             t = self.instance(self.generics[(name, len(tn.args))], [self.type(a) for a in tn.args], tn)
             if getattr(tn, "names", None):      # (int x, int y): Item1 and Item2 under names of their own
                 t = self.named_tuple(t, tn.names)
         elif tn.args:
             self.err("there is no %s<...> with %d type%s (or not yet)" % (name, len(tn.args), "" if len(tn.args) == 1 else "s"), tn)
         elif name in self.classes:
+            self.see(name, self.classes[name].namespace, tn)
             t = self.cls_type(self.classes[name])
         elif name in self.enums:
+            self.see(name, self.enums[name].namespace, tn)
             t = self.enums[name].t
         elif name in self.delegates:
             d = self.delegates[name]
+            self.see(name, d[0].namespace, tn)
             if d[1] is None:
                 d[1] = self.delegate_type(d[0], name, {}, d[2])
             t = d[1]
         elif name in PRIMS:
+            if name in BUILTIN_NS:
+                self.see(name, BUILTIN_NS[name], tn)
             t = PRIMS[name]
         elif name == "var":
             self.err("var needs a value to take its type from", tn)
         elif any(key[0] == name for key in self.generics):
             self.err("%s needs its type%s between < >" % (name, "" if len([k for k in self.generics if k[0] == name]) else "s"), tn)
         else:
-            self.err("there is no type %s (or not yet)" % name, tn)
+            if qual:
+                self.space_of(qual, tn)         # (says so if what is in front is no namespace at all)
+            self.err("there is no type %s (or not yet)" % ".".join((qual or []) + [name]), tn)
         if getattr(tn, "nullable", False) and (not t.is_ref() or t.is_struct()) and t is not VOID:
             t = self.nullable_of(t, tn)     # int?: a number or null
         if tn.rank and t is VOID:
@@ -363,47 +419,31 @@ class Gen(Exprs, Lib, Nums, Funcs, More):
 
     # ---- what the file declares ----
     def declare_types(self):
-        for node in self.unit.types:
-            if node.kind == "class" and (node.is_record or any(
-                    m.kind == "method" and m.name in ("Equals", "GetHashCode") and "override" in m.mods for m in node.members)):
-                self.virtual_eq = True
-        for unit, lib, path in ((self.libunit, True, self.lib_path), (self.unit, False, self.user_path)):
-            if unit is None:
-                continue
-            self.path = path
+        for unit, _ in self.sources:
             for node in unit.types:
-                name = node.name
-                arity = len(getattr(node, "tparams", ()))
-                if node.kind == "delegate" and not arity:
-                    self.drop(name, lib, node)
-                    self.delegates[name] = [node, None, path]
-                    self.delegates[name].append(lib)
-                    continue
-                if arity:               # a generic class, interface or delegate: made when it is used
-                    old = self.generics.get((name, arity))
-                    if old is not None and (lib or not old.lib):
-                        self.err("%s is declared twice" % name, node)
-                    self.generics[(name, arity)] = Generic(name, node, lib, path)
-                    self.note_extensions(self.generics[(name, arity)], node)
-                    continue
-                old = self.classes.get(name)
-                if old is not None and node.kind == "class" and old.lib == lib and old.node is not None \
-                        and "partial" in node.mods and "partial" in old.node.mods:
-                    old.node.members += node.members        # partial class: its parts are one class
-                    old.node.bases += node.bases
-                    old.node.mods |= node.mods
-                    self.note_extensions(old, node)
-                    continue
-                self.drop(name, lib, node)
-                if name in TAKEN_TYPES or name in PRIMS:
-                    self.err("%s is the name of something the system has: call the class something else" % name, node)
-                if node.kind == "enum":
-                    self.enums[name] = EnumInfo(name, node, node.namespace)
-                    self.enums[name].lib, self.enums[name].path = lib, path
-                else:
-                    c = self.classes[name] = ClassInfo(name, node, node.namespace)
-                    c.lib, c.path, c.iface, c.struct = lib, path, node.iface, node.struct
-                    self.note_extensions(c, node)
+                if node.kind == "class" and (node.is_record or any(
+                        m.kind == "method" and m.name in ("Equals", "GetHashCode") and "override" in m.mods
+                        for m in node.members)):
+                    self.virtual_eq = True
+        if self.libunit is not None:
+            self.add_file(self.libunit, self.lib_path, "prelude")
+            self.declare_unit(self.libunit, "prelude", self.lib_path)
+        for unit, path in self.sources:
+            if path in self.files:
+                raise CsError("the file is named twice", 0, path)
+            self.add_file(unit, path, "program")
+            self.declare_unit(unit, "program", path)
+        for unit, path in self.libs:    # the projects the program's project refers to: libraries
+            if path in self.files:
+                raise CsError("the file is in the program and in a project it refers to", 0, path)
+            if unit.stmts:
+                raise CsError("a project that another one refers to is a library, and a library holds types: "
+                              "statements outside a class belong to the program", unit.stmts[0].line, path)
+            self.add_file(unit, path, "library")
+            self.declare_unit(unit, "library", path)
+            if "try" in getattr(unit, "flags", ()):
+                self.has_try = True
+        self.read_usings()              # (they may bring libraries in: more files, declared as they come)
         self.path = self.user_path
         if self.unit.stmts:
             if "Program" in self.classes and not self.classes["Program"].lib:
@@ -417,6 +457,63 @@ class Gen(Exprs, Lib, Nums, Funcs, More):
             self.cnames.add(c.cname)
         self.next_id = len(self.classes)
 
+    def declare_unit(self, unit, kind, path):
+        """The types a file declares. kind: "prelude" (the library that is built in), "program", or
+        "library" (a file a using line brought in). Of the last two a type may take the place of one of
+        the prelude; among themselves they must differ."""
+        lib = kind == "prelude"
+        lazy = kind != "program"        # compiled when the program names it
+        self.path = path
+        for node in unit.types:
+            name = node.name
+            arity = len(getattr(node, "tparams", ()))
+            if node.kind == "delegate" and not arity:
+                self.drop(name, lib, node)
+                self.delegates[name] = [node, None, path]
+                self.delegates[name].append(lib)
+                continue
+            if arity:               # a generic class, interface or delegate: made when it is used
+                old = self.generics.get((name, arity))
+                if old is not None and (lib or not old.lib):
+                    self.twice(name, node, old)
+                g = self.generics[(name, arity)] = Generic(name, node, lib, path)
+                g.lazy = lazy
+                self.note_extensions(g, node)
+                continue
+            old = self.classes.get(name)
+            if old is not None and node.kind == "class" and old.lib == lib and old.node is not None \
+                    and "partial" in node.mods and "partial" in old.node.mods and old.lazy == lazy:
+                old.node.members += node.members        # partial class: its parts are one class
+                old.node.bases += node.bases
+                old.node.mods |= node.mods
+                self.note_extensions(old, node)
+                continue
+            self.drop(name, lib, node)
+            if name in TAKEN_TYPES or name in PRIMS:
+                self.err("%s is the name of something the system has: call the class something else" % name, node)
+            if node.kind == "enum":
+                self.enums[name] = EnumInfo(name, node, node.namespace)
+                self.enums[name].lib, self.enums[name].path = lib, path
+            else:
+                c = self.classes[name] = ClassInfo(name, node, node.namespace)
+                c.lib, c.path, c.iface, c.struct, c.lazy = lib, path, node.iface, node.struct, lazy
+                self.note_extensions(c, node)
+
+    def twice(self, name, node, old):
+        """Two types of one name, neither of them the prelude's. old: the first one (a ClassInfo, an
+        EnumInfo, a Generic, or the list a delegate is kept as)."""
+        other = old[2] if isinstance(old, list) else old.path
+        if other and other != self.path:
+            here, there = self.files.get(self.path), self.files.get(other)
+            lib = "the library " if there is not None and there.kind == "library" else ""
+            if here is not None and here.kind == "library" and there is not None and there.kind == "program":
+                lib = "the library "        # said where the program has it: that is the file to change
+                node = old[0] if isinstance(old, list) else old.node
+                self.path, other = other, self.path
+            self.err("%s is declared twice: here and in %s%s (the names of types are one space here, whatever "
+                     "namespaces they are in)" % (name, lib, os.path.basename(other)), node)
+        self.err("%s is declared twice" % name, node)
+
     def drop(self, name, lib, node):
         """A new type called name: it may take the place of one of the library, and of nothing else."""
         old = self.classes.get(name) or self.enums.get(name) or self.delegates.get(name)
@@ -424,7 +521,7 @@ class Gen(Exprs, Lib, Nums, Funcs, More):
             return
         old_lib = old[3] if isinstance(old, list) else old.lib
         if lib or not old_lib:
-            self.err("%s is declared twice" % name, node)
+            self.twice(name, node, old)
         self.classes.pop(name, None)        # the program's own class takes the place of the library's
         self.enums.pop(name, None)
         self.delegates.pop(name, None)
@@ -461,11 +558,11 @@ class Gen(Exprs, Lib, Nums, Funcs, More):
                 next_value += 1
         self.path = self.user_path
         self.cls = None
-        for c in list(self.classes.values()):   # the program's own classes, all of them; the library's when named
-            if not c.lib:
+        for c in list(self.classes.values()):   # the program's own classes, all of them; a library's when named
+            if not c.lazy:
                 self.cls_type(c)
         for c in list(self.order):
-            if not c.lib:
+            if not c.lazy:
                 for f in c.fields.values():
                     if f.is_const:
                         self.const_value(f)
@@ -558,7 +655,7 @@ class Gen(Exprs, Lib, Nums, Funcs, More):
                 backing = None
                 if n.auto and indexer:
                     self.err("an indexer needs get and set written out", n)
-                if n.auto:              # virtual and automatic: a field behind two methods
+                if n.auto and "abstract" not in n.mods:         # virtual and automatic: a field behind two methods
                     backing = Field("cs_" + n.name, t, c, static, init=n.init, line=n.line)
                     backing.cname = "cs_f_" + n.name
                     c.fields[backing.name] = backing
@@ -721,8 +818,21 @@ class Gen(Exprs, Lib, Nums, Funcs, More):
         out = []
         for st in stmts:
             out += self.stmt(st, ind)
+        out += self.forget(self.scopes[-1], ind, stmts)
         self.scopes.pop()
         return out
+
+    def forget(self, scope, ind, stmts=()):
+        """A block of Main ends: its variables that are references are set to null. Main's variables
+        live as long as the program does, the collector takes what a variable holds for alive, and so
+        what a block that is over still pointed at (an answer, an exception that was caught) would
+        stay in a heap that has no room for it. Elsewhere a method returns, and its variables with it."""
+        if not self.main_at or len(self.scopes) <= self.main_at or \
+                (stmts and stmts[-1].kind in ("return", "throw", "break", "continue")):
+            return []
+        return ["%s%s = 0;" % (ind, loc.cname) for loc in scope.values()
+                if loc.func is None and not loc.param and not loc.boxed and not loc.ptr and loc.const is None
+                and loc.t.kind != "task" and loc.t.is_ref()]
 
     def stmt(self, n, ind):
         self.free = dict((k, list(v)) for k, v in self.temps.items())
@@ -1111,6 +1221,9 @@ class Gen(Exprs, Lib, Nums, Funcs, More):
                     lines.append("%scs_d%d = 1;" % (in4, k))
                 lines += self.block_lines(block.stmts, in4)
                 closed = every
+            gone = self.forget(self.scopes[-1], in4, block.stmts)
+            if self.main_at and (gone or name is None) and not (block.stmts and block.stmts[-1].kind in ("return", "throw", "break", "continue")):
+                lines += gone + ["%s%s = 0;" % (in4, x), "%scs_exc = 0;" % in4]     # (what was caught is done with)
             self.scopes.pop()
             if filtered:
                 out += ["%sif (!cs_d%d && %s) {" % (in3, k, test)] + lines + [in3 + "}"]
@@ -1161,16 +1274,24 @@ class Gen(Exprs, Lib, Nums, Funcs, More):
             v = self.thrown(e)
             return self.take_pre(ind) + ["%s%s;" % (ind, v.code)]
         # a program without a single try: the exception ends it, and no object is needed for that
-        vals = self.ins(e.args, n, (0, 1), "new " + e.type.name)
-        msg = self.conv(vals[0], STRING, n, what="the message").code if vals else "0"
+        self.far += 1
+        try:
+            vals = self.ins(e.args, n, (0, 1), "new " + e.type.name)
+            msg = self.conv(vals[0], STRING, n, what="the message").code if vals else "0"
+        finally:
+            self.far -= 1
         default = self.SHORT_THROW
         kind = self.classes[e.type.name].full_name()[len("System."):-len("Exception")]      # (IO.FileNotFound)
         return self.take_pre(ind) + ['%s%s("%s", %s);' % (ind, self.rt("cs_throw"), kind,
-                                                             msg if vals else self.lit(default[e.type.name]))]
+                                                             msg if vals else self.lit(default[e.type.name], True))]
 
     def thrown(self, e):
         """throw e as C++: a Val that gives nothing."""
-        v = self.value(e)
+        self.far += 1
+        try:
+            v = self.value(e)
+        finally:
+            self.far -= 1
         exc = self.exception_class(e)
         if v.t.kind != "class" or not v.t.info.derives(exc):
             self.err("throw takes an exception, and this is %s %s" % (self.a(v.t), v.t), e)
@@ -1283,7 +1404,10 @@ class Gen(Exprs, Lib, Nums, Funcs, More):
                 v = self.conv(self.value(m.expr, ret), ret, m.expr, what="what is returned")
                 out += self.take_pre(ind) + ["%sreturn %s;" % (ind, self.result(v))]
         elif m.body is not None:
+            was = self.main_at
+            self.main_at = len(self.scopes) + 1 if m.name == "Main" and m.static and not m.cls.lazy else 0
             out += self.block_lines(m.body.stmts, ind)
+            self.main_at = was
         if m.kind == "ctor":
             out.append(ind + "return this;")
         return out
@@ -1334,13 +1458,21 @@ class Gen(Exprs, Lib, Nums, Funcs, More):
 
     def compile_bodies(self):
         """Compile the methods: all of the program's own, and of the library's classes the ones that are
-        called (which may call others, and name more classes: until nothing new turns up)."""
+        called (which may call others, and name more classes: until nothing new turns up). A virtual
+        method can be called without being named, so it is compiled too - once an object of its class is
+        made somewhere: without one there is nothing to call it on."""
         again = True
         while again:
             again = False
+            self.note_made(self.bodies)
+            for c in list(self.order):
+                if c.made and c.impls:          # what its interfaces call
+                    for m in c.impls:
+                        self.need(m)
+                    c.impls = []
             for c in list(self.order):
                 for m in sorted(self.all_methods(c), key=lambda m: m.line):
-                    if m.abstract or m.compiled or (c.lib and not (m.needed or m.virtual)):
+                    if m.abstract or m.compiled or (c.lazy and not (m.needed or (m.virtual and c.made))):
                         continue
                     if m in c.ginst and not m.needed:
                         continue
@@ -1395,7 +1527,7 @@ class Gen(Exprs, Lib, Nums, Funcs, More):
             out.append("    virtual int cs_isa(int id);")
             ids = " || ".join("id == %d" % b.id for b in list(c.chain()) + c.all_interfaces())
             extra += ["int %s::cs_isa(int id) { return %s || id == 0; }" % (c.cname, ids)]
-        for im, body in c.thunks:
+        for im, body in (c.thunks if c.made or not c.lazy else ()):
             ret = im.ret.vtype()
             sep = "" if ret.endswith("*") else " "
             out.append("    virtual %s%s%s(%s);" % (ret, sep, im.cname, self.params_text(im)))
@@ -1405,14 +1537,50 @@ class Gen(Exprs, Lib, Nums, Funcs, More):
             if c.generic is not None and c.generic.name == "cs_Box":       # a boxed int is an Int32 to GetType()
                 full = self.type_full_name(c.targs[0])
             out.append("    virtual char *cs_tname();")
-            extra += ["char *%s::cs_tname() { return %s; }" % (c.cname, self.lit(full))]
+            extra += ["char *%s::cs_tname() { return %s; }" % (c.cname, self.lit(full, True))]
         elif not any(b.has_tostring for b in c.chain()):
             out.append("    virtual char *ToString();")
-            extra += ["char *%s::ToString() { return %s; }" % (c.cname, self.lit(c.full_name()))]
+            extra += ["char *%s::ToString() { return %s; }" % (c.cname, self.lit(c.full_name(), True))]
         return out + ["};"], extra
 
+    def note_made(self, lines):
+        """Which classes the C++ written so far makes objects of ("new Name"): those, and the classes they
+        inherit from. -> whether that is news."""
+        if getattr(self, "seen_new", None) is None:
+            self.seen_new, self.made_from = set(), 0
+        if lines is self.bodies:        # (they only grow: what was looked at need not be again)
+            lines, self.made_from = lines[self.made_from:], len(lines)
+        names = set(re.findall(r"\bnew (\w+)", "\n".join(lines))) - self.seen_new
+        if not names:
+            return False
+        self.seen_new |= names
+        news = False
+        for c in list(self.order):
+            if c.cname in names:
+                for b in c.chain():
+                    news = news or not b.made
+                    b.made = True
+        if news:
+            self.work += 1
+        return news
+
+    def dormant(self):
+        """The classes of a library that the program has named and done nothing with: no object of it is
+        made, none of its methods is called, none of its fields used. They need not be in the C++ at all
+        (a type that is only named, in the parameters of a method nobody calls, say)."""
+        def asleep(c):
+            return c.lazy and not (c.made or c.touched or c.static or c.iface or c.node is None
+                                   or getattr(c.node, "is_record", False)
+                                   or any(m.needed or m.compiled for m in self.all_methods(c))
+                                   or any(f.static and not f.is_const for f in c.fields.values()))
+        out = {c for c in self.order if asleep(c)}
+        for c in self.order:            # what a class that is there inherits from is there too
+            if c not in out:
+                out -= set(c.chain())
+        return out
+
     def entry(self):
-        mains = [m for c in self.classes.values() for m in c.methods.get("Main", []) if m.static]
+        mains = [m for c in self.classes.values() if not c.lazy for m in c.methods.get("Main", []) if m.static]
         if not mains:
             self.err("the program has no Main, and no statements at the top of the file")
         if len(mains) > 1:
@@ -1465,17 +1633,31 @@ class Gen(Exprs, Lib, Nums, Funcs, More):
             self.compile_bodies()
             sinit = self.function(Method("cs_sinit", None, [], VOID, static=True), "void cs_sinit()", self.static_inits)
             makers = self.makers(self.closure())
+            self.note_made(sinit + makers)
             if self.work == work:
                 break
         self.path = self.user_path
         self.bodies += sinit + makers
+        asleep = self.dormant()
+        while True:                     # a class that was left out and is named in what was written after all
+            text = self.emit(main, asleep)          # (a variable of its type, say) is put back
+            rest = re.sub(r"(?m)^class \w+;\n", "", text)
+            woken = [c for c in asleep if re.search(r"\b%s\b" % re.escape(c.cname), rest)]
+            if not woken:
+                return text
+            for c in woken:
+                asleep -= set(c.chain())
+
+    def emit(self, main, asleep):
+        """The C++ of the program, without the classes in asleep (see dormant)."""
         statics = [f for c in self.order for f in c.fields.values() if f.static and not f.is_const and f.t.is_ref()]
         enum_fns = []
         for e in self.enums.values():
             if e.used_names:
                 enum_fns += self.enum_fn(e)
         decls, extras = [], []
-        real = [c for c in self.order if not c.static and not c.iface]
+        named = [c for c in self.order if not c.static and not c.iface]
+        real = [c for c in named if c not in asleep]
         for c in real:
             d, x = self.class_decl(c)
             decls += d + [""]
@@ -1508,7 +1690,7 @@ class Gen(Exprs, Lib, Nums, Funcs, More):
         out += ["#define CS_TRY 1"] if "cs_raise" in need else []
         out += ["#define CS_TNAME 1"] if self.uses_tname else []
         out += ["#define CS_STRESS 1"] if self.stress else []
-        out += ["class %s;" % c.cname for c in real]
+        out += ["class %s;" % c.cname for c in named]
         out += ["class %s;" % name for name in list(self.sigs.values()) + list(self.boxes.values()) + self.lambda_names]
         out += ["#define CS_SLOTS " + " ".join(slots)] if slots else []
         out += ['#include "csrt.cpp"']

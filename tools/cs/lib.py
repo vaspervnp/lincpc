@@ -578,7 +578,7 @@ class Lib:
             """*(T *)place(...) = v: the value is worked out first, the place after (the list may grow)."""
             pre, codes = self.ordered(vals + [v])
             last = Val(codes[-1], e)
-            if not v.simple:
+            if not v.simple or "->" in codes[-1]:       # (a field may be the list's own: list.Add(list.Count))
                 fill, last = self.keep(last)
                 pre.append(fill)
             return Val(self.seq(pre, self.put("(*(%s *)%s(%s))" % (ct, place, ", ".join(codes[:-1])), last)), VOID, pure=False)

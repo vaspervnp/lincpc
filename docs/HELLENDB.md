@@ -23,7 +23,7 @@ It is one source for two machines (`sdk/hellendb`, 4200 lines of C++): `tools/lc
 
 ## 1. Installing
 
-HellenDB is 69K, more than the boot disc has left, so it has a disc of its own, `dist/lincpc-hdb.dsk`, and a directory for the M4's SD card, `dist/sd/hdb`. It needs a RAM expansion (it is five banks of code). As root, from the disc:
+HellenDB is 65K, more than the boot disc has left, so it has a disc of its own, `dist/lincpc-hdb.dsk`, and a directory for the M4's SD card, `dist/sd/hdb`. It needs a RAM expansion (it is five banks of code). As root, from the disc:
 
 ```
 root@lincpc:/root# mount /media/fd0
@@ -31,7 +31,7 @@ root@lincpc:/root# sh /media/fd0/hdbinst.sh
 HellenDB is installed: hellendb, or service hellendb start
 ```
 
-or from the SD card, with `dist/sd/hdb` copied to it as `/hdb`: `mount /mnt`, then `sh /mnt/hdb/hdbinst.sh`. The script copies `hellendb` and `hellendb.1` to `/usr/bin` (the program is larger than a file of LinCPC holds, so it comes in two), and `service`, the command that starts it as a service, which is a program of its own (the same one the boot disc has). `/usr/bin` is part of what LinCPC saves, so this is done once.
+or from the SD card, with `dist/sd/hdb` copied to it as `/hdb`: `mount /mnt`, then `sh /mnt/hdb/hdbinst.sh`. The script copies `hellendb` to `/usr/bin` (65K: it just fits in one file of LinCPC), and `service`, the command that starts it as a service, which is a program of its own (the same one the boot disc has). `/usr/bin` is part of what LinCPC saves, so this is done once.
 
 A system that was saved while `service` was still part of LinCPC itself has HellenDB in `/usr/bin` and no `service` there: run the script again, or copy that one file (`cp /mnt/hdb/service /usr/bin/service; chmod 755 /usr/bin/service`), then `sync`. Until then a `service hellendb start` in `/etc/rc` finds no command at boot.
 
@@ -153,7 +153,7 @@ The same source, with `sdk/hellendb/pf_linux.cpp` underneath instead of `pf_linc
 | `hellendb.cpp` | the terminal: boxes, tabs, the shell, `main` |
 | `pf_lincpc.cpp`, `pf_linux.cpp` | files, directories, the terminal, sockets |
 
-No `malloc`: a statement works in fixed buffers and a 1600-byte arena that is emptied for the next one. On LinCPC the program is five parts in five RAM banks, 69K in two files, with 6.7K of data and 1.4K of stack in 32 pages of private memory. Getting it down to that from 48 pages is why `tools/lcc.py` now leaves strings in the code's banks where it can (see "Programs larger than a bank" in [SDK.md](SDK.md)). The stack is why expressions have limits: what calls itself checks `stackroom()` first and answers `ERROR 1436` instead of running out.
+No `malloc`: a statement works in fixed buffers and a 1600-byte arena that is emptied for the next one. On LinCPC the program is five parts in five RAM banks, 65K in one file (69K in two, before the compiler learned to share repeated code), with 6.7K of data and 1.4K of stack in 32 pages of private memory. Getting it down to that from 48 pages is why `tools/lcc.py` now leaves strings in the code's banks where it can (see "Programs larger than a bank" in [SDK.md](SDK.md)). The stack is why expressions have limits: what calls itself checks `stackroom()` first and answers `ERROR 1436` instead of running out.
 
 ## 8. Tests
 

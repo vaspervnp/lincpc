@@ -349,6 +349,7 @@ db_lookup:
 .next   ld a,(ix-6)
         ld l,(ix-4)
         ld h,(ix-3)
+        ld de,0
         SYS NR_SEEK
         ld a,(ix-6)
         ld l,(ix+0)

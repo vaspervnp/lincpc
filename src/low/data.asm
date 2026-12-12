@@ -108,6 +108,7 @@ m4_resp:        ds 2            ; response buffer address inside the M4 ROM
 m4_sock:        ds 2            ; socket status table inside the M4 ROM
 m4_lock:        ds 1            ; mutex: 0 free, else owner pid
 net_up:         ds 1
+ns_left:        ds 2            ; the socket call that runs: jiffies it may still wait, plus 1 (0: no limit)
 net_rxp:        ds 2            ; interface counters
 net_txp:        ds 2
 net_rxb:        ds 4

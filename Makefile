@@ -17,6 +17,9 @@
 #    make test-cs    lcs, the C# compiler: programs through .NET 10 and through LinCPC must write the same
 #    make test-hdb   HellenDB built with g++: its answers against SQLite's, its refusals, logins
 #    make test-hdb-cpc   the same SQL scripts through HellenDB inside LinCPC (576K emulator)
+#    make test-snake the snake games, played through their keys (and snake.cpp as cc builds it)
+#    make test-code  code, the editor for projects: its text, its keys, cc builds, rbuild and tools/rbuildd.py
+#    make test-csc   csc, the C# compiler on the CPC: programs through .NET and through csc and cc must write the same
 #    make hellendb   HellenDB for this machine (build/hellendb)
 #    make sdk        write sdk/include/lincpc.inc and lincpc.h from src/defs.asm
 #    make rvm        boot in Retro Virtual Machine with M4 + SYMBiFACE II
@@ -36,7 +39,7 @@ SRC    := $(shell find src rootfs -type f)
 # system images: name on disc, load address
 IMAGES := LCLOW.BIN LCROOT.BIN LCK1.BIN LCK2.BIN LCU1.BIN LCU2.BIN
 
-all: dsk rom src hdb
+all: dsk rom src hdb games code csc
 
 # ---- 1. assemble --------------------------------------------------------------
 # One RASM run assembles the kernel core, both kernel banks, both user banks
@@ -141,9 +144,10 @@ $(SRCDSK): $(SRCFILES) tools/mksrc.py
 
 # ---- 2c. HellenDB ------------------------------------------------------------------
 # The database (sdk/hellendb) is one source for two machines. tools/lcc.py
-# makes the LinCPC program of it, several parts and more than one file of
-# LinCPC holds, so it comes as HELLENDB and HELLENDB.1; it has a disc of its
-# own and a directory for the SD card (/mnt/hdb), each with the script that
+# makes the LinCPC program of it, five parts that just fit in one file of
+# LinCPC (should it grow past 65535 bytes, a second file HELLENDB.1 comes
+# along by itself); it has a disc of its own and a directory for the SD
+# card (/mnt/hdb), each with the script that
 # installs it (sh /media/fd0/hdbinst.sh) and an example to put to it. SERVICE,
 # which starts it as a service, comes along and is installed with it.
 # "make hellendb" builds the same source with g++, for this machine.
@@ -166,6 +170,77 @@ hellendb: $(BUILD)/hellendb
 $(BUILD)/hellendb: $(HDBSRC)
 	@mkdir -p $(BUILD)
 	g++ -std=c++11 -funsigned-char -O2 -Wall -o $(BUILD)/hellendb sdk/hellendb/hellendb.cpp
+
+# ---- 2d. games ---------------------------------------------------------------------
+# The snake game twice: sdk/examples/snake.cpp through tools/lcc.py and
+# sdk/examples/snake.cs through tools/lcs.py. The boot disc has no room to
+# spare (the system saves itself there where there is no SD card), so they
+# have a disc of their own and a directory for the SD card (/mnt/games), each
+# with the script that installs them (sh /media/fd0/gameinst.sh) and with the
+# two sources, to read.
+GAMEDSK := $(DIST)/lincpc-games.dsk
+GAMES   := $(BUILD)/games/SNAKE $(BUILD)/games/SNAKECS
+$(BUILD)/games/SNAKE: sdk/include/lincpc.inc $(SDKSRC)
+	@mkdir -p $(BUILD)/games
+	$(PYTHON) tools/lcc.py sdk/examples/snake.cpp -o $(BUILD)/games/SNAKE --pages 8
+$(BUILD)/games/SNAKECS: sdk/include/lincpc.inc $(SDKSRC) tools/lcs.py $(wildcard tools/cs/*.py)
+	@mkdir -p $(BUILD)/games
+	$(PYTHON) tools/lcs.py sdk/examples/snake.cs -o $(BUILD)/games/SNAKECS
+games: $(GAMEDSK)
+$(GAMEDSK): $(GAMES) tools/mkgames.py
+	@mkdir -p $(DIST)
+	$(PYTHON) tools/mkgames.py $(GAMES) --text sdk/examples/snake.cpp sdk/examples/snake.cs --disc $(BUILD)/gamesdisc --sd $(DIST)/sd/games
+	rm -f $(GAMEDSK)
+	$(IDSK) $(GAMEDSK) -n
+	for f in $(BUILD)/gamesdisc/*; do $(IDSK) $(GAMEDSK) -i $$f -t 2 >/dev/null || exit 1; done
+	$(IDSK) $(GAMEDSK) -l
+
+# The editor for projects: code (sdk/code/code.cpp and the files it takes in),
+# codemk, which runs a build for it, and rbuild, which has a project built on
+# the PC (tools/rbuildd.py). A disc of their own and a directory for the SD
+# card (/mnt/code), each with the script that installs them
+# (sh /media/fd0/codeinst.sh).
+CODEDSK := $(DIST)/lincpc-code.dsk
+CODESRC := $(wildcard sdk/code/*)
+CODEPRG := $(BUILD)/code/CODE $(BUILD)/code/CODEMK $(BUILD)/code/RBUILD
+$(BUILD)/code/CODE: sdk/include/lincpc.inc $(SDKSRC) $(CODESRC)
+	@mkdir -p $(BUILD)/code
+	$(PYTHON) tools/lcc.py sdk/code/code.cpp -o $(BUILD)/code/CODE --pages 32
+$(BUILD)/code/CODEMK: sdk/include/lincpc.inc $(SDKSRC) sdk/code/codemk.cpp
+	@mkdir -p $(BUILD)/code
+	$(PYTHON) tools/lcc.py sdk/code/codemk.cpp -o $(BUILD)/code/CODEMK
+$(BUILD)/code/RBUILD: sdk/include/lincpc.inc $(SDKSRC) sdk/code/rbuild.cpp
+	@mkdir -p $(BUILD)/code
+	$(PYTHON) tools/lcc.py sdk/code/rbuild.cpp -o $(BUILD)/code/RBUILD --pages 8
+code: $(CODEDSK)
+$(CODEDSK): $(CODEPRG) tools/mkgames.py
+	@mkdir -p $(DIST)
+	$(PYTHON) tools/mkgames.py $(CODEPRG) --disc $(BUILD)/codedisc --sd $(DIST)/sd/code --kit code codeinst.sh "code is installed: code [project]"
+	rm -f $(CODEDSK)
+	$(IDSK) $(CODEDSK) -n
+	for f in $(BUILD)/codedisc/*; do $(IDSK) $(CODEDSK) -i $$f -t 2 >/dev/null || exit 1; done
+	$(IDSK) $(CODEDSK) -l
+
+# csc, the C# compiler that runs in LinCPC (sdk/csc/csc.cpp and the files it
+# takes in): it translates C# into the C++ of cc and hands it to cc. With its
+# runtime, which goes to /usr/lib/csc.rt. A disc of its own and a directory
+# for the SD card (/mnt/csc): sh /media/fd0/cscinst.sh. cc comes from the boot disc.
+CSCDSK := $(DIST)/lincpc-csc.dsk
+CSCSRC := $(wildcard sdk/csc/*)
+$(BUILD)/csc/CSC: sdk/include/lincpc.inc $(SDKSRC) $(CSCSRC)
+	@mkdir -p $(BUILD)/csc
+	$(PYTHON) tools/lcc.py sdk/csc/csc.cpp -o $(BUILD)/csc/CSC --pages 48 --small
+$(BUILD)/csc/csc.rt: sdk/csc/csrt.c tools/mkcscrt.py
+	@mkdir -p $(BUILD)/csc
+	$(PYTHON) tools/mkcscrt.py sdk/csc/csrt.c -o $(BUILD)/csc/csc.rt
+csc: $(CSCDSK)
+$(CSCDSK): $(BUILD)/csc/CSC $(BUILD)/csc/csc.rt tools/mkgames.py
+	@mkdir -p $(DIST)
+	$(PYTHON) tools/mkgames.py $(BUILD)/csc/CSC --lib $(BUILD)/csc/csc.rt --disc $(BUILD)/cscdisc --sd $(DIST)/sd/csc --kit csc cscinst.sh "csc is installed: csc file.cs, or csc project"
+	rm -f $(CSCDSK)
+	$(IDSK) $(CSCDSK) -n
+	for f in $(BUILD)/cscdisc/*; do $(IDSK) $(CSCDSK) -i $$f -t 2 >/dev/null || exit 1; done
+	$(IDSK) $(CSCDSK) -l
 
 # ---- 3. ROM images ---------------------------------------------------------------
 # src/rom/stub.asm is the RAM part of the ROM boot; src/rom/roms.asm wraps the
@@ -242,7 +317,8 @@ test-service: $(DSK) $(BUILD)/cpcemu576/libcpcheadless.so
 # LinCPC what "dotnet run" writes for it on the PC (.NET 10; without dotnet
 # that half is left out and the test says so). Five run once more with the
 # garbage collector at every allocation. Then programs that end with an
-# exception, and sources that lcs must refuse.
+# exception, programs that use libraries (found by their using lines), and
+# sources that lcs must refuse.
 test-cs: $(DSK) $(BUILD)/cpcemu576/libcpcheadless.so
 	CPCEMU_DIR=$(BUILD)/cpcemu576 $(PYTHON) tests/cs.py
 
@@ -254,6 +330,19 @@ test-hdb:
 test-hdb-cpc: $(DSK) $(HDBDSK) $(BUILD)/cpcemu576/libcpcheadless.so
 	CPCEMU_DIR=$(BUILD)/cpcemu576 $(PYTHON) tests/hdb.py --cpc
 
+# The snake game, both of them: the test looks at the screen and steers the
+# snake to its food, into itself and into the wall; then the C++ one once
+# more as cc makes it of the same source.
+test-snake: $(DSK) $(GAMEDSK) $(BUILD)/cpcemu576/libcpcheadless.so
+	CPCEMU_DIR=$(BUILD)/cpcemu576 $(PYTHON) tests/snake.py
+	CPCEMU_DIR=$(BUILD)/cpcemu576 $(PYTHON) tests/snake.py --cc
+
+test-code: $(DSK) $(CODEDSK) $(GAMEDSK) $(BUILD)/cpcemu576/libcpcheadless.so
+	CPCEMU_DIR=$(BUILD)/cpcemu576 $(PYTHON) tests/code.py
+
+test-csc: $(DSK) $(CSCDSK) $(BUILD)/cpcemu576/libcpcheadless.so
+	CPCEMU_DIR=$(BUILD)/cpcemu576 $(PYTHON) tests/csc.py --native
+
 rvm: $(DSK)
 	tools/rvm.sh run
 
@@ -261,5 +350,5 @@ clean:
 	rm -f $(BUILD)/*.BIN $(BUILD)/*.sym $(BUILD)/*.cpr $(BUILD)/*.rom $(BUILD)/*.bin
 	rm -rf $(DIST)
 
-.PHONY: all dsk rom src hdb hellendb check test test-sdk test-parts test-cc test-cc-native test-fm \
-	test-hdb test-hdb-cpc test-neofetch test-service test-cs sdk clean rvm
+.PHONY: all dsk rom src hdb games hellendb check test test-sdk test-parts test-cc test-cc-native test-fm \
+	test-hdb test-hdb-cpc test-neofetch test-service test-cs test-snake test-code test-csc code csc sdk clean rvm

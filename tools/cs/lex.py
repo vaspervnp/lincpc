@@ -34,12 +34,20 @@ ESCAPES = {"n": 10, "t": 9, "r": 13, "0": 0, "\\": 92, "'": 39, '"': 34, "a": 7,
 NUMBER = re.compile(r"0[xX][0-9a-fA-F_]+|0[bB][01_]+|\d[\d_]*")
 REAL = re.compile(r"(\d[\d_]*)?\.\d[\d_]*([eE][+-]?\d+)?[fFdDmM]?|\d[\d_]*([eE][+-]?\d+[fFdDmM]?|[fFdDmM])")
 NAME = re.compile(r"@?[A-Za-z_][A-Za-z_0-9]*")
+DIRECTIVE = re.compile(r"#[ \t]*(\w+)[ \t]*([^\n]*)")
+
+
+# The symbols that #if sees in every file. LINCPC is always there, so a source that is also built
+# with .NET can tell where it is; a project adds its DefineConstants and lcs its -D (tools/lcs.py).
+DEFINES = {"LINCPC"}
 
 
 class Lexer:
-    def __init__(self, text, path, line=1):
+    def __init__(self, text, path, line=1, defines=None):
         self.s, self.path, self.i, self.line = text, path, 0, line
         self.toks = []
+        self.defs = set(DEFINES if defines is None else defines)       # #define and #undef change them, for this file
+        self.conds = []                 # the #if s that are open: the line each began on
 
     def err(self, msg):
         raise CsError(msg, self.line, self.path)
@@ -192,12 +200,12 @@ class Lexer:
                 self.line += s.count("\n", self.i, end)
                 self.i = end + 2
                 continue
-            if c == "#":                # #region, #nullable ...: nothing to compile
-                word = re.compile(r"#\s*(\w+)").match(s, self.i)
-                if word and word.group(1) in ("if", "elif", "else", "endif", "define"):
-                    self.err("#%s is not supported" % word.group(1))
+            if c == "#":                # #if and its kin; #region, #nullable ...: nothing to compile
+                word = DIRECTIVE.match(s, self.i)
                 while self.i < n and s[self.i] != "\n":
                     self.i += 1
+                if word and word.group(1) in ("if", "elif", "else", "endif", "define", "undef"):
+                    self.directive(word.group(1), word.group(2).split("//")[0].strip())
                 continue
             if c == '"':
                 self.i += 1
@@ -259,9 +267,115 @@ class Lexer:
                     break
             else:
                 self.err("unexpected character %r" % c)
+        if self.conds:
+            self.line = self.conds[-1]
+            self.err("this #if has no #endif")
         add("eof", None)
         return self.toks
 
+    # ---- #if SYMBOL ... #elif ... #else ... #endif ----
+    def directive(self, word, rest):
+        if word in ("define", "undef"):
+            if not re.fullmatch(r"[A-Za-z_]\w*", rest) or rest in ("true", "false"):
+                self.err("#%s wants a name" % word)
+            (self.defs.add if word == "define" else self.defs.discard)(rest)
+        elif word == "if":
+            self.conds.append(self.line)
+            if not self.cond(rest):
+                self.skip(False)
+        elif not self.conds:
+            self.err("#%s without an #if" % word)
+        elif word == "endif":
+            self.conds.pop()
+        else:                           # #elif, #else behind a part that was compiled: the rest is left out
+            self.skip(True)
 
-def tokens(text, path):
-    return Lexer(text, path).run()
+    def skip(self, to_end):
+        """Leave lines out, up to the #elif that holds, the #else or the #endif of the #if that is open
+        (to_end: up to its #endif). What is left out is not looked at, except for the #if s inside it."""
+        s, depth = self.s, 0
+        while True:
+            nl = s.find("\n", self.i)
+            if nl < 0:
+                self.line = self.conds[-1]
+                self.err("this #if has no #endif")
+            self.i = nl + 1
+            self.line += 1
+            m = re.compile(r"[ \t]*#[ \t]*(\w+)[ \t]*([^\n]*)").match(s, self.i)
+            if not m:
+                continue
+            word, rest = m.group(1), m.group(2).split("//")[0].strip()
+            if word == "if":
+                depth += 1
+            elif word == "endif":
+                if depth == 0:
+                    self.conds.pop()
+                    self.i = m.end()
+                    return
+                depth -= 1
+            elif depth == 0 and not to_end and (word == "else" or (word == "elif" and self.cond(rest))):
+                self.i = m.end()
+                return
+
+    def cond(self, text):
+        """The condition of an #if: names (is it defined?), true, false, ! && || == != and brackets."""
+        toks = re.findall(r"\w+|&&|\|\||==|!=|\S", text)
+        at = [0]
+
+        def peek():
+            return toks[at[0]] if at[0] < len(toks) else None
+
+        def take():
+            at[0] += 1
+            return toks[at[0] - 1]
+
+        def one():
+            t = peek()
+            if t is None:
+                self.err("#if wants a condition: a name that is defined or not, with ! && || and brackets")
+            take()
+            if t == "!":
+                return not one()
+            if t == "(":
+                v = either()
+                if peek() != ")":
+                    self.err("#if: a ) is missing")
+                take()
+                return v
+            if t in ("true", "false"):
+                return t == "true"
+            if not re.fullmatch(r"[A-Za-z_]\w*", t):
+                self.err("#if: %s is not understood here" % t)
+            return t in self.defs
+
+        def same():
+            v = one()
+            while peek() in ("==", "!="):
+                op, w = take(), one()
+                v = (v == w) if op == "==" else (v != w)
+            return v
+
+        def both():
+            v = same()
+            while peek() == "&&":
+                take()
+                w = same()
+                v = v and w
+            return v
+
+        def either():
+            v = both()
+            while peek() == "||":
+                take()
+                w = both()
+                v = v or w
+            return v
+
+        v = either()
+        if peek() is not None:
+            self.err("#if: %s is not understood here" % peek())
+        return v
+
+
+def tokens(text, path, defines=None):
+    return Lexer(text, path, defines=defines).run()

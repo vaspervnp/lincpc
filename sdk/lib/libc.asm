@@ -90,8 +90,28 @@ _close: call __a3
         SYS NR_CLOSE
         jp __r0
 endif
-ifused _lseek                           ; int lseek(int fd, int pos)   (from the start; RAM files)
-_lseek: call __a3
+ifused _lseek                           ; int lseek(int fd, unsigned pos)   (from the start; files of the RAM
+_lseek: call __a3                       ; file system and of the SD card)
+        ld de,0
+        SYS NR_SEEK
+        jp __r0
+endif
+ifused _lseekl                          ; int lseekl(int fd, long pos)   the same beyond 64K (the SD card)
+_lseekl:
+        ld hl,2
+        add hl,sp
+        ld a,(hl)
+        inc hl
+        inc hl
+        ld c,(hl)
+        inc hl
+        ld b,(hl)
+        inc hl
+        ld e,(hl)
+        inc hl
+        ld d,(hl)
+        ld h,b
+        ld l,c
         SYS NR_SEEK
         jp __r0
 endif
@@ -222,6 +242,11 @@ _netinfo:
         SYS NR_NETINFO
         jp __r0
 endif
+ifused _jiffies                         ; long jiffies(void)   fiftieths of a second since the system started
+_jiffies:
+        SYS NR_UPTIME
+        ret
+endif
 ifused _uptime                          ; unsigned uptime(int *seconds)   minutes since the system started
 _uptime:                                ; (the low 16 bits: 45 days), and the seconds beyond them
         SYS NR_UPTIME                   ; DE:HL = fiftieths of a second
@@ -285,6 +310,27 @@ _connect:
         ld d,b
         ld e,c
         SYS NR_CONNECT
+        jp __r0
+endif
+ifused _socktimeout                     ; int socktimeout(int fd, unsigned ticks)   the longest that connect,
+_socktimeout:                           ; accept and read wait on this socket: fiftieths of a second
+        call __a3                       ; (1: not at all, 0: no limit). After it they fail with ETIMEDOUT.
+        ld b,SIOCSTIMEO
+        SYS NR_IOCTL
+        jp __r0
+endif
+ifused _sockavail                       ; int sockavail(int fd)   the bytes of a socket that wait to be read
+_sockavail:
+        call __a3
+        ld b,0
+        SYS NR_IOCTL
+        ret nc
+        jp __err
+endif
+ifused _resolve                         ; int resolve(const char *name, char *address)   the 4 bytes of the
+_resolve:                               ; address of a host, by its name (asked of the name server)
+        call __p2
+        SYS NR_RESOLVE
         jp __r0
 endif
 ifused _signal                          ; int signal(int sig, int ignore)   (1: ignore it, 0: as usual)
@@ -1092,7 +1138,18 @@ __udec: ld bc,-10000
 endif
 ; the frame of a compiled function:  call __enter / dw -(bytes of locals)
 ; ... jp __leave. Arguments are at IX+4, locals below IX.
+ifused __enter0                         ; (call __enter0: the same for a function without variables of its own,
+__enter_too equ __enter                 ; two bytes less each. It is a second way into __enter.)
+endif
 ifused __enter
+ifused __enter0
+__enter0: pop de
+        push ix
+        ld ix,0
+        add ix,sp
+        ld hl,0
+        jr __entr
+endif
 __enter: pop hl
         push ix
         ld ix,0
@@ -1102,7 +1159,7 @@ __enter: pop hl
         ld d,(hl)
         inc hl
         ex de,hl
-        add hl,sp
+__entr: add hl,sp
 ifused _stackguard                      ; (a program that asked for it: the frame must stay clear of the heap)
         ld bc,(__brk)
         or a
@@ -1300,6 +1357,58 @@ endif
 ifused __leave
 __leave: ld sp,ix
         pop ix
+        ret
+endif
+; The same for a function that takes its own arguments off the stack, which is what a compiled function
+; does (its callers are many, and each saves the bytes): 1 to 4 words of them, or A words. HL and DE,
+; the result, stay as they are; BC and AF do not.
+ifused __leave1
+__leave1: ld sp,ix
+        pop ix
+        pop bc
+        pop af
+        push bc
+        ret
+endif
+ifused __leave2
+__leave2: ld sp,ix
+        pop ix
+        pop bc
+        pop af
+        pop af
+        push bc
+        ret
+endif
+ifused __leave3
+__leave3: ld sp,ix
+        pop ix
+        pop bc
+        pop af
+        pop af
+        pop af
+        push bc
+        ret
+endif
+ifused __leave4
+__leave4: ld sp,ix
+        pop ix
+        pop bc
+        pop af
+        pop af
+        pop af
+        pop af
+        push bc
+        ret
+endif
+ifused __leaven
+__leaven: ld sp,ix
+        pop ix
+        pop bc
+.word   inc sp
+        inc sp
+        dec a
+        jr nz,.word
+        push bc
         ret
 endif
 ifused __rev                            ; turn the B words on top of the stack round (B >= 2)

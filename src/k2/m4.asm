@@ -18,6 +18,11 @@
 ;
 ; What the M4 firmware does not offer, LinCPC cannot offer either: there are
 ; no UDP and no raw/ICMP sockets. socket() reports that as EPROTO.
+;
+; A socket may have time limits (ioctl SIOCSTIMEO for connect, accept and
+; read, SIOCSWTIMEO for write; kept in its file entry): the call then gives
+; ETIMEDOUT instead of waiting on. The caller in bank 1 leaves the limit of
+; the call in ns_left; sock_wait counts it down.
 ;=============================================================================
 
 C_OPEN          equ #4301
@@ -622,6 +627,7 @@ m4f_write:
         call m4_cmd1
         or a
         jr nz,.err
+        call m4_less                    ; written over what was there: that much less to read
         ld a,(mr_n)
         ld e,a
         ld d,0
@@ -639,6 +645,92 @@ m4f_write:
 .err    pop bc
         pop hl
         ld a,EIO
+        scf
+        ret
+
+; m4_less - what is left to read of file mo_fd, less mr_n bytes (not below 0)
+m4_less:
+        ld a,(mo_fd)
+        add a,a
+        add a,a
+        ld e,a
+        ld d,0
+        ld hl,m4_left
+        add hl,de
+        ld a,(mr_n)
+        ld c,a
+        ld a,(hl)
+        sub c
+        ld (hl),a
+        ret nc
+        ld b,3
+.up     inc hl
+        ld a,(hl)
+        sub 1
+        ld (hl),a
+        ret nc
+        djnz .up
+        ld b,4                          ; there was less than that: nothing is left
+.zero   ld (hl),0
+        dec hl
+        djnz .zero
+        ret
+
+; m4f_seek - A = handle, DE:HL = position from the start of the file.
+; The board is asked for the size again (the file may have grown by what was
+; written); what is left to read is the size less the position.
+m4f_seek:
+        ld (mo_fd),a
+        ld (m4buf+3),a
+        ld (m4buf+4),hl
+        ld (m4buf+6),de
+        ld a,1
+        ld hl,C_FSIZE                   ; (sends the handle alone: the position stays in the packet)
+        call m4_cmd
+        inc hl
+        inc hl
+        inc hl
+        ld de,kbuf
+        ld bc,4
+        ldir
+        call m4_done
+        ld a,5
+        ld hl,C_SEEK
+        call m4_cmd1
+        or a
+        jr nz,.err
+        ld a,(mo_fd)
+        add a,a
+        add a,a
+        ld e,a
+        ld d,0
+        ld hl,m4_left
+        add hl,de
+        ex de,hl                        ; DE -> what is left of this file
+        ld hl,(kbuf)
+        ld bc,(m4buf+4)
+        or a
+        sbc hl,bc
+        push hl
+        ld hl,(kbuf+2)
+        ld bc,(m4buf+6)
+        sbc hl,bc
+        pop bc                          ; HL:BC = size - position
+        jr nc,.keep
+        ld hl,0                         ; beyond the end: nothing to read
+        ld b,h
+        ld c,l
+.keep   ex de,hl
+        ld (hl),c
+        inc hl
+        ld (hl),b
+        inc hl
+        ld (hl),e
+        inc hl
+        ld (hl),d
+        xor a
+        ret
+.err    ld a,EIO
         scf
         ret
 
@@ -741,6 +833,8 @@ net_nap:
 ; numbers in the same places: so they are saved over the sleep and put back.
 ; Without that, both woke up looking at the socket of whoever came last.
 sock_nap:
+        ld hl,(ns_left)
+        push hl
         ld hl,(mr_cnt)
         push hl
         ld a,(mr_n)
@@ -758,6 +852,42 @@ sock_nap:
         pop af
         pop hl
         ld (mr_cnt),hl
+        pop hl
+        ld (ns_left),hl
+        ret
+
+; sock_wait - sock_nap for a wait that the socket's time limit ends: DE jiffies
+; are slept and taken off ns_left (jiffies still to wait, plus 1; 0: no limit).
+; CF=1: A = ETIMEDOUT when nothing is left, EINTR on a signal. A limit of 1
+; means "do not wait at all".
+sock_wait:
+        ld hl,(ns_left)
+        ld a,h
+        or l
+        jr z,sock_nap
+        dec hl
+        ld a,h
+        or l
+        jr z,.up
+        or a
+        sbc hl,de
+        jr nc,.keep
+        ld hl,0
+.keep   inc hl
+        ld (ns_left),hl
+        jr sock_nap
+.up     ld a,ETIMEDOUT
+        scf
+        ret
+
+; acc_flag - HL -> the byte that says an accept is on for socket ns_sock
+acc_flag:
+        ld a,(ns_sock)
+        and 7
+        ld e,a
+        ld d,0
+        ld hl,ns_acc
+        add hl,de
         ret
 
 ; net_socket - A = type (1 stream, 2 datagram, 3 raw) -> A = socket number
@@ -824,24 +954,22 @@ net_connect:
         call m4_cmd1
         or a
         jr nz,.refused
-        ld b,250                        ; up to 10 seconds
-.wait   push bc
-        ld a,(ns_sock)
+        ld hl,(ns_left)                 ; no limit of the socket's own: 10 seconds
+        ld a,h
+        or l
+        jr nz,.wait
+        ld hl,10*HZ+1
+        ld (ns_left),hl
+.wait   ld a,(ns_sock)
         call sock_stat
-        pop bc
         or a
         ret z                           ; connected
         cp SK_CONNECTING
         jr nz,.refused
-        push bc
         ld de,2
-        call sock_nap
-        pop bc
-        ret c
-        djnz .wait
-        ld a,ETIMEDOUT
-        scf
-        ret
+        call sock_wait
+        jr nc,.wait
+        ret                             ; a signal, or the time is up
 .refused
         ld a,ECONNREFUSED
         scf
@@ -896,9 +1024,17 @@ net_listen:
         ret
 
 ; net_accept - A = socket: wait until a peer connects (the listening socket
-; then is the connection)
+; then is the connection). With a time limit the wait may end with ETIMEDOUT:
+; the accept stays on at the board, and the next call goes on waiting for it
+; without asking the board again (a peer that came in between is not lost).
 net_accept:
         ld (ns_sock),a
+        call acc_flag
+        ld a,(hl)
+        or a
+        jr nz,.wait
+        ld (hl),1
+        ld a,(ns_sock)
         ld (m4buf+3),a
         ld a,1
         ld hl,C_NETACCEPT
@@ -906,14 +1042,20 @@ net_accept:
 .wait   ld a,(ns_sock)
         call sock_stat
         or a
-        ret z
+        jr z,.got
         cp SK_ACCEPTING
         jr nz,.err
         ld de,3
-        call sock_nap
+        call sock_wait
         jr nc,.wait
         ret
-.err    ld a,EIO
+.got    call acc_flag
+        ld (hl),0
+        xor a
+        ret
+.err    call acc_flag
+        ld (hl),0
+        ld a,EIO
         scf
         ret
 
@@ -941,7 +1083,7 @@ sock_read:
         cp SK_ERROR
         jr nc,.err
         ld de,2
-        call sock_nap
+        call sock_wait
         jr nc,.wait
         pop bc
         pop hl
@@ -1100,7 +1242,7 @@ sock_write:
         cp SK_SENDING
         jr nz,.sent
         ld de,1
-        call sock_nap
+        call sock_wait
         jr nc,.busy
         pop bc
         pop hl
@@ -1126,6 +1268,10 @@ sock_write:
         ret
 
 sock_close:
+        ld (ns_sock),a
+        call acc_flag
+        ld (hl),0
+        ld a,(ns_sock)
         ld (m4buf+3),a
         ld a,1
         ld hl,C_NETCLOSE

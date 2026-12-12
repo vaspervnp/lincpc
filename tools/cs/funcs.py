@@ -31,6 +31,7 @@ class Generic:
     """A generic class, interface or delegate as it is declared."""
     def __init__(self, name, node, lib, path):
         self.name, self.node, self.lib, self.path = name, node, lib, path
+        self.lazy = lib                 # of the prelude or of a library: compiled when the program names it
         self.instances = {}
 
 
@@ -261,7 +262,7 @@ class Funcs:
             t.generic = (g, key)
             return t
         c = ClassInfo(name, g.node, g.node.namespace)
-        c.lib, c.path, c.iface, c.struct = g.lib, g.path, g.node.iface, g.node.struct
+        c.lib, c.path, c.iface, c.struct, c.lazy = g.lib, g.path, g.node.iface, g.node.struct, g.lazy
         c.binds, c.generic, c.targs = binds, g, key
         c.cname = self.unique("%s_%s" % (self.cpp(g.name), "_".join(self.mangle(a) for a in args)))
         self.next_id += 1
@@ -571,7 +572,8 @@ class Funcs:
             return
         if tn.rank:
             if t.kind == "array":
-                self.unify(Node("type", tn.line, name=tn.name, args=tn.args, rank=tn.rank - 1), t.elem, tparams, binds)
+                self.unify(Node("type", tn.line, name=tn.name, args=tn.args, rank=tn.rank - 1, qual=getattr(tn, "qual", None)),
+                           t.elem, tparams, binds)
             return
         if not tn.args:
             return
@@ -621,7 +623,7 @@ class Funcs:
             for a in items:
                 tn = pn.type
                 if isinstance(entry, tuple):            # an element of the params array
-                    tn = Node("type", tn.line, name=tn.name, args=tn.args, rank=tn.rank - 1)
+                    tn = Node("type", tn.line, name=tn.name, args=tn.args, rank=tn.rank - 1, qual=getattr(tn, "qual", None))
                 if a.val is not None and a.val.t is GROUP:      # the name of a method: as a lambda that calls it
                     g = self.generics.get((tn.name, len(tn.args)))
                     if g is not None and g.node.kind == "delegate":
@@ -798,6 +800,8 @@ class Funcs:
         """The methods called name that are written with "this" in front of their first parameter."""
         out = []
         for c in self.ext_classes.get(name, []):
+            if not self.reach(c.node.namespace):    # (the methods of a namespace the file has no using line for)
+                continue
             self.cls_type(c)
             out += [m for m in c.method_group(name) + c.gmethods.get(name, []) if getattr(m, "ext", False)]
         return out

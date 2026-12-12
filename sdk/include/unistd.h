@@ -11,7 +11,8 @@ int open(const char *path, int flags, int mode);
 int close(int fd);
 int read(int fd, char *buf, int n);
 int write(int fd, const char *buf, int n);
-int lseek(int fd, int position);        /* from the start; files of the RAM file system */
+int lseek(int fd, unsigned position);   /* from the start; files of the RAM file system and of the SD card */
+int lseekl(int fd, long position);      /* the same beyond 64K (a file of the SD card may be that long) */
 int dup2(int oldfd, int newfd);
 int pipe(int *fd);                      /* fd[0] to read, fd[1] to write */
 int unlink(const char *path);
@@ -30,7 +31,7 @@ struct stat {
     unsigned st_uid;
     unsigned st_gid;
     unsigned st_size;
-    unsigned st_sizehi;                 /* (always 0: no file is larger than 64K) */
+    unsigned st_sizehi;                 /* the size above 64K: only a file of the SD card can be that long */
     unsigned st_time;                   /* FAT style: hour << 11 | minute << 5 | second / 2 */
     unsigned st_date;                   /* FAT style: (year - 1980) << 9 | month << 5 | day; 0: no date */
     unsigned char st_nlink;
@@ -76,6 +77,18 @@ int listen(int fd);
 int accept(int fd);                     /* waits for a client; the listening socket becomes the connection
                                            (the board's way): the same descriptor comes back */
 int connect(int fd, const char *address, int port);     /* address: 4 bytes, a.b.c.d */
+int resolve(const char *name, char *address);           /* the 4 bytes of a host's address, by its name: the
+                                                           name server is asked ("a.b.c.d" is not a name) */
+int socktimeout(int fd, unsigned ticks);                /* the longest that connect, accept and read wait on
+                                                           this socket, in fiftieths of a second (1: not at
+                                                           all, 0: no limit, as a new socket has it; connect
+                                                           gives up after 10 seconds by itself). They then fail
+                                                           with ETIMEDOUT. After accept ran out of time, the
+                                                           next accept goes on waiting for the same client.
+                                                           For write: ioctl(fd, SIOCSWTIMEO, n), n units of
+                                                           0.32 seconds (255 at most), 0 for no limit */
+int sockavail(int fd);                                  /* the bytes that wait to be read (ioctl(fd, 0, 0) is the
+                                                           socket's state: 0 open, 3 closed by the other side) */
 
 /* what the system is: the kernel's own answers, as bytes (numbers of two bytes: the low one first) */
 int sysinfo(int what, int which, char *buf);    /* what: SI_ of lincpc.h. 64 bytes hold any answer.
@@ -91,6 +104,7 @@ int ioctl(int fd, int request, int arg);        /* TIOC of lincpc.h: what the ca
 int netinfo(char *buf);                         /* 52 bytes: +0 bit 0: an M4 Board, bit 1: the network is up
                                                    +1 address (4)  +5 netmask  +9 gateway  +13 dns  +17 mac (6)  +35 host name */
 unsigned uptime(int *seconds);                  /* minutes since the system started; *seconds: the seconds beyond them */
+long jiffies(void);                             /* the same in fiftieths of a second */
 
 /* the clock */
 /* the clock */

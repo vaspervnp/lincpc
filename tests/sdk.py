@@ -37,9 +37,10 @@ def expected(src, tmp):
                           timeout=20).stdout.rstrip("\n").split("\n")
 
 
-def big_source(n=120):
+def big_source(n=200):
     """A program that no bank can hold: n functions that call one another, so the
-    linker has to make several parts of it by itself. Only the low 15 bits of
+    linker has to make several parts of it by itself (and more than the 30000 bytes
+    that big2's first file may have: the compiler makes 40K of them). Only the low 15 bits of
     anything count, which a 16 bit int and the PC's agree on."""
     L = ["#include <stdio.h>", "", "int g[16];", ""]
     for i in range(n):

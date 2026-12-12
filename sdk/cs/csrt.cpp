@@ -39,6 +39,18 @@
 #include <setjmp.h>
 
 #pragma new cs_new
+// Where a program's time goes. The loops of the runtime's own routines are left as they are compiled
+// (lcc.py, outline). The small routines that every use of an array, a list or a long goes through, and
+// every new, are left alone altogether; and of those that are called the most, every part of a large
+// program gets a copy of its own, so that such a call never goes from bank to bank (0.2 ms each).
+#pragma loops cs_*
+#pragma speed cs_e1 cs_e2 cs_e4 cs_e8 cs_chr cs_lat cs_ladd cs_new cs_newstr cs_get cs_fit cs_bsize cs_mark
+#pragma speed cs_qmov cs_qfi cs_qfu cs_qadd cs_qsub cs_qcmp cs_qcmpu cs_qeq
+#pragma speed cs_qmul cs_qdm cs_qdiv cs_fmtq cs_fmtqu cs_fmtl cs_fmtu
+#pragma everypart cs_e1 cs_e2 cs_e4 cs_e8 cs_chr cs_lat cs_ladd cs_qmov cs_qfi cs_qfu cs_qadd cs_qsub cs_qcmp cs_qcmpu cs_qeq
+#pragma everypart cs_far
+// (the runtime's own messages too: what reports an error takes its texts at once and keeps nothing of them)
+#pragma everypart cs_err cs_fatal
 
 class cs_List;
 class cs_Sb;
@@ -93,6 +105,7 @@ unsigned cs_reserve;                    // bytes the heap leaves to the stack
 unsigned cs_gcs;                        // collections so far
 char cs_more;
 char **cs_args;                         // string[] args
+char cs_rawtty;                         // Console.ReadKey has the terminal give keys as they are pressed
 char *cs_bb;                            // a string that is being put together, and
 unsigned cs_bn;                         // how many characters it has
 
@@ -622,6 +635,17 @@ char cs_is(Object *o, int id)           // o is Class
 // They reach the C library through "static extern" methods, and these few routines where a
 // C# string has to be made or the answer is not a number.
 
+//@ cs_far:
+#ifdef CS_cs_far
+char *cs_far(char *text)                // A string constant that stayed in the bank of the code which names it (it is
+{                                       // written in the call, and every part has this function: #pragma everypart),
+    unsigned n = strlen(text);          // as a string of the heap. For what is seldom needed: the message of an
+    char *s = cs_newstr(n);             // exception, the name of a class. (The pointer goes to the library only.)
+    memcpy(s, text, n);
+    return s;
+}
+#endif
+
 //@ cs_fromc:
 #ifdef CS_cs_fromc
 char *cs_fromc(char *text)              // a string of C (ended by a 0) as a string of C#
@@ -710,7 +734,99 @@ long cs_fsize(char *path)               // the length of a file, -1 if there is 
     struct stat st;
     if (stat(path, &st) < 0)
         return -1;
-    return (long)st.st_size;
+    return (long)st.st_size | ((long)st.st_sizehi << 16);       // (a file of the SD card may be over 64K)
+}
+#endif
+
+//@ cs_fdhead:
+#ifdef CS_cs_fdhead
+char *cs_fdhead(int fd, char *room)     // The head of what a server answers, from a descriptor: its first line and the
+{                                       // header lines up to the empty one, each ended by a \n. It is read a byte at a
+    unsigned max = ((unsigned *)room)[-1];      // time, so that the body behind it stays unread. room is an array of
+    unsigned n = 0, start = 0, len = 0; // characters to work in: a line that does not fit in what is left of it is
+    char c, colon = 1, fits = 1;        // dropped, and so is a line without a colon (the first one needs none).
+    char *s;                            // Null: nothing came (errno 0), or the read failed (errno says why).
+    int got;
+    errno = 0;
+    for (;;) {
+        got = read(fd, &c, 1);
+        if (got < 0)
+            return 0;
+        if (got == 0 || c == '\n') {
+            if (len) {
+                if (!colon || !fits)
+                    n = start;
+                else
+                    room[n++] = '\n';
+            }
+            if (got == 0 || !len)
+                break;
+            start = n;
+            len = 0;
+            colon = 0;
+            fits = 1;
+            continue;
+        }
+        if (c == '\r')
+            continue;
+        len++;
+        if (c == ':')
+            colon = 1;
+        if (n + 1 < max)
+            room[n++] = c;
+        else
+            fits = 0;
+    }
+    if (!n)
+        return 0;
+    s = cs_newstr(n);
+    memcpy(s, room, n);
+    return s;
+}
+#endif
+
+//@ cs_utf8:
+#ifdef CS_cs_utf8
+char *cs_utf8(char *a)                  // The bytes of an array as text, read as UTF-8. A character here is a byte:
+{                                       // what is above 127 and fits one (U+0080 to U+00FF, two bytes of UTF-8)
+    unsigned n = ((unsigned *)a)[-1], i, m = 0; // becomes it, anything beyond that a ?.
+    unsigned char c;
+    char *s, *p;
+    for (i = 0; i < n; i++)             // (a byte that continues a character adds nothing to the length)
+        if (((unsigned char)a[i] & 0xC0) != 0x80)
+            m++;
+    if (!m)
+        return (char *)cs_empty_ + 2;
+    s = cs_newstr(m);
+    p = s;
+    for (i = 0; i < n; i++) {
+        c = a[i];
+        if (c < 0x80)
+            *p++ = c;
+        else if ((c & 0xC0) != 0x80) {
+            if ((c == 0xC2 || c == 0xC3) && i + 1 < n)
+                *p++ = ((c & 3) << 6) | (a[i + 1] & 0x3F);
+            else
+                *p++ = '?';
+        }
+    }
+    return s;
+}
+#endif
+
+//@ cs_readat:
+#ifdef CS_cs_readat
+int cs_readat(int fd, char *buffer, unsigned at, unsigned count)        // read into an array from element `at` on
+{
+    return read(fd, buffer + at, count);
+}
+#endif
+
+//@ cs_writeat:
+#ifdef CS_cs_writeat
+int cs_writeat(int fd, char *buffer, unsigned at, unsigned count)       // write an array from element `at` on
+{
+    return write(fd, buffer + at, count);
 }
 #endif
 
@@ -764,11 +880,9 @@ char *cs_hostname()                     // the name in /etc/hostname: what the p
 
 //@ cs_ticks:
 #ifdef CS_cs_ticks
-long cs_ticks()                         // milliseconds since the system started, in steps of a second
+long cs_ticks()                         // milliseconds since the system started, in steps of 20
 {
-    int seconds;
-    unsigned minutes = uptime(&seconds);
-    return ((long)minutes * 60 + seconds) * 1000;
+    return jiffies() * 20;
 }
 #endif
 
@@ -791,29 +905,109 @@ char **cs_cmdline()                     // Environment.GetCommandLineArgs(): the
 #ifdef CS_cs_readkey
 int cs_key = -1;                        // a key that was looked at and not taken yet
 
-int cs_readkey(char wait)               // the next key as it is pressed, without Enter; -1: none (wait == 0)
+// The next key as it is pressed, without Enter; -1: none. mode bit 0: wait for it, bit 1: CTRL+C is a
+// key like the others (else it ends the program, as in .NET). The terminal stays as this leaves it,
+// without echo and without lines, so that keys pressed while the program does something else wait
+// quietly to be read; Console.ReadLine sets it back, and the shell does when the program has ended.
+int cs_readkey(char mode)
 {
     char c;
     int n, k = cs_key;
+    int raw = mode & 2 ? 0 : 1 << TL_ISIG;
     if (k >= 0) {
-        if (wait)
+        if (mode & 1)
             cs_key = -1;
         return k;
     }
-    ttymode(0, wait ? 0 : 1 << TL_NDELAY);
+    cs_rawtty = 1;
+    ttymode(0, mode & 1 ? raw : raw | 1 << TL_NDELAY);
     n = read(0, &c, 1);
     k = c & 255;
     if (n > 0 && k == 27) {             // a cursor key sends ESC [ A (B, C, D): 256 + the letter
-        ttymode(0, 1 << TL_NDELAY);
+        ttymode(0, raw | 1 << TL_NDELAY);
         if (read(0, &c, 1) > 0 && c == '[' && read(0, &c, 1) > 0)
             k = 256 + (c & 255);
     }
-    ttymode(0, COOKED);
     if (n <= 0)
         return -1;
-    if (!wait)
+    if (!(mode & 1))
         cs_key = k;
     return k;
+}
+#endif
+
+//@ cs_gotoxy:
+#ifdef CS_cs_gotoxy
+void cs_gotoxy(int left, int top)       // Console.SetCursorPosition: ESC [ row ; column H, and nothing for the collector
+{
+    char t[14];
+    char *p = t + 14;
+    unsigned v = left + 1;
+    *--p = 'H';
+    do {
+        *--p = '0' + v % 10;
+        v = v / 10;
+    } while (v);
+    *--p = ';';
+    v = top + 1;
+    do {
+        *--p = '0' + v % 10;
+        v = v / 10;
+    } while (v);
+    *--p = '[';
+    *--p = 27;
+    write(1, p, t + 14 - p);
+}
+#endif
+
+//@ cs_termsize:
+#ifdef CS_cs_termsize
+int cs_termsize(char rows)              // the columns of the terminal the program writes to, or its rows: a window is small
+{
+    char info[64];
+    int tty = ioctl(1, TIOCGTTY, 0);
+    if (tty < 0 || sysinfo(SI_TERM, tty, info) < 0)
+        return rows ? 24 : 80;
+    return info[rows ? 2 : 1] & 255;
+}
+#endif
+
+//@ cs_pwfield: cs_fromc
+#ifdef CS_cs_pwfield
+char *cs_pwfield(char field)            // a field of the user's line in /etc/passwd (0: the name, 5: the home), or null:
+{                                       // name:x:1000:1000:name:/home/name:/bin/sh
+    char buf[64], text[56];
+    int fd = open("/etc/passwd", O_RDONLY, 0);
+    int n, i, len = 0, at = 0;
+    unsigned uid = getuid(), v = 0;
+    char c, mine = 0, found = 0;
+    if (fd < 0)
+        return 0;
+    while (!found && (n = read(fd, buf, 64)) > 0)
+        for (i = 0; i < n && !found; i++) {
+            c = buf[i];
+            if (c == ':' || c == '\n') {
+                if (at == 2)
+                    mine = v == uid;
+                if (mine && at >= 2 && at >= field)
+                    found = 1;          // (the name stands in front of the number: it is kept until that is known)
+                else if (c == '\n') {
+                    at = 0;
+                    v = 0;
+                    len = 0;
+                    mine = 0;
+                } else
+                    at++;
+            } else if (at == 2)
+                v = v * 10 + (c - '0');
+            else if (at == field && len < 55)
+                text[len++] = c;
+        }
+    close(fd);
+    if (!found)
+        return 0;
+    text[len] = 0;
+    return cs_fromc(text);
 }
 #endif
 
@@ -1283,8 +1477,13 @@ void cs_wz(char b)
 char *cs_readline()                     // Console.ReadLine(): null at the end of the input
 {
     char t[160];
-    int n = getline(t, 160);
+    int n;
     char *r;
+    if (cs_rawtty) {                    // (Console.ReadKey left the terminal without lines)
+        cs_rawtty = 0;
+        ttymode(0, COOKED);
+    }
+    n = getline(t, 160);
     if (n < 0)
         return 0;
     if (!n)

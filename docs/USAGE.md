@@ -497,6 +497,47 @@ The picture is made of the CPC's own line and block characters. Where they would
 
 It is 7K and needs a RAM expansion: a 6128 without one answers `Cannot allocate memory`. The source, `neofetch.cpp`, is on the source disc and compiles on the CPC as well: `cc neofetch.cpp -m 6` ([SDK.md](SDK.md)).
 
+## 18. Snake, a game
+
+![snake](img/snake.png)
+
+The games have a disc of their own, `dist/lincpc-games.dsk` (and `dist/sd/games` for the SD card). `umount` the boot disc, change discs, and as root, once:
+
+```
+root@lincpc:/root# mount /media/fd0
+root@lincpc:/root# sh /media/fd0/gameinst.sh
+The games are installed: snake, snakecs
+```
+
+With an M4 Board, copy `dist/sd/games` to the card: `mount /mnt`, then `sh /mnt/games/gameinst.sh`. After that anyone plays:
+
+```
+cpc@lincpc:/home/cpc$ snake
+cpc@lincpc:/home/cpc$ snake 4
+```
+
+The snake eats what lies in the field, `()`, and grows by two squares each time; it must not run into the wall or into itself. The cursor keys turn it, and so do W, A, S and D. P or the space bar stops the game until a key is pressed, Q or ESC ends it. A piece of food is worth ten points times the speed, and every fourth one makes the snake faster, from speed 1 (five steps a second) to speed 6 (ten); `snake 4` starts at speed 4. The best score is kept for each user, in the file `.snake` of the home directory.
+
+`snake` is the game written in C++ (8K), `snakecs` the same game in C# (30K, and a few seconds longer to start); they look and play alike and share the best score. Both draw with blanks in inverse video, so they play in a window (the field is then as large as the window) and over telnet as well as on the console. They need a RAM expansion, as every program that is loaded from a file does on this system. The sources are on the same disc to read (`snake.cpp`, `snake.cs`); the C++ one compiles on the CPC too, `cc snake.cpp -m 8` ([SDK.md](SDK.md), [CSHARP.md](CSHARP.md)).
+
+## 19. code, an editor for projects
+
+![code](img/rvm-code.png)
+
+`code` edits C++ and C# projects, makes new ones, builds them and runs them. Its disc is `dist/lincpc-code.dsk` (`dist/sd/code` for the SD card). To install it, as root: `mount /media/fd0`, then `sh /media/fd0/codeinst.sh`. Then:
+
+```
+cpc@lincpc:/home/cpc$ code                  (the project of this directory, or an empty text)
+cpc@lincpc:/home/cpc$ code stock            (the project in that directory)
+cpc@lincpc:/home/cpc$ code notes.txt        (any file)
+```
+
+- ESC shows every command. CTRL+S saves, CTRL+B builds, CTRL+R runs and CTRL+Q quits. ESC N makes a new project: C++ compiled here by `cc`, C++ compiled on the PC, or C#.
+- When a build finds a mistake, the cursor goes to its line with the compiler's message.
+- C# is compiled here by `csc` ([CSC.md](CSC.md), from its own disc: `sh /media/fd0/cscinst.sh`), which knows a smaller C#, or on the PC, where `tools/rbuildd.py` runs; that needs an M4 Board.
+
+[CODE.md](CODE.md) has the rest: every key, the project files, building on the PC, and how a file larger than memory is edited.
+
 ## Running in Retro Virtual Machine
 
 `tools/rvm.sh run` (or `make rvm`) writes an SD card folder with the disc image and an `AUTOEXEC.BAS`, a machine file with the M4 and SYMBiFACE II devices (mouse and 512K on), and starts RVM with a private configuration. Install the two add-ons into the rig first, as the script's header describes. In RVM press **Alt+M** to give the mouse to the CPC.

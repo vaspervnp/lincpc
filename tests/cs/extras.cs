@@ -5,6 +5,7 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
+using System.Text;
 using System.Threading.Tasks;
 
 // List<T>
@@ -46,6 +47,22 @@ arr[5] = 1;
 Console.Write(string.Join(",", arr));
 Array.Resize(ref arr, 2);
 Console.WriteLine(" " + string.Join(",", arr) + " " + arr.Length);
+int[] wiped = { 1, 2, 3, 4, 5 };
+Array.Clear(wiped, 1, 3);
+Console.Write(string.Join(",", wiped));
+Array.Clear(wiped);
+string[] names = { "a", "b" };
+Array.Clear(names);
+Console.WriteLine(" " + string.Join(",", wiped) + " " + (names[0] == null) + (names[1] == null));
+try { Array.Clear(wiped, 3, 4); }
+catch (IndexOutOfRangeException) { Console.WriteLine("nothing to clear out there"); }
+
+// what is added is worked out before the list grows
+var grown = new List<int>();
+grown.Add(grown.Count + 1);
+grown.Add(grown.Count + 1);
+grown.Insert(0, grown.Count * 10);
+Console.WriteLine(string.Join(",", grown));
 
 // LINQ
 int[] xs = { 4, 8, 15, 16, 23, 42 };
@@ -74,7 +91,30 @@ Console.WriteLine($"{char.IsLetterOrDigit('x')} {char.IsLetterOrDigit('-')} {cha
 double nan = double.NaN, same = nan;
 Console.WriteLine($"{nan} {double.IsNaN(nan)} {nan == same} {double.PositiveInfinity} {double.NegativeInfinity > 0}");
 
+// text as bytes
+string accent = "caf\u00E9 ok";
+byte[] u8 = Encoding.UTF8.GetBytes(accent), l1 = Encoding.Latin1.GetBytes(accent), a7 = Encoding.ASCII.GetBytes(accent);
+Console.WriteLine($"{u8.Length} {string.Join(",", u8)} / {l1.Length} {l1[3]} / {a7.Length} {a7[3]} / {Encoding.UTF8.GetByteCount(accent)} {Encoding.ASCII.GetByteCount(accent)}");
+Console.WriteLine($"{Encoding.UTF8.GetString(u8) == accent} {Encoding.Latin1.GetString(l1) == accent} {Encoding.ASCII.GetString(a7)[3]} " +
+                  $"{Encoding.ASCII.GetString(u8, 5, 3)} {Encoding.UTF8.GetString(new byte[] { 104, 105 })} {Encoding.Default.GetBytes("x").Length}");
+try
+{
+    Encoding.ASCII.GetString(u8, 5, 9);
+}
+catch (ArgumentOutOfRangeException)
+{
+    Console.WriteLine("out of range");
+}
+
 // exceptions
+try
+{
+    throw new ObjectDisposedException("Thing");
+}
+catch (InvalidOperationException e)
+{
+    Console.WriteLine(e.GetType().Name + " " + e.Message.Contains("Thing"));
+}
 try
 {
     throw new NotImplementedException();

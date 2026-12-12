@@ -121,6 +121,27 @@ class LinCPC:
             rows.append("".join(line).rstrip())
         return rows
 
+    def inverse(self):
+        """Which cells of the 80x25 screen are in inverse video: a list of 25 strings, '#' for such a
+        cell and ' ' for the others. (screen() gives the same characters for both; a blank in inverse,
+        which programs draw walls and bars with, is a blank there.)"""
+        s = self.sym
+        font = self.cpc.read_ram(s["FONT_BASE"] if "FONT_BASE" in s else 0x3C00, 1024)
+        glyphs = set(font[ch * 8:ch * 8 + 8] for ch in range(128))
+        ram = self.cpc.read_ram(0xC000, 0x4000)
+        off = self.word(s["SCR_OFF"])
+        rows = []
+        for r in range(25):
+            line = []
+            for col in range(80):
+                p = (off + r * 80 + col) & 0x7FF
+                cell = bytes(ram[p + k * 0x800] for k in range(8))
+                inv = cell == b"\xff" * 8 or (cell != b"\0" * 8 and cell not in glyphs
+                                               and bytes(b ^ 0xFF for b in cell) in glyphs)
+                line.append("#" if inv else " ")
+            rows.append("".join(line))
+        return rows
+
     def show(self, title=None):
         if title:
             print("---- %s " % title + "-" * max(0, 72 - len(title)))

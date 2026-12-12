@@ -47,6 +47,7 @@ m4d_busy:       ds 1
 m4_left:        ds M4_NFD*4     ; unread bytes of each open SD file
 ns_sock:        ds 1
 ns_port:        ds 2
+ns_acc:         ds 8            ; per socket of the board: an accept is on (one that ran out of time stays on)
 ni_dhcp:        ds 1
 net_static:     ds 1
 net_cfg:        ds 12           ; address set with ifconfig: ip, netmask, gw

@@ -240,7 +240,10 @@ class ClassInfo:
         self.implicit = None            # the constructor nobody wrote, when one is needed
         self.has_tostring = False
         self.used_isa = False
-        self.lib = False                # a class of the prelude: compiled when the program names it
+        self.lib = False                # a class of the prelude (the library that is built in)
+        self.lazy = False               # of the prelude or of a library: compiled when the program names it
+        self.made = False               # an object of it (or of a class that inherits from it) is made somewhere
+        self.touched = False            # a field of it is read or written somewhere
         self.path = None                # the file it is in
         self.state = 0                  # 0: not looked at, 1: waiting for it, 2: its members are known
         self.t = None
@@ -255,6 +258,7 @@ class ClassInfo:
         self.iface = False              # an interface
         self.interfaces = []            # the interfaces it names (for an interface: the ones it extends)
         self.thunks = []                # (interface method, C++ for its body here)
+        self.impls = []                 # a library's class: the methods those call, compiled once an object is made
         self.localfns = []              # the functions declared inside its methods, as methods
         self.record = False
         self.positional = []            # record Point(int X, int Y): X, Y

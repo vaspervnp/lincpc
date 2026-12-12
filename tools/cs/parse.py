@@ -147,7 +147,7 @@ class Parser:
         question: a ? behind it belongs to it (string? s), which after "is" it does not (x is T ? a : b)."""
         line = self.line()
         t = self.tok()
-        names = None
+        names = qual = None
         if t[0] == "kw" and t[1] in TYPE_KEYWORDS:
             self.pos += 1
             name, args = t[1], []
@@ -166,8 +166,9 @@ class Parser:
                 names = None
         else:
             name = self.ident("a type")
-            while self.at(".") and self.tok(1)[0] == "id":      # System.Text.StringBuilder: the last part counts
-                self.pos += 1
+            while self.at(".") and self.tok(1)[0] == "id":      # System.Text.StringBuilder: the last part is the type,
+                self.pos += 1                                   # what is in front its namespace (or the class it is in)
+                qual = (qual or []) + [name]
                 name = self.ident()
             args = []
             if self.at("<"):
@@ -194,44 +195,86 @@ class Parser:
                 self.err("arrays of several dimensions are not supported: use an array of arrays")
             else:
                 break
-        return Node("type", line, name=name, args=args, rank=rank, nullable=nullable, names=names)
+        return Node("type", line, name=name, args=args, rank=rank, nullable=nullable, names=names, qual=qual)
 
     # ---- the file ----
     def unit(self):
-        """-> Node unit(types, statements, namespace)"""
-        types, stmts, namespace = [], [], None
+        """-> Node unit(types, statements, flags, usings)
+        usings: what the file's using lines say, each (kind, line, is global, ...):
+            ("ns", line, g, "System.Text")                  using System.Text;
+            ("static", line, g, type)                       using static System.Math;
+            ("alias", line, g, name, type, dotted or None)  using Map = System.Collections.Generic.Dictionary<string, int>;
+                                                            (dotted: what it says if that is a plain name, which may
+                                                            be a namespace: using IO = System.IO;)"""
+        types, stmts, self.usings = [], [], []
+        namespace = None
         while self.tok()[0] != "eof":
-            if self.at("using") and self.using_directive_ahead():
-                self.pos += 1
-                if self.at("static") or (self.tok()[0] == "id" and self.at("=", 1)):
-                    self.err("using static and using aliases are not supported")
-                self.ident()
-                while self.accept("."):
-                    self.ident()
-                self.expect(";")
-            elif self.at_id("global") and self.at("using", 1):
-                self.pos += 1
+            if self.using_ahead():
+                if types or stmts:
+                    self.err("a using line belongs at the top of the file, before the classes and the statements")
+                self.using_directive()
             elif self.at("namespace"):
                 self.pos += 1
-                name = self.ident()
-                while self.accept("."):
-                    name += "." + self.ident()
-                namespace = name
-                if self.accept(";"):
+                name = self.dotted()
+                if self.accept(";"):            # namespace Name;  the rest of the file is in it
+                    if namespace is not None or types:
+                        self.err("namespace %s; must come before the types of the file, and only once" % name)
+                    namespace = name
                     continue
-                self.expect("{")
-                while not self.accept("}"):
-                    if self.tok()[0] == "eof":
-                        self.err("} missing at the end of the namespace")
-                    types.append(self.type_decl(namespace))
-                namespace = None
+                self.namespace_block(name, types)
             elif self.type_decl_ahead():
                 types.append(self.type_decl(namespace))
             else:
                 if types and not stmts:
                     self.err("statements outside a class must come before the classes of the file")
                 stmts.append(self.statement())
-        return Node("unit", 1, types=types + self.nested, stmts=self.fold_using(stmts), flags=self.flags)
+        return Node("unit", 1, types=types + self.nested, stmts=self.fold_using(stmts), flags=self.flags,
+                    usings=self.usings)
+
+    def dotted(self):
+        name = self.ident()
+        while self.accept("."):
+            name += "." + self.ident()
+        return name
+
+    def namespace_block(self, name, types):
+        """namespace Name { types, and namespaces inside it }"""
+        self.expect("{")
+        while not self.accept("}"):
+            if self.tok()[0] == "eof":
+                self.err("} missing at the end of the namespace")
+            if self.at("namespace"):
+                self.pos += 1
+                self.namespace_block(name + "." + self.dotted(), types)
+            elif self.using_ahead():
+                self.err("a using line belongs at the top of the file, not inside a namespace")
+            else:
+                types.append(self.type_decl(name))
+
+    def using_ahead(self):
+        return (self.at("using") and self.using_directive_ahead()) or (self.at_id("global") and self.at("using", 1))
+
+    def using_directive(self):
+        line = self.line()
+        glob = self.at_id("global")
+        if glob:
+            self.pos += 1
+        self.pos += 1                           # using
+        if self.accept("static"):
+            self.usings.append(("static", line, glob, self.type()))
+        elif self.tok()[0] == "id" and self.at("=", 1):
+            name = self.ident()
+            self.pos += 1
+            start = self.pos
+            t = self.type()
+            plain = all(tk[0] == "id" or tk[:2] == ("op", ".") for tk in self.toks[start:self.pos])
+            said = "".join(tk[1] for tk in self.toks[start:self.pos]) if plain else None
+            if any(u[0] == "alias" and u[3] == name for u in self.usings):
+                self.err("%s is given a meaning twice" % name, line)
+            self.usings.append(("alias", line, glob, name, t, said))
+        else:
+            self.usings.append(("ns", line, glob, self.dotted()))
+        self.expect(";")
 
     def using_directive_ahead(self):
         """using System.Text;  (and not: using var f = ...;  using (f) ...;  using Type f = ...;)"""
@@ -654,6 +697,8 @@ class Parser:
 
     def statement(self):
         line = self.line()
+        if self.at_id("await") and self.at("using", 1):         # await using: a using (nothing runs meanwhile here)
+            self.pos += 1
         t = self.tok()
         if self.at("{"):
             return self.block()
@@ -1361,7 +1406,7 @@ class Parser:
             self.expect("]")
             while self.at("[") and self.at("]", 1):     # new int[3][]: an array of arrays
                 self.pos += 2
-                ty = Node("type", line, name=ty.name, args=ty.args, rank=ty.rank + 1)
+                ty = Node("type", line, name=ty.name, args=ty.args, rank=ty.rank + 1, qual=getattr(ty, "qual", None))
             init = self.array_init() if self.at("{") else None
             if size is None and init is None:
                 self.err("new T[] needs a size or { values }")
@@ -1406,8 +1451,10 @@ class Parser:
         """A type name with its <arguments>, and no [] behind it."""
         line = self.line()
         name = self.ident("a type")
+        qual = None
         while self.at(".") and self.tok(1)[0] == "id":
             self.pos += 1
+            qual = (qual or []) + [name]
             name = self.ident()
         args = []
         if self.at("<"):
@@ -1421,8 +1468,9 @@ class Parser:
                     break
                 self.expect(">")
                 break
-        return Node("type", line, name=name, args=args, rank=0)
+        return Node("type", line, name=name, args=args, rank=0, qual=qual)
 
 
-def parse(text, path):
-    return Parser(tokens(text, path), path).unit()
+def parse(text, path, defines=None):
+    """defines: the symbols #if sees in this file (the ones every file sees if nothing is said: lex.DEFINES)."""
+    return Parser(tokens(text, path, defines), path).unit()
