@@ -16,5 +16,7 @@ char *itoa(int n, char *buf);
 int abs(int n);
 int rand(void);                         /* 0 to 32767 */
 void srand(int seed);
+void div64(unsigned *a, unsigned *b, unsigned *r);     /* numbers of 64 bits, four words each, the lowest
+                                           first: a becomes a / b, r gets a % b; b is not 0 */
 
 #endif

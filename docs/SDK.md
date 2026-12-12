@@ -136,6 +136,7 @@ What changes for such a program:
 - **Strings stay in the bank where they can.** Private memory is the scarce thing (all processes share 64 pages), and a program's messages can be kilobytes. A string that is written in a call to a library function which uses it and keeps nothing of it (`printf`, `puts`, `strcpy`, `strcat`, `strcmp`, `strlen`, `memcpy`, `open`, `stat`, `mkdir`, `write` and the like) is put behind the function that calls, in its bank: the library function is a copy in the same part and sees it. A string that is stored, returned, or handed to a function of your own goes to private memory as before, because that function may be in another part.
 - **`#pragma everypart name ...`** extends that to functions of your own: every part that calls one of the named functions gets its own copy of it, as of the library's, and a string written in a call to it stays in the bank. That is for the small function that takes a text, uses it at once and returns, like the one that reports an error. Such a function must not keep the pointer and must not pass it on to a function that is not `everypart` or the library's. HellenDB names five (`sdk/hellendb/hdb.h`) and has 6.7K of data where it had 10.9K. The pragma means nothing to `g++`, so put it in `#ifdef __LINCPC__`.
 - **`#pragma new name`** makes `new Class` take its memory from the function `name(size)` of the program instead of `malloc`. The C# runtime uses it for its garbage collector (`sdk/cs/csrt.cpp`); a C++ program can use it for a pool of its own.
+- **`#pragma nonzero name other`** makes a call `name(x)` a test done on the spot: the value of `x` itself, and a call of `other()` first if it is zero. `name` is declared as a function of one argument (16 or 32 bits) and never defined. The C# runtime checks references for null and divisors for zero this way: 5 bytes a test, and no call unless the value is zero.
 - **A call into another part costs more.** It goes through the kernel, which changes the bank and changes it back on return: about 800 clock cycles there and back, a fifth of a millisecond, against 27 for a plain call and return. Calls inside a part are as they were. A function is never divided, and functions that follow each other in the source usually end up together.
 - **Every part has its own copy of the library functions it calls**, so the parts together are somewhat larger than the same program would be in one piece.
 - **Calls between parts nest 64 deep** by default; `--far-stack N` changes it (3 bytes of private memory each). A program that goes deeper ends with `far call stack overflow`.
@@ -159,9 +160,11 @@ Everything is declared in `sdk/include`. A kernel call that fails returns −1 a
 
 **string.h** — `strlen strcpy strcat strcmp strchr memcpy memmove memcmp memset`, and `strerror_r(errno, buf, 40)`: the system's text for an error number
 
-**stdlib.h** — `exit malloc free atoi itoa abs rand srand`, and for `long` and `float`: `atol atof labs`
+**stdlib.h** — `exit malloc free atoi itoa abs rand srand`, and for `long` and `float`: `atol atof labs`; `div64(a, b, r)` divides two numbers of 64 bits, each kept as four words with the lowest first: `a` becomes the quotient and `r` gets the remainder (the compiler has no such type; the C# runtime keeps its `long` this way)
 
 **math.h** — `fabs sqrt floor` (float)
+
+**setjmp.h** — `setjmp(b.w)` and `longjmp(b.w, value)` with a `struct jmp_buf b`: `setjmp` returns 0, and returns once more, with the value (1 to 255), when `longjmp` is called from a function further down the stack. It works across the parts of a large program too (the calls between parts made since are forgotten). The variables of the function that called `setjmp` are in memory, not in registers, so what they hold at the `longjmp` is what the function finds. The C# runtime builds `try` and `throw` on it; destructors of the functions that are left do not run.
 
 **unistd.h** — the kernel
 
@@ -238,7 +241,7 @@ The first table of a part names the 16-bit words that hold addresses inside the 
 
 A program in one part, which is nearly every program, has one part, no second table and no far call records, and keeps its data in the part.
 
-In a program of several parts, the first four bytes of private memory are the pointer and the limit of the *far stack*, and a call into another part is a call to a *far call record* in private memory: `RST #20`, the address of the routine, the bank it is in. In the file a record holds the routine's offset and the number of its part; the loader fills in the rest. `RST #20` puts the caller's return address and bank on the far stack, maps the routine's bank and runs it with the stack as the caller left it, so arguments are found where they always are; when the routine returns, the caller's bank comes back. All registers pass through both ways.
+In a program of several parts, the first four bytes of private memory are the pointer and the limit of the *far stack*, and a call into another part is a call to a *far call record* in private memory: `RST #20`, the address of the routine, the bank it is in. In the file a record holds the routine's offset and the number of its part; the loader fills in the rest. `RST #20` puts the caller's return address and bank on the far stack, maps the routine's bank and runs it with the stack as the caller left it, so arguments are found where they always are; when the routine returns, the caller's bank comes back. All registers pass through both ways. `longjmp` leaves such calls without returning through them: it hands the far stack pointer that `setjmp` saw to `RST #28`, which forgets the calls made since and puts the bank of the function that called `setjmp` back.
 
 Version 1 of the format, which the compiler on the CPC writes (section 8), is still loaded: one part, described by the header itself (`+4` size, `+6` entry, `+8` number of relocations, `+10` bss), and a table of 16-bit offsets.
 

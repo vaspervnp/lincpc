@@ -3,22 +3,33 @@
     C#                  bits    in the C++ that lcc.py compiles
     bool                8       char
     byte, char          8       char            (a char is a character of the CPC, not UTF-16)
+    sbyte               8       int             (kept in 16 bits, its sign spread out)
     short, ushort       16      int, unsigned
     int, uint           32      long, unsigned long
+    float               32      float
+    long, ulong, double 64      cs_Q            (eight bytes of memory, see below)
     an enum             16      int
     string              ref     char *          (a block of the heap, or a constant: csrt.cpp)
     T[]                 ref     T *             (the elements; Length is the word in front)
     a class, object     ref     Class *, Object *
     List<T>             ref     cs_List *
     StringBuilder       ref     cs_Sb *
+
+A value of eight bytes does not fit where the C++ compiler keeps what it
+works with, so such a type is "big": a variable of it is a cs_Q, and the
+C++ for an expression of it is the address of where the value is (a
+variable, an element, a place the function keeps for it). csnum.cpp works
+on such addresses.
 """
 
 
 class T:
     """A C# type."""
-    def __init__(self, kind, name, bits=0, signed=False, cpp=None, elem=None, info=None):
+    def __init__(self, kind, name, bits=0, signed=False, cpp=None, elem=None, info=None, big=False, real=False):
         self.kind, self.name, self.bits, self.signed = kind, name, bits, signed
         self.cpp, self.elem, self.info = cpp, elem, info
+        self.big = big                  # its value lives in memory: the C++ of an expression is its address
+        self.real = real                # a number with a fraction
 
     def __repr__(self):
         return self.name
@@ -27,27 +38,44 @@ class T:
     def is_num(self):                   # takes part in arithmetic (char does: 'a' + 1)
         return self.kind == "prim" and self.name != "bool"
 
-    def is_int_like(self):              # a number or an enum
-        return self.is_num() or self.kind == "enum"
+    def is_int_like(self):              # a whole number or an enum
+        return (self.is_num() and not self.real) or self.kind == "enum"
+
+    def is_small(self):                 # a whole number of at most 32 bits
+        return self.is_num() and not self.real and not self.big
+
+    def vtype(self):                    # the C++ type of an expression of this type
+        return self.ctype() + " *" if self.big else self.ctype()
 
     def is_ref(self):
-        return self.kind in ("string", "object", "class", "array", "list", "sb", "null")
+        return self.kind in ("string", "object", "class", "iface", "array", "list", "sb", "null", "typeobj", "delegate",
+                             "nullable")
 
     def is_obj(self):                   # a reference to something with a table of virtual functions
-        return self.kind in ("object", "class", "list", "sb")
+        return self.kind in ("object", "class", "iface", "list", "sb", "delegate", "nullable")
+
+    def is_cls(self):                   # a class or an interface of the program or of the prelude
+        return self.kind in ("class", "iface")
+
+    def is_struct(self):                # a struct: an object that is copied wherever C# copies the value
+        return self.kind == "class" and self.info.struct
 
     # -- in C++ --
     def ctype(self):
         if self.kind == "array":
             return self.elem.ctype() + (" *" if not self.elem.ctype().endswith("*") else "*")
-        if self.kind == "class":
+        if self.kind in ("class", "nullable"):
+            return self.info.cname + " *"
+        if self.kind == "iface":
+            return "Object *"
+        if self.kind == "delegate":
             return self.info.cname + " *"
         return self.cpp
 
     def shift(self):                    # an element of this type takes 1 << shift bytes
-        if self.is_ref():
+        if self.is_ref() or self.cpp == "int":
             return 1
-        return {8: 0, 16: 1, 32: 2}[self.bits]
+        return {8: 0, 16: 1, 32: 2, 64: 3, 128: 4}[self.bits]
 
     def refs(self):                     # what an array of these is to the collector
         return "CS_REFS" if self.is_ref() else "CS_VALS"
@@ -72,26 +100,29 @@ SHORT = T("prim", "short", 16, True, "int")
 USHORT = T("prim", "ushort", 16, False, "unsigned")
 INT = T("prim", "int", 32, True, "long")
 UINT = T("prim", "uint", 32, False, "unsigned long")
+SBYTE = T("prim", "sbyte", 8, True, "int")
+LONG = T("prim", "long", 64, True, "cs_Q", big=True)
+ULONG = T("prim", "ulong", 64, False, "cs_Q", big=True)
+FLOAT = T("prim", "float", 32, True, "float", real=True)
+DOUBLE = T("prim", "double", 64, True, "cs_Q", big=True, real=True)
+DECIMAL = T("prim", "decimal", 128, True, "cs_M", big=True)    # 96 bits and a scale: sixteen bytes (csdec.cpp)
 STRING = T("string", "string", cpp="char *")
 OBJECT = T("object", "object", cpp="Object *")
 VOID = T("void", "void", cpp="void")
 NULL = T("null", "null", cpp="char *")
 SB = T("sb", "StringBuilder", cpp="cs_Sb *")
+NEVER = T("never", "throw", cpp="int")                  # throw as an expression: it gives nothing, wherever a value is due
+TYPEOBJ = T("typeobj", "Type", cpp="char *")            # x.GetType(), typeof(T): its FullName
+GROUP = T("group", "method", cpp="int")                 # the name of a method, not called: it can become a delegate
 
 PRIMS = {"bool": BOOL, "byte": BYTE, "char": CHAR, "short": SHORT, "ushort": USHORT, "int": INT, "uint": UINT,
-         "string": STRING, "object": OBJECT, "void": VOID,
+         "sbyte": SBYTE, "long": LONG, "ulong": ULONG, "float": FLOAT, "double": DOUBLE, "decimal": DECIMAL,
+         "Decimal": DECIMAL, "string": STRING, "object": OBJECT, "void": VOID,
          "Boolean": BOOL, "Byte": BYTE, "Char": CHAR, "Int16": SHORT, "UInt16": USHORT, "Int32": INT,
-         "UInt32": UINT, "String": STRING, "Object": OBJECT, "StringBuilder": SB}
+         "UInt32": UINT, "SByte": SBYTE, "Int64": LONG, "UInt64": ULONG, "Single": FLOAT, "Double": DOUBLE,
+         "String": STRING, "Object": OBJECT, "StringBuilder": SB}
 
-NOT_YET = {"long": "long is 64 bits, which this compiler does not have: int is 32",
-           "ulong": "ulong is 64 bits, which this compiler does not have: uint is 32",
-           "sbyte": "sbyte is not supported: use short",
-           "float": "numbers with a fraction (float, double, decimal) are not supported yet",
-           "double": "numbers with a fraction (float, double, decimal) are not supported yet",
-           "decimal": "numbers with a fraction (float, double, decimal) are not supported yet",
-           "Dictionary": "Dictionary is not there yet: List<T> is",
-           "Stack": "Stack is not there yet: List<T> is", "Queue": "Queue is not there yet: List<T> is",
-           "HashSet": "HashSet is not there yet: List<T> is"}
+NOT_YET = {}
 
 _arrays, _lists = {}, {}
 
@@ -108,9 +139,17 @@ def list_of(t):
     return _lists[id(t)]
 
 
-# implicit numeric conversions of C# (long, float and the rest left out)
-WIDENS = {"byte": ("short", "ushort", "int", "uint"), "short": ("int",), "ushort": ("int", "uint"),
-          "char": ("ushort", "int", "uint")}
+# the implicit numeric conversions of C#, the nearest type first
+WIDENS = {"sbyte": ("short", "int", "long", "float", "double", "decimal"),
+          "byte": ("short", "ushort", "int", "uint", "long", "ulong", "float", "double", "decimal"),
+          "short": ("int", "long", "float", "double", "decimal"),
+          "ushort": ("int", "uint", "long", "ulong", "float", "double", "decimal"),
+          "int": ("long", "float", "double", "decimal"),
+          "uint": ("long", "ulong", "float", "double", "decimal"),
+          "long": ("float", "double", "decimal"),
+          "ulong": ("float", "double", "decimal"),
+          "char": ("ushort", "int", "uint", "long", "ulong", "float", "double", "decimal"),
+          "float": ("double",)}
 
 
 class Val:
@@ -124,6 +163,7 @@ class Val:
     def __init__(self, code, t, const=None, lval=False, pure=True, simple=None):
         self.code, self.t, self.const, self.lval, self.pure = code, t, const, lval, pure
         self.simple = pure if simple is None else simple
+        self.place = code if lval else None     # what can be assigned to, as C++ (for a big type code is its address)
         self.pieces = None              # a string put together: its parts (see Gen.build)
         self.typeinfo = None            # the name of a type, not a value: what type
         self.setter = None              # a property with a set method: how to assign (a function of the value's code)
@@ -146,6 +186,10 @@ class Method:
         self.body = None                # a block, or
         self.expr = None                # an expression (=> ...)
         self.chain = None               # a constructor's : base(...) or : this(...)
+        self.needed = False             # called from somewhere (a method of the library is compiled only then)
+        self.compiled = False
+        self.binds = {}                 # a generic method made for certain types: T -> the type
+        self.ext = False
         self.line = node.line if node is not None else 0
 
     def sig(self):
@@ -156,6 +200,24 @@ class Param:
     def __init__(self, name, t, mode="in"):
         self.name, self.t, self.mode = name, t, mode
         self.cname = name
+        self.default = None             # the expression for its value when a call leaves it out
+        self.is_params = False          # params T[] rest
+        self.is_this = False            # this T self: the method can be called as self.Method()
+
+
+class GMethod:
+    """A generic method as it is declared: made into a Method for each set of types it is called with."""
+    def __init__(self, name, cls, node, static, cname):
+        self.name, self.cls, self.node, self.static, self.cname = name, cls, node, static, cname
+        self.tparams = node.tparams
+        self.params = node.params
+        self.ext = bool(node.params) and node.params[0].is_this
+        self.instances = {}
+        self.virtual = self.abstract = False
+        self.kind = "method"
+
+    def sig(self):
+        return ("generic", id(self))
 
 
 class Prop:
@@ -178,6 +240,43 @@ class ClassInfo:
         self.implicit = None            # the constructor nobody wrote, when one is needed
         self.has_tostring = False
         self.used_isa = False
+        self.lib = False                # a class of the prelude: compiled when the program names it
+        self.path = None                # the file it is in
+        self.state = 0                  # 0: not looked at, 1: waiting for it, 2: its members are known
+        self.t = None
+        self.binds = {}                 # a generic class made for certain types: T -> the type
+        self.generic = None             # and the generic class it was made from, with
+        self.targs = ()                 # its type arguments
+        self.gmethods = {}              # generic methods: name -> [GMethod]
+        self.ginst = []                 # the methods made from them
+        self.sctor = None               # static Class() { ... }
+        self.indexers = []              # this[...] properties
+        self.struct = False
+        self.iface = False              # an interface
+        self.interfaces = []            # the interfaces it names (for an interface: the ones it extends)
+        self.thunks = []                # (interface method, C++ for its body here)
+        self.localfns = []              # the functions declared inside its methods, as methods
+        self.record = False
+        self.positional = []            # record Point(int X, int Y): X, Y
+
+    def all_interfaces(self):
+        """The interfaces an object of this class can be seen as, inherited ones too."""
+        out = []
+        for c in self.chain():
+            todo = list(c.interfaces)
+            while todo:
+                i = todo.pop(0)
+                if i not in out:
+                    out.append(i)
+                    todo += i.interfaces
+        return out
+
+    def scopes(self):
+        """Where a member of this class or interface may be declared: itself and its bases; for an
+        interface, the interfaces it extends."""
+        if not self.iface:
+            return list(self.chain())
+        return [self] + self.all_interfaces()
 
     def chain(self):
         """The class and its bases, the class first."""
@@ -187,6 +286,9 @@ class ClassInfo:
             c = c.base
 
     def derives(self, other):
+        """Is an object of this class one of other (a class or an interface) as well?"""
+        if other.iface:
+            return other is self or other in self.all_interfaces()
         return any(c is other for c in self.chain())
 
     def field(self, name):
@@ -196,7 +298,7 @@ class ClassInfo:
         return None
 
     def prop(self, name):
-        for c in self.chain():
+        for c in self.scopes():
             if name in c.props:
                 return c.props[name]
         return None
@@ -204,7 +306,7 @@ class ClassInfo:
     def method_group(self, name):
         """All methods of that name a call can mean: those of the class first, hidden ones left out."""
         out, seen = [], set()
-        for c in self.chain():
+        for c in self.scopes():
             for m in c.methods.get(name, []):
                 if m.sig() not in seen:
                     seen.add(m.sig())

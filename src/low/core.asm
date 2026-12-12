@@ -21,7 +21,7 @@ boot_src:                       ; #0004: 0 = disc loader, 1 = ROM loader
         ds #0020-$
         jp ufar                 ; RST #20 : a program's call into another of
         ds #0028-$              ;           its parts, dw addr / db bank
-        jp kpanic
+        jp ufar_cut             ; RST #28 : a program's longjmp across its parts
         ds #0030-$
         jp kpanic
         ds #0038-$
@@ -302,6 +302,34 @@ ufar_full:
         ld a,125
         SYS NR_EXIT
 .msg    db "far call stack overflow",10,0
+
+;-----------------------------------------------------------------------------
+; ufar_cut - RST #28.  User mode: the longjmp of a program in several parts.
+; DE = the far stack pointer to go back to (what (IY+0) held when setjmp
+; was called), BC = where the program goes on, HL = what it finds in HL
+; there. SP and IX are the caller's business and set already. The calls
+; between parts made since then are forgotten, and the bank that was in the
+; window when the first of them was made is put there again.
+;-----------------------------------------------------------------------------
+ufar_cut:
+        inc sp
+        inc sp                          ; (the return address of the RST: nobody goes back there)
+        push hl
+        ld l,(iy+0)
+        ld h,(iy+1)
+        or a
+        sbc hl,de
+        jr z,.same                      ; no such call since: the right bank is there
+        ex de,hl
+        ld (iy+0),l
+        ld (iy+1),h
+        inc hl
+        inc hl
+        ld a,(hl)
+        call bank_set
+.same   pop hl
+        push bc
+        ret
 
 ;-----------------------------------------------------------------------------
 ; Interrupt handler. 300 Hz from the gate array; every 6th is a 50 Hz jiffy.

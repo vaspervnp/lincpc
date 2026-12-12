@@ -1143,6 +1143,160 @@ _setbrk: pop de                         ; malloc goes on from there, and the sta
         ld (__brk),hl
         ret
 endif
+ifused _div64                           ; void div64(unsigned *a, unsigned *b, unsigned *r)   numbers of 64 bits,
+_div64: push ix                         ; the lowest byte first: a becomes a / b and r gets a % b; b is not 0.
+        ld ix,0                         ; (lcc has no such type: the C# runtime keeps its long in two longs)
+        add ix,sp                       ; (ix+4) a, (ix+6) b, (ix+8) r
+        ld bc,64
+        push bc                         ; (ix-2): the bits of a that are still to go
+        ld l,(ix+8)
+        ld h,(ix+9)
+        xor a
+        ld b,8
+.zero   ld (hl),a                       ; r = 0
+        inc hl
+        djnz .zero
+.byte   ld l,(ix+4)                     ; while the top byte of a is 0, a goes up a whole byte at once
+        ld h,(ix+5)
+        ld bc,7
+        add hl,bc
+        ld a,(hl)
+        or a
+        jr nz,.bit
+        ld d,h
+        ld e,l
+        dec hl
+        lddr                            ; a[7..1] = a[6..0]
+        ld (de),a                       ; a[0] = 0
+        ld a,(ix-2)
+        sub 8
+        ld (ix-2),a
+        jr nz,.byte
+        jr .done                        ; (a was 0)
+.bit    ld l,(ix+4)                     ; a goes up one bit, and its top bit into r
+        ld h,(ix+5)
+        or a
+        ld b,8
+.sa     rl (hl)
+        inc hl
+        djnz .sa
+        ld l,(ix+8)
+        ld h,(ix+9)
+        ld b,8
+.sr     rl (hl)
+        inc hl
+        djnz .sr
+        jr c,.take                      ; (r has 65 bits now: more than b for sure)
+        ld l,(ix+8)
+        ld h,(ix+9)
+        ld e,(ix+6)
+        ld d,(ix+7)
+        ld b,8
+.cmp    ld a,(de)                       ; r - b, only for its borrow
+        ld c,a
+        ld a,(hl)
+        sbc a,c
+        inc hl
+        inc de
+        djnz .cmp
+        jr c,.next                      ; r < b: a 0 in the quotient
+.take   ld l,(ix+8)                     ; r -= b, and a 1 in the quotient, which grows at the low end of a
+        ld h,(ix+9)
+        ld e,(ix+6)
+        ld d,(ix+7)
+        or a
+        ld b,8
+.sub    ld a,(de)
+        ld c,a
+        ld a,(hl)
+        sbc a,c
+        ld (hl),a
+        inc hl
+        inc de
+        djnz .sub
+        ld l,(ix+4)
+        ld h,(ix+5)
+        set 0,(hl)
+.next   dec (ix-2)
+        jr nz,.bit
+.done   pop bc
+        pop ix
+        ret
+endif
+ifused _setjmp                          ; int setjmp(unsigned *b)   remember where the program is, in four
+_setjmp: pop bc                         ; words at b: 0 now, and once more, with another value, when
+        pop hl                          ; longjmp(b, value) is called further down the stack
+        push hl
+        ex de,hl
+        ld hl,0
+        add hl,sp                       ; the stack as the caller has it after this call
+        ex de,hl
+        ld (hl),e
+        inc hl
+        ld (hl),d
+        inc hl
+        push ix
+        pop de
+        ld (hl),e
+        inc hl
+        ld (hl),d
+        inc hl
+        ld (hl),c
+        inc hl
+        ld (hl),b
+ifdef LX_PARTS                          ; (a program in several parts: how deep its calls between parts are)
+        inc hl
+        ld a,(iy+0)
+        ld (hl),a
+        inc hl
+        ld a,(iy+1)
+        ld (hl),a
+endif
+        push bc
+        ld hl,0
+        ret
+endif
+ifused _longjmp                         ; void longjmp(unsigned *b, int value)   back to where setjmp(b) was
+_longjmp: pop bc                        ; called, which now gives value (1 to 255; 1 if it is 0)
+        pop hl
+        pop de
+        ld a,e
+        or a
+        jr nz,.go
+        inc a
+.go     ld e,(hl)
+        inc hl
+        ld d,(hl)                       ; DE: the stack
+        inc hl
+        ld c,(hl)
+        inc hl
+        ld b,(hl)
+        inc hl
+        push bc
+        pop ix
+        ld c,(hl)
+        inc hl
+        ld b,(hl)                       ; BC: where setjmp was called from
+ifdef LX_PARTS
+        inc hl
+        push de
+        ld e,(hl)
+        inc hl
+        ld d,(hl)                       ; DE: how deep the calls between parts were
+        pop hl
+        ld sp,hl
+        ld l,a
+        ld h,0
+        rst #28                         ; the kernel puts the right part in the window and goes there
+else
+        ex de,hl
+        ld sp,hl
+        ld l,a
+        ld h,0
+        push bc
+        ret
+endif
+endif
 ifused __leave
 __leave: ld sp,ix
         pop ix

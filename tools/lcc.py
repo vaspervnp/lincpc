@@ -237,6 +237,7 @@ class Source:
         self.incdirs, self.defines, self.tokens = incdirs, {"__LINCPC__": "1"}, []
         self.everypart = set()          # #pragma everypart: functions every part gets a copy of
         self.newfn = None               # #pragma new: the function "new Class" gets its memory from
+        self.checks = {}                # #pragma nonzero: functions that are a test for zero, done in line
         self.read(path, 0)
         self.tokens.append(("eof", None, path, 0))
 
@@ -294,6 +295,8 @@ class Source:
                         self.everypart.update(rest.split()[1:])
                     elif rest.split()[:1] == ["new"] and len(rest.split()) == 2:
                         self.newfn = rest.split()[1]
+                    elif rest.split()[:1] == ["nonzero"] and len(rest.split()) == 3:
+                        self.checks[rest.split()[1]] = rest.split()[2]
                 else:
                     raise CError("%s: unknown directive #%s" % (where, cmd))
                 continue
@@ -413,6 +416,7 @@ class Compiler:
         self.fnstrs = []                # strings that stay with the function being compiled
         self.everypart = source.everypart
         self.newfn = source.newfn
+        self.checks = source.checks
         self.nlabel = self.nstr = self.ntemp = 0
         self.fn = None                  # function being compiled
         self.out = self.code
@@ -2773,6 +2777,17 @@ class Compiler:
 
     def call(self, f, args, obj=None, arrow=False, static=True, sret=None):
         n = 0
+        if obj is None and f.name in self.checks and len(f.params) == 1 and len(args) == 1:
+            # #pragma nonzero NAME OTHER: NAME(x) is x itself, and OTHER() is called when x is zero
+            pt = f.params[0][1]
+            self.gen_as(args[0], pt)
+            self.emit("ld a,h")
+            self.emit("or l")
+            if pt.wide():
+                self.emit("or d")
+                self.emit("or e")
+            self.emit("call z,_" + self.checks[f.name])
+            return
         if obj is None and self.stays(f):
             for a in args:
                 self.keep_local(a)

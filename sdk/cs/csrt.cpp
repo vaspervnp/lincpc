@@ -36,15 +36,46 @@
 #include <string.h>
 #include <stdlib.h>
 #include <unistd.h>
+#include <setjmp.h>
 
 #pragma new cs_new
+
+class cs_List;
+class cs_Sb;
+
+struct cs_Q { unsigned long lo; unsigned long hi; };    // eight bytes: a long, a ulong, a double (csnum.cpp)
 
 class Object {
 public:
     virtual char *ToString();
     virtual void cs_scan();             // marks what this object refers to
-    virtual int cs_isa(int id);         // is it of class number id, or of one that extends it?
+    virtual int cs_isa(int id);         // is it of class number id, of one that extends it, of that interface?
+#ifdef CS_TNAME
+    virtual char *cs_tname();           // the name of its class, as GetType().FullName has it
+#endif
+    virtual long GetHashCode();
+    virtual char Equals(Object *o);
+    virtual Object *cs_copy();          // a struct, a record: another one with the same in it
+#ifdef CS_SLOTS
+    CS_SLOTS                            // interfaces: a function for each of their methods (lcs.py writes the
+#endif                                  // list); a class that has the interface puts its own in
 };
+
+// x.Member and a / b: is x null, is b zero? Tested where it stands (lcc.py: #pragma nonzero)
+Object *cs_nn(Object *p);
+char *cs_ns(char *p);
+long cs_nz(long v);
+unsigned long cs_nzu(unsigned long v);
+void cs_xnull();
+void cs_xzero();
+#pragma nonzero cs_nn cs_xnull
+#pragma nonzero cs_ns cs_xnull
+#pragma nonzero cs_nz cs_xzero
+#pragma nonzero cs_nzu cs_xzero
+
+// the errors the runtime itself finds: which exception each is
+enum { CS_K_INDEX, CS_K_CAST, CS_K_FORMAT, CS_K_OVERFLOW, CS_K_MEMORY, CS_K_NULL, CS_K_ZERO, CS_K_ARGRANGE,
+       CS_K_ARGNULL, CS_K_INVALID, CS_K_ARG, CS_K_KEY, CS_K_IO, CS_K_NOFILE, CS_K_NOTSUP };
 
 // the tag of a block: what it is (3 bits), the size of an array's elements as a shift (2 bits), two marks
 enum { CS_FREE = 0, CS_OBJ = 1, CS_VALS = 2, CS_STR = 3, CS_REFS = 4 };
@@ -71,10 +102,25 @@ const char cs_false_[] = "\005\000False";
 
 void cs_statics();                      // (lcs.py writes it: the static fields that are references)
 void cs_fatal(char *kind, char *text);
+void cs_err(char kind, char *name, char *text);
+#ifdef CS_TRY
+// try: a cs_Try in the function's own variables remembers where its catch is; they form a chain,
+// the innermost first. throw takes the first one off and goes there (setjmp and longjmp).
+struct cs_Try { cs_Try *up; unsigned sp; unsigned ix; unsigned pc; unsigned far; };
+cs_Try *cs_trys;
+Object *cs_exc;                         // what was thrown, for the catch that is reached
+char cs_oom;
+Object *cs_oomexc;                      // the exception for "no memory left", while it is on its way
+char cs_dying;                          // nobody caught an exception: its text is being put together
+Object *cs_mkexc(char kind, char *text);        // (lcs.py writes it: an exception object for an error of the runtime)
+void cs_raise(Object *e);
+#endif
 char *cs_get(unsigned n, char tag, unsigned w);
 char *cs_new(unsigned n);
 char *cs_newstr(unsigned len);
 char *cs_newarr(long n, char shift, char kind);
+void cs_drop(char *p);
+char cs_stretch(char *p, unsigned more, unsigned w);
 void cs_mark(char *p);
 void cs_collect();
 unsigned cs_fmtl(long v, char *t);
@@ -102,6 +148,7 @@ void cs_fatal(char *kind, char *text)   // what .NET says when nobody catches an
 {
     write(2, "Unhandled exception. System.", 28);
     write(2, kind, strlen(kind));
+    write(2, "Exception", 9);
     if (text) {
         write(2, ": ", 2);
         write(2, text, strlen(text));
@@ -109,6 +156,33 @@ void cs_fatal(char *kind, char *text)   // what .NET says when nobody catches an
     write(2, "\n", 1);
     exit(1);
 }
+
+#ifdef CS_TRY
+void cs_err(char kind, char *name, char *text)  // an error the runtime found: thrown as an object, to be caught
+{
+    char *m = 0;
+    unsigned n;
+    Object *e;
+    if (kind == CS_K_MEMORY) {
+        if (cs_oom || cs_dying)         // no memory for the exception either, or for the last words: said plainly
+            cs_fatal(name, "Insufficient memory to continue the execution of the program.");
+        cs_oom = 1;                     // (the object for it may use some of what is kept for the stack)
+    } else if (text) {
+        n = strlen(text);
+        m = cs_newstr(n);
+        memcpy(m, text, n);
+    }
+    e = cs_mkexc(kind, m);
+    cs_oomexc = kind == CS_K_MEMORY ? e : 0;
+    cs_oom = 0;
+    cs_raise(e);
+}
+#else
+void cs_err(char kind, char *name, char *text)  // an error the runtime found, in a program that catches nothing
+{
+    cs_fatal(name, text);
+}
+#endif
 
 void cs_mark(char *p)                   // p is a reference something alive holds, or null, or a constant
 {
@@ -213,6 +287,9 @@ void cs_collect()
     cs_owners();
     cs_mark((char *)cs_args);
     cs_mark(cs_bb);
+#ifdef CS_TRY
+    cs_mark((char *)cs_exc);
+#endif
     cs_statics();
     cs_drain();                         // and what those refer to, until nothing new turns up
     while (cs_more) {
@@ -281,7 +358,7 @@ char *cs_get(unsigned n, char tag, unsigned w)  // a block for n bytes, all zero
     unsigned need = n + 3;
     char *b;
     if (n > 0x3F00)
-        cs_fatal("OutOfMemoryException", 0);
+        cs_err(CS_K_MEMORY, "OutOfMemory", 0);
 #ifdef CS_STRESS
     cs_collect();                       // (the test of the collector: before every single block)
 #endif
@@ -292,8 +369,12 @@ char *cs_get(unsigned n, char tag, unsigned w)  // a block for n bytes, all zero
             b = cs_fit(need);
         }
         if (!b) {
+#ifdef CS_TRY
+            if ((unsigned)cs_top + need + (cs_oom ? 96 : cs_reserve) >= (unsigned)&probe)
+#else
             if ((unsigned)cs_top + need + cs_reserve >= (unsigned)&probe)
-                cs_fatal("OutOfMemoryException", "Insufficient memory to continue the execution of the program.");
+#endif
+                cs_err(CS_K_MEMORY, "OutOfMemory", "Insufficient memory to continue the execution of the program.");
             b = cs_top;
             cs_top += need;
             cs_rover = cs_top;
@@ -316,19 +397,99 @@ char *cs_newstr(unsigned len)           // a string of len characters, all 0 for
     return cs_get(len + 1, CS_STR, len);
 }
 
-//@ cs_newarr:
+//@ cs_drop:
+#ifdef CS_cs_drop
+// A block the runtime made for itself and is done with (the work of a number being written or read, a
+// string that outgrew its room while it was put together): free at once. Left to the collector, a
+// number on the stack that looks like a reference into it could keep it, and such blocks are large.
+void cs_drop(char *p)
+{
+    char *b = p - 3;
+    char *next;
+    unsigned size;
+    if (!p)
+        return;
+    size = cs_bsize(b);
+    next = b + size;
+    if ((unsigned)next < (unsigned)cs_top && !(next[0] & 7))    // a free block behind it: the two are one
+        size += cs_bsize(next);
+    if (b + size == cs_top) {           // the last block: back to the room between heap and stack
+        cs_top = b;
+        setbrk(cs_top);
+    } else {
+        b[0] = CS_FREE;
+        *(unsigned *)(b + 1) = size - 3;
+    }
+    if ((unsigned)cs_rover > (unsigned)b)
+        cs_rover = b;
+}
+#endif
+
+//@ cs_stretch:
+#ifdef CS_cs_stretch
+// The array or string at p made `more` bytes longer where it stands, w its new Length: 1, or 0 when
+// the room behind it is taken (then a new one is made and this one copied, as before). What a list
+// holds grows this way while it is filled: nothing is copied, nothing is left behind, and no room
+// for the old and the new together has to be found in one piece.
+char cs_stretch(char *p, unsigned more, unsigned w)
+{
+    char probe;
+    char *b = p - 3;
+    char *next = b + cs_bsize(b);
+    char *r;
+    unsigned size;
+    if (next == cs_top) {               // the last block: it takes from the room between heap and stack
+        if ((unsigned)cs_top + more + cs_reserve >= (unsigned)&probe)
+            return 0;
+        cs_top += more;
+        setbrk(cs_top);
+        r = cs_top;
+    } else {
+        if (next[0] & 7)
+            return 0;
+        size = cs_bsize(next);          // a free block behind it: it takes from that
+        if (size != more && size < more + 3)
+            return 0;
+        r = next + more;
+        if (size != more) {
+            r[0] = CS_FREE;
+            *(unsigned *)(r + 1) = size - more - 3;
+        }
+    }
+    if (cs_rover == next)
+        cs_rover = r;
+    *(unsigned *)(b + 1) = w;
+    memset(next, 0, more);
+    return 1;
+}
+#endif
+
+//@ cs_newarr: X_OVERFLOW
 #ifdef CS_cs_newarr
 char *cs_newarr(long n, char shift, char kind)  // new T[n]: elements of 1 << shift bytes
 {
-    if (n < 0 || n > (0x3F00 >> shift))
-        cs_fatal(n < 0 ? "OverflowException" : "OutOfMemoryException", n < 0 ? "Arithmetic operation resulted in an overflow." : 0);
+    if (n < 0)
+        cs_err(CS_K_OVERFLOW, "Overflow", "Arithmetic operation resulted in an overflow.");
+    if (n > (0x3F00 >> shift))
+        cs_err(CS_K_MEMORY, "OutOfMemory", 0);
     return cs_get((unsigned)n << shift, kind | (shift << 3), (unsigned)n);
 }
 #endif
 
+#ifdef CS_TNAME
+const char cs_object_[] = "\015\000System.Object";
+char *Object::cs_tname() { return (char *)cs_object_ + 2; }
+char *Object::ToString() { return this->cs_tname(); }
+#else
 char *Object::ToString() { return (char *)cs_empty_ + 2; }
+#endif
 void Object::cs_scan() { }
 int Object::cs_isa(int id) { return id == 0; }
+long Object::GetHashCode() { return (long)(unsigned)this; }
+char Object::Equals(Object *o) { return this == o; }
+Object *Object::cs_copy() { return this; }
+
+char *cs_argv0;
 
 void cs_init(int argc, char **argv, unsigned reserve)   // first thing in main
 {
@@ -341,6 +502,7 @@ void cs_init(int argc, char **argv, unsigned reserve)   // first thing in main
     cs_stack = (char *)&argc + 6;
     cs_reserve = reserve;
     stackguard();
+    cs_argv0 = argv[0];
     cs_args = (char **)cs_get((argc - 1) * 2, CS_REFS | 8, argc - 1);
     for (i = 1; i < argc; i++) {
         n = strlen(argv[i]);
@@ -352,11 +514,29 @@ void cs_init(int argc, char **argv, unsigned reserve)   // first thing in main
 
 // ---- errors the program makes --------------------------------------------------
 
-//@ cs_range:
-#ifdef CS_cs_range
-void cs_range()
+//@ cs_xnull: X_NULL
+#ifdef CS_cs_xnull
+void cs_xnull()                         // a member of null was asked for
 {
-    cs_fatal("IndexOutOfRangeException", "Index was outside the bounds of the array.");
+    cs_err(CS_K_NULL, "NullReference", "Object reference not set to an instance of an object.");
+}
+#endif
+
+//@ cs_xzero: X_ZERO
+#ifdef CS_cs_xzero
+void cs_xzero()
+{
+    cs_err(CS_K_ZERO, "DivideByZero", "Attempted to divide by zero.");
+}
+#endif
+
+//@ cs_range: X_INDEX cs_xnull
+#ifdef CS_cs_range
+void cs_range(char *a)                  // an index that is not in the array a (or there is no array)
+{
+    if (!a)
+        cs_xnull();
+    cs_err(CS_K_INDEX, "IndexOutOfRange", "Index was outside the bounds of the array.");
 }
 #endif
 
@@ -364,8 +544,8 @@ void cs_range()
 #ifdef CS_cs_e1
 char *cs_e1(char *a, long i)            // &a[i] of an array of bytes, the index looked at
 {
-    if (i < 0 || i >= (long)((unsigned *)a)[-1])
-        cs_range();
+    if (!a || i < 0 || i >= (long)((unsigned *)a)[-1])
+        cs_range(a);
     return a + (unsigned)i;
 }
 #endif
@@ -374,8 +554,8 @@ char *cs_e1(char *a, long i)            // &a[i] of an array of bytes, the index
 #ifdef CS_cs_e2
 char *cs_e2(char *a, long i)
 {
-    if (i < 0 || i >= (long)((unsigned *)a)[-1])
-        cs_range();
+    if (!a || i < 0 || i >= (long)((unsigned *)a)[-1])
+        cs_range(a);
     return a + ((unsigned)i << 1);
 }
 #endif
@@ -384,9 +564,19 @@ char *cs_e2(char *a, long i)
 #ifdef CS_cs_e4
 char *cs_e4(char *a, long i)
 {
-    if (i < 0 || i >= (long)((unsigned *)a)[-1])
-        cs_range();
+    if (!a || i < 0 || i >= (long)((unsigned *)a)[-1])
+        cs_range(a);
     return a + ((unsigned)i << 2);
+}
+#endif
+
+//@ cs_e8: cs_range
+#ifdef CS_cs_e8
+char *cs_e8(char *a, long i)
+{
+    if (!a || i < 0 || i >= (long)((unsigned *)a)[-1])
+        cs_range(a);
+    return a + ((unsigned)i << 3);
 }
 #endif
 
@@ -394,18 +584,18 @@ char *cs_e4(char *a, long i)
 #ifdef CS_cs_chr
 char cs_chr(char *s, long i)            // s[i]
 {
-    if (i < 0 || i >= (long)((unsigned *)s)[-1])
-        cs_range();
+    if (!s || i < 0 || i >= (long)((unsigned *)s)[-1])
+        cs_range(s);
     return s[(unsigned)i];
 }
 #endif
 
-//@ cs_cast:
+//@ cs_cast: X_CAST
 #ifdef CS_cs_cast
 Object *cs_cast(Object *o, int id)      // (Class)o: o, if it is one
 {
     if (o && !o->cs_isa(id))
-        cs_fatal("InvalidCastException", "Unable to cast object to the type asked for.");
+        cs_err(CS_K_CAST, "InvalidCast", "Unable to cast object to the type asked for.");
     return o;
 }
 #endif
@@ -428,11 +618,313 @@ char cs_is(Object *o, int id)           // o is Class
 }
 #endif
 
+// ---- the system, for the classes of the prelude (File, Console, Environment ...) ------
+// They reach the C library through "static extern" methods, and these few routines where a
+// C# string has to be made or the answer is not a number.
+
+//@ cs_fromc:
+#ifdef CS_cs_fromc
+char *cs_fromc(char *text)              // a string of C (ended by a 0) as a string of C#
+{
+    unsigned n;
+    char *s;
+    if (!text)
+        return 0;
+    n = strlen(text);
+    s = cs_newstr(n);
+    memcpy(s, text, n);
+    return s;
+}
+#endif
+
+//@ cs_errno:
+#ifdef CS_cs_errno
+int cs_errno() { return errno; }
+#endif
+
+//@ cs_fread:
+#ifdef CS_cs_fread
+char *cs_fread(char *path)              // the whole file as a string; null (and errno) if it cannot be read
+{
+    struct stat st;
+    int fd, n;
+    unsigned got = 0;
+    char *s;
+    if (stat(path, &st) < 0)
+        return 0;
+    if ((st.st_mode & S_IFMT) == S_IFDIR) {
+        errno = EISDIR;
+        return 0;
+    }
+    fd = open(path, O_RDONLY, 0);
+    if (fd < 0)
+        return 0;
+    s = cs_newstr(st.st_size);
+    while (got < st.st_size) {
+        n = read(fd, s + got, st.st_size - got > 512 ? 512 : st.st_size - got);
+        if (n <= 0)
+            break;
+        got += n;
+    }
+    close(fd);
+    ((unsigned *)s)[-1] = got;
+    s[got] = 0;
+    return s;
+}
+#endif
+
+//@ cs_fullpath: cs_fromc
+#ifdef CS_cs_fullpath
+char *cs_fullpath(char *path)           // the path from the root, as .NET names a file in its messages
+{
+    char buf[112];
+    unsigned n;
+    if (path[0] == '/')
+        return path;
+    getcwd(buf, 48);
+    n = strlen(buf);
+    if (n > 1)
+        buf[n++] = '/';
+    while (*path && n < 110)
+        buf[n++] = *path++;
+    buf[n] = 0;
+    return cs_fromc(buf);
+}
+#endif
+
+//@ cs_isdir:
+#ifdef CS_cs_isdir
+int cs_isdir(char *path)                // 1: a directory, 0: a file, -1: nothing by that name
+{
+    struct stat st;
+    if (stat(path, &st) < 0)
+        return -1;
+    return (st.st_mode & S_IFMT) == S_IFDIR;
+}
+#endif
+
+//@ cs_fsize:
+#ifdef CS_cs_fsize
+long cs_fsize(char *path)               // the length of a file, -1 if there is none
+{
+    struct stat st;
+    if (stat(path, &st) < 0)
+        return -1;
+    return (long)st.st_size;
+}
+#endif
+
+//@ cs_readdir: cs_fromc
+#ifdef CS_cs_readdir
+char *cs_readdir(int fd)                // the next name of a directory that opendir opened; null at its end
+{
+    char name[40];
+    if (readdir(fd, name) <= 0)
+        return 0;
+    return cs_fromc(name);
+}
+#endif
+
+//@ cs_cwd: cs_fromc
+#ifdef CS_cs_cwd
+char *cs_cwd()
+{
+    char buf[64];
+    getcwd(buf, 48);
+    return cs_fromc(buf);
+}
+#endif
+
+//@ cs_arg0: cs_fromc
+#ifdef CS_cs_arg0
+char *cs_arg0() { return cs_fromc(cs_argv0); }
+#endif
+
+//@ cs_hostname: cs_fromc
+#ifdef CS_cs_hostname
+char *cs_hostname()                     // the name in /etc/hostname: what the prompt shows
+{
+    char buf[40];
+    int n = 0;
+    int fd = open("/etc/hostname", O_RDONLY, 0);
+    if (fd >= 0) {
+        n = read(fd, buf, 39);
+        close(fd);
+    }
+    if (n < 0)
+        n = 0;
+    buf[n] = 0;
+    n = 0;
+    while (buf[n] > ' ')
+        n++;
+    buf[n] = 0;
+    return cs_fromc(n ? buf : "localhost");
+}
+#endif
+
+//@ cs_ticks:
+#ifdef CS_cs_ticks
+long cs_ticks()                         // milliseconds since the system started, in steps of a second
+{
+    int seconds;
+    unsigned minutes = uptime(&seconds);
+    return ((long)minutes * 60 + seconds) * 1000;
+}
+#endif
+
+//@ cs_cmdline:
+#ifdef CS_cs_cmdline
+char **cs_cmdline()                     // Environment.GetCommandLineArgs(): the program's name, then its arguments
+{
+    unsigned n = ((unsigned *)cs_args)[-1], i;
+    char **a = (char **)cs_get((n + 1) * 2, CS_REFS | 8, n + 1);
+    unsigned len = strlen(cs_argv0);
+    a[0] = cs_newstr(len);
+    memcpy(a[0], cs_argv0, len);
+    for (i = 0; i < n; i++)
+        a[i + 1] = cs_args[i];
+    return a;
+}
+#endif
+
+//@ cs_readkey:
+#ifdef CS_cs_readkey
+int cs_key = -1;                        // a key that was looked at and not taken yet
+
+int cs_readkey(char wait)               // the next key as it is pressed, without Enter; -1: none (wait == 0)
+{
+    char c;
+    int n, k = cs_key;
+    if (k >= 0) {
+        if (wait)
+            cs_key = -1;
+        return k;
+    }
+    ttymode(0, wait ? 0 : 1 << TL_NDELAY);
+    n = read(0, &c, 1);
+    k = c & 255;
+    if (n > 0 && k == 27) {             // a cursor key sends ESC [ A (B, C, D): 256 + the letter
+        ttymode(0, 1 << TL_NDELAY);
+        if (read(0, &c, 1) > 0 && c == '[' && read(0, &c, 1) > 0)
+            k = 256 + (c & 255);
+    }
+    ttymode(0, COOKED);
+    if (n <= 0)
+        return -1;
+    if (!wait)
+        cs_key = k;
+    return k;
+}
+#endif
+
+//@ cs_write2:
+#ifdef CS_cs_write2
+void cs_write2(int fd, char *s)         // text to a file that is open
+{
+    if (s)
+        write(fd, s, ((unsigned *)s)[-1]);
+}
+#endif
+
+//@ cs_newarrs: cs_newarr
+#ifdef CS_cs_newarrs
+char *cs_newarrs(long n, Object *zero)  // new S[n] of a struct S: every element an S of its own, all zeroes
+{
+    Object **a = (Object **)cs_newarr(n, 1, CS_REFS);
+    unsigned i;
+    for (i = 0; i < (unsigned)n; i++)
+        a[i] = zero->cs_copy();
+    return (char *)a;
+}
+#endif
+
+//@ cs_oeq:
+#ifdef CS_cs_oeq
+char cs_oeq(Object *a, Object *b)       // object.Equals(a, b)
+{
+    return a == b || (a && b && a->Equals(b));
+}
+#endif
+
+//@ cs_nv: X_INVALID
+#ifdef CS_cs_nv
+Object *cs_nv(Object *o)                // x.Value of an int? and its like
+{
+    if (!o)
+        cs_err(CS_K_INVALID, "InvalidOperation", "Nullable object must have a value.");
+    return o;
+}
+#endif
+
+//@ cs_noarm: X_INVALID
+#ifdef CS_cs_noarm
+void cs_noarm()                         // a switch expression none of whose arms took the value
+{
+    cs_err(CS_K_INVALID, "InvalidOperation", "Non-exhaustive switch expression failed to match its input.");
+}
+#endif
+
+//@ cs_sleep:
+#ifdef CS_cs_sleep
+void cs_sleep(long ms)                  // Thread.Sleep, Task.Delay
+{
+    while (ms > 30000) {
+        msleep(30000);
+        ms -= 30000;
+    }
+    if (ms > 0)
+        msleep((int)ms);
+}
+#endif
+
 //@ cs_throw:
 #ifdef CS_cs_throw
-void cs_throw(char *kind, char *message)        // throw: nobody catches yet
+void cs_throw(char *kind, char *message)        // throw new ...Exception in a program without a single catch
 {
     cs_fatal(kind, message);
+}
+#endif
+
+//@ cs_raise: cs_xnull
+#ifdef CS_cs_raise
+unsigned *cs_tpush(cs_Try *h)           // try begins: h is the innermost one now. -> where setjmp keeps the place
+{
+    h->up = cs_trys;
+    cs_trys = h;
+    return &h->sp;
+}
+
+void cs_raise(Object *e)                // throw e
+{
+    cs_Try *h = cs_trys;
+    char *s;
+    if (!e)
+        cs_xnull();
+    if (!h) {                           // nobody catches it: what .NET says then
+        if (e == cs_oomexc)             // (with no memory left there is none for its text)
+            cs_fatal("OutOfMemory", "Insufficient memory to continue the execution of the program.");
+        cs_dying = 1;
+        s = e->ToString();
+        write(2, "Unhandled exception. ", 21);
+        write(2, s, ((unsigned *)s)[-1]);
+        write(2, "\n", 1);
+        exit(1);
+    }
+    cs_trys = h->up;
+    cs_exc = e;
+    longjmp(&h->sp, 1);
+}
+#endif
+
+//@ cs_tshort: cs_substr
+#ifdef CS_cs_tshort
+char *cs_tshort(char *full)             // Name of a type from its FullName: what follows the last dot
+{
+    unsigned n = ((unsigned *)full)[-1];
+    unsigned i = n;
+    while (i && full[i - 1] != '.')
+        i--;
+    return i ? cs_substr(full, (long)i, (long)(n - i)) : full;
 }
 #endif
 
@@ -513,12 +1005,13 @@ unsigned cs_fmtx(unsigned long v, char *t, int width, char upper)       // hexad
 // a + b + c and $"..." become: cs_b0(), a piece at a time, cs_bend(). The pieces
 // are worked out before cs_b0(), so one such run never starts inside another.
 
-//@ cs_broom:
+//@ cs_broom: cs_drop cs_stretch
 #ifdef CS_cs_broom
 void cs_broom(unsigned more)            // room for more characters in the string being put together
 {
     unsigned cap = cs_bb ? ((unsigned *)cs_bb)[-1] : 0;
     char *nb;
+    char *old;
     if (cs_bn + more <= cap)
         return;
     cap = cap * 2;
@@ -526,10 +1019,14 @@ void cs_broom(unsigned more)            // room for more characters in the strin
         cap = cs_bn + more;
     if (cap < 32)
         cap = 32;
+    if (cs_bb && cs_stretch(cs_bb, cap - ((unsigned *)cs_bb)[-1], cap))
+        return;
     nb = cs_newstr(cap);
+    old = cs_bb;
     if (cs_bn)
-        memcpy(nb, cs_bb, cs_bn);
+        memcpy(nb, old, cs_bn);
     cs_bb = nb;
+    cs_drop(old);                       // (nothing else refers to the room it has outgrown)
 }
 #endif
 
@@ -637,7 +1134,7 @@ void cs_bpad(unsigned from, int width)  // {x,8} and {x,-8}: what was added sinc
 }
 #endif
 
-//@ cs_bend:
+//@ cs_bend: cs_drop
 #ifdef CS_cs_bend
 char *cs_bend()                         // the string that was put together
 {
@@ -646,8 +1143,10 @@ char *cs_bend()                         // the string that was put together
         return (char *)cs_empty_ + 2;
     r = cs_newstr(cs_bn);
     memcpy(r, cs_bb, cs_bn);
-    if (((unsigned *)cs_bb)[-1] > 128)
-        cs_bb = 0;                      // (a long one is not kept for the next time)
+    if (((unsigned *)cs_bb)[-1] > 128) {
+        cs_drop(cs_bb);                 // (a long one is not kept for the next time)
+        cs_bb = 0;
+    }
     return r;
 }
 #endif
@@ -814,6 +1313,21 @@ char cs_streq(char *a, char *b)         // a == b for strings: the same characte
 }
 #endif
 
+//@ cs_strblank:
+#ifdef CS_cs_strblank
+char cs_strblank(char *s)               // string.IsNullOrWhiteSpace
+{
+    unsigned n, i;
+    if (!s)
+        return 1;
+    n = ((unsigned *)s)[-1];
+    for (i = 0; i < n; i++)
+        if (s[i] != ' ' && (s[i] < 9 || s[i] > 13))
+            return 0;
+    return 1;
+}
+#endif
+
 //@ cs_strnone:
 #ifdef CS_cs_strnone
 char cs_strnone(char *s)                // string.IsNullOrEmpty
@@ -902,7 +1416,89 @@ long cs_strcmp(char *a, char *b)        // string.CompareOrdinal: below 0, 0, ab
 }
 #endif
 
-//@ cs_substr:
+//@ cs_shash:
+#ifdef CS_cs_shash
+long cs_shash(char *s)                  // "text".GetHashCode()
+{
+    unsigned n = ((unsigned *)s)[-1], h = 5381;
+    while (n--)
+        h = h * 33 ^ (*s++ & 255);
+    return (long)h;
+}
+#endif
+
+//@ cs_stricmp:
+#ifdef CS_cs_stricmp
+long cs_stricmp(char *a, char *b)       // the codes compared, a letter and its capital taken for the same
+{
+    unsigned na, nb, i;
+    char x, y;
+    if (a == b)
+        return 0;
+    if (!a)
+        return -1;
+    if (!b)
+        return 1;
+    na = ((unsigned *)a)[-1];
+    nb = ((unsigned *)b)[-1];
+    for (i = 0; i < na && i < nb; i++) {
+        x = a[i];
+        y = b[i];
+        if (x >= 'a' && x <= 'z')
+            x -= 32;
+        if (y >= 'a' && y <= 'z')
+            y -= 32;
+        if (x != y)
+            return (long)x - (long)y;
+    }
+    return (long)na - (long)nb;
+}
+#endif
+
+//@ cs_strcoll:
+#ifdef CS_cs_strcoll
+// string.Compare, CompareTo: the order .NET's invariant culture gives the characters of ASCII: punctuation,
+// digits, letters; a letter and its capital are the same until all else is equal, then the small one comes
+// first. The characters above 127 (the CPC's own) follow by their codes.
+const char cs_collw[] =
+    "\001\002\003\004\005\006\007\010\011\012\013\014\015\016\017\020\021\022\023\024\025\026\027\030\031\032\033\034\035\036\037\040"
+    "\050\056\062\076\110\077\075\061\063\064\072\102\053\052\060\073\111\112\113\114\115\116\117\120\121\122\055\054\103\104\105\057"
+    "\071\123\124\125\126\127\130\131\132\133\134\135\136\137\140\141\142\143\144\145\146\147\150\151\152\153\154\065\074\066\101\051"
+    "\100\123\124\125\126\127\130\131\132\133\134\135\136\137\140\141\142\143\144\145\146\147\150\151\152\153\154\067\106\070\107\161";
+
+long cs_strcoll(char *a, char *b, char nocase)
+{
+    unsigned na, nb, i, x, y;
+    if (a == b)
+        return 0;
+    if (!a)
+        return -1;
+    if (!b)
+        return 1;
+    na = ((unsigned *)a)[-1];
+    nb = ((unsigned *)b)[-1];
+    for (i = 0; i < na && i < nb; i++) {
+        x = a[i] & 255;
+        y = b[i] & 255;
+        if (x == y)
+            continue;
+        x = x < 128 ? (cs_collw[x] & 255) : 256 + x;
+        y = y < 128 ? (cs_collw[y] & 255) : 256 + y;
+        if (x != y)
+            return x < y ? -1 : 1;
+    }
+    if (na != nb)
+        return na < nb ? -1 : 1;
+    if (nocase)
+        return 0;
+    for (i = 0; i < na; i++)
+        if (a[i] != b[i])
+            return a[i] >= 'a' ? -1 : 1;
+    return 0;
+}
+#endif
+
+//@ cs_substr: X_ARGRANGE
 #ifdef CS_cs_substr
 char *cs_substr(char *s, long from, long n)     // s.Substring(from, n); n below 0: to the end
 {
@@ -911,7 +1507,7 @@ char *cs_substr(char *s, long from, long n)     // s.Substring(from, n); n below
     if (n < 0)
         n = (long)len - from;
     if (from < 0 || n < 0 || from + n > (long)len)
-        cs_fatal("ArgumentOutOfRangeException", "Index and length must refer to a location within the string.");
+        cs_err(CS_K_ARGRANGE, "ArgumentOutOfRange", "Index and length must refer to a location within the string.");
     if (!n)
         return (char *)cs_empty_ + 2;
     r = cs_newstr((unsigned)n);
@@ -920,7 +1516,7 @@ char *cs_substr(char *s, long from, long n)     // s.Substring(from, n); n below
 }
 #endif
 
-//@ cs_indexof:
+//@ cs_indexof: X_ARGRANGE
 #ifdef CS_cs_indexof
 long cs_indexof(char *s, char *what, long from) // s.IndexOf(what, from): -1 when it is not there
 {
@@ -928,7 +1524,7 @@ long cs_indexof(char *s, char *what, long from) // s.IndexOf(what, from): -1 whe
     unsigned n = ((unsigned *)what)[-1];
     unsigned i;
     if (from < 0 || from > (long)len)
-        cs_fatal("ArgumentOutOfRangeException", "Index was out of range.");
+        cs_err(CS_K_ARGRANGE, "ArgumentOutOfRange", "Index was out of range.");
     if (n > len)
         return -1;
     for (i = (unsigned)from; i + n <= len; i++)
@@ -938,14 +1534,14 @@ long cs_indexof(char *s, char *what, long from) // s.IndexOf(what, from): -1 whe
 }
 #endif
 
-//@ cs_indexofc:
+//@ cs_indexofc: X_ARGRANGE
 #ifdef CS_cs_indexofc
 long cs_indexofc(char *s, char c, long from)
 {
     unsigned len = ((unsigned *)s)[-1];
     unsigned i;
     if (from < 0 || from > (long)len)
-        cs_fatal("ArgumentOutOfRangeException", "Index was out of range.");
+        cs_err(CS_K_ARGRANGE, "ArgumentOutOfRange", "Index was out of range.");
     for (i = (unsigned)from; i < len; i++)
         if (s[i] == c)
             return (long)i;
@@ -1028,7 +1624,7 @@ char *cs_trim(char *s, char ends)       // Trim(): 1 the start, 2 the end, 3 bot
 }
 #endif
 
-//@ cs_pad:
+//@ cs_pad: X_ARGRANGE
 #ifdef CS_cs_pad
 char *cs_pad(char *s, long width, char c, char left)    // PadLeft and PadRight
 {
@@ -1036,7 +1632,7 @@ char *cs_pad(char *s, long width, char c, char left)    // PadLeft and PadRight
     unsigned w;
     char *r;
     if (width < 0)
-        cs_fatal("ArgumentOutOfRangeException", "Non-negative number required.");
+        cs_err(CS_K_ARGRANGE, "ArgumentOutOfRange", "Non-negative number required.");
     w = (unsigned)width;
     if (w <= len)
         return s;
@@ -1052,7 +1648,7 @@ char *cs_pad(char *s, long width, char c, char left)    // PadLeft and PadRight
 }
 #endif
 
-//@ cs_replace: cs_indexof cs_broom cs_bs cs_bend cs_substr
+//@ cs_replace: cs_indexof cs_broom cs_bs cs_bend cs_substr X_ARG
 #ifdef CS_cs_replace
 char *cs_replace(char *s, char *what, char *with)       // s.Replace(what, with)
 {
@@ -1061,7 +1657,7 @@ char *cs_replace(char *s, char *what, char *with)       // s.Replace(what, with)
     long at = 0;
     long hit;
     if (!n)
-        cs_fatal("ArgumentException", "The value cannot be an empty string.");
+        cs_err(CS_K_ARG, "Argument", "The value cannot be an empty string.");
     hit = cs_indexof(s, what, 0);
     if (hit < 0)
         return s;
@@ -1136,13 +1732,13 @@ char *cs_join(char *sep, char **a)      // string.Join(sep, array)
 }
 #endif
 
-//@ cs_repeat:
+//@ cs_repeat: X_ARGRANGE
 #ifdef CS_cs_repeat
 char *cs_repeat(char c, long n)         // new string(c, n)
 {
     char *r;
     if (n < 0)
-        cs_fatal("ArgumentOutOfRangeException", "Count cannot be less than zero.");
+        cs_err(CS_K_ARGRANGE, "ArgumentOutOfRange", "Count cannot be less than zero.");
     if (!n)
         return (char *)cs_empty_ + 2;
     r = cs_newstr((unsigned)n);
@@ -1217,15 +1813,15 @@ char cs_parse(char *s, long *v)         // the number in s: 1, or 0 when s is no
 }
 #endif
 
-//@ cs_toint: cs_parse
+//@ cs_toint: cs_parse X_ARGNULL X_FORMAT
 #ifdef CS_cs_toint
 long cs_toint(char *s)                  // int.Parse
 {
     long v;
     if (!s)
-        cs_fatal("ArgumentNullException", "Value cannot be null.");
+        cs_err(CS_K_ARGNULL, "ArgumentNull", "Value cannot be null.");
     if (!cs_parse(s, &v))
-        cs_fatal("FormatException", "The input string was not in a correct format.");
+        cs_err(CS_K_FORMAT, "Format", "The input string was not in a correct format.");
     return v;
 }
 #endif
@@ -1234,7 +1830,7 @@ long cs_toint(char *s)                  // int.Parse
 // One class for every T: the elements are kept in an array of the right kind,
 // and the program reaches them through their address.
 
-//@ cs_List:
+//@ cs_List: X_ARGRANGE cs_stretch
 #ifdef CS_cs_List
 class cs_List : public Object {
 public:
@@ -1243,13 +1839,20 @@ public:
     char shift;                         // elements of 1 << shift bytes
     char kind;                          // CS_VALS or CS_REFS
     virtual void cs_scan();
+#ifdef CS_TNAME
+    virtual char *cs_tname();
+#endif
 };
 
 void cs_List::cs_scan() { cs_mark(items); }
+#ifdef CS_TNAME
+const char cs_listname_[] = "\041\000System.Collections.Generic.List`1";
+char *cs_List::cs_tname() { return (char *)cs_listname_ + 2; }
+#endif
 
 void cs_argrange()
 {
-    cs_fatal("ArgumentOutOfRangeException", "Index was out of range. Must be non-negative and less than the size of the collection.");
+    cs_err(CS_K_ARGRANGE, "ArgumentOutOfRange", "Index was out of range. Must be non-negative and less than the size of the collection.");
 }
 
 cs_List *cs_lnew(char shift, char kind, long room)      // new List<T>(room)
@@ -1267,6 +1870,8 @@ void cs_lroom(cs_List *l)               // room for one more element
     unsigned cap = l->items ? ((unsigned *)l->items)[-1] : 0;
     char *n;
     if (l->count < cap)
+        return;
+    if (cap && cs_stretch(l->items, cap << l->shift, cap * 2))
         return;
     cap = cap ? cap * 2 : 4;
     n = cs_get(cap << l->shift, l->kind | (l->shift << 3), cap);
@@ -1331,6 +1936,18 @@ long cs_lfind(cs_List *l, long v)       // IndexOf for numbers and references: t
     return -1;
 }
 
+#ifdef CS_cs_List
+long cs_lfindo(cs_List *l, Object *o)   // IndexOf for objects: Equals decides
+{
+    unsigned i;
+    Object **p = (Object **)l->items;
+    for (i = 0; i < l->count; i++)
+        if (p[i] == o || (o && p[i] && o->Equals(p[i])))
+            return (long)i;
+    return -1;
+}
+#endif
+
 char cs_lrem(cs_List *l, long i)        // Remove(x): i is where x was found, or -1
 {
     if (i < 0)
@@ -1363,7 +1980,7 @@ long cs_lfinds(cs_List *l, char *s)     // IndexOf for a List<string>: the chara
 
 // ---- StringBuilder ---------------------------------------------------------------
 
-//@ cs_Sb:
+//@ cs_Sb: cs_stretch
 #ifdef CS_cs_Sb
 class cs_Sb : public Object {
 public:
@@ -1371,9 +1988,16 @@ public:
     unsigned n;
     virtual void cs_scan();
     virtual char *ToString();
+#ifdef CS_TNAME
+    virtual char *cs_tname();
+#endif
 };
 
 void cs_Sb::cs_scan() { cs_mark(text); }
+#ifdef CS_TNAME
+const char cs_sbname_[] = "\031\000System.Text.StringBuilder";
+char *cs_Sb::cs_tname() { return (char *)cs_sbname_ + 2; }
+#endif
 
 char *cs_Sb::ToString()
 {
@@ -1397,10 +2021,12 @@ char *cs_sbroom(cs_Sb *b, unsigned more)        // room for more characters: whe
             cap = b->n + more;
         if (cap < 16)
             cap = 16;
-        t = cs_newstr(cap);
-        if (b->n)
-            memcpy(t, b->text, b->n);
-        b->text = t;
+        if (!b->text || !cs_stretch(b->text, cap - ((unsigned *)b->text)[-1], cap)) {
+            t = cs_newstr(cap);
+            if (b->n)
+                memcpy(t, b->text, b->n);
+            b->text = t;
+        }
     }
     return b->text + b->n;
 }
@@ -1438,3 +2064,6 @@ cs_Sb *cs_sbi(cs_Sb *b, long v)
     return b;
 }
 #endif
+
+#include "csnum.cpp"
+#include "csdec.cpp"

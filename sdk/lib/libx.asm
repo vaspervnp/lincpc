@@ -1525,8 +1525,13 @@ __lucmp: pop bc
         pop de
         push bc
         ret nz
+        jr c,.less                      ; (upper words 0 and #FFFF with a borrow from below: zero, and yet smaller)
         ld a,d
         or e
+        ret
+.less   ld a,1
+        or a
+        scf
         ret
 endif
 ifused __lshl                           ; DEHL = left << L

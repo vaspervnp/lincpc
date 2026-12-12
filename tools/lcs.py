@@ -30,13 +30,17 @@ from cs.parse import parse
 from cs.gen import Gen
 
 
-def translate(path, reserve=512, stress=False):
+PRELUDE = os.path.join(ROOT, "sdk", "cs", "prelude.cs")
+
+
+def translate(path, reserve=512, stress=False, checks=True):
     """The C# file at path as C++ text."""
     try:
         text = open(path, encoding="utf-8-sig").read()
     except (OSError, UnicodeDecodeError) as e:
         raise CsError("cannot read the file: %s" % e, 0, path)
-    return Gen(parse(text, path), path, reserve, stress).run()
+    lib = parse(open(PRELUDE, encoding="utf-8").read(), PRELUDE)        # the library's classes written in C#
+    return Gen(parse(text, path), path, reserve, stress, lib=lib, lib_path=PRELUDE, checks=checks).run()
 
 
 def main():
@@ -47,11 +51,12 @@ def main():
     ap.add_argument("--stack", type=int, default=512)
     ap.add_argument("--cpp")
     ap.add_argument("-S", action="store_true")
+    ap.add_argument("--unchecked", action="store_true")
     ap.add_argument("--gc-stress", action="store_true", help=argparse.SUPPRESS)
     a = ap.parse_args()
     out = a.out or os.path.splitext(os.path.basename(a.source))[0].upper()
     try:
-        cpp = translate(a.source, a.stack, a.gc_stress)
+        cpp = translate(a.source, a.stack, a.gc_stress, not a.unchecked)
     except CsError as e:
         where = "%s(%d)" % (os.path.basename(e.path or a.source), e.line) if e.line else os.path.basename(e.path or a.source)
         sys.exit("%s: error: %s" % (where, e.msg))

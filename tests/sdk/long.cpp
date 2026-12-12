@@ -50,5 +50,10 @@ int main()
     p[1] = p[0] * 2;
     cout << table[1] << " " << table[2] << " " << sizeof(table) / sizeof(table[0]) << endl;
     cout << 100000 * 3 << " " << 1000000 / 7 << " " << (70000 > 69999) << endl;
+    // comparisons where the upper words are as far apart as they can be and the lower ones borrow
+    unsigned long lo = 0, hi = 0xFFFFFF00;
+    i32 least = -2147483647 - 1, most = 2147483392;
+    cout << (lo < hi) << (hi > lo) << (lo >= hi) << (1 < hi) << (hi <= lo) << " "
+         << (least < most) << (most > least) << (least >= most) << (least == most) << endl;
     return 0;
 }

@@ -241,9 +241,7 @@ class Lexer:
                     else int(text)
                 suffix = re.compile(r"[uUlL]{0,2}").match(s, self.i).group(0)
                 self.i += len(suffix)
-                if "l" in suffix.lower():
-                    self.err("a long constant: long is 64 bits, which this compiler does not have")
-                add("int", (v, "u" if suffix else ""))
+                add("int", (v, suffix.lower()))
                 continue
             m = NAME.match(s, self.i)
             if m:

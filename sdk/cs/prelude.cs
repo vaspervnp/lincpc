@@ -1,0 +1,2735 @@
+// prelude.cs - the classes of .NET's library that are written in C# themselves
+//
+// tools/lcs.py reads this file with every program. A class of it is compiled
+// into the program only when the program names it, and of its methods only
+// the ones that are called (and the virtual ones), so what stands here costs
+// a program nothing until it is used. A class of the program's own with the
+// same name takes the place of the one here.
+
+namespace System
+{
+    public interface IDisposable
+    {
+        void Dispose();
+    }
+
+    public class Exception
+    {
+        internal string cs_m;
+        Exception cs_inner;
+
+        public Exception() { }
+        public Exception(string message) { cs_m = message; }
+        public Exception(string message, Exception innerException) { cs_m = message; cs_inner = innerException; }
+
+        public virtual string Message => cs_m ?? "Exception of type '" + GetType().FullName + "' was thrown.";
+        public Exception InnerException => cs_inner;
+        public string StackTrace => "";
+
+        public override string ToString()
+        {
+            string m = Message;
+            return m.Length == 0 ? GetType().FullName : GetType().FullName + ": " + m;
+        }
+    }
+
+    public class SystemException : Exception
+    {
+        public SystemException() : base("System error.") { }
+        public SystemException(string message) : base(message) { }
+        public SystemException(string message, Exception innerException) : base(message, innerException) { }
+    }
+
+    public class ApplicationException : Exception
+    {
+        public ApplicationException() : base("Error in the application.") { }
+        public ApplicationException(string message) : base(message) { }
+        public ApplicationException(string message, Exception innerException) : base(message, innerException) { }
+    }
+
+    public class InvalidOperationException : SystemException
+    {
+        public InvalidOperationException() : base("Operation is not valid due to the current state of the object.") { }
+        public InvalidOperationException(string message) : base(message) { }
+        public InvalidOperationException(string message, Exception innerException) : base(message, innerException) { }
+    }
+
+    public class NotSupportedException : SystemException
+    {
+        public NotSupportedException() : base("Specified method is not supported.") { }
+        public NotSupportedException(string message) : base(message) { }
+        public NotSupportedException(string message, Exception innerException) : base(message, innerException) { }
+    }
+
+    public class NotImplementedException : SystemException
+    {
+        public NotImplementedException() : base("The method or operation is not implemented.") { }
+        public NotImplementedException(string message) : base(message) { }
+        public NotImplementedException(string message, Exception innerException) : base(message, innerException) { }
+    }
+
+    public class ArgumentException : SystemException
+    {
+        string cs_p;
+
+        public ArgumentException() : base("Value does not fall within the expected range.") { }
+        public ArgumentException(string message) : base(message) { }
+        public ArgumentException(string message, string paramName) : base(message) { cs_p = paramName; }
+        public ArgumentException(string message, Exception innerException) : base(message, innerException) { }
+
+        public virtual string ParamName => cs_p;
+        public override string Message => cs_p == null ? base.Message : base.Message + " (Parameter '" + cs_p + "')";
+    }
+
+    public class ArgumentNullException : ArgumentException
+    {
+        public ArgumentNullException() : base("Value cannot be null.") { }
+        public ArgumentNullException(string paramName) : base("Value cannot be null.", paramName) { }
+        public ArgumentNullException(string paramName, string message) : base(message, paramName) { }
+    }
+
+    public class ArgumentOutOfRangeException : ArgumentException
+    {
+        public ArgumentOutOfRangeException() : base("Specified argument was out of the range of valid values.") { }
+        public ArgumentOutOfRangeException(string paramName)
+            : base("Specified argument was out of the range of valid values.", paramName) { }
+        public ArgumentOutOfRangeException(string paramName, string message) : base(message, paramName) { }
+    }
+
+    public class FormatException : SystemException
+    {
+        public FormatException() : base("One of the identified items was in an invalid format.") { }
+        public FormatException(string message) : base(message) { }
+        public FormatException(string message, Exception innerException) : base(message, innerException) { }
+    }
+
+    public class IndexOutOfRangeException : SystemException
+    {
+        public IndexOutOfRangeException() : base("Index was outside the bounds of the array.") { }
+        public IndexOutOfRangeException(string message) : base(message) { }
+    }
+
+    public class InvalidCastException : SystemException
+    {
+        public InvalidCastException() : base("Specified cast is not valid.") { }
+        public InvalidCastException(string message) : base(message) { }
+    }
+
+    public class NullReferenceException : SystemException
+    {
+        public NullReferenceException() : base("Object reference not set to an instance of an object.") { }
+        public NullReferenceException(string message) : base(message) { }
+    }
+
+    public class ArithmeticException : SystemException
+    {
+        public ArithmeticException() : base("Overflow or underflow in the arithmetic operation.") { }
+        public ArithmeticException(string message) : base(message) { }
+    }
+
+    public class DivideByZeroException : ArithmeticException
+    {
+        public DivideByZeroException() : base("Attempted to divide by zero.") { }
+        public DivideByZeroException(string message) : base(message) { }
+    }
+
+    public class OverflowException : ArithmeticException
+    {
+        public OverflowException() : base("Arithmetic operation resulted in an overflow.") { }
+        public OverflowException(string message) : base(message) { }
+    }
+
+    public class OutOfMemoryException : SystemException
+    {
+        public OutOfMemoryException() : base("Insufficient memory to continue the execution of the program.") { }
+        public OutOfMemoryException(string message) : base(message) { }
+    }
+
+    public class TimeoutException : SystemException
+    {
+        public TimeoutException() : base("The operation has timed out.") { }
+        public TimeoutException(string message) : base(message) { }
+    }
+
+    public class UnauthorizedAccessException : SystemException
+    {
+        public UnauthorizedAccessException() : base("Attempted to perform an unauthorized operation.") { }
+        public UnauthorizedAccessException(string message) : base(message) { }
+    }
+}
+
+namespace System.Collections.Generic
+{
+    public class KeyNotFoundException : SystemException
+    {
+        public KeyNotFoundException() : base("The given key was not present in the dictionary.") { }
+        public KeyNotFoundException(string message) : base(message) { }
+    }
+}
+
+namespace System.IO
+{
+    public class IOException : SystemException
+    {
+        public IOException() : base("I/O error occurred.") { }
+        public IOException(string message) : base(message) { }
+        public IOException(string message, Exception innerException) : base(message, innerException) { }
+    }
+
+    public class FileNotFoundException : IOException
+    {
+        public FileNotFoundException() : base("Unable to find the specified file.") { }
+        public FileNotFoundException(string message) : base(message) { }
+    }
+
+    public class DirectoryNotFoundException : IOException
+    {
+        public DirectoryNotFoundException() : base("Attempted to access a path that is not on the disk.") { }
+        public DirectoryNotFoundException(string message) : base(message) { }
+    }
+
+    public class EndOfStreamException : IOException
+    {
+        public EndOfStreamException() : base("Attempted to read past the end of the stream.") { }
+        public EndOfStreamException(string message) : base(message) { }
+    }
+}
+
+// ---- delegates and the interfaces that generic code asks for ----
+namespace System
+{
+    public delegate void Action();
+    public delegate void Action<T>(T arg);
+    public delegate void Action<T1, T2>(T1 arg1, T2 arg2);
+    public delegate void Action<T1, T2, T3>(T1 arg1, T2 arg2, T3 arg3);
+    public delegate void Action<T1, T2, T3, T4>(T1 arg1, T2 arg2, T3 arg3, T4 arg4);
+    public delegate TResult Func<TResult>();
+    public delegate TResult Func<T, TResult>(T arg);
+    public delegate TResult Func<T1, T2, TResult>(T1 arg1, T2 arg2);
+    public delegate TResult Func<T1, T2, T3, TResult>(T1 arg1, T2 arg2, T3 arg3);
+    public delegate TResult Func<T1, T2, T3, T4, TResult>(T1 arg1, T2 arg2, T3 arg3, T4 arg4);
+    public delegate bool Predicate<T>(T obj);
+    public delegate int Comparison<T>(T x, T y);
+    public delegate TOutput Converter<TInput, TOutput>(TInput input);
+
+    public interface IComparable<T>
+    {
+        int CompareTo(T other);
+    }
+
+    public interface IEquatable<T>
+    {
+        bool Equals(T other);
+    }
+
+    // A number, a character, a bool, an enum or a string where an object is asked for (object o = 5)
+    // lives in one of these. An int? is a reference to one, or null.
+    public class cs_Box<T>
+    {
+        public T v;
+        public override string ToString() => v.ToString();
+        public override bool Equals(object o) => o is cs_Box<T> b && b.v.Equals(v);
+        public override int GetHashCode() => v.GetHashCode();
+    }
+
+    // (1, "two"): a tuple. Its parts are Item1, Item2, ... whatever names a program gives them.
+    public struct ValueTuple<T1, T2>
+    {
+        public T1 Item1;
+        public T2 Item2;
+        public override string ToString() => "(" + Item1 + ", " + Item2 + ")";
+        public static bool operator ==(ValueTuple<T1, T2> a, ValueTuple<T1, T2> b) => a.Item1 == b.Item1 && a.Item2 == b.Item2;
+        public static bool operator !=(ValueTuple<T1, T2> a, ValueTuple<T1, T2> b) => !(a == b);
+        public int CompareTo(ValueTuple<T1, T2> other)
+        {
+            int c;
+            c = Item1.CompareTo(other.Item1);
+            if (c != 0)
+                return c;
+            return Item2.CompareTo(other.Item2);
+        }
+    }
+
+    public struct ValueTuple<T1, T2, T3>
+    {
+        public T1 Item1;
+        public T2 Item2;
+        public T3 Item3;
+        public override string ToString() => "(" + Item1 + ", " + Item2 + ", " + Item3 + ")";
+        public static bool operator ==(ValueTuple<T1, T2, T3> a, ValueTuple<T1, T2, T3> b) => a.Item1 == b.Item1 && a.Item2 == b.Item2 && a.Item3 == b.Item3;
+        public static bool operator !=(ValueTuple<T1, T2, T3> a, ValueTuple<T1, T2, T3> b) => !(a == b);
+        public int CompareTo(ValueTuple<T1, T2, T3> other)
+        {
+            int c;
+            c = Item1.CompareTo(other.Item1);
+            if (c != 0)
+                return c;
+            c = Item2.CompareTo(other.Item2);
+            if (c != 0)
+                return c;
+            return Item3.CompareTo(other.Item3);
+        }
+    }
+
+    public struct ValueTuple<T1, T2, T3, T4>
+    {
+        public T1 Item1;
+        public T2 Item2;
+        public T3 Item3;
+        public T4 Item4;
+        public override string ToString() => "(" + Item1 + ", " + Item2 + ", " + Item3 + ", " + Item4 + ")";
+        public static bool operator ==(ValueTuple<T1, T2, T3, T4> a, ValueTuple<T1, T2, T3, T4> b) => a.Item1 == b.Item1 && a.Item2 == b.Item2 && a.Item3 == b.Item3 && a.Item4 == b.Item4;
+        public static bool operator !=(ValueTuple<T1, T2, T3, T4> a, ValueTuple<T1, T2, T3, T4> b) => !(a == b);
+        public int CompareTo(ValueTuple<T1, T2, T3, T4> other)
+        {
+            int c;
+            c = Item1.CompareTo(other.Item1);
+            if (c != 0)
+                return c;
+            c = Item2.CompareTo(other.Item2);
+            if (c != 0)
+                return c;
+            c = Item3.CompareTo(other.Item3);
+            if (c != 0)
+                return c;
+            return Item4.CompareTo(other.Item4);
+        }
+    }
+
+    public struct ValueTuple<T1, T2, T3, T4, T5>
+    {
+        public T1 Item1;
+        public T2 Item2;
+        public T3 Item3;
+        public T4 Item4;
+        public T5 Item5;
+        public override string ToString() => "(" + Item1 + ", " + Item2 + ", " + Item3 + ", " + Item4 + ", " + Item5 + ")";
+        public static bool operator ==(ValueTuple<T1, T2, T3, T4, T5> a, ValueTuple<T1, T2, T3, T4, T5> b) => a.Item1 == b.Item1 && a.Item2 == b.Item2 && a.Item3 == b.Item3 && a.Item4 == b.Item4 && a.Item5 == b.Item5;
+        public static bool operator !=(ValueTuple<T1, T2, T3, T4, T5> a, ValueTuple<T1, T2, T3, T4, T5> b) => !(a == b);
+        public int CompareTo(ValueTuple<T1, T2, T3, T4, T5> other)
+        {
+            int c;
+            c = Item1.CompareTo(other.Item1);
+            if (c != 0)
+                return c;
+            c = Item2.CompareTo(other.Item2);
+            if (c != 0)
+                return c;
+            c = Item3.CompareTo(other.Item3);
+            if (c != 0)
+                return c;
+            c = Item4.CompareTo(other.Item4);
+            if (c != 0)
+                return c;
+            return Item5.CompareTo(other.Item5);
+        }
+    }
+
+    public enum StringComparison
+    {
+        CurrentCulture, CurrentCultureIgnoreCase, InvariantCulture, InvariantCultureIgnoreCase, Ordinal, OrdinalIgnoreCase
+    }
+}
+
+// ---- collections: written in C#, compiled anew for the types each program uses them with ----
+namespace System.Collections.Generic
+{
+    public class KeyValuePair<TKey, TValue>
+    {
+        public TKey Key { get; }
+        public TValue Value { get; }
+        public KeyValuePair(TKey key, TValue value) { Key = key; Value = value; }
+        public override string ToString() => "[" + Key + ", " + Value + "]";
+    }
+
+    // A dictionary as .NET builds it: the entries stand in the order they were added, a removed entry's
+    // place is taken by the next one added (the last freed first), and that is the order foreach sees.
+    public class Dictionary<TKey, TValue>
+    {
+        short[] buckets;                  // per bucket: the index of its first entry + 1 (0: none)
+        short[] hashes;
+        short[] nexts;                    // the next entry of the chain, -1 at its end; of a free entry: -3 - the next free one
+        TKey[] keys;
+        TValue[] vals;
+        int count;                      // entries in use or freed
+        int freeList = -1;
+        int freeCount;
+
+        public Dictionary() { }
+        public Dictionary(int capacity) { }
+
+        public int Count => count - freeCount;
+
+        int Find(TKey key)
+        {
+            if (buckets == null)
+                return -1;
+            short h = (short)key.GetHashCode();
+            int i = buckets[h & (buckets.Length - 1)] - 1;
+            while (i >= 0)
+            {
+                if (hashes[i] == h && keys[i].Equals(key))
+                    return i;
+                i = nexts[i];
+            }
+            return -1;
+        }
+
+        void Grow()
+        {
+            int n = keys == null ? 4 : keys.Length * 2;
+            var nk = new TKey[n];
+            var nv = new TValue[n];
+            var nh = new short[n];
+            var nn = new short[n];
+            for (int i = 0; i < count; i++)
+            {
+                nk[i] = keys[i];
+                nv[i] = vals[i];
+                nh[i] = hashes[i];
+            }
+            keys = nk;
+            vals = nv;
+            hashes = nh;
+            nexts = nn;
+            buckets = new short[n];
+            for (int i = 0; i < count; i++)
+            {
+                int b = nh[i] & (n - 1);
+                nn[i] = (short)(buckets[b] - 1);
+                buckets[b] = (short)(i + 1);
+            }
+        }
+
+        void Put(TKey key, TValue value, bool add)
+        {
+            int i = Find(key);
+            if (i >= 0)
+            {
+                if (add)
+                    throw new ArgumentException("An item with the same key has already been added. Key: " + key);
+                vals[i] = value;
+                return;
+            }
+            if (freeCount > 0)
+            {
+                i = freeList;
+                freeList = -3 - nexts[i];
+                freeCount--;
+            }
+            else
+            {
+                if (keys == null || count == keys.Length)
+                    Grow();
+                i = count++;
+            }
+            short h = (short)key.GetHashCode();
+            int b = h & (buckets.Length - 1);
+            hashes[i] = h;
+            keys[i] = key;
+            vals[i] = value;
+            nexts[i] = (short)(buckets[b] - 1);
+            buckets[b] = (short)(i + 1);
+        }
+
+        public void Add(TKey key, TValue value) { Put(key, value, true); }
+
+        public bool TryAdd(TKey key, TValue value)
+        {
+            if (Find(key) >= 0)
+                return false;
+            Put(key, value, false);
+            return true;
+        }
+
+        public TValue this[TKey key]
+        {
+            get
+            {
+                int i = Find(key);
+                if (i < 0)
+                    throw new KeyNotFoundException("The given key '" + key + "' was not present in the dictionary.");
+                return vals[i];
+            }
+            set { Put(key, value, false); }
+        }
+
+        public bool ContainsKey(TKey key) => Find(key) >= 0;
+
+        public bool TryGetValue(TKey key, out TValue value)
+        {
+            int i = Find(key);
+            if (i < 0)
+            {
+                value = default(TValue);
+                return false;
+            }
+            value = vals[i];
+            return true;
+        }
+
+        public TValue GetValueOrDefault(TKey key)
+        {
+            int i = Find(key);
+            return i < 0 ? default(TValue) : vals[i];
+        }
+
+        public TValue GetValueOrDefault(TKey key, TValue defaultValue)
+        {
+            int i = Find(key);
+            return i < 0 ? defaultValue : vals[i];
+        }
+
+        public bool Remove(TKey key)
+        {
+            if (buckets == null)
+                return false;
+            short h = (short)key.GetHashCode();
+            int b = h & (buckets.Length - 1);
+            int last = -1;
+            int i = buckets[b] - 1;
+            while (i >= 0)
+            {
+                if (hashes[i] == h && keys[i].Equals(key))
+                {
+                    if (last < 0)
+                        buckets[b] = (short)(nexts[i] + 1);
+                    else
+                        nexts[last] = nexts[i];
+                    nexts[i] = (short)(-3 - freeList);
+                    keys[i] = default(TKey);
+                    vals[i] = default(TValue);
+                    freeList = i;
+                    freeCount++;
+                    return true;
+                }
+                last = i;
+                i = nexts[i];
+            }
+            return false;
+        }
+
+        public void Clear()
+        {
+            buckets = null;
+            keys = null;
+            vals = null;
+            hashes = null;
+            nexts = null;
+            count = 0;
+            freeList = -1;
+            freeCount = 0;
+        }
+
+        public bool ContainsValue(TValue value)
+        {
+            for (int i = cs_next(-1); i >= 0; i = cs_next(i))
+                if (vals[i] == value)
+                    return true;
+            return false;
+        }
+
+        public List<TKey> Keys
+        {
+            get
+            {
+                var l = new List<TKey>();
+                for (int i = cs_next(-1); i >= 0; i = cs_next(i))
+                    l.Add(keys[i]);
+                return l;
+            }
+        }
+
+        public List<TValue> Values
+        {
+            get
+            {
+                var l = new List<TValue>();
+                for (int i = cs_next(-1); i >= 0; i = cs_next(i))
+                    l.Add(vals[i]);
+                return l;
+            }
+        }
+
+        // what foreach asks: the entry after entry i (-1: the first), and entry i itself
+        public int cs_next(int i)
+        {
+            i++;
+            while (i < count && nexts[i] < -1)
+                i++;
+            return i < count ? i : -1;
+        }
+
+        public KeyValuePair<TKey, TValue> cs_item(int i) => new KeyValuePair<TKey, TValue>(keys[i], vals[i]);
+    }
+
+    public class HashSet<T>
+    {
+        short[] buckets;
+        short[] hashes;
+        short[] nexts;
+        T[] keys;
+        int count;
+        int freeList = -1;
+        int freeCount;
+
+        public HashSet() { }
+
+        public HashSet(IEnumerable<T> items)
+        {
+            foreach (var x in items)
+                Add(x);
+        }
+
+        public int Count => count - freeCount;
+
+        int Find(T key)
+        {
+            if (buckets == null)
+                return -1;
+            short h = (short)key.GetHashCode();
+            int i = buckets[h & (buckets.Length - 1)] - 1;
+            while (i >= 0)
+            {
+                if (hashes[i] == h && keys[i].Equals(key))
+                    return i;
+                i = nexts[i];
+            }
+            return -1;
+        }
+
+        void Grow()
+        {
+            int n = keys == null ? 4 : keys.Length * 2;
+            var nk = new T[n];
+            var nh = new short[n];
+            var nn = new short[n];
+            for (int i = 0; i < count; i++)
+            {
+                nk[i] = keys[i];
+                nh[i] = hashes[i];
+            }
+            keys = nk;
+            hashes = nh;
+            nexts = nn;
+            buckets = new short[n];
+            for (int i = 0; i < count; i++)
+            {
+                int b = nh[i] & (n - 1);
+                nn[i] = (short)(buckets[b] - 1);
+                buckets[b] = (short)(i + 1);
+            }
+        }
+
+        public bool Add(T key)
+        {
+            int i = Find(key);
+            if (i >= 0)
+                return false;
+            if (freeCount > 0)
+            {
+                i = freeList;
+                freeList = -3 - nexts[i];
+                freeCount--;
+            }
+            else
+            {
+                if (keys == null || count == keys.Length)
+                    Grow();
+                i = count++;
+            }
+            short h = (short)key.GetHashCode();
+            int b = h & (buckets.Length - 1);
+            hashes[i] = h;
+            keys[i] = key;
+            nexts[i] = (short)(buckets[b] - 1);
+            buckets[b] = (short)(i + 1);
+            return true;
+        }
+
+        public bool Contains(T key) => Find(key) >= 0;
+
+        public bool Remove(T key)
+        {
+            if (buckets == null)
+                return false;
+            short h = (short)key.GetHashCode();
+            int b = h & (buckets.Length - 1);
+            int last = -1;
+            int i = buckets[b] - 1;
+            while (i >= 0)
+            {
+                if (hashes[i] == h && keys[i].Equals(key))
+                {
+                    if (last < 0)
+                        buckets[b] = (short)(nexts[i] + 1);
+                    else
+                        nexts[last] = nexts[i];
+                    nexts[i] = (short)(-3 - freeList);
+                    keys[i] = default(T);
+                    freeList = i;
+                    freeCount++;
+                    return true;
+                }
+                last = i;
+                i = nexts[i];
+            }
+            return false;
+        }
+
+        public void Clear()
+        {
+            buckets = null;
+            keys = null;
+            hashes = null;
+            nexts = null;
+            count = 0;
+            freeList = -1;
+            freeCount = 0;
+        }
+
+        public void UnionWith(IEnumerable<T> other)
+        {
+            foreach (var x in other)
+                Add(x);
+        }
+
+        public void ExceptWith(IEnumerable<T> other)
+        {
+            foreach (var x in other)
+                Remove(x);
+        }
+
+        public void IntersectWith(IEnumerable<T> other)
+        {
+            var keep = new HashSet<T>();
+            foreach (var x in other)
+                if (Contains(x))
+                    keep.Add(x);
+            for (int i = cs_next(-1); i >= 0; i = cs_next(i))
+                if (!keep.Contains(keys[i]))
+                    Remove(keys[i]);
+        }
+
+        public bool IsSubsetOf(IEnumerable<T> other)
+        {
+            var all = new HashSet<T>();
+            foreach (var x in other)
+                all.Add(x);
+            for (int i = cs_next(-1); i >= 0; i = cs_next(i))
+                if (!all.Contains(keys[i]))
+                    return false;
+            return true;
+        }
+
+        public bool Overlaps(IEnumerable<T> other)
+        {
+            foreach (var x in other)
+                if (Contains(x))
+                    return true;
+            return false;
+        }
+
+        public int cs_next(int i)
+        {
+            i++;
+            while (i < count && nexts[i] < -1)
+                i++;
+            return i < count ? i : -1;
+        }
+
+        public T cs_item(int i) => keys[i];
+    }
+
+    public class Stack<T>
+    {
+        T[] items = new T[4];
+        int n;
+
+        public Stack() { }
+        public Stack(IEnumerable<T> first)
+        {
+            foreach (var x in first)
+                Push(x);
+        }
+
+        public int Count => n;
+
+        public void Push(T item)
+        {
+            if (n == items.Length)
+            {
+                var bigger = new T[n * 2];
+                for (int i = 0; i < n; i++)
+                    bigger[i] = items[i];
+                items = bigger;
+            }
+            items[n++] = item;
+        }
+
+        public T Pop()
+        {
+            if (n == 0)
+                throw new InvalidOperationException("Stack empty.");
+            T item = items[--n];
+            items[n] = default(T);
+            return item;
+        }
+
+        public T Peek()
+        {
+            if (n == 0)
+                throw new InvalidOperationException("Stack empty.");
+            return items[n - 1];
+        }
+
+        public bool TryPop(out T item)
+        {
+            if (n == 0)
+            {
+                item = default(T);
+                return false;
+            }
+            item = items[--n];
+            items[n] = default(T);
+            return true;
+        }
+
+        public bool TryPeek(out T item)
+        {
+            if (n == 0)
+            {
+                item = default(T);
+                return false;
+            }
+            item = items[n - 1];
+            return true;
+        }
+
+        public bool Contains(T item)
+        {
+            for (int i = 0; i < n; i++)
+                if (items[i] == item)
+                    return true;
+            return false;
+        }
+
+        public void Clear()
+        {
+            items = new T[4];
+            n = 0;
+        }
+
+        public T[] ToArray()
+        {
+            var a = new T[n];
+            for (int i = 0; i < n; i++)
+                a[i] = items[n - 1 - i];
+            return a;
+        }
+
+        // foreach goes from the top down
+        public int cs_next(int i) => i + 1 < n ? i + 1 : -1;
+        public T cs_item(int i) => items[n - 1 - i];
+    }
+
+    public class Queue<T>
+    {
+        T[] items = new T[4];
+        int head;
+        int n;
+
+        public Queue() { }
+        public Queue(IEnumerable<T> first)
+        {
+            foreach (var x in first)
+                Enqueue(x);
+        }
+
+        public int Count => n;
+
+        public void Enqueue(T item)
+        {
+            if (n == items.Length)
+            {
+                var bigger = new T[n * 2];
+                for (int i = 0; i < n; i++)
+                    bigger[i] = items[(head + i) & (n - 1)];
+                items = bigger;
+                head = 0;
+            }
+            items[(head + n) & (items.Length - 1)] = item;
+            n++;
+        }
+
+        public T Dequeue()
+        {
+            if (n == 0)
+                throw new InvalidOperationException("Queue empty.");
+            T item = items[head];
+            items[head] = default(T);
+            head = (head + 1) & (items.Length - 1);
+            n--;
+            return item;
+        }
+
+        public T Peek()
+        {
+            if (n == 0)
+                throw new InvalidOperationException("Queue empty.");
+            return items[head];
+        }
+
+        public bool TryDequeue(out T item)
+        {
+            if (n == 0)
+            {
+                item = default(T);
+                return false;
+            }
+            item = Dequeue();
+            return true;
+        }
+
+        public bool TryPeek(out T item)
+        {
+            if (n == 0)
+            {
+                item = default(T);
+                return false;
+            }
+            item = items[head];
+            return true;
+        }
+
+        public bool Contains(T item)
+        {
+            for (int i = 0; i < n; i++)
+                if (items[(head + i) & (items.Length - 1)] == item)
+                    return true;
+            return false;
+        }
+
+        public void Clear()
+        {
+            items = new T[4];
+            head = 0;
+            n = 0;
+        }
+
+        public T[] ToArray()
+        {
+            var a = new T[n];
+            for (int i = 0; i < n; i++)
+                a[i] = items[(head + i) & (items.Length - 1)];
+            return a;
+        }
+
+        public int cs_next(int i) => i + 1 < n ? i + 1 : -1;
+        public T cs_item(int i) => items[(head + i) & (items.Length - 1)];
+    }
+
+    // what List<T> can do beyond the runtime's own routines
+    public static class ListMore
+    {
+        public static void AddRange<T>(this List<T> list, IEnumerable<T> items)
+        {
+            foreach (var x in items)
+                list.Add(x);
+        }
+
+        public static void InsertRange<T>(this List<T> list, int index, IEnumerable<T> items)
+        {
+            foreach (var x in items)
+                list.Insert(index++, x);
+        }
+
+        public static void ForEach<T>(this List<T> list, Action<T> action)
+        {
+            for (int i = 0; i < list.Count; i++)
+                action(list[i]);
+        }
+
+        public static T Find<T>(this List<T> list, Predicate<T> match)
+        {
+            for (int i = 0; i < list.Count; i++)
+                if (match(list[i]))
+                    return list[i];
+            return default(T);
+        }
+
+        public static T FindLast<T>(this List<T> list, Predicate<T> match)
+        {
+            for (int i = list.Count - 1; i >= 0; i--)
+                if (match(list[i]))
+                    return list[i];
+            return default(T);
+        }
+
+        public static int FindIndex<T>(this List<T> list, Predicate<T> match)
+        {
+            for (int i = 0; i < list.Count; i++)
+                if (match(list[i]))
+                    return i;
+            return -1;
+        }
+
+        public static List<T> FindAll<T>(this List<T> list, Predicate<T> match)
+        {
+            var r = new List<T>();
+            for (int i = 0; i < list.Count; i++)
+                if (match(list[i]))
+                    r.Add(list[i]);
+            return r;
+        }
+
+        public static bool Exists<T>(this List<T> list, Predicate<T> match)
+        {
+            for (int i = 0; i < list.Count; i++)
+                if (match(list[i]))
+                    return true;
+            return false;
+        }
+
+        public static bool TrueForAll<T>(this List<T> list, Predicate<T> match)
+        {
+            for (int i = 0; i < list.Count; i++)
+                if (!match(list[i]))
+                    return false;
+            return true;
+        }
+
+        public static int RemoveAll<T>(this List<T> list, Predicate<T> match)
+        {
+            int kept = 0, n = list.Count;
+            for (int i = 0; i < n; i++)
+                if (!match(list[i]))
+                    list[kept++] = list[i];
+            for (int i = n - 1; i >= kept; i--)
+                list.RemoveAt(i);
+            return n - kept;
+        }
+
+        public static List<T> GetRange<T>(this List<T> list, int index, int count)
+        {
+            if (index < 0 || count < 0 || index + count > list.Count)
+                throw new ArgumentException("Offset and length were out of bounds for the array or count is greater than the number of elements from index to the end of the source collection.");
+            var r = new List<T>();
+            for (int i = 0; i < count; i++)
+                r.Add(list[index + i]);
+            return r;
+        }
+
+        public static void RemoveRange<T>(this List<T> list, int index, int count)
+        {
+            if (index < 0 || count < 0 || index + count > list.Count)
+                throw new ArgumentException("Offset and length were out of bounds for the array or count is greater than the number of elements from index to the end of the source collection.");
+            for (int i = 0; i < count; i++)
+                list.RemoveAt(index);
+        }
+
+        public static List<R> ConvertAll<T, R>(this List<T> list, Converter<T, R> converter)
+        {
+            var r = new List<R>();
+            for (int i = 0; i < list.Count; i++)
+                r.Add(converter(list[i]));
+            return r;
+        }
+
+        public static void Reverse<T>(this List<T> list)
+        {
+            for (int i = 0, j = list.Count - 1; i < j; i++, j--)
+            {
+                T t = list[i];
+                list[i] = list[j];
+                list[j] = t;
+            }
+        }
+
+        public static void Sort<T>(this List<T> list)
+        {
+            var a = list.ToArray();
+            Array.Sort(a);
+            for (int i = 0; i < a.Length; i++)
+                list[i] = a[i];
+        }
+
+        public static void Sort<T>(this List<T> list, Comparison<T> comparison)
+        {
+            var a = list.ToArray();
+            Array.Sort(a, comparison);
+            for (int i = 0; i < a.Length; i++)
+                list[i] = a[i];
+        }
+
+        public static int BinarySearch<T>(this List<T> list, T item)
+        {
+            int lo = 0, hi = list.Count - 1;
+            while (lo <= hi)
+            {
+                int mid = lo + ((hi - lo) >> 1);
+                int c = list[mid].CompareTo(item);
+                if (c == 0)
+                    return mid;
+                if (c < 0)
+                    lo = mid + 1;
+                else
+                    hi = mid - 1;
+            }
+            return ~lo;
+        }
+    }
+}
+
+namespace System
+{
+    public static class Array
+    {
+        public static int IndexOf<T>(T[] array, T value)
+        {
+            for (int i = 0; i < array.Length; i++)
+                if (array[i] == value)
+                    return i;
+            return -1;
+        }
+
+        public static void Reverse<T>(T[] array)
+        {
+            for (int i = 0, j = array.Length - 1; i < j; i++, j--)
+            {
+                T t = array[i];
+                array[i] = array[j];
+                array[j] = t;
+            }
+        }
+
+        public static void Fill<T>(T[] array, T value)
+        {
+            for (int i = 0; i < array.Length; i++)
+                array[i] = value;
+        }
+
+        public static void Copy<T>(T[] source, T[] destination, int length)
+        {
+            if (length < 0 || length > source.Length || length > destination.Length)
+                throw new ArgumentException("Destination array was not long enough. Check the destination index, length, and the array's lower bounds.");
+            for (int i = 0; i < length; i++)
+                destination[i] = source[i];
+        }
+
+        public static void Copy<T>(T[] source, int sourceIndex, T[] destination, int destinationIndex, int length)
+        {
+            if (length < 0 || sourceIndex < 0 || destinationIndex < 0 || sourceIndex + length > source.Length
+                || destinationIndex + length > destination.Length)
+                throw new ArgumentException("Destination array was not long enough. Check the destination index, length, and the array's lower bounds.");
+            if (sourceIndex < destinationIndex)
+                for (int i = length - 1; i >= 0; i--)
+                    destination[destinationIndex + i] = source[sourceIndex + i];
+            else
+                for (int i = 0; i < length; i++)
+                    destination[destinationIndex + i] = source[sourceIndex + i];
+        }
+
+        public static void Resize<T>(ref T[] array, int newSize)
+        {
+            var bigger = new T[newSize];
+            if (array != null)
+                for (int i = 0; i < array.Length && i < newSize; i++)
+                    bigger[i] = array[i];
+            array = bigger;
+        }
+
+        public static T[] Empty<T>() => new T[0];
+
+        public static bool Exists<T>(T[] array, Predicate<T> match)
+        {
+            for (int i = 0; i < array.Length; i++)
+                if (match(array[i]))
+                    return true;
+            return false;
+        }
+
+        public static T Find<T>(T[] array, Predicate<T> match)
+        {
+            for (int i = 0; i < array.Length; i++)
+                if (match(array[i]))
+                    return array[i];
+            return default(T);
+        }
+
+        public static int FindIndex<T>(T[] array, Predicate<T> match)
+        {
+            for (int i = 0; i < array.Length; i++)
+                if (match(array[i]))
+                    return i;
+            return -1;
+        }
+
+        public static void Sort<T>(T[] keys)
+        {
+            cs_intro(keys, 0, keys.Length, (a, b) => a.CompareTo(b));
+        }
+
+        public static void Sort<T>(T[] keys, Comparison<T> comparison)
+        {
+            cs_intro(keys, 0, keys.Length, comparison);
+        }
+
+        // The sort of .NET itself (introsort: quicksort with the median of three, insertion sort for
+        // 16 and fewer, heapsort when it goes too deep), step for step, so that elements that
+        // compare equal end up where .NET puts them.
+        static void cs_intro<T>(T[] keys, int lo, int n, Comparison<T> cmp)
+        {
+            if (n < 2)
+                return;
+            int depth = 0;
+            for (int k = n; k > 1; k >>= 1)
+                depth++;
+            cs_introsort(keys, lo, n, 2 * (depth + 1), cmp);
+        }
+
+        static void cs_swapif<T>(T[] keys, int i, int j, Comparison<T> cmp)
+        {
+            if (cmp(keys[i], keys[j]) > 0)
+            {
+                T t = keys[i];
+                keys[i] = keys[j];
+                keys[j] = t;
+            }
+        }
+
+        static void cs_introsort<T>(T[] keys, int lo, int n, int depth, Comparison<T> cmp)
+        {
+            while (n > 1)
+            {
+                if (n <= 16)
+                {
+                    if (n == 2)
+                    {
+                        cs_swapif(keys, lo, lo + 1, cmp);
+                        return;
+                    }
+                    if (n == 3)
+                    {
+                        cs_swapif(keys, lo, lo + 1, cmp);
+                        cs_swapif(keys, lo, lo + 2, cmp);
+                        cs_swapif(keys, lo + 1, lo + 2, cmp);
+                        return;
+                    }
+                    for (int i = 0; i < n - 1; i++)
+                    {
+                        T t = keys[lo + i + 1];
+                        int j = i;
+                        while (j >= 0 && cmp(t, keys[lo + j]) < 0)
+                        {
+                            keys[lo + j + 1] = keys[lo + j];
+                            j--;
+                        }
+                        keys[lo + j + 1] = t;
+                    }
+                    return;
+                }
+                if (depth == 0)
+                {
+                    cs_heapsort(keys, lo, n, cmp);
+                    return;
+                }
+                depth--;
+                int hi = n - 1;
+                int middle = hi >> 1;
+                cs_swapif(keys, lo, lo + middle, cmp);
+                cs_swapif(keys, lo, lo + hi, cmp);
+                cs_swapif(keys, lo + middle, lo + hi, cmp);
+                T pivot = keys[lo + middle];
+                keys[lo + middle] = keys[lo + hi - 1];
+                keys[lo + hi - 1] = pivot;
+                int left = 0, right = hi - 1;
+                while (left < right)
+                {
+                    while (cmp(keys[lo + ++left], pivot) < 0)
+                        ;
+                    while (cmp(pivot, keys[lo + --right]) < 0)
+                        ;
+                    if (left >= right)
+                        break;
+                    T t = keys[lo + left];
+                    keys[lo + left] = keys[lo + right];
+                    keys[lo + right] = t;
+                }
+                if (left != hi - 1)
+                {
+                    T t = keys[lo + left];
+                    keys[lo + left] = keys[lo + hi - 1];
+                    keys[lo + hi - 1] = t;
+                }
+                cs_introsort(keys, lo + left + 1, n - (left + 1), depth, cmp);
+                n = left;
+            }
+        }
+
+        static void cs_downheap<T>(T[] keys, int lo, int i, int n, Comparison<T> cmp)
+        {
+            T d = keys[lo + i - 1];
+            while (i <= n >> 1)
+            {
+                int child = 2 * i;
+                if (child < n && cmp(keys[lo + child - 1], keys[lo + child]) < 0)
+                    child++;
+                if (!(cmp(d, keys[lo + child - 1]) < 0))
+                    break;
+                keys[lo + i - 1] = keys[lo + child - 1];
+                i = child;
+            }
+            keys[lo + i - 1] = d;
+        }
+
+        static void cs_heapsort<T>(T[] keys, int lo, int n, Comparison<T> cmp)
+        {
+            for (int i = n >> 1; i >= 1; i--)
+                cs_downheap(keys, lo, i, n, cmp);
+            for (int i = n; i > 1; i--)
+            {
+                T t = keys[lo];
+                keys[lo] = keys[lo + i - 1];
+                keys[lo + i - 1] = t;
+                cs_downheap(keys, lo, 1, i - 1, cmp);
+            }
+        }
+    }
+}
+
+// ---- LINQ: every method does its work at once and gives a List (or what the name says) ----
+namespace System.Linq
+{
+    // what OrderBy gives: the elements, the order they are in, and which of them are still equal
+    // by all the keys so far (for ThenBy)
+    public class OrderedEnumerable<T>
+    {
+        internal T[] items;
+        internal int[] idx;
+        internal int[] grp;
+        internal int n;
+
+        public int cs_next(int i) => i + 1 < n ? i + 1 : -1;
+        public T cs_item(int i) => items[idx[i]];
+    }
+
+    public class Grouping<TKey, T>
+    {
+        public TKey Key { get; }
+        internal List<T> items = new List<T>();
+        public Grouping(TKey key) { Key = key; }
+
+        public int cs_next(int i) => i + 1 < items.Count ? i + 1 : -1;
+        public T cs_item(int i) => items[i];
+    }
+
+    public static class Enumerable
+    {
+        public static List<T> ToList<T>(this IEnumerable<T> source)
+        {
+            var r = new List<T>();
+            foreach (var x in source)
+                r.Add(x);
+            return r;
+        }
+
+        public static T[] ToArray<T>(this IEnumerable<T> source)
+        {
+            var r = new List<T>();
+            foreach (var x in source)
+                r.Add(x);
+            return r.ToArray();
+        }
+
+        public static List<T> Where<T>(this IEnumerable<T> source, Func<T, bool> predicate)
+        {
+            var r = new List<T>();
+            foreach (var x in source)
+                if (predicate(x))
+                    r.Add(x);
+            return r;
+        }
+
+        public static List<R> Select<T, R>(this IEnumerable<T> source, Func<T, R> selector)
+        {
+            var r = new List<R>();
+            foreach (var x in source)
+                r.Add(selector(x));
+            return r;
+        }
+
+        public static List<R> Select<T, R>(this IEnumerable<T> source, Func<T, int, R> selector)
+        {
+            var r = new List<R>();
+            int i = 0;
+            foreach (var x in source)
+                r.Add(selector(x, i++));
+            return r;
+        }
+
+        public static List<R> SelectMany<T, R>(this IEnumerable<T> source, Func<T, IEnumerable<R>> selector)
+        {
+            var r = new List<R>();
+            foreach (var x in source)
+                foreach (var y in selector(x))
+                    r.Add(y);
+            return r;
+        }
+
+        public static int Count<T>(this IEnumerable<T> source)
+        {
+            int n = 0;
+            foreach (var x in source)
+                n++;
+            return n;
+        }
+
+        public static int Count<T>(this IEnumerable<T> source, Func<T, bool> predicate)
+        {
+            int n = 0;
+            foreach (var x in source)
+                if (predicate(x))
+                    n++;
+            return n;
+        }
+
+        public static bool Any<T>(this IEnumerable<T> source)
+        {
+            foreach (var x in source)
+                return true;
+            return false;
+        }
+
+        public static bool Any<T>(this IEnumerable<T> source, Func<T, bool> predicate)
+        {
+            foreach (var x in source)
+                if (predicate(x))
+                    return true;
+            return false;
+        }
+
+        public static bool All<T>(this IEnumerable<T> source, Func<T, bool> predicate)
+        {
+            foreach (var x in source)
+                if (!predicate(x))
+                    return false;
+            return true;
+        }
+
+        public static bool Contains<T>(this IEnumerable<T> source, T value)
+        {
+            foreach (var x in source)
+                if (x == value)
+                    return true;
+            return false;
+        }
+
+        public static T First<T>(this IEnumerable<T> source)
+        {
+            foreach (var x in source)
+                return x;
+            throw new InvalidOperationException("Sequence contains no elements");
+        }
+
+        public static T First<T>(this IEnumerable<T> source, Func<T, bool> predicate)
+        {
+            foreach (var x in source)
+                if (predicate(x))
+                    return x;
+            throw new InvalidOperationException("Sequence contains no matching element");
+        }
+
+        public static T FirstOrDefault<T>(this IEnumerable<T> source)
+        {
+            foreach (var x in source)
+                return x;
+            return default(T);
+        }
+
+        public static T FirstOrDefault<T>(this IEnumerable<T> source, Func<T, bool> predicate)
+        {
+            foreach (var x in source)
+                if (predicate(x))
+                    return x;
+            return default(T);
+        }
+
+        public static T Last<T>(this IEnumerable<T> source)
+        {
+            T last = default(T);
+            bool any = false;
+            foreach (var x in source)
+            {
+                last = x;
+                any = true;
+            }
+            if (!any)
+                throw new InvalidOperationException("Sequence contains no elements");
+            return last;
+        }
+
+        public static T Last<T>(this IEnumerable<T> source, Func<T, bool> predicate)
+        {
+            T last = default(T);
+            bool any = false;
+            foreach (var x in source)
+                if (predicate(x))
+                {
+                    last = x;
+                    any = true;
+                }
+            if (!any)
+                throw new InvalidOperationException("Sequence contains no matching element");
+            return last;
+        }
+
+        public static T LastOrDefault<T>(this IEnumerable<T> source)
+        {
+            T last = default(T);
+            foreach (var x in source)
+                last = x;
+            return last;
+        }
+
+        public static T LastOrDefault<T>(this IEnumerable<T> source, Func<T, bool> predicate)
+        {
+            T last = default(T);
+            foreach (var x in source)
+                if (predicate(x))
+                    last = x;
+            return last;
+        }
+
+        public static T Single<T>(this IEnumerable<T> source)
+        {
+            T one = default(T);
+            int n = 0;
+            foreach (var x in source)
+            {
+                one = x;
+                n++;
+            }
+            if (n == 0)
+                throw new InvalidOperationException("Sequence contains no elements");
+            if (n > 1)
+                throw new InvalidOperationException("Sequence contains more than one element");
+            return one;
+        }
+
+        public static T Single<T>(this IEnumerable<T> source, Func<T, bool> predicate)
+        {
+            T one = default(T);
+            int n = 0;
+            foreach (var x in source)
+                if (predicate(x))
+                {
+                    one = x;
+                    n++;
+                }
+            if (n == 0)
+                throw new InvalidOperationException("Sequence contains no matching element");
+            if (n > 1)
+                throw new InvalidOperationException("Sequence contains more than one matching element");
+            return one;
+        }
+
+        public static T SingleOrDefault<T>(this IEnumerable<T> source, Func<T, bool> predicate)
+        {
+            T one = default(T);
+            int n = 0;
+            foreach (var x in source)
+                if (predicate(x))
+                {
+                    one = x;
+                    n++;
+                }
+            if (n > 1)
+                throw new InvalidOperationException("Sequence contains more than one matching element");
+            return one;
+        }
+
+        public static T ElementAt<T>(this IEnumerable<T> source, int index)
+        {
+            int i = 0;
+            foreach (var x in source)
+                if (i++ == index)
+                    return x;
+            throw new ArgumentOutOfRangeException("index");
+        }
+
+        public static T Sum<T>(this IEnumerable<T> source)
+        {
+            T sum = default(T);
+            foreach (var x in source)
+                sum += x;
+            return sum;
+        }
+
+        public static R Sum<T, R>(this IEnumerable<T> source, Func<T, R> selector)
+        {
+            R sum = default(R);
+            foreach (var x in source)
+                sum += selector(x);
+            return sum;
+        }
+
+        public static T Min<T>(this IEnumerable<T> source)
+        {
+            T best = default(T);
+            bool any = false;
+            foreach (var x in source)
+                if (!any || x.CompareTo(best) < 0)
+                {
+                    best = x;
+                    any = true;
+                }
+            if (!any)
+                throw new InvalidOperationException("Sequence contains no elements");
+            return best;
+        }
+
+        public static R Min<T, R>(this IEnumerable<T> source, Func<T, R> selector)
+        {
+            R best = default(R);
+            bool any = false;
+            foreach (var x in source)
+            {
+                R v = selector(x);
+                if (!any || v.CompareTo(best) < 0)
+                {
+                    best = v;
+                    any = true;
+                }
+            }
+            if (!any)
+                throw new InvalidOperationException("Sequence contains no elements");
+            return best;
+        }
+
+        public static T Max<T>(this IEnumerable<T> source)
+        {
+            T best = default(T);
+            bool any = false;
+            foreach (var x in source)
+                if (!any || x.CompareTo(best) > 0)
+                {
+                    best = x;
+                    any = true;
+                }
+            if (!any)
+                throw new InvalidOperationException("Sequence contains no elements");
+            return best;
+        }
+
+        public static R Max<T, R>(this IEnumerable<T> source, Func<T, R> selector)
+        {
+            R best = default(R);
+            bool any = false;
+            foreach (var x in source)
+            {
+                R v = selector(x);
+                if (!any || v.CompareTo(best) > 0)
+                {
+                    best = v;
+                    any = true;
+                }
+            }
+            if (!any)
+                throw new InvalidOperationException("Sequence contains no elements");
+            return best;
+        }
+
+        public static T MinBy<T, K>(this IEnumerable<T> source, Func<T, K> key)
+        {
+            T best = default(T);
+            K least = default(K);
+            bool any = false;
+            foreach (var x in source)
+            {
+                K v = key(x);
+                if (!any || v.CompareTo(least) < 0)
+                {
+                    best = x;
+                    least = v;
+                    any = true;
+                }
+            }
+            if (!any)
+                throw new InvalidOperationException("Sequence contains no elements");
+            return best;
+        }
+
+        public static T MaxBy<T, K>(this IEnumerable<T> source, Func<T, K> key)
+        {
+            T best = default(T);
+            K most = default(K);
+            bool any = false;
+            foreach (var x in source)
+            {
+                K v = key(x);
+                if (!any || v.CompareTo(most) > 0)
+                {
+                    best = x;
+                    most = v;
+                    any = true;
+                }
+            }
+            if (!any)
+                throw new InvalidOperationException("Sequence contains no elements");
+            return best;
+        }
+
+        public static double Average<T>(this IEnumerable<T> source)
+        {
+            double sum = 0;
+            int n = 0;
+            foreach (var x in source)
+            {
+                sum += (double)x;
+                n++;
+            }
+            if (n == 0)
+                throw new InvalidOperationException("Sequence contains no elements");
+            return sum / n;
+        }
+
+        public static double Average<T, R>(this IEnumerable<T> source, Func<T, R> selector)
+        {
+            double sum = 0;
+            int n = 0;
+            foreach (var x in source)
+            {
+                sum += (double)selector(x);
+                n++;
+            }
+            if (n == 0)
+                throw new InvalidOperationException("Sequence contains no elements");
+            return sum / n;
+        }
+
+        public static T Aggregate<T>(this IEnumerable<T> source, Func<T, T, T> func)
+        {
+            T acc = default(T);
+            bool any = false;
+            foreach (var x in source)
+            {
+                acc = any ? func(acc, x) : x;
+                any = true;
+            }
+            if (!any)
+                throw new InvalidOperationException("Sequence contains no elements");
+            return acc;
+        }
+
+        public static A Aggregate<T, A>(this IEnumerable<T> source, A seed, Func<A, T, A> func)
+        {
+            A acc = seed;
+            foreach (var x in source)
+                acc = func(acc, x);
+            return acc;
+        }
+
+        public static List<T> Take<T>(this IEnumerable<T> source, int count)
+        {
+            var r = new List<T>();
+            if (count <= 0)
+                return r;
+            foreach (var x in source)
+            {
+                r.Add(x);
+                if (--count == 0)
+                    break;
+            }
+            return r;
+        }
+
+        public static List<T> Skip<T>(this IEnumerable<T> source, int count)
+        {
+            var r = new List<T>();
+            foreach (var x in source)
+                if (count > 0)
+                    count--;
+                else
+                    r.Add(x);
+            return r;
+        }
+
+        public static List<T> TakeWhile<T>(this IEnumerable<T> source, Func<T, bool> predicate)
+        {
+            var r = new List<T>();
+            foreach (var x in source)
+            {
+                if (!predicate(x))
+                    break;
+                r.Add(x);
+            }
+            return r;
+        }
+
+        public static List<T> SkipWhile<T>(this IEnumerable<T> source, Func<T, bool> predicate)
+        {
+            var r = new List<T>();
+            bool on = false;
+            foreach (var x in source)
+            {
+                if (!on && !predicate(x))
+                    on = true;
+                if (on)
+                    r.Add(x);
+            }
+            return r;
+        }
+
+        public static List<T> Reverse<T>(this IEnumerable<T> source)
+        {
+            var r = new List<T>();
+            foreach (var x in source)
+                r.Add(x);
+            for (int i = 0, j = r.Count - 1; i < j; i++, j--)
+            {
+                T t = r[i];
+                r[i] = r[j];
+                r[j] = t;
+            }
+            return r;
+        }
+
+        public static List<T> Concat<T>(this IEnumerable<T> first, IEnumerable<T> second)
+        {
+            var r = new List<T>();
+            foreach (var x in first)
+                r.Add(x);
+            foreach (var x in second)
+                r.Add(x);
+            return r;
+        }
+
+        public static List<T> Append<T>(this IEnumerable<T> source, T element)
+        {
+            var r = new List<T>();
+            foreach (var x in source)
+                r.Add(x);
+            r.Add(element);
+            return r;
+        }
+
+        public static List<T> Distinct<T>(this IEnumerable<T> source)
+        {
+            var seen = new HashSet<T>();
+            var r = new List<T>();
+            foreach (var x in source)
+                if (seen.Add(x))
+                    r.Add(x);
+            return r;
+        }
+
+        public static List<T> Union<T>(this IEnumerable<T> first, IEnumerable<T> second)
+        {
+            var seen = new HashSet<T>();
+            var r = new List<T>();
+            foreach (var x in first)
+                if (seen.Add(x))
+                    r.Add(x);
+            foreach (var x in second)
+                if (seen.Add(x))
+                    r.Add(x);
+            return r;
+        }
+
+        public static List<T> Intersect<T>(this IEnumerable<T> first, IEnumerable<T> second)
+        {
+            var other = new HashSet<T>();
+            foreach (var x in second)
+                other.Add(x);
+            var r = new List<T>();
+            foreach (var x in first)
+                if (other.Remove(x))
+                    r.Add(x);
+            return r;
+        }
+
+        public static List<T> Except<T>(this IEnumerable<T> first, IEnumerable<T> second)
+        {
+            var other = new HashSet<T>();
+            foreach (var x in second)
+                other.Add(x);
+            var r = new List<T>();
+            foreach (var x in first)
+                if (other.Add(x))
+                    r.Add(x);
+            return r;
+        }
+
+        public static bool SequenceEqual<T>(this IEnumerable<T> first, IEnumerable<T> second)
+        {
+            var a = first.ToList();
+            var b = second.ToList();
+            if (a.Count != b.Count)
+                return false;
+            for (int i = 0; i < a.Count; i++)
+                if (!(a[i] == b[i]))
+                    return false;
+            return true;
+        }
+
+        public static List<R> Zip<T, U, R>(this IEnumerable<T> first, IEnumerable<U> second, Func<T, U, R> func)
+        {
+            var b = second.ToList();
+            var r = new List<R>();
+            int i = 0;
+            foreach (var x in first)
+            {
+                if (i == b.Count)
+                    break;
+                r.Add(func(x, b[i++]));
+            }
+            return r;
+        }
+
+        public static Dictionary<K, T> ToDictionary<T, K>(this IEnumerable<T> source, Func<T, K> key)
+        {
+            var d = new Dictionary<K, T>();
+            foreach (var x in source)
+                d.Add(key(x), x);
+            return d;
+        }
+
+        public static Dictionary<K, V> ToDictionary<T, K, V>(this IEnumerable<T> source, Func<T, K> key, Func<T, V> value)
+        {
+            var d = new Dictionary<K, V>();
+            foreach (var x in source)
+                d.Add(key(x), value(x));
+            return d;
+        }
+
+        public static HashSet<T> ToHashSet<T>(this IEnumerable<T> source)
+        {
+            var s = new HashSet<T>();
+            foreach (var x in source)
+                s.Add(x);
+            return s;
+        }
+
+        public static List<Grouping<K, T>> GroupBy<T, K>(this IEnumerable<T> source, Func<T, K> key)
+        {
+            var where = new Dictionary<K, int>();
+            var r = new List<Grouping<K, T>>();
+            foreach (var x in source)
+            {
+                K k = key(x);
+                int at;
+                if (!where.TryGetValue(k, out at))
+                {
+                    at = r.Count;
+                    where.Add(k, at);
+                    r.Add(new Grouping<K, T>(k));
+                }
+                r[at].items.Add(x);
+            }
+            return r;
+        }
+
+        public static List<int> Range(int start, int count)
+        {
+            var r = new List<int>();
+            for (int i = 0; i < count; i++)
+                r.Add(start + i);
+            return r;
+        }
+
+        public static List<T> Repeat<T>(T element, int count)
+        {
+            var r = new List<T>();
+            for (int i = 0; i < count; i++)
+                r.Add(element);
+            return r;
+        }
+
+        public static List<T> Empty<T>() => new List<T>();
+
+        public static OrderedEnumerable<T> OrderBy<T, K>(this IEnumerable<T> source, Func<T, K> key)
+            => cs_order(source, key, false);
+
+        public static OrderedEnumerable<T> OrderByDescending<T, K>(this IEnumerable<T> source, Func<T, K> key)
+            => cs_order(source, key, true);
+
+        public static OrderedEnumerable<T> Order<T>(this IEnumerable<T> source) => cs_order(source, x => x, false);
+
+        public static OrderedEnumerable<T> OrderDescending<T>(this IEnumerable<T> source) => cs_order(source, x => x, true);
+
+        public static OrderedEnumerable<T> ThenBy<T, K>(this OrderedEnumerable<T> source, Func<T, K> key)
+        {
+            cs_then(source, key, false);
+            return source;
+        }
+
+        public static OrderedEnumerable<T> ThenByDescending<T, K>(this OrderedEnumerable<T> source, Func<T, K> key)
+        {
+            cs_then(source, key, true);
+            return source;
+        }
+
+        static OrderedEnumerable<T> cs_order<T, K>(IEnumerable<T> source, Func<T, K> key, bool descending)
+        {
+            var o = new OrderedEnumerable<T>();
+            o.items = source.ToArray();
+            o.n = o.items.Length;
+            o.idx = new int[o.n];
+            o.grp = new int[o.n];
+            for (int i = 0; i < o.n; i++)
+                o.idx[i] = i;
+            cs_then(o, key, descending);
+            return o;
+        }
+
+        // Order by one more key: a merge sort, which leaves equal elements as they stood. The elements
+        // that the keys before this one told apart stay apart (grp: the number of their group).
+        static void cs_then<T, K>(OrderedEnumerable<T> o, Func<T, K> key, bool descending)
+        {
+            int n = o.n;
+            var keys = new K[n];
+            var p = new int[n];
+            var q = new int[n];
+            for (int i = 0; i < n; i++)
+            {
+                keys[i] = key(o.items[o.idx[i]]);
+                p[i] = i;
+            }
+            int[] grp = o.grp;
+            for (int width = 1; width < n; width *= 2)
+            {
+                for (int lo = 0; lo < n; lo += 2 * width)
+                {
+                    int mid = lo + width < n ? lo + width : n;
+                    int hi = lo + 2 * width < n ? lo + 2 * width : n;
+                    int a = lo, b = mid, k = lo;
+                    while (a < mid && b < hi)
+                    {
+                        int c = grp[p[b]] - grp[p[a]];
+                        if (c == 0)
+                        {
+                            c = keys[p[b]].CompareTo(keys[p[a]]);
+                            if (descending)
+                                c = -c;
+                        }
+                        if (c < 0)
+                            q[k++] = p[b++];
+                        else
+                            q[k++] = p[a++];
+                    }
+                    while (a < mid)
+                        q[k++] = p[a++];
+                    while (b < hi)
+                        q[k++] = p[b++];
+                }
+                int[] t = p;
+                p = q;
+                q = t;
+            }
+            var idx = new int[n];
+            var g = new int[n];
+            int group = 0;
+            for (int i = 0; i < n; i++)
+            {
+                idx[i] = o.idx[p[i]];
+                if (i > 0 && (grp[p[i]] != grp[p[i - 1]] || keys[p[i]].CompareTo(keys[p[i - 1]]) != 0))
+                    group++;
+                g[i] = group;
+            }
+            o.idx = idx;
+            o.grp = g;
+        }
+
+        public static string cs_join<T>(string separator, IEnumerable<T> values)
+        {
+            var sb = new System.Text.StringBuilder();
+            bool first = true;
+            foreach (var x in values)
+            {
+                if (!first)
+                    sb.Append(separator);
+                first = false;
+                sb.Append(x);
+            }
+            return sb.ToString();
+        }
+    }
+}
+
+// ---- the system: files, the console, the clock, processes ----
+namespace System
+{
+    // The C library of LinCPC as C# sees it. In an extern method a short is C's int, an int is C's
+    // long, a string or an array is a pointer, and "ref short" is an int *.
+    public static class cs_C
+    {
+        [DllImport("libc")] public static extern short open(string path, short flags, short mode);
+        [DllImport("libc")] public static extern short close(short fd);
+        [DllImport("libc")] public static extern short read(short fd, char[] buffer, short count);
+        [DllImport("libc")] public static extern short unlink(string path);
+        [DllImport("libc")] public static extern short rename(string from, string to);
+        [DllImport("libc")] public static extern short mkdir(string path, short mode);
+        [DllImport("libc")] public static extern short rmdir(string path);
+        [DllImport("libc")] public static extern short chdir(string path);
+        [DllImport("libc")] public static extern short opendir(string path);
+        [DllImport("libc")] public static extern short getpid();
+        [DllImport("libc")] public static extern short spawn(string path, string args);
+        [DllImport("libc")] public static extern short wait(ref short status);
+        [DllImport("libc")] public static extern short kill(short pid, short signal);
+        [DllImport("libc")] public static extern short gettime(byte[] time);
+        [DllImport("libc")] public static extern short cs_errno();
+        [DllImport("libc")] public static extern string cs_fread(string path);
+        [DllImport("libc")] public static extern string cs_fullpath(string path);
+        [DllImport("libc")] public static extern short cs_isdir(string path);
+        [DllImport("libc")] public static extern int cs_fsize(string path);
+        [DllImport("libc")] public static extern string cs_readdir(short fd);
+        [DllImport("libc")] public static extern string cs_cwd();
+        [DllImport("libc")] public static extern string cs_hostname();
+        [DllImport("libc")] public static extern int cs_ticks();
+        [DllImport("libc")] public static extern short cs_readkey(bool wait);
+        [DllImport("libc")] public static extern void cs_write2(short fd, string text);
+
+        // the system said no: the exception .NET has for that
+        public static void Fail(string path)
+        {
+            short e = cs_errno();
+            string full = cs_fullpath(path);
+            if (e == 2)
+            {
+                int cut = full.LastIndexOf('/');        // (.NET tells a missing directory from a missing file)
+                if (cut > 0 && cs_isdir(full.Substring(0, cut)) != 1)
+                    throw new System.IO.DirectoryNotFoundException("Could not find a part of the path '" + full + "'.");
+                throw new System.IO.FileNotFoundException("Could not find file '" + full + "'.");
+            }
+            if (e == 13 || e == 1 || e == 21)
+                throw new UnauthorizedAccessException("Access to the path '" + full + "' is denied.");
+            throw new System.IO.IOException("The system refused '" + full + "' (error " + e + ").");
+        }
+    }
+
+    public enum ConsoleKey
+    {
+        None = 0, Backspace = 8, Tab = 9, Enter = 13, Escape = 27, Spacebar = 32,
+        LeftArrow = 37, UpArrow = 38, RightArrow = 39, DownArrow = 40,
+        D0 = 48, D1, D2, D3, D4, D5, D6, D7, D8, D9,
+        A = 65, B, C, D, E, F, G, H, I, J, K, L, M, N, O, P, Q, R, S, T, U, V, W, X, Y, Z
+    }
+
+    public class ConsoleKeyInfo
+    {
+        public char KeyChar { get; }
+        public ConsoleKey Key { get; }
+
+        public ConsoleKeyInfo(short code)
+        {
+            if (code >= 256)            // a cursor key: ESC [ A, B, C, D
+            {
+                int k = code - 256;
+                Key = k == 'A' ? ConsoleKey.UpArrow : k == 'B' ? ConsoleKey.DownArrow : k == 'C' ? ConsoleKey.RightArrow
+                    : k == 'D' ? ConsoleKey.LeftArrow : ConsoleKey.None;
+                return;
+            }
+            char c = code < 0 ? '\0' : (char)code;
+            KeyChar = c == '\n' ? '\r' : c;
+            if (c >= 'a' && c <= 'z')
+                Key = (ConsoleKey)(c - 32);
+            else if ((c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || c == ' ' || c == 27 || c == 9)
+                Key = (ConsoleKey)c;
+            else if (c == '\n' || c == '\r')
+                Key = ConsoleKey.Enter;
+            else if (c == 8 || c == 127)
+                Key = ConsoleKey.Backspace;
+        }
+    }
+
+    // Console's members beyond Write, WriteLine and ReadLine
+    public static class cs_Console
+    {
+        static System.IO.TextWriter err, std;
+
+        public static System.IO.TextWriter Error => err ??= new System.IO.TextWriter(2);
+        public static System.IO.TextWriter Out => std ??= new System.IO.TextWriter(1);
+
+        public static ConsoleKeyInfo ReadKey() => ReadKey(false);
+
+        public static ConsoleKeyInfo ReadKey(bool intercept)
+        {
+            short k = cs_C.cs_readkey(true);
+            if (!intercept && k >= 32 && k < 256)
+                Console.Write((char)k);
+            return new ConsoleKeyInfo(k);
+        }
+
+        public static bool KeyAvailable => cs_C.cs_readkey(false) >= 0;
+        public static void Clear() { Console.Write("\e[2J\e[H"); }
+        public static void SetCursorPosition(int left, int top) { Console.Write("\e[" + (top + 1) + ";" + (left + 1) + "H"); }
+        public static void Beep() { Console.Write('\a'); }
+        public static int WindowWidth => 80;
+        public static int WindowHeight => 24;
+    }
+
+    // Environment's members beyond Exit and NewLine
+    public static class cs_Environment
+    {
+        public static string CurrentDirectory => cs_C.cs_cwd();
+        public static string MachineName => cs_C.cs_hostname();
+        public static int TickCount => cs_C.cs_ticks();
+        public static long TickCount64 => cs_C.cs_ticks();
+        public static int ProcessId => cs_C.getpid();
+        public static int ProcessorCount => 1;
+    }
+
+    public class DateTime
+    {
+        public int Year { get; }
+        public int Month { get; }
+        public int Day { get; }
+        public int Hour { get; }
+        public int Minute { get; }
+        public int Second { get; }
+
+        public DateTime(int year, int month, int day) : this(year, month, day, 0, 0, 0) { }
+
+        public DateTime(int year, int month, int day, int hour, int minute, int second)
+        {
+            Year = year;
+            Month = month;
+            Day = day;
+            Hour = hour;
+            Minute = minute;
+            Second = second;
+        }
+
+        public static DateTime Now
+        {
+            get
+            {
+                var t = new byte[8];
+                cs_C.gettime(t);
+                return new DateTime(t[0] | (t[1] << 8), t[2], t[3], t[4], t[5], t[6]);
+            }
+        }
+
+        public static DateTime UtcNow => Now;
+        public static DateTime Today
+        {
+            get
+            {
+                DateTime n = Now;
+                return new DateTime(n.Year, n.Month, n.Day);
+            }
+        }
+
+        static string Two(int n) => n < 10 ? "0" + n : n.ToString();
+
+        public override string ToString() => Two(Month) + "/" + Two(Day) + "/" + Year.ToString("D4") + " " + Two(Hour) + ":"
+                                             + Two(Minute) + ":" + Two(Second);
+
+        // yyyy MM dd HH mm ss and M d H m s; everything else stands as it is
+        public string ToString(string format)
+        {
+            var sb = new System.Text.StringBuilder();
+            int i = 0;
+            while (i < format.Length)
+            {
+                char c = format[i];
+                int n = 1;
+                while (i + n < format.Length && format[i + n] == c)
+                    n++;
+                int v = c == 'y' ? Year : c == 'M' ? Month : c == 'd' ? Day : c == 'H' ? Hour : c == 'm' ? Minute
+                      : c == 's' ? Second : -1;
+                if (v < 0)
+                    sb.Append(format.Substring(i, n));
+                else if (c == 'y' && n == 2)
+                    sb.Append(Two(v % 100));
+                else if (n >= 2)
+                    sb.Append(v.ToString().PadLeft(n, '0'));
+                else
+                    sb.Append(v);
+                i += n;
+            }
+            return sb.ToString();
+        }
+    }
+
+    // The generator new Random(seed) has in .NET (Knuth's subtractive one), so that a seed gives the
+    // numbers it gives there. Next(n) is exact for n up to a million.
+    public class Random
+    {
+        int[] seedArray = new int[56];
+        int inext;
+        int inextp = 21;
+        static Random shared;
+
+        public static Random Shared => shared ??= new Random();
+
+        public Random() : this(cs_C.cs_ticks() * 31 + cs_C.getpid()) { }
+
+        public Random(int seed)
+        {
+            int subtraction = seed == int.MinValue ? int.MaxValue : Math.Abs(seed);
+            int mj = 161803398 - subtraction;
+            seedArray[55] = mj;
+            int mk = 1;
+            int ii = 0;
+            for (int i = 1; i < 55; i++)
+            {
+                if ((ii += 21) >= 55)
+                    ii -= 55;
+                seedArray[ii] = mk;
+                mk = mj - mk;
+                if (mk < 0)
+                    mk += int.MaxValue;
+                mj = seedArray[ii];
+            }
+            for (int k = 1; k < 5; k++)
+                for (int i = 1; i < 56; i++)
+                {
+                    int n = i + 30;
+                    if (n >= 55)
+                        n -= 55;
+                    seedArray[i] -= seedArray[1 + n];
+                    if (seedArray[i] < 0)
+                        seedArray[i] += int.MaxValue;
+                }
+        }
+
+        int Sample()
+        {
+            if (++inext >= 56)
+                inext = 1;
+            if (++inextp >= 56)
+                inextp = 1;
+            int r = seedArray[inext] - seedArray[inextp];
+            if (r == int.MaxValue)
+                r--;
+            if (r < 0)
+                r += int.MaxValue;
+            seedArray[inext] = r;
+            return r;
+        }
+
+        public int Next() => Sample();
+
+        // sample * range / int.MaxValue without dividing: int.MaxValue is 2^31 - 1, so with
+        // sample * range = q * 2^31 + r the quotient is q and what (q + r) / (2^31 - 1) adds: 0, seldom more
+        static int Scale(int sample, long range)
+        {
+            if (range < 65536)          // (the usual case: all of it fits in 32 bits)
+            {
+                uint m = (uint)range;
+                uint a = ((uint)sample >> 16) * m, b = ((uint)sample & 0xFFFF) * m;
+                uint high = a + (b >> 16);
+                uint q = high >> 15, r = ((high & 0x7FFF) << 16) | (b & 0xFFFF);
+                return (int)(q + r >= 2147483647u ? q + 1 : q);
+            }
+            long x = sample * range;
+            long whole = x >> 31, rest = (x & int.MaxValue) + whole;
+            while (rest >= int.MaxValue)
+            {
+                whole++;
+                rest -= int.MaxValue;
+            }
+            return (int)whole;
+        }
+
+        public int Next(int maxValue)
+        {
+            if (maxValue < 0)
+                throw new ArgumentOutOfRangeException("maxValue");
+            return Scale(Sample(), maxValue);
+        }
+
+        public int Next(int minValue, int maxValue)
+        {
+            if (minValue > maxValue)
+                throw new ArgumentOutOfRangeException("minValue");
+            return Scale(Sample(), (long)maxValue - minValue) + minValue;
+        }
+
+        public double NextDouble() => Sample() * (1.0 / int.MaxValue);
+    }
+}
+
+namespace System.IO
+{
+    public static class File
+    {
+        public static string ReadAllText(string path)
+        {
+            string s = cs_C.cs_fread(path);
+            if (s == null)
+                cs_C.Fail(path);
+            return s;
+        }
+
+        public static string[] ReadAllLines(string path)
+        {
+            string s = ReadAllText(path);
+            var lines = new List<string>();
+            int start = 0;
+            for (int i = 0; i < s.Length; i++)
+                if (s[i] == '\n')
+                {
+                    int end = i > start && s[i - 1] == '\r' ? i - 1 : i;
+                    lines.Add(s.Substring(start, end - start));
+                    start = i + 1;
+                }
+            if (start < s.Length)
+                lines.Add(s.Substring(start));
+            return lines.ToArray();
+        }
+
+        static void Put(string path, string text, short flags)
+        {
+            short fd = cs_C.open(path, flags, 420);
+            if (fd < 0)
+                cs_C.Fail(path);
+            cs_C.cs_write2(fd, text);
+            cs_C.close(fd);
+        }
+
+        // (2: for writing, 4: made if it is not there, 8: emptied first, 16: added at its end)
+        public static void WriteAllText(string path, string contents) { Put(path, contents, 14); }
+        public static void AppendAllText(string path, string contents) { Put(path, contents, 22); }
+
+        static string Joined(IEnumerable<string> lines)
+        {
+            var sb = new System.Text.StringBuilder();
+            foreach (var l in lines)
+            {
+                sb.Append(l);
+                sb.Append('\n');
+            }
+            return sb.ToString();
+        }
+
+        public static void WriteAllLines(string path, IEnumerable<string> contents) { Put(path, Joined(contents), 14); }
+        public static void AppendAllLines(string path, IEnumerable<string> contents) { Put(path, Joined(contents), 22); }
+        public static bool Exists(string path) => cs_C.cs_isdir(path) == 0;
+
+        public static void Delete(string path)
+        {
+            if (cs_C.unlink(path) < 0 && cs_C.cs_errno() != 2)
+                cs_C.Fail(path);
+        }
+
+        public static void Copy(string sourceFileName, string destFileName) { Copy(sourceFileName, destFileName, false); }
+
+        public static void Copy(string sourceFileName, string destFileName, bool overwrite)
+        {
+            if (!overwrite && cs_C.cs_isdir(destFileName) >= 0)
+                throw new IOException("The file '" + cs_C.cs_fullpath(destFileName) + "' already exists.");
+            WriteAllText(destFileName, ReadAllText(sourceFileName));
+        }
+
+        public static void Move(string sourceFileName, string destFileName)
+        {
+            if (cs_C.rename(sourceFileName, destFileName) < 0)
+                cs_C.Fail(sourceFileName);
+        }
+
+        public static StreamReader OpenText(string path) => new StreamReader(path);
+        public static StreamWriter CreateText(string path) => new StreamWriter(path);
+        public static StreamWriter AppendText(string path) => new StreamWriter(path, true);
+    }
+
+    public class FileInfo
+    {
+        string path;
+        public FileInfo(string fileName) { path = fileName; }
+        public bool Exists => cs_C.cs_isdir(path) == 0;
+        public long Length
+        {
+            get
+            {
+                int n = cs_C.cs_fsize(path);
+                if (n < 0)
+                    cs_C.Fail(path);
+                return n;
+            }
+        }
+        public string Name => Path.GetFileName(path);
+        public string FullName => cs_C.cs_fullpath(path);
+    }
+
+    public static class Directory
+    {
+        public static bool Exists(string path) => cs_C.cs_isdir(path) == 1;
+
+        public static void CreateDirectory(string path)
+        {
+            if (cs_C.cs_isdir(path) != 1 && cs_C.mkdir(path, 493) < 0)
+                cs_C.Fail(path);
+        }
+
+        public static void Delete(string path)
+        {
+            if (cs_C.rmdir(path) < 0)
+                cs_C.Fail(path);
+        }
+
+        static string[] Entries(string path, short kind)
+        {
+            short fd = cs_C.opendir(path);
+            if (fd < 0)
+                throw new DirectoryNotFoundException("Could not find a part of the path '" + cs_C.cs_fullpath(path) + "'.");
+            var names = new List<string>();
+            string name;
+            while ((name = cs_C.cs_readdir(fd)) != null)
+            {
+                if (name == "." || name == "..")
+                    continue;
+                string full = path.EndsWith("/") ? path + name : path + "/" + name;
+                if (kind < 0 || cs_C.cs_isdir(full) == kind)
+                    names.Add(full);
+            }
+            cs_C.close(fd);
+            return names.ToArray();
+        }
+
+        public static string[] GetFiles(string path) => Entries(path, 0);
+        public static string[] GetDirectories(string path) => Entries(path, 1);
+        public static string[] GetFileSystemEntries(string path) => Entries(path, -1);
+        public static string GetCurrentDirectory() => cs_C.cs_cwd();
+
+        public static void SetCurrentDirectory(string path)
+        {
+            if (cs_C.chdir(path) < 0)
+                throw new DirectoryNotFoundException("Could not find a part of the path '" + cs_C.cs_fullpath(path) + "'.");
+        }
+    }
+
+    public static class Path
+    {
+        public static string Combine(string path1, string path2)
+            => path2.StartsWith("/") || path1.Length == 0 ? path2 : path1.EndsWith("/") ? path1 + path2 : path1 + "/" + path2;
+
+        public static string Combine(string path1, string path2, string path3) => Combine(Combine(path1, path2), path3);
+        public static string GetFileName(string path) => path.Substring(path.LastIndexOf('/') + 1);
+
+        public static string GetExtension(string path)
+        {
+            string name = GetFileName(path);
+            int dot = name.LastIndexOf('.');
+            return dot < 0 ? "" : name.Substring(dot);
+        }
+
+        public static string GetFileNameWithoutExtension(string path)
+        {
+            string name = GetFileName(path);
+            int dot = name.LastIndexOf('.');
+            return dot < 0 ? name : name.Substring(0, dot);
+        }
+
+        public static string GetDirectoryName(string path)
+        {
+            int slash = path.LastIndexOf('/');
+            return slash < 0 ? "" : slash == 0 ? "/" : path.Substring(0, slash);
+        }
+
+        public static string GetFullPath(string path) => cs_C.cs_fullpath(path);
+    }
+
+    // Console.Error, Console.Out and, with a file behind it, StreamWriter
+    public class TextWriter : IDisposable
+    {
+        protected short fd;
+
+        public TextWriter(short fd) { this.fd = fd; }
+        public void Write(string value) { cs_C.cs_write2(fd, value); }
+        public void Write(char value) { cs_C.cs_write2(fd, value.ToString()); }
+        public void Write(object value) { cs_C.cs_write2(fd, value == null ? "" : value.ToString()); }
+        public void WriteLine() { cs_C.cs_write2(fd, "\n"); }
+        public void WriteLine(string value) { cs_C.cs_write2(fd, value + "\n"); }
+        public void WriteLine(object value) { cs_C.cs_write2(fd, value + "\n"); }
+        public void Flush() { }
+        public virtual void Close() { }
+        public void Dispose() { Close(); }
+    }
+
+    public class StreamWriter : TextWriter
+    {
+        public StreamWriter(string path) : this(path, false) { }
+
+        public StreamWriter(string path, bool append) : base(-1)
+        {
+            short f = cs_C.open(path, append ? (short)22 : (short)14, 420);
+            if (f < 0)
+                cs_C.Fail(path);
+            fd = f;
+        }
+
+        public override void Close()
+        {
+            if (fd >= 0)
+            {
+                cs_C.close(fd);
+                fd = -1;
+            }
+        }
+    }
+
+    public class StreamReader : IDisposable
+    {
+        short fd;
+        char[] buf = new char[128];
+        short pos, len;
+        bool done;
+
+        public StreamReader(string path)
+        {
+            fd = cs_C.open(path, 1, 0);
+            if (fd < 0)
+                cs_C.Fail(path);
+        }
+
+        bool Fill()
+        {
+            if (done)
+                return false;
+            len = cs_C.read(fd, buf, 128);
+            pos = 0;
+            if (len <= 0)
+            {
+                len = 0;
+                done = true;
+                return false;
+            }
+            return true;
+        }
+
+        public bool EndOfStream => pos >= len && !Fill();
+
+        public int Peek() => pos >= len && !Fill() ? -1 : buf[pos];
+
+        public int Read()
+        {
+            if (pos >= len && !Fill())
+                return -1;
+            return buf[pos++];
+        }
+
+        public string ReadLine()
+        {
+            if (pos >= len && !Fill())
+                return null;
+            var sb = new System.Text.StringBuilder();
+            while (pos < len || Fill())
+            {
+                char c = buf[pos++];
+                if (c == '\n')
+                    break;
+                if (c != '\r')
+                    sb.Append(c);
+            }
+            return sb.ToString();
+        }
+
+        public string ReadToEnd()
+        {
+            var sb = new System.Text.StringBuilder();
+            while (pos < len || Fill())
+                sb.Append(buf[pos++]);
+            return sb.ToString();
+        }
+
+        public void Close()
+        {
+            if (fd >= 0)
+            {
+                cs_C.close(fd);
+                fd = -1;
+            }
+        }
+
+        public void Dispose() { Close(); }
+    }
+}
+
+namespace System.Diagnostics
+{
+    // time in steps of a second: that is the clock the system has
+    public class Stopwatch
+    {
+        int start;
+        int total;
+        bool running;
+
+        public static Stopwatch StartNew()
+        {
+            var s = new Stopwatch();
+            s.Start();
+            return s;
+        }
+
+        public void Start()
+        {
+            if (!running)
+            {
+                start = cs_C.cs_ticks();
+                running = true;
+            }
+        }
+
+        public void Stop()
+        {
+            if (running)
+            {
+                total += cs_C.cs_ticks() - start;
+                running = false;
+            }
+        }
+
+        public void Reset() { total = 0; running = false; }
+        public void Restart() { total = 0; start = cs_C.cs_ticks(); running = true; }
+        public bool IsRunning => running;
+        public long ElapsedMilliseconds => running ? total + (cs_C.cs_ticks() - start) : total;
+    }
+
+    // a program started from this one
+    public class Process
+    {
+        public int Id { get; private set; }
+        public int ExitCode { get; private set; }
+        public bool HasExited { get; private set; }
+
+        public static Process Start(string fileName) => Start(fileName, "");
+
+        public static Process Start(string fileName, string arguments)
+        {
+            short pid = cs_C.spawn(fileName, arguments);
+            if (pid < 0)
+                throw new InvalidOperationException("An error occurred trying to start process '" + fileName + "'.");
+            var p = new Process();
+            p.Id = pid;
+            return p;
+        }
+
+        public static Process GetCurrentProcess()
+        {
+            var p = new Process();
+            p.Id = cs_C.getpid();
+            return p;
+        }
+
+        public void WaitForExit()
+        {
+            short status = 0;
+            while (!HasExited)
+            {
+                short pid = cs_C.wait(ref status);
+                if (pid < 0)
+                    break;
+                if (pid == Id)
+                {
+                    ExitCode = status;
+                    HasExited = true;
+                }
+            }
+        }
+
+        public void Kill() { cs_C.kill((short)Id, 9); }
+    }
+}
