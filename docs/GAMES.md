@@ -1,0 +1,130 @@
+# Games: the whole screen in Mode 0, 1 or 2
+
+LinCPC draws everything in Mode 2, text in 80 columns. A program can take the whole screen for itself in any of the CPC's three modes, draw on it, read the keyboard as a game wants it, and give the screen back. LinCPC is then in Mode 2 again with the console's text as it was. The screen also comes back when the program fails, when CTRL+C ends it, and while the user is on another console. The design and the reasons behind it are in [gamemodes.md](../gamemodes.md).
+
+| mode | pixels | pens | a byte holds | text in the system's font |
+|---|---|---|---|---|
+| 0 | 160×200 | 16 | 2 pixels | 20 columns |
+| 1 | 320×200 | 4 | 4 pixels | 40 columns |
+| 2 | 640×200 | 2 | 8 pixels | 80 columns |
+
+In C++ it is `#include <gfx.h>` ([sdk/include/gfx.h](../sdk/include/gfx.h)); in C#, `using LinCPC.Graphics;` ([sdk/cs/lib/LinCPC.Graphics.cs](../sdk/cs/lib/LinCPC.Graphics.cs)). The example is a game of both kinds: `comet` (catch the stars that fall, dodge the rocks), [sdk/examples/comet.cpp](../sdk/examples/comet.cpp) and [comet.cs](../sdk/examples/comet.cs). It is the package `comet` (and `cometcs`), on the network and on the games disc ([USAGE.md](USAGE.md), section 18).
+
+![comet](img/comet.png)
+
+## 1. A game's loop
+
+```cpp
+#include <gfx.h>
+
+char pens[17] = {GFX_BLACK, GFX_BRIGHT_YELLOW, GFX_BRIGHT_CYAN, GFX_BRIGHT_RED, 0, 0, 0, 0,
+                 0, 0, 0, 0, 0, 0, 0, 0, GFX_BLACK};            /* pens 0-15, then the border */
+char keys[10];
+
+int main()
+{
+    if (gfx_open(0) < 0)                        /* Mode 0 */
+        return 1;
+    gfx_inks(pens);
+    draw_everything();
+    for (;;) {
+        if (gfx_wait())                         /* the next frame; 1: the screen was lost */
+            draw_everything();
+        gfx_keys(keys);
+        if (gfx_key(keys, KEY_ESC))
+            break;
+        move_things();                          /* draw what changed */
+    }
+    gfx_close();
+    return 0;
+}
+```
+
+```csharp
+using LinCPC.Graphics;
+
+Screen.Open(0);
+Screen.SetInk(1, Colour.BrightYellow);
+DrawEverything();
+for (;;)
+{
+    if (Screen.Wait())
+        DrawEverything();
+    Keyboard.Read();
+    if (Keyboard.IsDown(Key.Esc))
+        break;
+    MoveThings();
+}
+Screen.Close();
+```
+
+- **Who may take the screen.** The program in the foreground of the console that is on the screen (tty1 to tty6). Not one started with `&` (`gfx_open` fails with `ENOTTY`; in C#, `Open` throws `InvalidOperationException`). Not one in a window or over telnet. Only one program at a time (`EBUSY`).
+- **What the console does meanwhile.** It draws nothing: what the program, or anything else, writes to it goes into its text and is there when the screen comes back. The status bar waits too. Keys are not echoed, and what was typed during the game is dropped when it ends, so the shell does not get it.
+- **Giving it back.** `gfx_close()` (`Screen.Close()`), or the program's end, whatever the cause. It is also given back at an `exec`.
+- **Another console.** CTRL+F2 shows tty2 in Mode 2. The program goes on but draws nothing (the drawing routines return at once), and `gfx_wait` sleeps until the user comes back. Then the screen is blank, in the program's mode and pens, and `gfx_wait` answers 1: draw it all again. `gfx_state()` (`Screen.Shown`) tells which it is.
+- **The frame.** `gfx_wait()` sleeps until the next 50th of a second, so a loop that calls it once runs at most 50 times a second. Draw what changed after it. There is one screen, no second one to draw on unseen: [gamemodes.md](../gamemodes.md), section 8.
+
+## 2. Drawing
+
+The screen is 80 bytes wide and 200 lines high in every mode. A place on it is an offset: `gfx_at(x, y)` (`Screen.At`) with x in bytes (0-79) and y in lines (0-199). The CPC lays the lines out in an odd order (line y+1 is 2048 bytes after line y, within a row of 8), and the routines follow it. A line is at most 80 bytes wide.
+
+| C++ | C# | |
+|---|---|---|
+| `gfx_blit(at, src, w, h)` | `Screen.Blit(at, data, from, w, h)` | w bytes by h lines from memory to the screen |
+| `gfx_blitm(at, src, w, h)` | `Screen.BlitMasked(at, data, from, w, h)` | the same through a mask: `src` is pairs of bytes, the mask (1: keep the screen's bit) and the picture |
+| `gfx_save(at, to, w, h)` | `Screen.Save(at, data, from, w, h)` | the screen to memory: what is under a sprite, to put back later |
+| `gfx_fill(at, byte, w, h)` | `Screen.Fill(at, value, w, h)` | a rectangle of one byte; `gfx_pen(mode, pen)` (`Screen.Pen(pen)`) is the byte all of whose pixels are that pen |
+| `gfx_copy(at, from, w, h)` | `Screen.Copy(at, from, w, h)` | screen to screen |
+| `gfx_text(mode, at, s, pen, paper)` | `Screen.Text(at, text, pen, paper)` | text in the system's 8×8 font: a character is 4 bytes wide in Mode 0, 2 in Mode 1, 1 in Mode 2 |
+| `gfx_plot(mode, x, y, pen)` | `Screen.Plot(x, y, pen)` | one pixel, x in pixels: slow, for what is not a sprite |
+| `gfx_bit(mode, n, pen)` | | the bits of pixel n of a byte in a pen |
+
+In C#, `from` is where in the array to start: a frame of a sheet of sprites is `Data, n * Size`.
+
+The routines are in LOW, the part of memory every program sees, and are called directly (`jp` through a table at `#0068`), with no system call: a sprite of 4 bytes by 8 lines takes well under a millisecond. They draw only for the program that holds the screen, and only while it is shown.
+
+**How the pens are in a byte.** In Mode 1, pixel n (0 first) has bit 0 of its pen in bit 7−n and bit 1 in bit 3−n. In Mode 0, pixel n has its pen's bits 0, 1, 2, 3 in bits 7−n, 3−n, 5−n, 1−n. `gfx_bit` and `gfx_pen` work it out, and `tools/mksprite.py` does it for pictures.
+
+**Moving.** A sprite moves in steps of a byte: 2 pixels in Mode 0, 4 in Mode 1. For smoother movement, `mksprite.py --shifts` makes the sprite once for each pixel of a byte, each a byte wider. On a black background a sprite needs no mask. Draw it whole with `gfx_blit`, and blank what it left behind with `gfx_fill`; that is how `comet` does it, and nothing flickers. On a background, keep what was under the sprite (`gfx_save`), put it back, and draw the sprite through its mask (`gfx_blitm`).
+
+## 3. Pens and colours
+
+`gfx_inks(pens)` takes 17 colours: pens 0 to 15, then the border. The colours are the firmware's numbers 0-26, `GFX_BLACK` to `GFX_BRIGHT_WHITE` (in C#, `Colour.Black` to `Colour.BrightWhite`, one pen at a time with `Screen.SetInk(pen, colour)` and `Screen.SetBorder(colour)`). Mode 1 uses pens 0-3, Mode 2 pens 0 and 1. `gfx_open` starts with the firmware's colours on black: black, bright yellow, bright cyan, bright red, … A program may change them at any time, for instance to flash the border. The console's own colours come back with the screen.
+
+## 4. The keyboard
+
+`gfx_keys(keys)` (`Keyboard.Read()`) copies what the keyboard scan saw at its last look (50 times a second): ten bytes, a bit for each key that is down. `gfx_key(keys, KEY_...)` (`Keyboard.IsDown(Key....)`) asks about one key. Several keys can be down at once. The joystick is part of the matrix: `KEY_JOY_UP`, `KEY_JOY_DOWN`, `KEY_JOY_LEFT`, `KEY_JOY_RIGHT`, `KEY_FIRE1`, `KEY_FIRE2`. The key numbers are the CPC's (line × 8 + bit of the matrix); `gfx.h` has them all.
+
+CTRL+F1 to F6 still switch consoles (section 1), and CTRL+C still ends the program, as on any console.
+
+## 5. Scrolling
+
+`gfx_scroll(offset)` (`Screen.Scroll`) tells the CRTC where the picture starts: 0 to 2047, even. 80 moves it up by a row of 8 lines. The hardware does this without copying a byte. The offsets of `gfx_at` do not follow it: after `gfx_scroll(off)`, the byte shown at x, y is at `((y & 7) << 11) + ((off + (y >> 3) * 80 + x) & 0x7FF)`, because each of the 8 blocks of 2048 bytes wraps around on its own. A line that crosses the end of its block has to be drawn in two pieces.
+
+## 6. Sprites from pictures: mksprite.py
+
+`tools/mksprite.py` (on the PC; it needs Pillow) turns a PNG into sprite bytes:
+
+```
+tools/mksprite.py ship.png --mode 0 --pens 0,24,20,6,26 -o ship.h          # C++
+tools/mksprite.py ship.png --mode 0 --pens 0,24,20,6,26 --cs -o Ship.cs    # C#
+tools/mksprite.py sheet.png --mode 1 --frame 16x16 -o hero.h               # a sheet of frames
+tools/mksprite.py title.png --mode 0 --no-mask --raw --screen -o TITLE.SCR # a whole screen, to read at run time
+```
+
+Every pixel takes the nearest of the pens (`--pens`: their colours, the firmware's numbers, pen 0 first; without it, the colours `gfx_open` sets). A transparent pixel (alpha under 128, or the colour `--key` names) leaves the screen as it is: the result is pairs of mask and picture bytes for `gfx_blitm`. With `--no-mask` it is the picture alone, for `gfx_blit`, and transparent pixels are pen 0. The C++ header has the array and `NAME_W` (bytes), `NAME_H` (lines), `NAME_FRAMES` and `NAME_SIZE` (bytes of a frame); the C# class has `Data`, `W`, `H`, `Frames` and `Size`. `comet`'s pictures are [sdk/examples/comet/items.png](../sdk/examples/comet/items.png) and [ship.png](../sdk/examples/comet/ship.png); `make sprites` makes them into `items.h`, `ship.h`, `Items.cs` and `Ship.cs`.
+
+## 7. Building
+
+```
+tools/lcc.py comet.cpp -o COMET --pages 8
+tools/lcs.py comet.cs comet/Items.cs comet/Ship.cs -o COMETCS
+```
+
+`gfx.h` and `LinCPC.Graphics` are for the compilers on the PC. `cc`, the compiler on the CPC, does not have them: its C library has no room left. A C# game needs a RAM expansion, as C# programs generally do.
+
+## 8. How it works
+
+The kernel keeps the gate array's mode in a variable, `ga_mode`, where it used to write Mode 2 as a constant (the M4 driver, the console switch). `gfx_open` is system call 58 (`gfx`, `src/k2/gfx.asm`). It checks that the caller is in the foreground of the console on the screen, takes the console off the screen (it stops being `TF_VISIBLE`, so output goes into its cells only), and sets the mode, the pens and a blank screen. A console switch (`disp_switch`) puts Mode 2 and the consoles' colours back first, and coming back to the program's console shows its picture again, blank, with `gfx_lost` set for `gfx_wait`. `do_exit` and `exec` give the screen back. The drawing routines are in `src/low/ulib.asm`. With a RAM expansion the screen is base RAM page 1, which they map into the window around each line. A program of one part keeps its data in the window too, so for such a program the lines go through a buffer on its stack, which is in HIGH. More is in [ARCHITECTURE.md](ARCHITECTURE.md), section 3.
+
+`make test-gfx` (`tests/gfx.py`) tests all of it in the emulator, with a RAM expansion and without one: a program in C++ and one in C# draw, lose the screen and get it back, end in each way, are refused in the background, and the two `comet`s are played.

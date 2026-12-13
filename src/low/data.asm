@@ -59,6 +59,14 @@ scr_off:        ds 2
 scr_hi:         ds 1            ; the screen: #C0 at #C000, #40 in the window
 scr_bank:       ds 1            ; 0, or BANK_BASE: map it for a write
 scr_old:        ds 1            ; what scr_map took out of the window
+ga_mode:        ds 1            ; the gate array's mode and ROMs: #8C + the screen's mode
+gfx_owner:      ds 1            ; the process that holds the screen (gfx): slot + 1, 0 none
+gfx_shown:      ds 1            ; 1 while its picture is on the screen
+gfx_lost:       ds 1            ; 1 once it was away and is back: GFX_WAIT tells it to redraw
+gfx_term:       ds 1            ; the console it holds
+gfx_mode:       ds 1            ; its mode (0, 1, 2)
+gfx_off:        ds 2            ; its scroll offset
+gfx_pal:       ds 17           ; its pens 0-15 and border, as hardware colours
 tmap_old:       ds 1
 disp_cur:       ds 1            ; what the screen shows: 0-5 tty, 6-9 desktop
 cur_vt:         ds 1            ; last active console 0-5

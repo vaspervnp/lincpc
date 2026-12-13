@@ -234,6 +234,105 @@ _ptrace:                                ; (the PT_ numbers of lincpc.h; k1/trace
         SYS NR_PTRACE
         jp __rbc
 endif
+;---- the screen for a program of its own: Mode 0, 1 or 2 (gfx.h, k2/gfx.asm) ------------------
+ifused _gfx_open                        ; int gfx_open(int mode)   the screen is this program's, blank
+_gfx_open:
+        ld hl,2
+        add hl,sp
+        ld c,(hl)
+        ld a,GFX_OPEN
+        SYS NR_GFX
+        jp __r0
+endif
+ifused _gfx_close                       ; int gfx_close(void)   back to the console
+_gfx_close:
+        ld a,GFX_CLOSE
+        SYS NR_GFX
+        jp __r0
+endif
+ifused _gfx_inks                        ; int gfx_inks(const char *pens)   17 colours 0-26: pens 0-15, border
+_gfx_inks:
+        ld a,GFX_INKS
+        jr __gfxp
+endif
+ifused _gfx_keys                        ; int gfx_keys(char *matrix)   10 bytes, a bit for each key that is down
+_gfx_keys:
+        ld a,GFX_KEYS
+        jr __gfxp
+endif
+ifused _gfx_scroll                      ; int gfx_scroll(int offset)   where the picture starts (hardware scroll)
+_gfx_scroll:
+        ld a,GFX_SCROLL
+        jr __gfxp
+endif
+ifused __gfxp
+__gfxp: ld hl,2
+        add hl,sp
+        ld e,(hl)
+        inc hl
+        ld h,(hl)
+        ld l,e
+        SYS NR_GFX
+        jp __r0
+endif
+ifused _gfx_wait                        ; int gfx_wait(void)   the next frame: 1 if the picture was lost (redraw)
+_gfx_wait:
+        ld a,GFX_WAIT
+        SYS NR_GFX
+        jp __rbc
+endif
+ifused _gfx_state                       ; int gfx_state(void)   0 shown, 1 the user is elsewhere, 2 not ours
+_gfx_state:
+        ld a,GFX_STATE
+        SYS NR_GFX
+        jp __rbc
+endif
+ifused _gfx_blit                        ; void gfx_blit(int at, const char *src, int w, int h)
+_gfx_blit:
+        call __gfx4
+        jp GFX_BLIT
+endif
+ifused _gfx_blitm                       ; void gfx_blitm(int at, const char *src, int w, int h)   mask and
+_gfx_blitm:                             ; picture byte by byte
+        call __gfx4
+        jp GFX_BLITM
+endif
+ifused _gfx_save                        ; void gfx_save(int at, char *to, int w, int h)   the screen to memory
+_gfx_save:
+        call __gfx4
+        jp GFX_SAVE
+endif
+ifused _gfx_fill                        ; void gfx_fill(int at, int byte, int w, int h)
+_gfx_fill:
+        call __gfx4
+        ld a,l
+        jp GFX_FILL
+endif
+ifused _gfx_copy                        ; void gfx_copy(int at, int from, int w, int h)   screen to screen
+_gfx_copy:
+        call __gfx4
+        jp GFX_COPY
+endif
+ifused __gfx4                           ; DE = the 1st argument, HL = the 2nd, B = the 3rd, C = the 4th
+__gfx4: ld hl,4
+        add hl,sp
+        ld e,(hl)
+        inc hl
+        ld d,(hl)
+        inc hl
+        push de
+        ld e,(hl)
+        inc hl
+        ld d,(hl)
+        inc hl
+        ld b,(hl)
+        inc hl
+        inc hl
+        ld c,(hl)
+        ex de,hl
+        pop de
+        ret
+endif
 ifused _kill                            ; int kill(int pid, int sig)
 _kill:  call __a3
         ld c,l

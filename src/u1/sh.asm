@@ -1551,6 +1551,9 @@ sh_pipeline:
         ld a,0
         jr nz,.flags
         inc a                           ; the first process leads the group
+        bit 0,(iy+SH_BG)                ; and in the foreground has the
+        jr nz,.flags                    ; terminal from its start
+        ld a,5
 .flags  ld (iy+SH_ATTR+3),a
         ld hl,SH_ATTR
         call ivar

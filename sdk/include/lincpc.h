@@ -127,6 +127,19 @@
 #define NR_REBOOT       55    
 #define NR_SWAP         56    
 #define NR_PTRACE       57    
+#define NR_GFX          58    
+#define GFX_OPEN        0       /* C = mode: the screen is the caller's, blank */
+#define GFX_CLOSE       1       /* back to the console, in Mode 2 */
+#define GFX_INKS        2       /* HL = 17 bytes: pens 0-15 and border, colours 0-26 */
+#define GFX_WAIT        3       /* the next frame: BC = 1 if the picture was lost */
+#define GFX_KEYS        4       /* HL = 10 bytes: the keyboard matrix, 1 = down */
+#define GFX_SCROLL      5       /* HL = start of the picture (CRTC, 0-2047) */
+#define GFX_STATE       6       /* BC = 0 shown, 1 away, 2 not the caller's */
+#define GFX_BLIT        104     /* LOW routines a program calls (user mode): */
+#define GFX_BLITM       107     /* HL = source, DE = screen offset, */
+#define GFX_SAVE        110     /* B = width in bytes, C = height in lines */
+#define GFX_FILL        113     /* (fill: A = the byte; copy: HL = screen offset) */
+#define GFX_COPY        116   
 #define PT_ATTACH       1       /* trace pid (and stop it) */
 #define PT_DETACH       2       /* let it go on, untraced */
 #define PT_CONT         3       /* let a stopped one go on */

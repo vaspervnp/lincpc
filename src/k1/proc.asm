@@ -207,7 +207,9 @@ namen_eq:                               ; the same for a B byte field
 ;-----------------------------------------------------------------------------
 ; spawn(HL = path, DE = argument string or 0, BC = attribute block or 0)
 ;   attribute block: 3 bytes = the caller's fds that become the child's
-;   0,1,2 (#FF = closed), 1 byte flags (bit 0 = new process group)
+;   0,1,2 (#FF = closed), 1 byte flags (bit 0 = new process group;
+;   bit 1 = traced, stopped; bit 2 = with bit 0: the group is its terminal's
+;   foreground from the start, as TIOCSPGRP)
 ; out: A = pid of the child
 ; The child inherits credentials, groups, umask, cwd, terminal and desktop.
 ; setuid/setgid bits of the program file switch its effective ids.
@@ -342,6 +344,17 @@ proc_create:
         jr z,.samegrp
         ld a,(ix+P_PID)
         ld (ix+P_PGID),a
+        ld a,(sp_attr+3)                ; bit 2: and its terminal's foreground,
+        bit 2,a                         ; before it runs (a game takes the
+        jr z,.samegrp                   ; screen at once: gfx)
+        ld a,(ix+P_TTY)
+        cp NTERM
+        jr nc,.samegrp
+        ld c,(ix+P_PGID)
+        push ix
+        call term_ix
+        ld (ix+T_PGID),c
+        pop ix
 .samegrp
         call cur_slot                   ; traced? (ptrace, k1/trace.asm)
         call pt_entry_a
@@ -553,6 +566,7 @@ do_exec:
         call exec_find
         ret c
 exec_go:
+        FARCALL gfx_gone
         ld a,(sp_prog)
         call prog_ptr
         push hl
@@ -649,6 +663,7 @@ do_exit:
         call fd_close
         pop bc
         djnz .close
+        FARCALL gfx_gone                ; the screen, if it held it
         ld ix,(cur_proc)
         call cur_slot
         push af

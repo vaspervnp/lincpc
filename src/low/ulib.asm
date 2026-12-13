@@ -355,3 +355,264 @@ rc_bin: db "/bin/",0
 rc_sbin:
         db "/sbin/",0
 rc_usr: db "/usr/bin/",0
+
+;-----------------------------------------------------------------------------
+; Drawing on the screen that the program holds (gfx, k2/gfx.asm). Programs
+; call these through the table at GFX_BLIT (#0068), in user mode:
+;       HL = source, DE = screen offset (0-#3FFF: what gfx_at(x, y) gives),
+;       B = width in bytes, C = height in pixel lines
+; Each line is the next pixel line of the screen (+#800, +80-#3800 at the end
+; of a character row). They draw only for the process that holds the screen,
+; and only while it is shown; otherwise they return at once. The screen may be
+; base RAM page 1, which is mapped into the window here: the program's own
+; code is there, so the window gets its bank back before RET. The program
+; may be preempted halfway: the context switch keeps the window's bank.
+; What is drawn from (or saved to) may be anywhere in the program's memory:
+; a program in one part keeps its data with its code, in the window, and
+; then each line goes through a buffer on its stack (ugx_lines).
+; Keeps IX and IY.
+;-----------------------------------------------------------------------------
+ug_blit:                               ; copy HL to the screen
+        push ix
+        ld ix,ul_blit
+        xor a
+        jr ugx_lines
+ug_blitm:                              ; HL = pairs of bytes: the mask (1: keep
+        push ix                         ; the screen's bit) and the picture
+        ld ix,ul_blitm
+        ld a,1
+        jr ugx_lines
+ug_save:                               ; the other way: the screen to HL
+        push ix
+        ld ix,ul_save
+        ld a,2
+; ugx_lines - the lines of blit, blitm, save. A = 0, 1 (pairs), 2 (from the
+; screen); IX = the routine for one line (HL = the program's side, DE = the
+; screen, B = the width; it leaves HL at the next line's). IX is pushed.
+ugx_lines:
+        push af
+        call ugx_ok
+        jr nz,.none
+        ld a,(scr_bank)                 ; the program's memory in the window,
+        or a                            ; where the screen is mapped?
+        jr z,.fast
+        ld a,h
+        and #C0
+        cp #40
+        jr z,.slow
+.fast   pop af
+        call ugx_map
+        push af
+.fl     push bc
+        push de
+        call .ix
+        pop de
+        call ugx_down
+        pop bc
+        dec c
+        jr nz,.fl
+        pop af
+        call ugx_unmap
+        pop ix
+        ret
+.none   pop af
+        pop ix
+        ret
+.ix     jp (ix)
+.slow   pop af                          ; a line at a time through 160 bytes
+        push iy                         ; on the stack (HIGH): IY+0 the kind,
+        ld iy,-162                      ; IY+1 the width, IY+2 the buffer
+        add iy,sp
+        ld sp,iy
+        ld (iy+0),a
+.sl     push bc
+        push de
+        ld (iy+1),b
+        ld a,(iy+0)
+        cp 2
+        jr z,.ssave
+        ld c,b                          ; the program's line to the buffer
+        or a
+        jr z,.n
+        sla c
+.n      ld b,0
+        push de
+        push iy
+        pop de
+        inc de
+        inc de
+        ldir
+        pop de
+        push hl
+        push iy
+        pop hl
+        inc hl
+        inc hl
+        ld b,(iy+1)
+        call ugx_map                    ; and to the screen
+        push af
+        call .ix
+        pop af
+        call ugx_unmap
+        pop hl
+        jr .next
+.ssave  push hl                         ; the screen's line to the buffer
+        push iy
+        pop hl
+        inc hl
+        inc hl
+        call ugx_map
+        push af
+        call .ix
+        pop af
+        call ugx_unmap
+        pop de                          ; and to the program
+        push iy
+        pop hl
+        inc hl
+        inc hl
+        ld c,(iy+1)
+        ld b,0
+        ldir
+        ex de,hl
+.next   pop de
+        call ugx_down
+        pop bc
+        dec c
+        jr nz,.sl
+        ld sp,iy
+        ld hl,162
+        add hl,sp
+        ld sp,hl
+        pop iy
+        pop ix
+        ret
+
+ul_blit:
+        ld c,b
+        ld b,0
+        ldir
+        ret
+ul_blitm:
+        ld a,(de)
+        and (hl)
+        inc hl
+        or (hl)
+        inc hl
+        ld (de),a
+        inc de
+        djnz ul_blitm
+        ret
+ul_save:
+        ex de,hl
+        ld c,b
+        ld b,0
+        ldir
+        ex de,hl
+        ret
+
+ug_fill:                               ; A = the byte
+        ld l,a
+        call ugx_ok
+        ret nz
+        call ugx_map
+        push af
+.line   push bc
+        push de
+        ld a,l
+.byte   ld (de),a
+        inc de
+        djnz .byte
+        pop de
+        call ugx_down
+        pop bc
+        dec c
+        jr nz,.line
+        pop af
+        jp ugx_unmap
+
+ug_copy:                               ; screen to screen: HL = the source's offset
+        call ugx_ok
+        ret nz
+        ld a,(scr_hi)
+        add a,h
+        ld h,a
+        call ugx_map
+        push af
+.line   push bc
+        push hl
+        push de
+        ld c,b
+        ld b,0
+        ldir
+        pop de
+        pop hl
+        call ugx_down
+        ex de,hl
+        call ugx_down
+        ex de,hl
+        pop bc
+        dec c
+        jr nz,.line
+        pop af
+        jp ugx_unmap
+
+; ugx_ok - Z: the caller holds the screen and it is shown; D then has the
+; screen's base added. NZ: draw nothing. Keeps BC, E, HL.
+ugx_ok: push hl
+        push de
+        ld hl,(cur_proc)
+        ld de,-proctab
+        add hl,de
+        add hl,hl
+        add hl,hl                       ; H = the slot (64 bytes each)
+        inc h
+        ld a,(gfx_owner)
+        cp h
+        pop de
+        pop hl
+        ret nz
+        ld a,(gfx_shown)
+        dec a
+        ret nz
+        ld a,(scr_hi)
+        add a,d
+        ld d,a
+        xor a
+        ret
+
+; ugx_map - the screen into the window if it lives there. A = the bank that
+; was there, for ugx_unmap. Keeps BC, DE, HL.
+ugx_map:
+        ld a,(scr_bank)
+        or a
+        ld a,(cur_bank)
+        ret z
+        push af
+        ld a,(scr_bank)
+        call bank_set
+        pop af
+        ret
+; ugx_unmap - A = the bank to put back
+ugx_unmap:
+        ld b,a
+        ld a,(scr_bank)
+        or a
+        ret z
+        ld a,b
+        jp bank_set
+
+; ugx_down - DE = the address of the next pixel line
+ugx_down:
+        ld a,d
+        add a,8
+        ld d,a
+        and #38
+        ret nz
+        ld a,e
+        add a,80
+        ld e,a
+        ld a,d
+        adc a,#C0
+        ld d,a
+        ret

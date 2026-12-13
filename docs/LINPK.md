@@ -49,7 +49,7 @@ root@lincpc:/root# linpk -s /media/fd0 install code
 | `dist/lincpc-code.dsk` | `cc` (the C/C++ compiler) and `code` (the editor with `codemk`, `rbuild`, `where`, `cdb`) |
 | `dist/lincpc-csc.dsk` | `csc`, the C# compiler (it needs `cc`, from the code disc) |
 | `dist/lincpc-hdb.dsk` | `hellendb` and `service` |
-| `dist/lincpc-games.dsk` | `snake` and `snakecs`, and their sources to read |
+| `dist/lincpc-games.dsk` | `snake` and `snakecs`, `comet` and `cometcs` (a game in Mode 0), and their sources to read |
 | `dist/lincpc-src.dsk` | `src`, the sample sources into `/usr/src`, and the same files to copy one by one |
 
 A package that another one needs is taken from the same source; if it is installed already, that is enough. So `csc` from its disc needs `cc` to be installed first from the code disc.

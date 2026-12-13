@@ -28,6 +28,13 @@ boot_src:                       ; #0004: 0 = disc loader, 1 = ROM loader
         jp int_entry            ; IM 1 interrupt, 300 Hz
         ds #0066-$
         retn                    ; NMI (Multiface etc.): ignore
+gfx_table:                      ; #0068: what a program that holds the screen
+        assert gfx_table == GFX_BLIT, "the gfx routines moved"
+        jp ug_blit             ; calls to draw (low/ulib.asm, k2/gfx.asm):
+        jp ug_blitm            ; fixed addresses, the GFX_ numbers of
+        jp ug_save             ; defs.asm
+        jp ug_fill
+        jp ug_copy
 
 ;-----------------------------------------------------------------------------
 ; kboot - cold start. Entered with interrupts off, LOW image in place,
@@ -60,6 +67,8 @@ kboot:
         ld (boot_dev),a
         ld a,SCR_BASE >> 8              ; the screen at #C000 until scr_move
         ld (scr_hi),a
+        ld a,GA_M2_ROMOFF
+        ld (ga_mode),a
         ld a,(SCR_BASE-HIGH_BASE) >> 8
         ld (high_npg),a
         call hw_init
@@ -828,7 +837,9 @@ softirq:
 .nowm   ld a,(status_dirty)
         or a
         ret z
-        xor a
+        ld a,(gfx_shown)                ; (a program's picture is on the screen)
+        or a
+        ret nz
         ld (status_dirty),a
         FARCALL status_build
         jp status_draw
@@ -1259,6 +1270,7 @@ sys_table:
         SYSENT sys_reboot       ; 55
         SYSENT sys_swap         ; 56
         SYSENT sys_ptrace       ; 57
+        SYSENT sys_gfx          ; 58
         SYSLOW sys_nosys        ; NSYS
 
 ; sleep(HL = jiffies): CF=1 A=EINTR if a signal cut it short

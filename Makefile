@@ -25,6 +25,7 @@
 #    make test-areas where private memory goes: a service of 32 pages still leaves 24 in one piece
 #    make test-trace what a debugger gets from the kernel: ptrace, breakpoints (RST #30), registers, memory
 #    make test-cdb   the debugger: sessions of cdb on C++ (one part and three) and on C#
+#    make test-gfx   a program takes the screen in Mode 1 and 0, draws, loses it and gets it back, gives it back
 #    make test-linpk the package manager: install, remove, upgrade, refusals, from a disc and a damaged one
 #    make hellendb   HellenDB for this machine (build/hellendb)
 #    make sdk        write sdk/include/lincpc.inc and lincpc.h from src/defs.asm
@@ -188,9 +189,29 @@ $(BUILD)/hellendb: $(HDBSRC)
 # sdk/examples/snake.cs through tools/lcs.py. The boot disc has no room to
 # spare (the system saves itself there where there is no SD card), so they
 # have a disc of their own: the packages snake and snakecs, and the two
-# sources, to read.
+# sources, to read. The same for comet, a game in Mode 0 (gfx.h and
+# LinCPC.Graphics): comet and cometcs. Its pictures are PNGs, made into C++
+# and C# by tools/mksprite.py (make sprites; the results are in git too, so
+# that the sources build without Pillow).
 GAMEDSK := $(DIST)/lincpc-games.dsk
-GAMES   := $(BUILD)/games/SNAKE $(BUILD)/games/SNAKECS
+GAMES   := $(BUILD)/games/SNAKE $(BUILD)/games/SNAKECS $(BUILD)/games/COMET $(BUILD)/games/COMETCS
+COMETPENS := 0,24,20,6,26,15,14,5
+COMETSPR := sdk/examples/comet/items.h sdk/examples/comet/ship.h sdk/examples/comet/Items.cs sdk/examples/comet/Ship.cs
+sprites: $(COMETSPR)
+sdk/examples/comet/items.h: sdk/examples/comet/items.png tools/mksprite.py
+	$(PYTHON) tools/mksprite.py $< --mode 0 --pens $(COMETPENS) --no-mask --frame 8x8 -o $@
+sdk/examples/comet/Items.cs: sdk/examples/comet/items.png tools/mksprite.py
+	$(PYTHON) tools/mksprite.py $< --mode 0 --pens $(COMETPENS) --no-mask --frame 8x8 --cs --name Items -o $@
+sdk/examples/comet/ship.h: sdk/examples/comet/ship.png tools/mksprite.py
+	$(PYTHON) tools/mksprite.py $< --mode 0 --pens $(COMETPENS) --no-mask -o $@
+sdk/examples/comet/Ship.cs: sdk/examples/comet/ship.png tools/mksprite.py
+	$(PYTHON) tools/mksprite.py $< --mode 0 --pens $(COMETPENS) --no-mask --cs --name Ship -o $@
+$(BUILD)/games/COMET: sdk/include/lincpc.inc $(SDKSRC) $(COMETSPR)
+	@mkdir -p $(BUILD)/games
+	$(PYTHON) tools/lcc.py sdk/examples/comet.cpp -o $(BUILD)/games/COMET --pages 8
+$(BUILD)/games/COMETCS: sdk/include/lincpc.inc $(SDKSRC) $(COMETSPR) tools/lcs.py $(wildcard tools/cs/*.py)
+	@mkdir -p $(BUILD)/games
+	$(PYTHON) tools/lcs.py sdk/examples/comet.cs sdk/examples/comet/Items.cs sdk/examples/comet/Ship.cs -o $(BUILD)/games/COMETCS
 $(BUILD)/games/SNAKE: sdk/include/lincpc.inc $(SDKSRC)
 	@mkdir -p $(BUILD)/games
 	$(PYTHON) tools/lcc.py sdk/examples/snake.cpp -o $(BUILD)/games/SNAKE --pages 8
@@ -200,7 +221,8 @@ $(BUILD)/games/SNAKECS: sdk/include/lincpc.inc $(SDKSRC) tools/lcs.py $(wildcard
 games: $(GAMEDSK)
 $(GAMEDSK): $(GAMES) tools/mkrepo.py
 	@mkdir -p $(DIST)
-	$(PYTHON) tools/mkrepo.py --disc $(BUILD)/gamesdisc snake snakecs --raw sdk/examples/snake.cpp sdk/examples/snake.cs
+	$(PYTHON) tools/mkrepo.py --disc $(BUILD)/gamesdisc snake snakecs comet cometcs --raw sdk/examples/snake.cpp \
+		sdk/examples/snake.cs sdk/examples/comet.cpp sdk/examples/comet.cs $(COMETSPR)
 	rm -f $(GAMEDSK)
 	$(IDSK) $(GAMEDSK) -n
 	for f in $(BUILD)/gamesdisc/*; do case $$f in *.map) continue;; esac; $(IDSK) $(GAMEDSK) -i $$f -t 2 >/dev/null || exit 1; done
@@ -394,6 +416,10 @@ test-cdb: $(DSK) $(CODEDSK) $(BUILD)/cpcemu576/libcpcheadless.so
 test-linpk: $(DSK) $(BUILD)/cpcemu576/libcpcheadless.so
 	CPCEMU_DIR=$(BUILD)/cpcemu576 $(PYTHON) tests/linpk.py
 
+test-gfx: $(DSK) $(GAMES) $(BUILD)/cpcemu576/libcpcheadless.so
+	CPCEMU_DIR=$(BUILD)/cpcemu576 $(PYTHON) tests/gfx.py 576K
+	$(PYTHON) tests/gfx.py 128K
+
 rvm: $(DSK)
 	tools/rvm.sh run
 
@@ -401,5 +427,5 @@ clean:
 	rm -f $(BUILD)/*.BIN $(BUILD)/*.sym $(BUILD)/*.cpr $(BUILD)/*.rom $(BUILD)/*.bin
 	rm -rf $(DIST)
 
-.PHONY: all dsk rom src hdb games hellendb check test test-sdk test-parts test-cc test-cc-native test-fm \
+.PHONY: all dsk rom src hdb games sprites hellendb check test test-sdk test-parts test-cc test-cc-native test-fm \
 	test-hdb test-hdb-cpc test-neofetch test-service test-cs test-snake test-code test-csc test-where test-areas test-trace test-cdb code csc sdk clean rvm

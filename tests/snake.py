@@ -394,8 +394,10 @@ def window(s, names):
 def main():
     os.makedirs(BUILD, exist_ok=True)
     boot = os.path.join(ROOT, "dist", "lincpc.dsk")
-    files = sorted(f for f in os.listdir(DISC) if not f.endswith((".CPP", ".CS"))) if os.path.isdir(DISC) else []
-    # (the repository of the games disc; its sources, there to read, have no room on the test's disc)
+    files = sorted(f for f in os.listdir(DISC) if not f.endswith((".CPP", ".CS", ".H"))
+                   and not f.startswith("COMET")) if os.path.isdir(DISC) else []
+    # (the repository of the games disc, its snakes; its sources, there to read, and comet (tests/gfx.py)
+    # have no room on the test's disc)
     if "SNAKE.LPK" not in files or "SNAKECS.LPK" not in files:
         sys.exit("FAIL: no games in build/gamesdisc: run make first")
     dsk = os.path.join(BUILD, "snake.dsk")

@@ -115,6 +115,9 @@ tty_gone:
 ; init is told (vt_wanted) and starts a getty there.
 ;-----------------------------------------------------------------------------
 disp_switch:
+        push af
+        call gx_hide                    ; a program's picture goes (k2/gfx.asm)
+        pop af
         cp NVT
         jr nc,.desk
         ld (ds_new),a
@@ -127,6 +130,15 @@ disp_switch:
         ld (disp_cur),a
         ld (cur_vt),a
         ld (kbd_focus),a
+        ld a,(gfx_owner)                ; the console of a program that holds
+        or a                            ; the screen: its picture again
+        jr z,.text
+        ld a,(gfx_term)
+        ld b,a
+        ld a,(ds_new)
+        cp b
+        jp z,gx_back
+.text   ld a,(ds_new)
         call term_ix
         set TF_VISIBLE,(ix+T_FLAGS)
         ld a,(ds_new)

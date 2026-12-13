@@ -499,6 +499,17 @@ The snake eats what lies in the field, `()`, and grows by two squares each time;
 
 `snake` is the game written in C++ (8K), `snakecs` the same game in C# (30K, and a few seconds longer to start); they look and play alike and share the best score. Both draw with blanks in inverse video, so they play in a window (the field is then as large as the window) and over telnet as well as on the console. They need a RAM expansion, as every program that is loaded from a file does on this system. The sources are on the same disc to read (`snake.cpp`, `snake.cs`); the C++ one compiles on the CPC too, `cc snake.cpp -m 8` ([SDK.md](SDK.md), [CSHARP.md](CSHARP.md)).
 
+**Comet**, the packages `comet` and `cometcs` on the same disc, is a game in Mode 0 that takes the whole screen ([GAMES.md](GAMES.md)):
+
+```
+root@lincpc:/root# linpk install comet cometcs
+cpc@lincpc:/home/cpc$ comet
+```
+
+![comet](img/comet.png)
+
+Stars and rocks fall; the ship at the bottom catches the stars (10 points each) and must dodge the rocks, which cost one of its three lives. The cursor keys, Z and X, or the joystick move it; ESC ends the game, and SPACE starts another after the last life. The more points, the faster things fall and the more of them there are. It runs on a console only, not in a window or with `&`. CTRL+F2 meanwhile shows another console in Mode 2 and CTRL+F1 comes back to the game. When it ends, the console is back as it was. `comet` is written in C++ (5K), `cometcs` in C# (25K). The sources are on the disc (`comet.cpp`, `comet.cs`, and the sprites made from PNGs by `tools/mksprite.py`).
+
 ## 19. code, an editor for projects
 
 ![code](img/rvm-code.png)

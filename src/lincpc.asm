@@ -49,6 +49,7 @@
         include "k2/cpmfs.asm"
         include "k2/store.asm"
         include "k2/procfs.asm"
+        include "k2/gfx.asm"
         include "k2/data.asm"
         save "build/LCK2.BIN",WIN_BASE,CODE_LIMIT-WIN_BASE
 

@@ -1,6 +1,12 @@
 # Game modes — full-screen programs in Mode 1 and Mode 0 (design)
 
-Status: design, not built yet (plan.md item 41). Asked 2026-12-13: run LinCPC programs full screen in Mode 1 and Mode 0, so that games can be made for it.
+Status: built 2026-12-13 (plan.md item 41). Asked 2026-12-13: run LinCPC programs full screen in Mode 1 and Mode 0, so that games can be made for it. How to use it is in [docs/GAMES.md](docs/GAMES.md); this is the design as it was made before. Where the building went another way:
+
+- There is no `TF_GFX`. The console simply stops being `TF_VISIBLE`, which already made the terminal code keep output in the cells only. `softirq` leaves the status bar alone while `gfx_shown` is set.
+- The drawing routines also reach a program's data in the window (a program of one part keeps it there), through a buffer on the program's stack, a line at a time.
+- The shell gives a foreground job its terminal before the job runs (a new flag of `spawn`). Before, a game that took the screen at once could find itself not yet in the foreground.
+- While a program holds the screen, its console does not echo the keys, and what was typed is dropped at the end.
+- `LinCPC.Graphics`, like `gfx.h`, is for the compilers on the PC only: `cc`'s library has no room for it.
 
 ## 1. What it is for
 

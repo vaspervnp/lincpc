@@ -103,6 +103,9 @@ sv_sum:         ds 2
 sv_ptr:         ds 2
 sv_len:         ds 2
 m4buf:          ds 260          ; command packet for the M4 board
+gx_hl:          ds 2            ; (sys_gfx)
+gx_c:           ds 1
+gx_echo:        ds 1            ; the console's TL_ECHO bit before GFX_OPEN
 k2_bss_end:
 k2_end:
         print "K2 bytes: ",k2_end-WIN_BASE

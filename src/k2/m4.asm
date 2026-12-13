@@ -182,12 +182,15 @@ m4_rom_copy:
         ld a,i                          ; P/V: were interrupts on?
         push af
         di
-        ld bc,#7F00+GA_M2_UROM
-        out (c),c
+        ld bc,#7F00
+        ld a,(ga_mode)                  ; the screen's mode (a game's), upper ROM in
+        and #F7
+        out (c),a
         ld bc,(m4_cnt)
         ldir
-        ld bc,#7F00+GA_M2_ROMOFF
-        out (c),c
+        ld bc,#7F00
+        ld a,(ga_mode)
+        out (c),a
         pop af
         ret po
         ei

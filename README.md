@@ -19,6 +19,7 @@ A preemptive, multi-user, Linux-like operating system for the **Amstrad CPC 6128
 - SYMBiFACE II: real-time clock, 512K RAM, PS/2 mouse. Without a clock it asks for the date at boot and accepts nothing before **11/12/2026**.
 - RAM expansions from 64K to 4MB are found at boot (dk'tronics scheme, ports `#7Fxx` down to `#78xx`).
 - `linpk`: packages, like `apt-get`. `linpk install code` fetches the editor and the compiler it needs over the M4's network (from `lincpc.revive8bit.com`, or from your PC with `tools/linpkd.py`), or from the extra discs, which are repositories; `remove`, `upgrade`, `list`, `search`, `show`. Each package is checked (size and CRC-32) before any of it is in place ([docs/LINPK.md](docs/LINPK.md)).
+- Games: a program can take the whole screen in Mode 0 (16 colours) or Mode 1, draw sprites and read the keyboard and the joystick as a game wants them, and LinCPC's console comes back as it was when it ends, fails or the user switches away. `gfx.h` for C++, `LinCPC.Graphics` for C#, `tools/mksprite.py` for pictures, and `comet`, a game in both ([docs/GAMES.md](docs/GAMES.md)).
 - `neofetch`: the machine drawn with the CPC's own block characters, and what the system is beside it. A C++ program of the SDK, on the boot disc with its source on the source disc.
 - **A game**: snake, written twice, in C++ and in C#, on a disc of its own with both sources. Cursor keys, six speeds, a best score for every user; on the console, in a window and over telnet.
 - **C# compiled on the CPC**: `csc` translates a smaller C# (classes, interfaces, lists, dictionaries, strings, `$"..."`; 16-bit `int`) into the C++ of `cc` there, so a C# program is written, compiled and run without the PC. See [docs/CSC.md](docs/CSC.md).
@@ -42,7 +43,7 @@ A preemptive, multi-user, Linux-like operating system for the **Amstrad CPC 6128
 | ![snake](docs/img/snake.png) | ![snake in C#](docs/img/rvm-snake.png) |
 | `snake`, the C++ game, 21 pieces of food later | `snakecs`, the same game in C#, in Retro Virtual Machine |
 
-Documentation: [architecture](docs/ARCHITECTURE.md) · [usage and test walkthrough](docs/USAGE.md) · [SDK: writing programs in C++](docs/SDK.md) · [C#](docs/CSHARP.md) · [HellenDB, the database](docs/HELLENDB.md)
+Documentation: [architecture](docs/ARCHITECTURE.md) · [usage and test walkthrough](docs/USAGE.md) · [SDK: writing programs in C++](docs/SDK.md) · [C#](docs/CSHARP.md) · [games](docs/GAMES.md) · [HellenDB, the database](docs/HELLENDB.md)
 
 ## Build
 
@@ -84,7 +85,7 @@ rasm src/rom/roms.asm    -o build/roms       # dist/rom/LINCPC.ROM LCK1 LCK2 LCU
 rasm src/rom/install.asm -o build/rominst
 iDSK dist/lincpc-rom.dsk -n                  # then -i ROMINST.BAS, LCROMS.BIN and the five ROMs
 make src                                     # dist/lincpc-src.dsk (sample sources)
-make games                                   # dist/lincpc-games.dsk (snake, in C++ and in C#)
+make games                                   # dist/lincpc-games.dsk (snake and comet, in C++ and in C#)
 make code                                    # dist/lincpc-code.dsk (cc, and the editor code, codemk, rbuild, where, cdb)
 make csc                                     # dist/lincpc-csc.dsk (csc, the C# compiler on the CPC, and its runtime)
 make repo                                    # dist/repo/0.9.0: every package, for a web server (tools/linpkd.py)
@@ -100,7 +101,7 @@ make repo                                    # dist/repo/0.9.0: every package, f
 | `dist/lincpc-code.dsk` | Packages `cc`, the C/C++ compiler on the CPC, and `code`, the editor for projects with `codemk`, `rbuild`, `where` and the debugger `cdb`: `linpk -s /media/fd0 install code` |
 | `dist/lincpc-csc.dsk` | Package `csc`, the C# compiler that runs in LinCPC, and its runtime |
 | `dist/lincpc-hdb.dsk` | Packages `hellendb`, the database, and `service` |
-| `dist/lincpc-games.dsk` | Packages `snake` and `snakecs`, the game in C++ and in C#, and both sources |
+| `dist/lincpc-games.dsk` | Packages `snake` and `snakecs`, `comet` and `cometcs`: two games, each in C++ and in C#, and their sources |
 | `dist/lincpc-src.dsk` | Package `src`, the sample sources for `cc` on the CPC (into `/usr/src`), and the same files to copy |
 
 The files that end up in the root file system are under `rootfs/`. Edit `rootfs/etc/passwd` and friends and rebuild to change the installed system; `tools/mkpasswd.py --shadow user:password ...` prints `/etc/shadow` lines.

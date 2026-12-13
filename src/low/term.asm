@@ -137,6 +137,8 @@ scr_clear_all:
         ld hl,0
         ld (scr_off),hl
         call crtc_set_off
+; scr_wipe - blank all 16K of the screen (the scroll offset stays)
+scr_wipe:
         call scr_map
         ld a,(scr_hi)
         ld h,a
@@ -150,6 +152,8 @@ scr_clear_all:
 
 crtc_set_off:
         ld hl,(scr_off)
+; crtc_set_hl - the picture starts at HL (a byte offset, 0-2047, even)
+crtc_set_hl:
         srl h
         rr l
         ld bc,#BC0C

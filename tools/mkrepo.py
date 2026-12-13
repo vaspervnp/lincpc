@@ -91,6 +91,10 @@ PACKAGES = {
               "", "", lambda: prog(os.path.join(B, "games", "SNAKE"), "/usr/bin/snake"), []),
     "snakecs": ("1.0", "The snake game, in C#",
                 "", "ram", lambda: prog(os.path.join(B, "games", "SNAKECS"), "/usr/bin/snakecs"), []),
+    "comet": ("1.0", "Catch the stars, dodge the rocks: a game in Mode 0, in C++",
+              "", "", lambda: prog(os.path.join(B, "games", "COMET"), "/usr/bin/comet"), []),
+    "cometcs": ("1.0", "Catch the stars, dodge the rocks: a game in Mode 0, in C#",
+                "", "ram", lambda: prog(os.path.join(B, "games", "COMETCS"), "/usr/bin/cometcs"), []),
     "src": ("1.0", "The sample sources of the SDK, for cc, in /usr/src",
             "", "", srcs, []),
 }

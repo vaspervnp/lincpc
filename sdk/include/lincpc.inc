@@ -133,6 +133,19 @@ NR_SYNC         equ 54
 NR_REBOOT       equ 55    
 NR_SWAP         equ 56    
 NR_PTRACE       equ 57    
+NR_GFX          equ 58    
+GFX_OPEN        equ 0       ; C = mode: the screen is the caller's, blank
+GFX_CLOSE       equ 1       ; back to the console, in Mode 2
+GFX_INKS        equ 2       ; HL = 17 bytes: pens 0-15 and border, colours 0-26
+GFX_WAIT        equ 3       ; the next frame: BC = 1 if the picture was lost
+GFX_KEYS        equ 4       ; HL = 10 bytes: the keyboard matrix, 1 = down
+GFX_SCROLL      equ 5       ; HL = start of the picture (CRTC, 0-2047)
+GFX_STATE       equ 6       ; BC = 0 shown, 1 away, 2 not the caller's
+GFX_BLIT        equ 104     ; LOW routines a program calls (user mode):
+GFX_BLITM       equ 107     ; HL = source, DE = screen offset,
+GFX_SAVE        equ 110     ; B = width in bytes, C = height in lines
+GFX_FILL        equ 113     ; (fill: A = the byte; copy: HL = screen offset)
+GFX_COPY        equ 116   
 PT_ATTACH       equ 1       ; trace pid (and stop it)
 PT_DETACH       equ 2       ; let it go on, untraced
 PT_CONT         equ 3       ; let a stopped one go on
