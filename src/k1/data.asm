@@ -93,6 +93,11 @@ ld_p:           ds 2
 ld_segs:        ds LX_MAXSEG*2  ; every part: high byte of its address, bank
 ld_prog:        ds PG_SIZE      ; its entry, like one of prog_table
 ld_tab:         ds LD_NRUN*4    ; runs of pages of loaded programs (exec.asm)
+pt_req:         ds 1            ; ptrace (trace.asm): the request, the pid,
+pt_pid:         ds 1            ; its slot, the address and the data
+pt_slot:        ds 1
+pt_addr:        ds 2
+pt_data:        ds 2
 fs_need:        ds 2            ; fs_load: pages the stored image will take
 fs_dry:         ds 1            ; fs_unpack only checks the stream
 fs_nostamp:     ds 1            ; istamp does nothing (unpacking)

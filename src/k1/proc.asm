@@ -343,6 +343,17 @@ proc_create:
         ld a,(ix+P_PID)
         ld (ix+P_PGID),a
 .samegrp
+        call cur_slot                   ; traced? (ptrace, k1/trace.asm)
+        call pt_entry_a
+        ld (hl),0
+        ld a,(sp_attr+3)
+        bit 1,a                         ; bit 1: by the parent, and stopped
+        jr z,.untraced                  ; before its first instruction
+        call pt_me
+        ld (hl),a
+        set PF_STOPPED,(ix+P_FLAGS)
+        ld (ix+P_STOPSIG),SIGTRAP
+.untraced
         ld a,(iy+PG_MODE+1)             ; setuid / setgid (owner is root)
         bit 3,a
         jr z,.nosuid
@@ -672,6 +683,7 @@ do_exit:
 .o2     pop hl
 .onext  add hl,de
         djnz .orph
+        call pt_exit                    ; what it traced, and its tracer
         ld (ix+P_STATE),ST_ZOMBIE
         ld hl,nprocs
         dec (hl)

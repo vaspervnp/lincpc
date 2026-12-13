@@ -9,7 +9,7 @@ import os, re, sys
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 WANT = re.compile(r"^(NR_\w+|O_\w+|E[A-Z0-9]+|SIG[A-Z]+|S_IF\w+|WNOHANG|WUNTRACED|"
-                  r"TIOC\w+|SIOC\w+|TL_\w+|SI_\w+|HZ|COOKED|U_\w+|UY_\w+)\s+equ\s+([^;]+?)\s*(?:;\s*(.*))?$")
+                  r"TIOC\w+|SIOC\w+|TL_\w+|SI_\w+|PT_\w+|HZ|COOKED|U_\w+|UY_\w+)\s+equ\s+([^;]+?)\s*(?:;\s*(.*))?$")
 
 def value(text, known):
     text = text.strip().replace("#", "0x")

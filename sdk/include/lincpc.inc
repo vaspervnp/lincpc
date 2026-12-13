@@ -32,6 +32,7 @@ COOKED          equ 7
 SIGHUP          equ 1     
 SIGINT          equ 2     
 SIGQUIT         equ 3     
+SIGTRAP         equ 5       ; a breakpoint (RST #30): stops a traced process, ends another
 SIGKILL         equ 9     
 SIGTERM         equ 15    
 SIGCONT         equ 18    
@@ -131,6 +132,16 @@ NR_SEEK         equ 53
 NR_SYNC         equ 54    
 NR_REBOOT       equ 55    
 NR_SWAP         equ 56    
+NR_PTRACE       equ 57    
+PT_ATTACH       equ 1       ; trace pid (and stop it)
+PT_DETACH       equ 2       ; let it go on, untraced
+PT_CONT         equ 3       ; let a stopped one go on
+PT_STATUS       equ 4       ; -> 0 running; 1 stopped in user mode, 2 in the kernel (+ 256 * signal)
+PT_WAIT         equ 5       ; the same once it has stopped (ESRCH: it ended)
+PT_PEEK         equ 6       ; -> the byte at HL (code: E = its bank)
+PT_POKE         equ 7       ; E = the byte, D = the bank of code
+PT_GETREGS      equ 8       ; HL = 26 bytes: AF BC DE HL IX IY AF' BC' DE' HL' PC SP, bank, 0
+PT_SETREGS      equ 9       ; HL = the same (SP and the bank are not changed)
 TIOCGFLAGS      equ 1       ; -> A = line flags
 TIOCSFLAGS      equ 2       ; C = line flags
 TIOCSPGRP       equ 3       ; C = pgid

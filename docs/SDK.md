@@ -413,8 +413,45 @@ P 0                     part 0
 f 007F depth            a function starts at offset 007F
 l 0084 0 7              the code of line 7 of file 0 starts at 0084
 e 0375                  the end of the part
+R 000C                  (a program in parts) where the records of its parts are (section 10)
 ```
 
 The rows need not be in order: `cc` writes the functions after the lines.
 
 **What it costs.** The line marks cost nothing, because they are labels and labels take no room. Where they split repeated code that `--small` would otherwise have shared, a program grows a little: `csc` (100K) grew by 168 bytes. A function without arguments or variables gets a frame for the trace, 5 bytes and a little time each: `csc` grew by another 90 bytes, the C# programs of the tests by 0.1 to 0.3%. `--no-map` leaves both out. A program in parts carries 4 bytes more per part, a record of where that part was loaded. The trace itself is about 100 bytes of the library. It writes through the buffer of `cout`, so a program that uses neither `cout` nor `printf` carries that buffer's 100 bytes too. Every program that `cc` makes carries the whole library, which grew by 109 bytes. That leaves `fm.cpp`, the largest example, 12 bytes under `cc`'s limit of 15,872.
+
+## 10. The kernel's part of a debugger: ptrace
+
+A Z80 has no breakpoints and no single step of its own, so a debugger gets them from the kernel (`src/k1/trace.asm`). The C library gives it one call, from unistd.h:
+
+```c
+int ptrace(int request, int pid, unsigned addr, int data);     /* the PT_ numbers of lincpc.h */
+```
+
+**Getting a program to trace.** `spawnfd` with 2 in its fourth byte (3: and a process group of its own) starts a program traced by the caller and stopped before its first instruction. `PT_ATTACH` traces a process that runs already and stops it: one that the caller may signal (root: any), never init or itself, and not a program that runs setuid, unless the caller is root. A process has one tracer at a time; a second gets `EBUSY`.
+
+**A breakpoint** is the byte `0xF7`, `RST #30`, that the debugger writes over the first byte of an instruction with `PT_POKE`. When a traced program gets there, the kernel saves its registers as for a task switch, puts its PC back on that byte, stops it (`SIGTRAP`) and wakes the tracer. To go on, the debugger writes the old byte back and calls `PT_CONT`; to keep the breakpoint, it first lets the instruction run with a breakpoint behind it (a single step is the debugger's work: one breakpoint after the instruction, and one where it may jump). A program that nobody traces and that gets to `0xF7` ends with `SIGTRAP` (status 133).
+
+| request | what it does | answer |
+|---|---|---|
+| `PT_ATTACH` | trace `pid`, which stops (`SIGSTOP`) | 0 |
+| `PT_DETACH` | let it go on, untraced | 0 |
+| `PT_CONT` | let a stopped one go on | 0 |
+| `PT_STATUS` | is it stopped? | 0 running; 1 stopped in its own code, 2 stopped inside a system call; + 256 × the signal |
+| `PT_WAIT` | `PT_STATUS` once it has stopped (it sleeps till then) | the same; -1 with `ESRCH` when it ended |
+| `PT_PEEK` | the byte at `addr`; for code, `data` is its bank | 0 to 255, or -1 |
+| `PT_POKE` | `data` = the byte + 256 × the bank (code) | 0 |
+| `PT_GETREGS` | its registers into the `struct regs` at `addr` | 0; `EBUSY` while it is inside a system call |
+| `PT_SETREGS` | its registers from `addr` (not SP, not the bank) | 0 |
+
+`struct regs` (unistd.h) is AF, BC, DE, HL, IX, IY, AF', BC', DE', HL', PC, SP and the bank that was in the window. Only the tracer gets anything but `PT_ATTACH` (`EPERM`), and only a stopped process `PT_PEEK`, `PT_POKE` and the registers (`EBUSY`).
+
+**What it may touch.** `PT_PEEK` and `PT_POKE` reach two kinds of memory and nothing else (`EINVAL`): the program's private memory (#8000 and up: its data, its heap and its stack), and its code, named by an address in the window (#4000-#7EFF) and the bank, only in pages that the loader gave this program. The code of the programs of `/bin` is shared and cannot be changed.
+
+**Where a function is.** The map (section 9) says where each function starts, as an offset into its part. Part 0 is loaded at the address the PC has when the program starts (crt0 is at offset 0). A program in parts has its other parts elsewhere, often in other banks. The loader writes where each went into a record of 4 bytes: `RST #20`, 0, the high byte of the address the part was loaded at, its bank. The records are in the program's private memory, at the offset that the map's `R` line names from IY (IY points at private memory all the time). They are there once crt0 has copied the data, so a debugger first stops the program at `__callmain` (part 0), then reads them with `PT_PEEK`. Two parts can share a bank, at pages of their own.
+
+**When one of them ends.** When the tracer ends, what it traced goes on, untraced: a breakpoint left behind then ends that program with `SIGTRAP`. When a traced program ends, its tracer is woken, and `PT_WAIT` answers `ESRCH`; the parent learns the exit status with `wait` as usual.
+
+**Not in the programs of cc.** `cc` puts the whole library into every program, and there is no room for `ptrace` there: a debugger is built with `tools/lcc.py`.
+
+`make test-trace` (`tests/trace.py`) has a small debugger in C++ do all of this inside LinCPC: a program in one part and one in two, a breakpoint left behind, an attach, and what must be refused.

@@ -23,7 +23,7 @@ boot_src:                       ; #0004: 0 = disc loader, 1 = ROM loader
         ds #0028-$              ;           its parts, dw addr / db bank
         jp ufar_cut             ; RST #28 : a program's longjmp across its parts
         ds #0030-$
-        jp kpanic
+        jp trap_entry           ; RST #30 : a breakpoint (k1/trace.asm)
         ds #0038-$
         jp int_entry            ; IM 1 interrupt, 300 Hz
         ds #0066-$
@@ -424,16 +424,90 @@ int_jiffy:
         or a
         jr z,.exp
         dec (hl)
-        jr nz,sched                     ; slice left: sched resumes the same
+        jp nz,sched                     ; slice left: sched resumes the same
 .exp    ld a,1                          ; process unless something woke up
         ld (need_resched),a
-        jr sched
+        jp sched
 .light  pop hl
         pop de
         pop bc
         pop af
         ei
         ret
+
+;-----------------------------------------------------------------------------
+; trap_entry - RST #30: a breakpoint that a debugger wrote (k1/trace.asm).
+; In user mode the whole context goes on the process stack, as for an
+; interrupt, with the PC back on the RST byte; a traced process stops with
+; SIGTRAP and its tracer is woken, any other ends with SIGTRAP. In the
+; kernel it is a bug, as before.
+;-----------------------------------------------------------------------------
+trap_entry:
+        di
+        push af
+        ld a,(in_kernel)
+        or a
+        jp nz,kpanic
+        push bc
+        push de
+        push hl
+        push ix
+        push iy
+        ex af,af'
+        push af
+        ex af,af'
+        exx
+        push bc
+        push de
+        push hl
+        exx
+        ld ix,(cur_proc)
+        ld hl,0
+        add hl,sp
+        ld (ix+P_SP),l
+        ld (ix+P_SP+1),h
+        ld de,20
+        add hl,de
+        ld e,(hl)
+        inc hl
+        ld d,(hl)
+        dec de                          ; the PC: on the breakpoint again
+        ld (hl),d
+        dec hl
+        ld (hl),e
+        ld a,(cur_bank)
+        ld (ix+P_BANK),a
+        ld (ix+P_INK),0
+        ld (ix+P_STATE),ST_READY
+        ld sp,irq_stack_top
+        ld a,1
+        ld (need_resched),a
+        push ix
+        pop hl
+        ld de,-proctab
+        add hl,de
+        add hl,hl
+        add hl,hl                       ; H = its slot
+        ld a,h
+        ld hl,pt_tracer
+        add a,l
+        ld l,a
+        jr nc,.t
+        inc h
+.t      ld a,(hl)
+        or a
+        jr z,.kill
+        set PF_STOPPED,(ix+P_FLAGS)
+        res PF_WAITED,(ix+P_FLAGS)
+        ld (ix+P_STOPSIG),SIGTRAP
+        dec a
+        call proc_ix                    ; its tracer, asleep in PT_WAIT or
+        push ix                         ; in wait() on its own PCB
+        pop hl
+        call wakeup
+        jp sched
+.kill   ld (ix+P_SIG),SIGTRAP           ; sched resumes it in sig_die
+        jp sched
 
 ;-----------------------------------------------------------------------------
 ; tick_skip - A jiffies went by with interrupts off (a floppy sector was
@@ -1180,6 +1254,7 @@ sys_table:
         SYSENT sys_sync         ; 54
         SYSENT sys_reboot       ; 55
         SYSENT sys_swap         ; 56
+        SYSENT sys_ptrace       ; 57
         SYSLOW sys_nosys        ; NSYS
 
 ; sleep(HL = jiffies): CF=1 A=EINTR if a signal cut it short

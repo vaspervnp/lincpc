@@ -3676,6 +3676,10 @@ def write_map(path, info, symbols, lines, base, asm, sizes):
         f offset name       a function (or a routine of the library) starts
         l offset file line  the code of that line starts
         e offset            the end of the part
+        R offset            (a program in parts) where the records of its parts are, from the
+                            start of its private memory (IY): 4 bytes each, RST #20, 0, the
+                            high byte of the address the part was loaded at, its bank - for a
+                            debugger, which needs the bank of a part to reach its code
     Offsets are 4 hexadecimal digits. tools/where.py and where on the CPC read it."""
     names = {}                              # NAME -> name, for the labels RASM wrote in capitals
     texts = [asm] + [open(os.path.join(ROOT, "sdk", "lib", f), encoding="latin1").read()
@@ -3690,6 +3694,8 @@ def write_map(path, info, symbols, lines, base, asm, sizes):
     for f in info["files"]:                 # (S: not a file of the program, which are those in its directory)
         r = os.path.relpath(os.path.abspath(f), base)
         out.append("S " + os.path.basename(f) if r.startswith("..") else "F " + r)
+    if len(symbols) > 1 and "__PREC" in symbols[0] and "__DATA" in symbols[0]:
+        out.append("R %04X" % (symbols[0]["__PREC"] - symbols[0]["__DATA"]))
     for k, syms in enumerate(symbols):
         out.append("P %d" % k)
         funcs, marks = {}, {}               # offset -> name; offset -> (label number, file, line)

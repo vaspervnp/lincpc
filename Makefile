@@ -22,6 +22,7 @@
 #    make test-csc   csc, the C# compiler on the CPC: programs through .NET and through csc and cc must write the same
 #    make test-where the maps beside programs: a program that fails (lcc, cc, lcs, csc) leads to its lines
 #    make test-areas where private memory goes: a service of 32 pages still leaves 24 in one piece
+#    make test-trace what a debugger gets from the kernel: ptrace, breakpoints (RST #30), registers, memory
 #    make hellendb   HellenDB for this machine (build/hellendb)
 #    make sdk        write sdk/include/lincpc.inc and lincpc.h from src/defs.asm
 #    make rvm        boot in Retro Virtual Machine with M4 + SYMBiFACE II
@@ -360,6 +361,11 @@ test-where: $(DSK) $(CODEDSK) $(BUILD)/cpcemu576/libcpcheadless.so
 test-areas: $(DSK) $(BUILD)/cpcemu576/libcpcheadless.so
 	CPCEMU_DIR=$(BUILD)/cpcemu576 $(PYTHON) tests/areas.py
 
+# the kernel's part of a debugger: a C++ debugger starts programs stopped (in one
+# part and in two), sets breakpoints, reads and writes registers and memory, attaches.
+test-trace: $(DSK) $(BUILD)/cpcemu576/libcpcheadless.so
+	CPCEMU_DIR=$(BUILD)/cpcemu576 $(PYTHON) tests/trace.py
+
 rvm: $(DSK)
 	tools/rvm.sh run
 
@@ -368,4 +374,4 @@ clean:
 	rm -rf $(DIST)
 
 .PHONY: all dsk rom src hdb games hellendb check test test-sdk test-parts test-cc test-cc-native test-fm \
-	test-hdb test-hdb-cpc test-neofetch test-service test-cs test-snake test-code test-csc test-where test-areas code csc sdk clean rvm
+	test-hdb test-hdb-cpc test-neofetch test-service test-cs test-snake test-code test-csc test-where test-areas test-trace code csc sdk clean rvm

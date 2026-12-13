@@ -26,6 +26,7 @@
 #define SIGHUP          1     
 #define SIGINT          2     
 #define SIGQUIT         3     
+#define SIGTRAP         5       /* a breakpoint (RST #30): stops a traced process, ends another */
 #define SIGKILL         9     
 #define SIGTERM         15    
 #define SIGCONT         18    
@@ -125,6 +126,16 @@
 #define NR_SYNC         54    
 #define NR_REBOOT       55    
 #define NR_SWAP         56    
+#define NR_PTRACE       57    
+#define PT_ATTACH       1       /* trace pid (and stop it) */
+#define PT_DETACH       2       /* let it go on, untraced */
+#define PT_CONT         3       /* let a stopped one go on */
+#define PT_STATUS       4       /* -> 0 running; 1 stopped in user mode, 2 in the kernel (+ 256 * signal) */
+#define PT_WAIT         5       /* the same once it has stopped (ESRCH: it ended) */
+#define PT_PEEK         6       /* -> the byte at HL (code: E = its bank) */
+#define PT_POKE         7       /* E = the byte, D = the bank of code */
+#define PT_GETREGS      8       /* HL = 26 bytes: AF BC DE HL IX IY AF' BC' DE' HL' PC SP, bank, 0 */
+#define PT_SETREGS      9       /* HL = the same (SP and the bank are not changed) */
 #define TIOCGFLAGS      1       /* -> A = line flags */
 #define TIOCSFLAGS      2       /* C = line flags */
 #define TIOCSPGRP       3       /* C = pgid */

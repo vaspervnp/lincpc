@@ -67,6 +67,27 @@ void stacktrace(void);                  /* writes "   at 0:01a3 0:0057 ..." to t
 void setbrk(char *p);                   /* a program with a heap of its own says where it ends: malloc and stackguard
                                            go by that */
 int exec(const char *path, const char *args);    /* become that program */
+
+/* what a debugger needs: ptrace(request, pid, address, data), the PT_ numbers of lincpc.h.
+   A process traces one it may signal (root: any but init) after PT_ATTACH, which stops it,
+   or starts a program traced: spawnfd with 2 in its fourth byte (3: and a process group of
+   its own) starts it stopped before its first instruction. A traced program stops at a
+   breakpoint, the byte 0xF7 (RST #30) written into its code with PT_POKE, with its PC on
+   that byte; one that nobody traces ends there with SIGTRAP. Not in the programs of cc. */
+struct regs {                           /* PT_GETREGS / PT_SETREGS (SP and the bank: only read) */
+    unsigned af, bc, de, hl, ix, iy, af2, bc2, de2, hl2, pc, sp;
+    unsigned char bank;                 /* the bank in the window: its code's, for a byte of code */
+    unsigned char unused;
+};
+int ptrace(int request, int pid, unsigned addr, int data);
+                                        /* PT_ATTACH, PT_DETACH, PT_CONT: 0
+                                           PT_STATUS: 0 running, 1 stopped (2: inside a system call,
+                                             no registers to read) + 256 * the signal (SIGTRAP, SIGSTOP)
+                                           PT_WAIT: the same once it has stopped; -1 (ESRCH) when it ended
+                                           PT_PEEK: the byte at addr (code: data = its bank), or -1
+                                           PT_POKE: data = byte + 256 * bank (code)
+                                           PT_GETREGS, PT_SETREGS: addr = a struct regs
+                                           Only its memory: its private memory, and its code */
 int wait(int *status);                  /* wait for a child to end: its pid */
 int kill(int pid, int sig);
 int signal(int sig, int ignore);       /* 1: this process ignores the signal (SIGINT is CTRL+C), 0: as usual.

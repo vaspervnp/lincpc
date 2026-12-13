@@ -31,7 +31,8 @@ HELPERS = ["__enter", "__rev", "__neg", "__not", "__eq", "__ne", "__lt", "__gt",
            "__jphl"]
 # routines that the code of lcc.py calls and the code of cc never does: they stay out of the file, since
 # every program cc builds carries all of it
-PC_ONLY = ["__leave1", "__leave2", "__leave3", "__leave4", "__leaven", "__enter0", "_div64"]
+PC_ONLY = ["__leave1", "__leave2", "__leave3", "__leave4", "__leaven", "__enter0", "_div64",
+           "_ptrace"]               # (a debugger is built on the PC: no room for it in every program of cc)
 # what cc1 calls for cout and cin (sdk/cc/cc0.c: first[])
 STREAMS = ["__pstr", "__pint", "__puns", "__phex", "__putc", "__flush", "__cin_i", "__cin_s"]
 

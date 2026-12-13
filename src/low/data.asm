@@ -122,6 +122,7 @@ dent:           ds 16           ; one directory entry
 statbuf:        ds 16
 ird_hdr:        ds 14           ; header of a file system record
 sp_attr:        ds 4
+pt_tracer:      ds NPROC        ; per slot: the slot + 1 of its tracer (k1/trace.asm)
 si_buf:         ds 12
 sw_on:          ds 1            ; swap: a file on the SD card takes file data
 sw_fd:          ds 1            ; when memory is full. Its handle on the M4,

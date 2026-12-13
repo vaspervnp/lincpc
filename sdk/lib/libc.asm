@@ -212,6 +212,28 @@ _geteuid:
         ex de,hl
         ret
 endif
+ifused _ptrace                          ; int ptrace(int request, int pid, unsigned addr, int data)
+_ptrace:                                ; (the PT_ numbers of lincpc.h; k1/trace.asm)
+        ld hl,2
+        add hl,sp
+        ld a,(hl)                       ; A = the request
+        inc hl
+        inc hl
+        ld c,(hl)                       ; C = the pid
+        inc hl
+        inc hl
+        ld e,(hl)
+        inc hl
+        ld d,(hl)
+        inc hl
+        push de
+        ld e,(hl)
+        inc hl
+        ld d,(hl)                       ; DE = the data
+        pop hl                          ; HL = the address
+        SYS NR_PTRACE
+        jp __rbc
+endif
 ifused _kill                            ; int kill(int pid, int sig)
 _kill:  call __a3
         ld c,l
