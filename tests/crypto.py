@@ -1,0 +1,299 @@
+#!/usr/bin/env python3
+"""Test and time the cryptography an sshd needs (sdk/crypto: x25519.h, sha256.h, chacha.h; ssh.md).
+
+    python3 tests/crypto.py             (or: make test-crypto)
+    python3 tests/crypto.py --asm       with the field in assembly (the library's _fe_mula, _fe_sqra, ...)
+
+A C++ program computes what the reference implementation (Python's `cryptography`) computes, and
+times each piece on the CPC with jiffies() (50ths of a second):
+
+  - X25519: the test vector of RFC 7748, section 5.2, and a public key from a secret (6.1);
+  - fe_mul, fe_mul by a24 (a short number first) and fe_sqr, 200 times each: what a scalar
+    multiplication spends its time in;
+  - SHA-256 over 6400 bytes (100 blocks);
+  - ChaCha20 (OpenSSH's form: 64-bit nonce and counter), 20 blocks of 64 bytes;
+  - Poly1305 over 320 bytes (20 blocks of 16);
+  - AES-128, 20 blocks, and GHASH (GCM's multiplication), 20 times: the other way to encrypt.
+It runs in the 576K emulator. The times are what ssh.md reasons from.
+"""
+import os, shutil, subprocess, sys, tempfile
+
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+sys.path.insert(0, os.path.join(ROOT, "tools"))
+sys.path.insert(0, os.path.join(ROOT, "tests"))
+BUILD = os.path.join(ROOT, "build", "cryptotest")
+bad = 0
+
+SCALAR = "a546e36bf0527c9d3b16154b82465edd62144c0ac1fc5a18506a2244ba449ac4"
+POINT = "e6db6867583030db3594c1a424b15f7c726624ec26b3353b10a903a6d0ab1c4c"
+ALICE = "77076d0a7318a57d3c16c17251b26645df4c2f87ebc0992ab177fba51db92c2a"
+KEY = bytes(range(32))
+NONCE = bytes(range(100, 108))
+
+PROG = r"""#include <stdio.h>
+#include <unistd.h>
+#include "x25519.h"
+#include "sha256.h"
+#include "chacha.h"
+#include "aes.h"
+
+unsigned char a[32], b[32], out[64], buf[320];
+
+void hex(char *what, unsigned char *p, int n)
+{
+    int i;
+    printf("%s ", what);
+    for (i = 0; i < n; i++)
+        printf("%x%x", p[i] >> 4, p[i] & 15);
+    printf("\n");
+}
+
+void from_hex(unsigned char *p, char *s)
+{
+    int i, c, v;
+    for (i = 0; i < 64; i++) {
+        c = s[i];
+        v = c <= '9' ? c - '0' : c - 'a' + 10;
+        if (i & 1)
+            p[i >> 1] = p[i >> 1] | v;
+        else
+            p[i >> 1] = v << 4;
+    }
+}
+
+long t0;
+
+void clock_on()
+{
+    t0 = jiffies();
+}
+
+void took(char *what, int n)
+{
+    long d = jiffies() - t0;
+    printf("time %s %u %u %d\n", what, (unsigned)(d >> 16), (unsigned)d, n);
+}
+
+int main()
+{
+    fe x, y;
+    struct sha256 s;
+    int i;
+    unsigned char key[32], nonce[8];
+    for (i = 0; i < 32; i++)
+        key[i] = i;
+    for (i = 0; i < 8; i++)
+        nonce[i] = 100 + i;
+    printf("crypto ready\n");
+
+    from_hex(a, "%SCALAR%");
+    from_hex(b, "%POINT%");
+    for (i = 0; i < 16; i++) {
+        x[i] = a[2 * i] | (a[2 * i + 1] << 8);
+        y[i] = b[2 * i] | (b[2 * i + 1] << 8);
+    }
+    fe_init();
+    clock_on();
+    for (i = 0; i < 200; i++)
+        fe_mul(x, x, y);
+    took("fe_mul", 200);
+    fe_pack(out, x);
+    hex("femul", out, 32);
+    clock_on();
+    for (i = 0; i < 200; i++)
+        fe_mul(x, x25519_a24, x);
+    took("fe_mul24", 200);
+    fe_pack(out, x);
+    hex("femul24", out, 32);
+    clock_on();
+    for (i = 0; i < 200; i++)
+        fe_sqr(y, y);
+    took("fe_sqr", 200);
+    fe_pack(out, y);
+    hex("fesqr", out, 32);
+
+    for (i = 0; i < 320; i++)
+        buf[i] = i * 7 + 3;
+    clock_on();
+    sha256_init(&s);
+    for (i = 0; i < 20; i++)
+        sha256_add(&s, buf, 320);
+    sha256_done(&s, out);
+    took("sha256", 101);
+    hex("sha256", out, 32);
+
+    clock_on();
+    for (i = 0; i < 20; i++)
+        chacha_block(buf + (i & 3) * 64, key, nonce, i);
+    took("chacha", 20);
+    hex("chacha", buf + 3 * 64, 32);           /* (two lines: a screen row is 80 characters) */
+    hex("chacha2", buf + 3 * 64 + 32, 32);
+
+    clock_on();
+    poly1305(out, buf, 320, key);
+    took("poly1305", 20);
+    hex("poly1305", out, 16);
+
+    {
+        unsigned char rk[176], blk[16], h[16];
+        for (i = 0; i < 16; i++)
+            blk[i] = 17 * i;
+        aes128_key(rk, key);
+        clock_on();
+        for (i = 0; i < 20; i++)
+            aes128_block(rk, blk, blk);
+        took("aes128", 20);
+        hex("aes128", blk, 16);
+        for (i = 0; i < 16; i++) {
+            h[i] = key[i] * 3 + 1;
+            blk[i] = 200 - i;
+        }
+        clock_on();
+        for (i = 0; i < 20; i++)
+            ghash_mul(blk, h);
+        took("ghash", 20);
+        hex("ghash", blk, 16);
+    }
+
+    clock_on();
+    x25519(out, a, b);
+    took("x25519", 1);
+    hex("x25519", out, 32);
+    from_hex(a, "%ALICE%");
+    clock_on();
+    x25519(out, a, x25519_base);
+    took("x25519base", 1);
+    hex("public", out, 32);
+    printf("crypto done\n");
+    return 0;
+}
+"""
+
+
+def check(what, ok, show=None):
+    global bad
+    print("%s %s" % ("ok:  " if ok else "FAIL:", what))
+    if not ok:
+        bad += 1
+        if show:
+            print(show() if callable(show) else show)
+    return ok
+
+
+def reference():
+    from cryptography.hazmat.primitives.asymmetric.x25519 import X25519PrivateKey, X25519PublicKey
+    from cryptography.hazmat.primitives.ciphers import Cipher, algorithms
+    from cryptography.hazmat.primitives import poly1305, hashes
+    p = 2 ** 255 - 19
+    x = int.from_bytes(bytes.fromhex(SCALAR), "little")
+    y = int.from_bytes(bytes.fromhex(POINT), "little")
+    for _ in range(200):
+        x = x * y % p
+    want = {"femul": x.to_bytes(32, "little").hex()}
+    for _ in range(200):
+        x = x * 121665 % p
+    want["femul24"] = x.to_bytes(32, "little").hex()
+    want["fesqr"] = pow(y, 2 ** 200, p).to_bytes(32, "little").hex()
+    buf = bytes((i * 7 + 3) & 255 for i in range(320))
+    h = hashes.Hash(hashes.SHA256())
+    h.update(buf * 20)
+    want["sha256"] = h.finalize().hex()
+    stream = bytearray()
+    for i in range(20):         # the 16 byte "nonce" of cryptography: counter (8, little endian), nonce (8)
+        c = Cipher(algorithms.ChaCha20(KEY, i.to_bytes(8, "little") + NONCE), None).encryptor()
+        stream = c.update(bytes(64))
+        if i == 19:
+            want["chacha"] = stream[:32].hex()
+            want["chacha2"] = stream[32:].hex()
+    blocks = bytearray(buf)
+    for i in range(20):
+        c = Cipher(algorithms.ChaCha20(KEY, i.to_bytes(8, "little") + NONCE), None).encryptor()
+        k = c.update(bytes(64))
+        blocks[(i & 3) * 64:(i & 3) * 64 + 64] = k
+    want["poly1305"] = poly1305.Poly1305.generate_tag(KEY, bytes(blocks)).hex()
+    from cryptography.hazmat.primitives.ciphers import modes
+    blk = bytes(17 * i for i in range(16))
+    enc = Cipher(algorithms.AES(KEY[:16]), modes.ECB()).encryptor()
+    for _ in range(20):
+        blk = enc.update(blk)
+    want["aes128"] = blk.hex()
+
+    def gmul(x, y):             # GCM's multiplication, bit by bit, on 128-bit integers (bit 0 = the top)
+        r = 0xE1 << 120
+        z, v = 0, y
+        for i in range(127, -1, -1):
+            if (x >> i) & 1:
+                z ^= v
+            v = (v >> 1) ^ r if v & 1 else v >> 1
+        return z
+    hh = int.from_bytes(bytes((k * 3 + 1) & 255 for k in KEY[:16]), "big")
+    xx = int.from_bytes(bytes(200 - i for i in range(16)), "big")
+    for _ in range(20):
+        xx = gmul(xx, hh)
+    want["ghash"] = xx.to_bytes(16, "big").hex()
+    priv = X25519PrivateKey.from_private_bytes(bytes.fromhex(SCALAR))
+    want["x25519"] = priv.exchange(X25519PublicKey.from_public_bytes(bytes.fromhex(POINT))).hex()
+    alice = X25519PrivateKey.from_private_bytes(bytes.fromhex(ALICE))
+    from cryptography.hazmat.primitives import serialization
+    want["public"] = alice.public_key().public_bytes(serialization.Encoding.Raw, serialization.PublicFormat.Raw).hex()
+    return want
+
+
+def run(asm):
+    import cpctest
+    import cc as cctest
+    work = tempfile.mkdtemp(prefix="cryptotest")
+    try:
+        src = PROG.replace("%SCALAR%", SCALAR).replace("%POINT%", POINT).replace("%ALICE%", ALICE)
+        if asm:
+            src = "#define FE_MUL_ASM\n" + src
+        open(os.path.join(work, "crypt.cpp"), "w").write(src)
+        r = subprocess.run([sys.executable, os.path.join(ROOT, "tools", "lcc.py"), "crypt.cpp", "-o", "CRYPT",
+                            "--pages", "40", "--no-map", "-I", os.path.join(ROOT, "sdk", "crypto")],
+                           cwd=work, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
+        print(r.stdout.strip().splitlines()[-1])
+        if r.returncode:
+            check("it compiles", False, r.stdout)
+            return
+        dsk = os.path.join(BUILD, "crypto.dsk")
+        shutil.copy(os.path.join(ROOT, "dist", "lincpc.dsk"), dsk)
+        cpctest.disc_remove(dsk, "FM", "NEOFETCH", "SERVICE", "LINPK")
+        subprocess.run(["iDSK", dsk, "-i", os.path.join(work, "CRYPT"), "-t", "2"], check=True,
+                       stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        s = cctest.login(dsk)
+        cctest.until(s, "cp /media/fd0/crypt /usr/bin/crypt; chmod 755 /usr/bin/crypt", "cp")
+        s.line("clear; crypt > /tmp/c.out; echo mark_a=$?", settle=0)
+        ok = s.wait_for("mark_a=0", frames=200000, step=500)    # (not "mark_a=": the command line has it)
+        s.line("clear; cat /tmp/c.out", settle=0)
+        s.frames(300)
+        got, times = {}, {}
+        for l in s.text().splitlines():
+            w = l.split()
+            if len(w) == 2:
+                got[w[0]] = w[1]
+            elif len(w) == 5 and w[0] == "time":
+                times[w[1]] = (int(w[2]) * 65536 + int(w[3]), int(w[4]))
+        check("the program ran to its end", ok and "x25519" in got, s.text)
+        want = reference()
+        for k, what in (("femul", "fe_mul: 200 products mod 2^255-19"), ("femul24", "fe_mul: 200 products by a24"),
+                        ("fesqr", "fe_sqr: 200 squares"), ("sha256", "SHA-256 of 6400 bytes"),
+                        ("chacha", "ChaCha20 (OpenSSH's 64-bit nonce and counter)"), ("chacha2", "and the rest of the block"), ("poly1305", "Poly1305"), ("aes128", "AES-128, 20 blocks one after the other"),
+                        ("ghash", "GHASH: 20 products in GF(2^128)"),
+                        ("x25519", "X25519: RFC 7748, 5.2"), ("public", "X25519 of the base point: RFC 7748, 6.1")):
+            check(what, got.get(k) == want[k], lambda k=k: "got  %s\nwant %s" % (got.get(k), want[k]))
+        print("times on the CPC (4 MHz, %s):" % ("fe_mul in assembly" if asm else "all C++"))
+        for k, (j, n) in times.items():
+            print("  %-11s %7.2f s for %3d: %8.1f ms each" % (k, j / 50, n, j * 20 / n))
+    finally:
+        shutil.rmtree(work, ignore_errors=True)
+
+
+def main():
+    os.makedirs(BUILD, exist_ok=True)
+    run("--asm" in sys.argv[1:])
+    print("crypto: %s" % ("all ok" if not bad else "%d FAILED" % bad))
+    return 1 if bad else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

@@ -26,6 +26,7 @@
 #    make test-trace what a debugger gets from the kernel: ptrace, breakpoints (RST #30), registers, memory
 #    make test-cdb   the debugger: sessions of cdb on C++ (one part and three) and on C#
 #    make test-gfx   a program takes the screen in Mode 1 and 0, draws, loses it and gets it back, gives it back
+#    make test-crypto  X25519, SHA-256, ChaCha20, Poly1305, AES, GHASH: right, and how long they take
 #    make test-snd   the sound (notes on the AY's three channels, the bell) and the joystick as cursor keys
 #    make test-linpk the package manager: install, remove, upgrade, refusals, from a disc and a damaged one
 #    make hellendb   HellenDB for this machine (build/hellendb)
@@ -421,6 +422,12 @@ test-gfx: $(DSK) $(GAMES) $(BUILD)/cpcemu576/libcpcheadless.so
 	CPCEMU_DIR=$(BUILD)/cpcemu576 $(PYTHON) tests/gfx.py 576K
 	$(PYTHON) tests/gfx.py 128K
 
+# The cryptography an sshd would need (sdk/crypto, ssh.md): checked against
+# Python's cryptography and timed on the CPC, fe_mul in assembly. (Without
+# --asm, all in C++: an X25519 then takes about 17 minutes of CPC time.)
+test-crypto: $(DSK) $(BUILD)/cpcemu576/libcpcheadless.so
+	CPCEMU_DIR=$(BUILD)/cpcemu576 $(PYTHON) tests/crypto.py --asm
+
 # The sound and the joystick: the AY's registers read frame by frame while a
 # program plays, with a RAM expansion and without one.
 test-snd: $(DSK) $(BUILD)/cpcemu576/libcpcheadless.so
@@ -435,4 +442,4 @@ clean:
 	rm -rf $(DIST)
 
 .PHONY: all dsk rom src hdb games sprites hellendb check test test-sdk test-parts test-cc test-cc-native test-fm \
-	test-hdb test-hdb-cpc test-neofetch test-service test-cs test-snake test-code test-csc test-where test-areas test-trace test-cdb test-gfx test-snd code csc sdk clean rvm
+	test-hdb test-hdb-cpc test-neofetch test-service test-cs test-snake test-code test-csc test-where test-areas test-trace test-cdb test-gfx test-snd test-crypto code csc sdk clean rvm

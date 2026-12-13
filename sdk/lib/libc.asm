@@ -275,6 +275,407 @@ __gfxp: ld hl,2
         SYS NR_GFX
         jp __r0
 endif
+ifused _fe_adda                          ; void fe_adda(unsigned *r, unsigned *a, unsigned *b)   mod 2^255-19
+_fe_adda:                                ;   (sdk/crypto/x25519.h): a carry out of 2^256 is 38
+        call __fe3
+        exx                             ; the count in B' (dec keeps the carry, exx the flags)
+        ld b,32
+        exx
+        or a
+.byte   ld a,(de)
+        adc a,(hl)
+        ld (bc),a
+        inc hl
+        inc de
+        inc bc
+        exx
+        dec b
+        exx
+        jr nz,.byte
+        ld a,0
+        adc a,a                         ; the carry: 0 or 1
+.fold   ret z
+        ld hl,-32
+        add hl,bc                       ; back to r
+        ld b,32
+        ld a,38
+        add a,(hl)
+        ld (hl),a
+        inc hl
+        dec b
+.rip    ld a,(hl)
+        adc a,0
+        ld (hl),a
+        inc hl
+        djnz .rip
+        ld a,0
+        adc a,a
+        ld b,h                          ; (BC = r + 32 again, for one more round)
+        ld c,l
+        jr .fold
+endif
+ifused _fe_suba                          ; void fe_suba(unsigned *r, unsigned *a, unsigned *b)   mod 2^255-19
+_fe_suba:                                ;   a borrow from 2^256 takes 38 more off
+        call __fe3
+        exx                             ; the count in B' (dec keeps the carry, exx the flags)
+        ld b,32
+        exx
+        or a
+.byte   ld a,(de)
+        sbc a,(hl)
+        ld (bc),a
+        inc hl
+        inc de
+        inc bc
+        exx
+        dec b
+        exx
+        jr nz,.byte
+        ld a,0
+        adc a,a
+.fold   ret z
+        ld hl,-32
+        add hl,bc
+        ld b,32
+        ld a,(hl)
+        sub 38
+        ld (hl),a
+        inc hl
+        dec b
+.rip    ld a,(hl)
+        sbc a,0
+        ld (hl),a
+        inc hl
+        djnz .rip
+        ld a,0
+        adc a,a
+        ld b,h                          ; (BC = r + 32 again, for one more round)
+        ld c,l
+        jr .fold
+endif
+ifused __fe3                            ; BC = r, DE = a, HL = b: the arguments of the caller
+__fe3:  ld hl,4
+        add hl,sp
+        ld c,(hl)
+        inc hl
+        ld b,(hl)
+        inc hl
+        ld e,(hl)
+        inc hl
+        ld d,(hl)
+        inc hl
+        ld a,(hl)
+        inc hl
+        ld h,(hl)
+        ld l,a
+        ret
+endif
+ifused _fe_mula                          ; void fe_mula(unsigned *r, unsigned *a, unsigned *b)   r = a * b mod 2^255-19
+_fe_mula:                                ;   (sdk/crypto/x25519.h; fe_init builds the table first)
+        push ix                         ; byte products from q[x + y] - q[|x - y|], q[n] = n * n / 4,
+        push iy                         ; a table on the page _fe_qpage (low bytes of q[0..511],
+        ld hl,6                         ; then the high bytes 2 pages on). a and b go to a work page
+        add hl,sp                       ; W, 4 pages after the table (a at W:00, b at W:20, the
+        ld e,(hl)                       ; product t at W:40); column k of t is the sum of
+        inc hl                          ; a[i] * b[k - i], 24 bits in C':IY (__fep)
+        ld d,(hl)
+        inc hl
+        ld (__fmr),de
+        ld e,(hl)
+        inc hl
+        ld d,(hl)
+        inc hl
+        push hl                         ; -> b
+        ex de,hl                        ; HL = a
+        ld a,(_fe_qpage)
+        add a,4
+        ld d,a
+        ld e,0
+        ld bc,32
+        ldir                            ; a to W:00
+        pop hl
+        ld a,(hl)
+        inc hl
+        ld h,(hl)
+        ld l,a
+        ld c,32
+        ldir                            ; b to W:20 (B is 0 after the first ldir)
+        ld h,d                          ; how many bytes of a count: the top ones that are 0 make
+        ld l,#1F                        ; no products (a24 = 121665 has 3 bytes: 96 products
+        ld b,32                         ; instead of 1024)
+.len    ld a,(hl)
+        or a
+        jr nz,.some
+        dec l
+        djnz .len
+        ld hl,(__fmr)                   ; a = 0
+        ld b,32
+        xor a
+.zero   ld (hl),a
+        inc hl
+        djnz .zero
+        jp __fedone
+.some   ld a,b
+        ld (__fml),a
+        call __fesetup
+.low    ld e,0                          ; k = 0..31: i from 0, min(k + 1, the length of a) products
+        ld a,ixl                        ; #40 + k
+        sub #20
+        ld l,a                          ; b + k
+        sub #1F
+        ld b,a                          ; k + 1
+        ld a,(__fml)
+        cp b
+        jr nc,.cnt
+        ld b,a
+.cnt    call __fep
+        call __fecol
+        ld a,ixl
+        cp #60
+        jr c,.low
+.high   ld a,ixl                        ; k = 32..62: i from k - 31 to the length of a - 1
+        sub #5F
+        ld e,a
+        ld l,#3F                        ; b + 31
+        ld a,(__fml)
+        sub e
+        jr c,.none
+        jr z,.none
+        ld b,a
+        call __fep
+.none   call __fecol
+        ld a,ixl
+        cp #7F
+        jr c,.high
+        ld a,iyl
+        ld (ix+0),a                     ; t[63]
+        exx                             ; (back to the main set)
+        jp __fered
+__fecol:                                ; the column's low byte to t[k], the sum on by 8 bits
+        ld a,iyl
+        ld (ix+0),a
+        inc ix
+        ld a,iyh
+        ld iyl,a
+        ld a,c
+        ld iyh,a
+        ld c,0
+        ret
+__fml:  db 0
+endif
+ifused _fe_sqra                          ; void fe_sqra(unsigned *r, unsigned *a)   r = a * a mod 2^255-19
+_fe_sqra:                                ;   each a[i] * a[j], i < j, once and doubled: 528 products
+        push ix                         ; of bytes instead of 1024
+        push iy
+        ld hl,6
+        add hl,sp
+        ld e,(hl)
+        inc hl
+        ld d,(hl)
+        inc hl
+        ld (__fmr),de
+        ld a,(hl)
+        inc hl
+        ld h,(hl)
+        ld l,a
+        ld a,(_fe_qpage)
+        add a,4
+        ld d,a
+        ld e,0
+        ld bc,32
+        ldir                            ; a to W:00
+        ld hl,0
+        ld (__fsc),hl
+        call __fesetup
+.low    ld e,0                          ; k = 0..31: i from 0 to (k - 1) / 2
+        ld a,ixl
+        sub #40
+        ld l,a                          ; a + k
+        inc a
+        srl a                           ; (k + 1) / 2 products
+        jr z,.d1
+        ld b,a
+        call __fep
+.d1     call __fesq
+        ld a,ixl
+        cp #60
+        jr c,.low
+.high   ld a,ixl                        ; k = 32..62: i from k - 31 to (k - 1) / 2
+        sub #5F
+        ld e,a
+        ld l,#1F                        ; a + 31
+        ld a,#7F
+        sub ixl
+        srl a                           ; (63 - k) / 2 products
+        jr z,.d2
+        ld b,a
+        call __fep
+.d2     call __fesq
+        ld a,ixl
+        cp #7F
+        jr c,.high
+        ld a,(__fsc)
+        ld (ix+0),a                     ; t[63]
+        exx
+        jp __fered
+__fesq:                                 ; column k of a square: twice the products, the carry of
+        add iy,iy                       ; column k - 1, and a[k/2]^2 = q[2 a[k/2]] when k is even
+        rl c
+        exx
+        ld de,(__fsc)
+        add iy,de
+        exx
+        jr nc,.cy
+        inc c
+.cy     ld a,ixl
+        sub #40
+        srl a
+        jr c,.odd
+        exx
+        ld l,a
+        ld a,ixh
+        ld h,a
+        ld a,(hl)
+        add a,a
+        ld l,a
+        ld a,b
+        adc a,c
+        ld h,a
+        ld e,(hl)
+        inc h
+        inc h
+        ld d,(hl)
+        add iy,de
+        exx
+        jr nc,.odd
+        inc c
+.odd    ld a,iyl
+        ld (ix+0),a
+        inc ix
+        ld a,iyh                        ; the carry, 14 bits at most
+        ld (__fsc),a
+        ld a,c
+        ld (__fsc+1),a
+        ld iy,0
+        ld c,0
+        ret
+__fsc:  dw 0
+endif
+ifused __fep                            ; what _fe_mula and _fe_sqra share
+__fep:  ld a,(de)                       ; the column sum += a[i] * b[k - i], B' times: DE' -> a[i]
+        add a,(hl)                      ; (up), HL' -> b[k - i] (down), C' bits 16-23 of the sum;
+        exx                             ; B = the table's page, C = 0, IY bits 0-15 of the sum
+        ld l,a
+        ld a,b
+        adc a,c
+        ld h,a
+        ld e,(hl)
+        inc h
+        inc h
+        ld d,(hl)                       ; q[x + y]
+        exx
+        ld a,(de)
+        sub (hl)                        ; x - y
+        inc e
+        dec l
+        exx
+        jr nc,.pos
+        neg
+.pos    ld l,a
+        ld h,b
+        ld a,e
+        sub (hl)
+        ld e,a
+        inc h
+        inc h
+        ld a,d
+        sbc a,(hl)
+        ld d,a                          ; - q[|x - y|]
+        add iy,de
+        exx
+        jr nc,.nc
+        inc c
+.nc     djnz __fep
+        ret
+__fesetup:                              ; D = W: IX = W:40 (t), B = the table's page, C = 0,
+        ld a,d                          ; IY = 0; returns in the other set, D' = H' = W, C' = 0
+        ld ixh,a
+        ld ixl,#40
+        ld a,(_fe_qpage)
+        ld b,a
+        ld c,0
+        ld iy,0
+        ld a,d
+        exx
+        ld d,a
+        ld h,a
+        ld c,0
+        ret
+__fered:                                ; r = t[0..31] + 38 * t[32..63]: into t, then to r
+        ld ixl,#40
+        ld d,0
+        ld c,d
+        ld b,32
+.red    ld a,(ix+32)
+        ld e,a
+        ld l,a
+        ld h,d
+        add hl,hl
+        add hl,hl
+        add hl,hl
+        add hl,de                       ; 9x
+        add hl,hl
+        add hl,hl
+        add hl,de
+        add hl,de                       ; 38x
+        ld e,(ix+0)
+        add hl,de
+        ld e,c
+        add hl,de
+        ld (ix+0),l
+        ld c,h                          ; (38 at most)
+        inc ix
+        djnz .red
+.fold   ld a,c                          ; what came out of the top: 2^256 = 38
+        or a
+        jr z,.copy
+        ld e,a
+        ld l,a
+        ld h,d
+        add hl,hl
+        add hl,hl
+        add hl,hl
+        add hl,de
+        add hl,hl
+        add hl,hl
+        add hl,de
+        add hl,de
+        ld ixl,#40
+        ld b,32
+.f2     ld e,(ix+0)
+        add hl,de
+        ld (ix+0),l
+        ld l,h
+        ld h,d
+        inc ix
+        ld a,l
+        or a
+        jr z,.copy
+        djnz .f2
+        ld c,l
+        jr .fold
+.copy   ld a,ixh
+        ld h,a
+        ld l,#40
+        ld de,(__fmr)
+        ld bc,32
+        ldir
+__fedone:
+        pop iy
+        pop ix
+        ret
+__fmr:  dw 0
+endif
 ifused _snd_play                        ; int snd_play(int channel, const char *notes, int count)   queued
 _snd_play:                              ;   (6 bytes a note, snd.h): how many went in
         ld hl,2
