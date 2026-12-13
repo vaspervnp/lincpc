@@ -23,17 +23,14 @@ It is one source for two machines (`sdk/hellendb`, 4200 lines of C++): `tools/lc
 
 ## 1. Installing
 
-HellenDB is 65K, more than the boot disc has left, so it has a disc of its own, `dist/lincpc-hdb.dsk`, and a directory for the M4's SD card, `dist/sd/hdb`. It needs a RAM expansion (it is five banks of code). As root, from the disc:
+HellenDB is the package `hellendb` for `linpk` ([LINPK.md](LINPK.md)), on the network and on its own disc, `dist/lincpc-hdb.dsk`. It needs a RAM expansion (it is five banks of code). As root:
 
 ```
-root@lincpc:/root# mount /media/fd0
-root@lincpc:/root# sh /media/fd0/hdbinst.sh
-HellenDB is installed: hellendb, or service hellendb start
+root@lincpc:/root# linpk install hellendb              (or from its disc: linpk -s /media/fd0 install hellendb)
+2 to install: service 1.0 hellendb 1.0
 ```
 
-or from the SD card, with `dist/sd/hdb` copied to it as `/hdb`: `mount /mnt`, then `sh /mnt/hdb/hdbinst.sh`. The script copies `hellendb` to `/usr/bin` (65K: it just fits in one file of LinCPC), and `service`, the command that starts it as a service, which is a program of its own (the same one the boot disc has). `/usr/bin` is part of what LinCPC saves, so this is done once.
-
-A system that was saved while `service` was still part of LinCPC itself has HellenDB in `/usr/bin` and no `service` there: run the script again, or copy that one file (`cp /mnt/hdb/service /usr/bin/service; chmod 755 /usr/bin/service`), then `sync`. Until then a `service hellendb start` in `/etc/rc` finds no command at boot.
+It puts `hellendb` in `/usr/bin` (65K: it just fits in one file of LinCPC), and the example `/usr/share/hellendb/shop.sql`. It brings the package `service`, the command that starts it as a service. `/usr/bin` is part of what LinCPC saves, so this is done once.
 
 `SHOP.SQL` on the same disc is an example to put to it: `hellendb -t < /media/fd0/shop.sql`.
 
@@ -79,7 +76,7 @@ DROP USER anna;
 
 Users are for logging in only: whoever is in may do everything. Passwords are kept as MariaDB keeps them for `mysql_native_password` (SHA-1 of SHA-1), in the file `hdb.users` of the data directory, and are checked without crossing the network; everything else does cross it as it is, statements and answers. Use it on a network you trust.
 
-**While the service is up there is no room for a second `hellendb`** at the keyboard: the program takes 32 of the 64 pages of memory that all processes of LinCPC share, `init` and a shell take 8, and what is left, 24, is not enough for another copy (`Cannot allocate memory`). Ask over the network, or stop the service first. The small tools (`ls`, `ps`, `cat`, `service` ...) take 2 or 3 pages each and run beside it; `cc` does not fit.
+**Memory beside the service.** The program takes 32 of the 127 pages of memory that all processes of LinCPC share on a CPC with a RAM expansion; `init` and a shell take 8, and some 87 are left: the editor (32), `cc` (44), a C# program or the small tools (`ls`, `ps`, `cat`, `service` ..., 2 or 3 pages each) run beside it. (Before the screen moved to base RAM page 1 there were 64 pages, and only the small tools fitted.)
 
 ## 4. Where the data is
 

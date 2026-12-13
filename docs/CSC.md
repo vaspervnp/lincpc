@@ -6,18 +6,23 @@
 
 ## Installing
 
-Install `cc` from the boot disc, and `csc` from its own disc, `dist/lincpc-csc.dsk` (`dist/sd/csc` for the SD card). Both live in the RAM file system, so this is needed after every boot. As root:
+`csc` is a package for `linpk` ([LINPK.md](LINPK.md)); it needs `cc`, which comes with it. As root:
 
 ```
-root@lincpc:/root# mount /media/fd0                  (the boot disc)
-root@lincpc:/root# sh /media/fd0/ccinst.sh
-root@lincpc:/root# umount /media/fd0                 (now the csc disc)
+root@lincpc:/root# linpk install csc                  (over the network: cc comes too)
+```
+
+or from the discs: `cc` from the code disc, then `csc` from its own disc, `dist/lincpc-csc.dsk`:
+
+```
+root@lincpc:/root# linpk -s /media/fd0 install cc     (the code disc)
+root@lincpc:/root# umount /media/fd0                  (now the csc disc)
 root@lincpc:/root# mount /media/fd0
-root@lincpc:/root# sh /media/fd0/cscinst.sh
-csc is installed: csc file.cs, or csc project
+root@lincpc:/root# linpk -s /media/fd0 install csc
+csc 1.0 is installed
 ```
 
-`csc` is 100K in two files (`/usr/bin/csc` and `csc.1`). Its runtime is `/usr/lib/csc.rt`, 23K. It needs a RAM expansion, as `cc` does, and while it works 48 of the 64 pages of process memory that all processes share (then `cc` needs 44): with a shell or two, and the editor's helper, that fits; with much else running it answers `Cannot allocate memory`.
+`csc` is 100K in two files (`/usr/bin/csc` and `csc.1`). Its runtime is `/usr/lib/csc.rt`, 23K. It needs a RAM expansion, as `cc` does, and while it works 48 of the 127 pages of process memory that all processes share (then `cc` needs 44): with a shell or two and the editor's helper that leaves some 60, room for HellenDB's 32 as well; with more than that running it answers `Cannot allocate memory`.
 
 ## Using it
 

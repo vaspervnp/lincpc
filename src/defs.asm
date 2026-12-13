@@ -6,6 +6,8 @@
 ;   #4000-#7FFF  WIN   bank window      code banks / data banks
 ;   #8000-#BFFF  HIGH  base RAM page 2  per-process areas, always mapped
 ;   #C000-#FFFF  SCR   base RAM page 3  Mode 2 screen, always mapped
+; With a RAM expansion the screen moves to base RAM page 1 (seen through
+; the window, low/term.asm) and HIGH runs from #8000 to #FEFF: 127 pages.
 ;=============================================================================
 
 LINCPC_VER_MAJ  equ 0
@@ -13,14 +15,16 @@ LINCPC_VER_MIN  equ 9
 
 WIN_BASE        equ #4000
 HIGH_BASE       equ #8000
-SCR_BASE        equ #C000
+SCR_BASE        equ #C000       ; at boot; scr_hi holds where it is
+HIGH_MAXPG      equ 127         ; HIGH pages with the screen in base page 1
 FONT_BASE       equ #3C00       ; 128 glyphs x 8 bytes, page aligned
 BANK_HDR        equ #7F00       ; page 63 of every bank: page table
 BANK_SIG        equ #7FFE       ; bank detection signature
 CODE_LIMIT      equ #7F00       ; code banks may use #4000-#7EFF
 LOW_SIZE        equ #2400       ; stored part of the kernel core (code+const)
 INITRD_PAGE     equ 0           ; the loader leaves the seed root file system
-INITRD_PAGES    equ 14          ; at the start of base RAM page 1 (bank 0)
+INITRD_PAGES    equ 14          ; at the start of base RAM page 1 (bank 0);
+                                ; kinit may move it to the pool (seed_pg)
 
 ; ---- Gate Array -------------------------------------------------------------
 GA_M2_ROMOFF    equ #8E         ; mode 2, lower+upper ROM disabled

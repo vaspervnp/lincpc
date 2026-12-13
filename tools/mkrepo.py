@@ -1,0 +1,219 @@
+#!/usr/bin/env python3
+"""Build the packages of LinCPC for linpk, its package manager (pkmanager.md).
+
+    tools/mkrepo.py --repo DIR                  every package, laid out for a web server:
+                                                DIR/INDEX, DIR/INDEX.sum, DIR/pkgs/NAME_VERSION.lpk
+    tools/mkrepo.py --disc DIR PKG ... [--raw FILE ...]
+                                                some of them for a floppy (no directories, 8.3
+                                                names in capitals): DIR/INDEX, DIR/INDEX.SUM,
+                                                DIR/NAME.LPK; --raw files go along as they are
+                                                (texts filled up to whole CP/M records)
+
+What each package holds is the table PACKAGES below, from what make built.
+
+A package file (.lpk) is
+    "LPK", 1                    magic and version
+    2 bytes                     the length of the control text
+    the control text            lines: P name, V version, D description, N what it needs,
+                                Q what it needs of the machine, C a configuration file,
+                                X a line for sh after installing, Y one before removing
+    for every file:  its path ended by a 0, the mode (2 bytes), the size (3 bytes), the bytes
+    a 0                         (an empty path: the end)
+A file of LinCPC holds 64K at most, so a package larger than PART bytes is cut into
+several files, NAME.lpk, NAME.lp1, NAME.lp2 ..., which linpk reads one after the other.
+(On a floppy a file is whole records of 128 bytes and the #1A at the end of the last one
+is taken off when it is read: linpk knows how long each piece is and puts them back.)
+
+INDEX has a block per package, an empty line between them:
+    P name  V version  D description  N needs  Q machine  S size of the package (all its files)
+    I bytes once installed  H its CRC-32 (8 hex digits)  F its files, from the repository
+INDEX.sum is the CRC-32 of INDEX. CRC-32 (zlib's) catches a damaged transfer; it is no
+protection against somebody who changes the files on purpose: linpk trusts the network
+(pkmanager.md section 6).
+"""
+import os, re, sys, zlib
+
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+B = os.path.join(ROOT, "build")
+PART = 60 * 1024
+
+
+def prog(path, dest):
+    """A program as lcc or lcs wrote it, and its second file (PROG.1) if it has one."""
+    out = [(path, dest, 0o755)]
+    if os.path.exists(path + ".1"):
+        out.append((path + ".1", dest + ".1", 0o755))
+    return out
+
+
+def srcs():
+    files = sorted(f for f in os.listdir(os.path.join(ROOT, "sdk", "examples")) if f.endswith((".cpp", ".c")))
+    out = [(os.path.join(ROOT, "sdk", "examples", f), "/usr/src/" + f, 0o644) for f in files]
+    cc = sorted(f for f in os.listdir(os.path.join(ROOT, "tests", "cc")) if f.endswith(".c"))
+    out += [(os.path.join(ROOT, "tests", "cc", f), "/usr/src/" + f, 0o644) for f in cc]
+    return out
+
+
+def cc_files():
+    out = []
+    for p in ("CC", "CC1", "CC2"):
+        out += prog(os.path.join(B, "cc", "disc", p), "/usr/bin/" + p.lower())
+    out.append((os.path.join(B, "cc", "disc", "LIBC.LIB"), "/usr/lib/libc.lib", 0o644))
+    inc = os.path.join(ROOT, "sdk", "cc", "include")
+    out += [(os.path.join(inc, f), "/usr/include/" + f, 0o644) for f in sorted(os.listdir(inc))]
+    return out
+
+
+# name: (version, description, needs, machine, files, control lines)
+PACKAGES = {
+    "linpk": ("1.0", "The package manager: installs, upgrades and removes the packages of LinCPC",
+              "", "", lambda: prog(os.path.join(B, "linpk", "LINPK"), "/usr/bin/linpk"), []),
+    "cc": ("1.0", "The C and C++ compiler that runs on the CPC, with its library and headers",
+           "", "ram", cc_files, []),
+    "code": ("1.0", "An editor for C++ and C# projects that builds, runs and debugs them (codemk rbuild where cdb)",
+             "cc", "ram", lambda: sum((prog(os.path.join(B, "code", p), "/usr/bin/" + p.lower())
+                                       for p in ("CODE", "CODEMK", "RBUILD", "WHERE", "CDB")), []), []),
+    "csc": ("1.0", "The C# compiler that runs on the CPC, and its runtime",
+            "cc", "ram", lambda: prog(os.path.join(B, "csc", "CSC"), "/usr/bin/csc")
+            + [(os.path.join(B, "csc", "csc.rt"), "/usr/lib/csc.rt", 0o644)], []),
+    "hellendb": ("1.0", "HellenDB, an SQL database that MySQL clients reach over the network, with an example",
+                 "service", "ram", lambda: prog(os.path.join(B, "hdb", "HELLENDB"), "/usr/bin/hellendb")
+                 + [(os.path.join(ROOT, "tests", "hdb", "shop.sql"), "/usr/share/hellendb/shop.sql", 0o644)], []),
+    "service": ("1.0", "Starts, stops and lists services (/etc/svctab)",
+                "", "ram", lambda: prog(os.path.join(B, "SERVICE"), "/usr/bin/service"), []),
+    "fm": ("1.0", "A file manager with two panels",
+           "", "", lambda: prog(os.path.join(B, "FM"), "/usr/bin/fm"), []),
+    "neofetch": ("1.0", "Tells what the system and the machine are, beside a picture of the CPC",
+                 "", "ram", lambda: prog(os.path.join(B, "NEOFETCH"), "/usr/bin/neofetch"), []),
+    "hello": ("1.0", "The smallest program of the SDK",
+              "", "", lambda: prog(os.path.join(B, "HELLO"), "/usr/bin/hello"), []),
+    "snake": ("1.0", "The snake game, in C++",
+              "", "", lambda: prog(os.path.join(B, "games", "SNAKE"), "/usr/bin/snake"), []),
+    "snakecs": ("1.0", "The snake game, in C#",
+                "", "ram", lambda: prog(os.path.join(B, "games", "SNAKECS"), "/usr/bin/snakecs"), []),
+    "src": ("1.0", "The sample sources of the SDK, for cc, in /usr/src",
+            "", "", srcs, []),
+}
+
+
+def control(name):
+    ver, desc, needs, machine, _, extra = PACKAGES[name]
+    lines = ["P " + name, "V " + ver, "D " + desc]
+    if needs:
+        lines.append("N " + needs)
+    if machine:
+        lines.append("Q " + machine)
+    return "\n".join(lines + extra) + "\n"
+
+
+def build(name):
+    """The bytes of the package, and what its files take once installed."""
+    files = PACKAGES[name][4]()
+    ctl = control(name).encode()
+    out = bytearray(b"LPK\x01") + len(ctl).to_bytes(2, "little") + ctl
+    total = 0
+    seen = set()
+    for src, dest, mode in files:
+        data = open(src, "rb").read()
+        name14 = dest.rsplit("/", 1)[1]
+        if len(name14) > 13 or not dest.startswith("/") or dest in seen:
+            sys.exit("mkrepo: %s: not a path a package can hold (names up to 13 characters, one of each)" % dest)
+        if len(data) > 65535:
+            sys.exit("mkrepo: %s is larger than a file of LinCPC" % src)
+        seen.add(dest)
+        out += dest.encode() + b"\0" + mode.to_bytes(2, "little") + len(data).to_bytes(3, "little") + data
+        total += len(data)
+    out += b"\0"
+    return bytes(out), total
+
+
+def crc(data):
+    return "%08x" % (zlib.crc32(data) & 0xFFFFFFFF)
+
+
+def pieces(data):
+    return [data[i:i + PART] for i in range(0, len(data), PART)] or [b""]
+
+
+def suffix(i):
+    return ".lpk" if i == 0 else ".lp%d" % i
+
+
+def write_index(d, blocks, sumname, pad=lambda t: t):
+    text = "\n".join(blocks).encode()
+    open(os.path.join(d, "INDEX"), "wb").write(pad(text))
+    open(os.path.join(d, sumname), "wb").write(pad((crc(text) + "\n").encode()))
+    return text
+
+
+def record(data):                       # a CP/M text: whole records, #1A to the end
+    data = data.replace(b"\r", b"")
+    return data + b"\x1a" * (-len(data) % 128 or (128 if not data else 0))
+
+
+def clean(d):
+    os.makedirs(d, exist_ok=True)
+    for old in os.listdir(d):
+        p = os.path.join(d, old)
+        if os.path.isfile(p):
+            os.remove(p)
+
+
+def block(name, data, inst, files):
+    ver, desc, needs, machine, _, _ = PACKAGES[name]
+    lines = ["P " + name, "V " + ver, "D " + desc]
+    if needs:
+        lines.append("N " + needs)
+    if machine:
+        lines.append("Q " + machine)
+    lines += ["S %d" % len(data), "I %d" % inst, "H " + crc(data), "F " + " ".join(files)]
+    return "\n".join(lines) + "\n"
+
+
+def main():
+    args = sys.argv[1:]
+    if "--repo" in args:
+        d = args[args.index("--repo") + 1]
+        clean(d)
+        clean(os.path.join(d, "pkgs"))
+        blocks = []
+        for name in PACKAGES:
+            data, inst = build(name)
+            files = []
+            for i, piece in enumerate(pieces(data)):
+                f = "pkgs/%s_%s%s" % (name, PACKAGES[name][0], suffix(i))
+                open(os.path.join(d, f), "wb").write(piece)
+                files.append(f)
+            blocks.append(block(name, data, inst, files))
+        write_index(d, blocks, "INDEX.sum")
+        print("mkrepo: %d packages in %s" % (len(blocks), d))
+        return
+    d = args[args.index("--disc") + 1]
+    raw = args[args.index("--raw") + 1:] if "--raw" in args else []
+    names = [a for a in args[:args.index("--raw")] if a not in ("--disc", d)] if raw else \
+        [a for a in args if a not in ("--disc", d)]
+    clean(d)
+    blocks = []
+    for name in names:
+        if name not in PACKAGES:
+            sys.exit("mkrepo: no package %s" % name)
+        data, inst = build(name)
+        files = []
+        for i, piece in enumerate(pieces(data)):
+            f = name.upper() + suffix(i).upper()
+            open(os.path.join(d, f), "wb").write(piece)
+            files.append(f.lower())
+        blocks.append(block(name, data, inst, files))
+    write_index(d, blocks, "INDEX.SUM", record)
+    for f in raw:
+        n = os.path.basename(f)
+        if not re.fullmatch(r"[A-Za-z0-9_-]{1,8}(\.[A-Za-z0-9]{1,3})?", n):
+            sys.exit("mkrepo: %s is not a name a floppy can hold (8.3)" % n)
+        data = open(f, "rb").read()
+        text = not data[:2] == b"LX" and b"\0" not in data
+        open(os.path.join(d, n.upper()), "wb").write(record(data) if text else data)
+    print("mkrepo: %s in %s" % (", ".join(names), d))
+
+
+if __name__ == "__main__":
+    main()

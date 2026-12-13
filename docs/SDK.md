@@ -19,7 +19,7 @@ tools/mksrc.py      puts the sample sources on a disc of their own and in a
                     directory for the M4's SD card (make src; docs/USAGE.md 14)
 ```
 
-It needs Python 3 and RASM, like the system itself. With a RAM expansion in the CPC you can also do without the PC: `cc`, on the boot disc, compiles C inside LinCPC.
+It needs Python 3 and RASM, like the system itself. With a RAM expansion in the CPC you can also do without the PC: `cc`, a package for `linpk`, compiles C inside LinCPC.
 
 ## 1. From source to a running program
 
@@ -123,7 +123,7 @@ Things that differ from a PC:
 A program has two pieces of memory.
 
 - **Its image**: code, constants and global variables, loaded into a run of free pages of one RAM bank (up to 15.8K, and as much as a bank has free in a row — on an unexpanded 6128 that is a few kilobytes).
-- **Its private memory**: the stack, which grows down from the top, and the heap of `malloc` / `new`, which grows up from the bottom. `--pages N` sets its size in 256-byte pages; the default is 4 (about 950 bytes), the most 48. All processes together have 64 such pages.
+- **Its private memory**: the stack, which grows down from the top, and the heap of `malloc` / `new`, which grows up from the bottom. `--pages N` sets its size in 256-byte pages; the default is 4 (about 950 bytes), the most 96. All processes together have 64 such pages, 127 on a CPC with a RAM expansion.
 
 `malloc` returns `NULL` when the heap would come within 128 bytes of the stack. Deep recursion and large local arrays need more pages; a large table is better made a global, which lives in the image.
 
@@ -138,7 +138,7 @@ BIG: 41809 bytes in 3 parts (code 15787 + 15705 + 9196, data 869, 111 far call r
 What changes for such a program:
 
 - **Its data is in private memory.** Global variables, the tables of virtual functions and most strings must be where every part sees them, and that is not a bank. So `--pages` has to cover the data as well as the stack and the heap (the linker says how many it takes if there are too few), and the data of one program cannot pass about 11K. Part 0 carries the data's first values behind its code and copies them when the program starts.
-- **Strings stay in the bank where they can.** Private memory is the scarce thing (all processes share 64 pages), and a program's messages can be kilobytes. A string that is written in a call to a library function which uses it and keeps nothing of it (`printf`, `puts`, `strcpy`, `strcat`, `strcmp`, `strlen`, `memcpy`, `open`, `stat`, `mkdir`, `write` and the like) is put behind the function that calls, in its bank: the library function is a copy in the same part and sees it. A string that is stored, returned, or handed to a function of your own goes to private memory as before, because that function may be in another part.
+- **Strings stay in the bank where they can.** Private memory is the scarce thing (all processes share 64 pages, 127 with a RAM expansion), and a program's messages can be kilobytes. A string that is written in a call to a library function which uses it and keeps nothing of it (`printf`, `puts`, `strcpy`, `strcat`, `strcmp`, `strlen`, `memcpy`, `open`, `stat`, `mkdir`, `write` and the like) is put behind the function that calls, in its bank: the library function is a copy in the same part and sees it. A string that is stored, returned, or handed to a function of your own goes to private memory as before, because that function may be in another part.
 - **`#pragma everypart name ...`** extends that to functions of your own: every part that calls one of the named functions gets its own copy of it, as of the library's, and a string written in a call to it stays in the bank. That is for the small function that takes a text, uses it at once and returns, like the one that reports an error. Such a function must not keep the pointer and must not pass it on to a function that is not `everypart` or the library's. HellenDB names five (`sdk/hellendb/hdb.h`) and has 6.7K of data where it had 10.9K. The pragma means nothing to `g++`, so put it in `#ifdef __LINCPC__`.
 - **`#pragma new name`** makes `new Class` take its memory from the function `name(size)` of the program instead of `malloc`. The C# runtime uses it for its garbage collector (`sdk/cs/csrt.cpp`); a C++ program can use it for a pool of its own.
 - **`#pragma nonzero name other`** makes a call `name(x)` a test done on the spot: the value of `x` itself, and a call of `other()` first if it is zero. `name` is declared as a function of one argument (16 or 32 bits) and never defined. The C# runtime checks references for null and divisors for zero this way: 5 bytes a test, and no call unless the value is zero.
@@ -295,12 +295,11 @@ plays the snake game of section 1, the C++ one and the C# one. The test looks at
 
 ## 8. cc: the compiler on the CPC
 
-`cc` compiles a C program, or a C++ program with classes, inside LinCPC: write it with `edit`, compile, run. It is on the boot disc and lives in the RAM file system, so it is installed after every boot, as root:
+`cc` compiles a C program, or a C++ program with classes, inside LinCPC: write it with `edit`, compile, run. It is the package `cc` ([LINPK.md](LINPK.md)), on the network and on the code disc. As root:
 
 ```
-root@lincpc:/root# mount /media/fd0
-root@lincpc:/root# sh /media/fd0/ccinst.sh
-cc is installed: cc file.c
+root@lincpc:/root# linpk install cc                   (or, with the code disc in: linpk -s /media/fd0 install cc)
+cc 1.0 is installed
 ```
 
 Then any user can compile:
@@ -312,9 +311,9 @@ p: 1759 bytes of program, 0 of zeroed memory
 cpc@lincpc:/home/cpc$ ./p alpha beta
 ```
 
-`cc file.c [-o program] [-m pages]`: without `-o` the program gets the source's name without its extension, in the current directory, with mode 755. `-m` is the program's private memory in pages, as `--pages` in section 3 (default 4, at most 48). A mistake is reported as `file:line: message` (a function that exists nowhere: by its name, when the program is linked) and the exit status is 1.
+`cc file.c [-o program] [-m pages]`: without `-o` the program gets the source's name without its extension, in the current directory, with mode 755. `-m` is the program's private memory in pages, as `--pages` in section 3 (default 4, at most 96). A mistake is reported as `file:line: message` (a function that exists nowhere: by its name, when the program is linked) and the exit status is 1.
 
-**What it needs.** The installed files take 46K of the RAM file system. While it works, its largest stage needs two runs of free pages in two RAM banks (14K and 11K) and 11K of process memory, 44 of the 64 pages that all processes share: with a shell or two running that fits, with much else it answers `Cannot allocate memory`. A 6128 by itself has about 20K free, so this is for machines with a RAM expansion; it was tested with 512K (576K in all). A program of 130 lines with classes takes about 15 seconds.
+**What it needs.** The installed files take 46K of the RAM file system. While it works, its largest stage needs two runs of free pages in two RAM banks (14K and 11K) and 11K of process memory, 44 of the 127 pages that all processes share with a RAM expansion: with a shell or two running that fits, with much else it answers `Cannot allocate memory`. A 6128 by itself has about 20K free, so this is for machines with a RAM expansion; it was tested with 512K (576K in all). A program of 130 lines with classes takes about 15 seconds.
 
 **The language** is the C core with classes and a few more things of C++:
 

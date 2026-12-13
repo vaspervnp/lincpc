@@ -345,12 +345,11 @@ Copy, move and delete ask first, and `y` does it; the question says so when a fi
 
 ![fm showing its own source](img/fm-view.png)
 
-**Compiling on the CPC.** The disc also has `cc`, a compiler for C and for C++ with classes that runs inside LinCPC. It needs a RAM expansion (the installed files take 46K), and because the root file system is in RAM it is installed after every boot:
+**Compiling on the CPC.** `cc` is a compiler for C and for C++ with classes that runs inside LinCPC. It needs a RAM expansion (the installed files take 46K) and comes as a package: from the network, or from the code disc ([LINPK.md](LINPK.md), and section 20):
 
 ```
-root@lincpc:/root# mount /media/fd0
-root@lincpc:/root# sh /media/fd0/ccinst.sh
-cc is installed: cc file.c
+root@lincpc:/root# linpk install cc                    (or, with the code disc in: linpk -s /media/fd0 install cc)
+cc 1.0 is installed
 root@lincpc:/root# su cpc
 cpc@lincpc:/root$ cd
 cpc@lincpc:/home/cpc$ edit sq.c
@@ -361,36 +360,19 @@ cpc@lincpc:/home/cpc$ ./sq
 
 The language is the C core with classes (constructors, destructors, a class that extends another, virtual functions), `cout`, `cin`, `new` and `bool`. A mistake comes back as `sq.c:4: not declared: y`. [SDK.md](SDK.md), section 8, has the details.
 
-**Sources.** The boot disc has no room for program texts, so they have a disc of their own, `dist/lincpc-src.dsk`: sample programs that `cc` compiles (`class.c`, `inherit.c` and `objects.c` show classes, `fm.cpp` is the file manager), and about 139K free for yours. `umount` the boot disc, change discs, and:
+**Sources.** The sample programs that `cc` compiles (`class.c`, `inherit.c` and `objects.c` show classes, `fm.cpp` is the file manager) are the package `src`, which puts them in `/usr/src`:
 
 ```
-root@lincpc:/root# mount /media/fd0
-root@lincpc:/root# ls /media/fd0
-BASIC.C         CLASS.C         DATA.C          FILES.C         FLOW.C
-FM.CPP          HELLO.CPP       INHERIT.C       OBJECTS.C       PRE.C
-SRCINST.SH      STREAMS.C
-root@lincpc:/root# sh /media/fd0/srcinst.sh
-the sources are in /usr/src
+root@lincpc:/root# linpk install src                   (or from the source disc: linpk -s /media/fd0 install src)
 root@lincpc:/root# cc /usr/src/hello.cpp -o hello
 hello: 1851 bytes of program, 0 of zeroed memory
 ```
 
-`srcinst.sh` copies everything to `/usr/src` (root only); any user can take a single file with `cp /media/fd0/hello.cpp .`, and save his own work on the disc the same way round.
-
-With an M4 Board the same files can live on the SD card: copy the directory `dist/sd/src` to the card as `/src`, and in LinCPC it is `/mnt/src`:
-
-```
-root@lincpc:/root# mount /mnt
-root@lincpc:/root# ls /mnt/src
-root@lincpc:/root# sh /mnt/src/srcinst.sh
-cpc@lincpc:/home/cpc$ cp sq.c /mnt/src/sq.c            keep your own source on the card
-```
-
-`make src` builds both from `sdk/examples` and `tests/cc`; `tools/rvm.sh` puts the directory on the SD card folder of the Retro Virtual Machine rig (and `dist/sd/hdb`, HellenDB, beside it).
+The source disc, `dist/lincpc-src.dsk`, has the same files as they are, too: any user can take a single one with `cp /media/fd0/hello.cpp .`, and save his own work on the disc the same way round. `make src` builds it from `sdk/examples` and `tests/cc`.
 
 ## 15. Services
 
-A service is a program that stays and answers: `telnetd`, the database of the next section, or one of your own. The command that looks after them, `service`, is on the boot disc, a C++ program like `fm`. As root, once (`/usr/bin` is kept across resets; the script that installs HellenDB does it too):
+A service is a program that stays and answers: `telnetd`, the database of the next section, or one of your own. The command that looks after them, `service`, is on the boot disc, a C++ program like `fm`. As root, once (`/usr/bin` is kept across resets; it is also the package `service`, which `linpk install hellendb` brings):
 
 ```
 root@lincpc:/root# mount /media/fd0
@@ -438,12 +420,11 @@ telnetd: No such device
 
 ## 16. HellenDB, a database
 
-HellenDB answers a part of MariaDB's SQL, at the keyboard and over the network. It is on its own disc, `dist/lincpc-hdb.dsk` (and in `dist/sd/hdb` for the SD card), and needs a RAM expansion:
+HellenDB answers a part of MariaDB's SQL, at the keyboard and over the network. It is the package `hellendb` (on the network, and on its own disc, `dist/lincpc-hdb.dsk`), with an example in `/usr/share/hellendb/shop.sql`, and needs a RAM expansion:
 
 ```
-root@lincpc:/root# mount /media/fd0
-root@lincpc:/root# sh /media/fd0/hdbinst.sh
-HellenDB is installed: hellendb, or service hellendb start
+root@lincpc:/root# linpk install hellendb              (or from its disc: linpk -s /media/fd0 install hellendb)
+2 to install: service 1.0 hellendb 1.0
 root@lincpc:/root# hellendb
 HellenDB 10.6.0-HellenDB-0.1. Statements end with ;  quit leaves.
 
@@ -501,15 +482,13 @@ It is 7K and needs a RAM expansion: a 6128 without one answers `Cannot allocate 
 
 ![snake](img/snake.png)
 
-The games have a disc of their own, `dist/lincpc-games.dsk` (and `dist/sd/games` for the SD card). `umount` the boot disc, change discs, and as root, once:
+The games are the packages `snake` and `snakecs`, on the network and on their own disc, `dist/lincpc-games.dsk`. As root, once:
 
 ```
-root@lincpc:/root# mount /media/fd0
-root@lincpc:/root# sh /media/fd0/gameinst.sh
-The games are installed: snake, snakecs
+root@lincpc:/root# linpk install snake snakecs         (or from the games disc: linpk -s /media/fd0 install snake snakecs)
 ```
 
-With an M4 Board, copy `dist/sd/games` to the card: `mount /mnt`, then `sh /mnt/games/gameinst.sh`. After that anyone plays:
+After that anyone plays:
 
 ```
 cpc@lincpc:/home/cpc$ snake
@@ -524,7 +503,7 @@ The snake eats what lies in the field, `()`, and grows by two squares each time;
 
 ![code](img/rvm-code.png)
 
-`code` edits C++ and C# projects, makes new ones, builds them and runs them. Its disc is `dist/lincpc-code.dsk` (`dist/sd/code` for the SD card). To install it, as root: `mount /media/fd0`, then `sh /media/fd0/codeinst.sh`. Then:
+`code` edits C++ and C# projects, makes new ones, builds them and runs them. It is the package `code`, on the network and on the code disc, `dist/lincpc-code.dsk`. To install it, as root: `linpk install code` (from the disc: `linpk -s /media/fd0 install code`), which brings `cc` too. Then:
 
 ```
 cpc@lincpc:/home/cpc$ code                  (the project of this directory, or an empty text)
@@ -536,9 +515,24 @@ cpc@lincpc:/home/cpc$ code notes.txt        (any file)
 - When a build finds a mistake, the cursor goes to its line with the compiler's message.
 - When the program it runs fails (`Stack overflow.`, a C# exception that nobody catches), the cursor goes to the line where it stopped. `where` (installed with `code`) does the same in the shell: `where prog 0:0084 0:00b1` turns the "at" line a program wrote into files and lines, from the map the compiler wrote beside it ([SDK.md](SDK.md), section 9).
 - ESC D runs the program under `cdb`, the debugger (installed with `code` too): `break main.cpp:12`, `run`, `next`, `step`, `print x`, `bt`, `quit` ([CODE.md](CODE.md), "Debugging: cdb"). `cdb prog` does the same in the shell.
-- C# is compiled here by `csc` ([CSC.md](CSC.md), from its own disc: `sh /media/fd0/cscinst.sh`), which knows a smaller C#, or on the PC, where `tools/rbuildd.py` runs; that needs an M4 Board.
+- C# is compiled here by `csc` ([CSC.md](CSC.md), the package `csc`: `linpk install csc`), which knows a smaller C#, or on the PC, where `tools/rbuildd.py` runs; that needs an M4 Board.
 
 [CODE.md](CODE.md) has the rest: every key, the project files, building on the PC, and how a file larger than memory is edited.
+
+## 20. Packages: linpk
+
+The software that is not part of the system image comes as packages: `cc`, `code`, `csc`, `hellendb`, `service`, `src`, the games. `linpk` installs them over the M4's network, like `apt-get`, or from the extra discs, which are repositories. Copy it from the boot disc once, as root, then:
+
+```
+root@lincpc:/root# cp /media/fd0/linpk /usr/bin/linpk; chmod 755 /usr/bin/linpk
+root@lincpc:/root# linpk update                        (the list of packages, from lincpc.revive8bit.com)
+root@lincpc:/root# linpk install code
+root@lincpc:/root# linpk -s /media/fd0 install csc     (from the disc in the drive instead)
+root@lincpc:/root# linpk list --installed
+root@lincpc:/root# linpk remove csc
+```
+
+[LINPK.md](LINPK.md) has every command, the discs and what is on them, and how to serve the packages from your PC (`make repo`, `tools/linpkd.py`).
 
 ## Running in Retro Virtual Machine
 

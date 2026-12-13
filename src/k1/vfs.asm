@@ -1648,18 +1648,20 @@ fs_init:
         ld (ird_src),a
         ld (fs_dry),a
         ld (ird_off),a
-        ld hl,INITRD_PAGE               ; bank index 0 = base RAM page 1
-        ld (ird_page),hl
+        ld hl,(seed_pg)                 ; base RAM page 1, or pages kinit
+        ld (ird_page),hl                ; moved it to
         call fs_unpack
-.mounts ld b,INITRD_PAGES-1             ; the seed is no longer needed: give
-        ld hl,INITRD_PAGE+1             ; its pages to the pool - except page
-                                        ; id 0, which means "no page"
-.fr     push bc
+.mounts ld b,INITRD_PAGES               ; the seed is no longer needed: give
+        ld hl,(seed_pg)                 ; its pages to the pool - except page
+.fr     ld a,h                          ; id 0, which means "no page"
+        or l
+        jr z,.fr0
+        push bc
         push hl
         call pg_free
         pop hl
-        inc l
         pop bc
+.fr0    inc l
         djnz .fr
         ld hl,str_dev
         ld a,FS_DEVFS
@@ -1704,7 +1706,7 @@ fs_init:
 seed_id:
         ld hl,0
         ld (fs_seed),hl
-        ld hl,INITRD_PAGE
+        ld hl,(seed_pg)
         ld b,INITRD_PAGES
 .page   push bc
         push hl

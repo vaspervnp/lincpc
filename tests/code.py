@@ -277,16 +277,19 @@ def emu():
         if not os.path.exists(os.path.join(ROOT, f)):
             sys.exit("FAIL: %s is missing: run make first" % f)
     os.makedirs(BUILD, exist_ok=True)
+    # the editor comes from the code disc, with linpk (and cc with it); the test's files are on a disc of
+    # their own, which the editor also saves to
     dsk = os.path.join(BUILD, "code.dsk")
-    shutil.copy(os.path.join(ROOT, "dist", "lincpc-code.dsk"), dsk)
-    # cdb, the debugger, has a disc of its own here: the code disc and the RAM have no room for it as well as
-    # for the 80K that the test writes (it comes in for the part that debugs, and goes again)
-    cpctest.disc_remove(dsk, "CDB")
+    if os.path.exists(dsk):
+        os.remove(dsk)
+    subprocess.run(["iDSK", dsk, "-n"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, check=True)
+    # cdb, the debugger, is taken out after the install and comes back from a disc of its own: the RAM has
+    # no room for it as well as for the 80K that the test writes (it comes in for the part that debugs, and goes again)
     cdbdsk = os.path.join(BUILD, "cdb.dsk")
     if os.path.exists(cdbdsk):
         os.remove(cdbdsk)
     subprocess.run(["iDSK", cdbdsk, "-n"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, check=True)
-    subprocess.run(["iDSK", cdbdsk, "-i", os.path.join(ROOT, "build", "codedisc", "CDB"), "-t", "2"],
+    subprocess.run(["iDSK", cdbdsk, "-i", os.path.join(ROOT, "build", "code", "CDB"), "-t", "2"],
                    stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, check=True)
     big = "".join("%04d %s\n" % (i, "abcdefghij" * (i % 7 + 1)) for i in range(1, 801))     # 40K, 800 lines
     work = tempfile.mkdtemp(prefix="codetest")
@@ -319,12 +322,9 @@ def emu():
     snake = open(os.path.join(ROOT, "sdk", "examples", "snake.cpp")).read()
 
     s = cctest.login(os.path.join(ROOT, "dist", "lincpc.dsk"))
-    s.line("sh /media/fd0/ccinst.sh")
-    check("cc is installed from the boot disc", s.wait_for("cc is installed", 6000), s.text)
-    s.line("umount /media/fd0"); s.settle()
-    s.cpc.insert_disc(dsk); s.frames(100)
-    s.line("clear; mount /media/fd0; sh /media/fd0/codeinst.sh")
-    check("the disc's script installs code", s.wait_for("code is installed", 6000), s.text)
+    ok = cctest.linpk(s, "code", disc=os.path.join(ROOT, "dist", "lincpc-code.dsk"), back=dsk)
+    check("linpk installs code, and cc that it needs, from the code disc",
+          ok and cctest.until(s, "ls /usr/bin/cc /usr/bin/code; rm /usr/bin/cdb", "inst"), s.text)
     s.line("clear; cp /media/fd0/snake.cpp /root/snake.cpp; cp /media/fd0/big.txt /root/big.txt; echo copied")
     s.wait_for("copied", 3000)
 
@@ -559,12 +559,11 @@ def emu():
 
     # a C# project built here, by csc (from its own disc)
     if os.path.exists(os.path.join(ROOT, "dist", "lincpc-csc.dsk")):
-        s.line("clear; umount /media/fd0")
-        s.settle()
-        s.cpc.insert_disc(os.path.join(ROOT, "dist", "lincpc-csc.dsk"))
-        s.frames(100)
-        s.line("clear; mount /media/fd0; sh /media/fd0/cscinst.sh", settle=0)
-        check("csc is installed from its disc", s.wait_for("csc is installed", 12000), s.text)
+        ok = cctest.linpk(s, "csc", disc=os.path.join(ROOT, "dist", "lincpc-csc.dsk"))
+        check("linpk installs csc from its disc", ok, s.text)
+        cctest.until(s, "rm /usr/bin/linpk /root/big.txt", "rmlp")
+        # (csc's code alone takes 105K of RAM while it runs: linpk's 29K and the 40K text, checked
+        # long since, make room for it)
         s.line("clear; cd /root/p; code", settle=0)
         wait(lambda: where() is not None); idle()
         s.press(27); idle(); s.type("n"); idle(); s.type("3"); idle(); s.type("Here\n")

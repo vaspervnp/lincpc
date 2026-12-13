@@ -209,7 +209,7 @@ def main():
         shutil.copy(os.path.join(ROOT, "build", "code", "CDB"), os.path.join(work, "CDB"))
         dsk = os.path.join(BUILD, "cdb.dsk")
         shutil.copy(os.path.join(ROOT, "dist", "lincpc.dsk"), dsk)
-        cpctest.disc_remove(dsk, "FM", "CC", "CC1", "CC2", "LIBC.LIB", "NEOFETCH", "SERVICE")
+        cpctest.disc_remove(dsk, "FM", "LINPK", "NEOFETCH", "SERVICE")
         for f in ("DEMO", "DEMO.map", "DEMOP", "DEMOP.map", "SHOP", "SHOP.map", "DEMO.CPP", "SHOP.CS", "CDB"):
             subprocess.run(["iDSK", dsk, "-i", os.path.join(work, f), "-t", "2"], check=True,
                            stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)

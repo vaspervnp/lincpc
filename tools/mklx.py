@@ -10,7 +10,7 @@ become the relocation table. Zero bytes at the end of the image are not
 stored: the loader gives them back as zeroed memory.
 
 --pages is the program's private memory (stack and malloc) in 256 byte
-pages, 2 to 48; the default is 4.
+pages, 2 to 96; the default is 4.
 
 A program in several parts
 --------------------------
@@ -58,7 +58,7 @@ DELTA = 0x2301                      # both bytes of a relocated word change
 PART_MAX = 62 * 256                 # a bank, without its last two pages
 FILE_MAX = 65535                    # bytes of a file of LinCPC (--file-max: less, to try the second file)
 MAXPARTS = 8
-MAXPAGES = 48                       # of private memory: all processes together have 64
+MAXPAGES = 96                       # of private memory: all processes together have 64, 127 with a RAM expansion
 DORG = 0x8000                       # where the data is assembled: anywhere clear of the code
 U_USER = 56                         # the kernel's own start of a process area
 MARK = re.compile(r"^;;(unit|each|data|libs|bss)\s*$")

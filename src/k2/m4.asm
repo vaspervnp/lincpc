@@ -136,8 +136,15 @@ m4_release:
 
 ; m4_cmd - run a command.  HL = command code, A = payload length; the
 ; payload is already at m4buf+3.
-; out: HL = answer (in the ROM), upper ROM enabled, mutex held.
+; out: HL = the answer, copied out of the ROM to m4_ans (LOW), mutex held.
 ; Finish with m4_done after reading the answer.
+;
+; The answer is in the M4's ROM, which covers #C000-#FFFF while it is in.
+; With a RAM expansion that is process memory (the screen moved to base
+; page 1), and a system call runs on the stack in its process's area: a RET,
+; a POP or the return from an interrupt there would read the ROM. So the ROM
+; is in only inside m4_rom_copy, which touches no stack and lets no
+; interrupt in.
 m4_cmd:
         add a,2
         ld (m4buf),a
@@ -153,20 +160,37 @@ m4_cmd:
         jr nz,.send
         ld bc,#FC00
         out (c),c
-        ld bc,#7F00+GA_M2_UROM
-        out (c),c
         ld hl,(m4_resp)
+        ld de,m4_ans
+        ld bc,256
+        call m4_rom_copy
+        ld hl,m4_ans
         ret
 m4_done:                                ; keeps every register
         push af
         push bc
         push hl
-        ld bc,#7F00+GA_M2_ROMOFF
-        out (c),c
         call m4_release
         pop hl
         pop bc
         pop af
+        ret
+
+; m4_rom_copy - BC bytes at HL in the M4's ROM to DE (below #C000)
+m4_rom_copy:
+        ld (m4_cnt),bc
+        ld a,i                          ; P/V: were interrupts on?
+        push af
+        di
+        ld bc,#7F00+GA_M2_UROM
+        out (c),c
+        ld bc,(m4_cnt)
+        ldir
+        ld bc,#7F00+GA_M2_ROMOFF
+        out (c),c
+        pop af
+        ret po
+        ei
         ret
 
 ; m4d_close - a directory listing was closed: free the board's cursor
@@ -809,10 +833,12 @@ sock_stat:
         ld e,a
         ld d,0
         call m4_acquire
-        ld bc,#7F00+GA_M2_UROM
-        out (c),c
         ld hl,(m4_sock)
         add hl,de
+        ld de,m4_ans
+        ld bc,16
+        call m4_rom_copy
+        ld hl,m4_ans
         ld a,(hl)
         inc hl
         inc hl
@@ -1324,11 +1350,11 @@ net_resolve:
 .got    or a
         jr nz,.unreach
         call m4_acquire
-        ld bc,#7F00+GA_M2_UROM
-        out (c),c
         ld hl,(m4_sock)
-        ld de,7
-        add hl,de
+        ld de,m4_ans
+        ld bc,8
+        call m4_rom_copy
+        ld hl,m4_ans+7
         ld de,kbuf
         ld b,4
 .ip     ld a,(hl)                       ; stored last octet first

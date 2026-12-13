@@ -41,9 +41,49 @@ scr_addr:
         add hl,de
         ld a,h
         and 7
-        or SCR_BASE >> 8
+        ld h,a
+        ld a,(scr_hi)
+        or h
         ld h,a
         pop de
+        ret
+
+; The screen is base RAM page 3 at #C000, always there, or (with a RAM
+; expansion: scr_move) base RAM page 1, which the CPU reaches only through
+; the window. scr_map puts it there for a write, scr_unmap puts back what
+; was there. They keep BC, DE and HL; they do not nest. Only the code below,
+; in LOW, writes the screen, so banked code (the window manager) calls it.
+scr_map:
+        ld a,(scr_bank)
+        or a
+        ret z
+        ld a,(cur_bank)
+        ld (scr_old),a
+        ld a,(scr_bank)
+        jp bank_set
+scr_unmap:
+        ld a,(scr_bank)
+        or a
+        ret z
+        ld a,(scr_old)
+        jp bank_set
+
+; scr_move - the screen to base RAM page 1, and HIGH up to #FEFF: process
+; memory gets 127 pages instead of 64. kinit calls it on a CPC with a RAM
+; expansion, once base page 1 is out of the page pool. The old screen,
+; now process memory, is cleared; scr_clear_all then shows the new one.
+scr_move:
+        ld a,WIN_BASE >> 8
+        ld (scr_hi),a
+        ld a,BANK_BASE
+        ld (scr_bank),a
+        ld a,HIGH_MAXPG
+        ld (high_npg),a
+        ld hl,#C000
+        ld de,#C001
+        ld bc,HIGH_BASE+HIGH_MAXPG*256-#C000-1
+        ld (hl),0
+        ldir
         ret
 
 ; draw_glyph - A = character (bit 7 = inverse), HL = screen address
@@ -62,6 +102,7 @@ draw_glyph:
         ld a,h
         add a,FONT_BASE >> 8
         ld h,a
+        call scr_map
         ld b,8
 .row    ld a,(hl)
         xor c
@@ -71,12 +112,13 @@ draw_glyph:
         add a,8
         ld d,a
         djnz .row
-        ret
+        jp scr_unmap
 
 ; scr_fill_cells - D = row, E = column, B = cells, C = fill byte.
 ; Wrap safe (works across the hardware scroll seam).
 scr_fill_cells:
         call scr_addr
+        call scr_map
 .col    ld d,h
 repeat 8
         ld (hl),c
@@ -88,19 +130,23 @@ rend
         inc hl
         res 3,h
         djnz .col
-        ret
+        jp scr_unmap
 
 ; scr_clear_all - blank the whole screen and reset the scroll offset
 scr_clear_all:
         ld hl,0
         ld (scr_off),hl
         call crtc_set_off
-        ld hl,SCR_BASE
-        ld de,SCR_BASE+1
+        call scr_map
+        ld a,(scr_hi)
+        ld h,a
+        ld l,0
+        ld d,a
+        ld e,1
         ld bc,#3FFF
         ld (hl),l
         ldir
-        ret
+        jp scr_unmap
 
 crtc_set_off:
         ld hl,(scr_off)
@@ -108,8 +154,10 @@ crtc_set_off:
         rr l
         ld bc,#BC0C
         out (c),c
-        ld a,h
-        or #30
+        ld a,(scr_hi)
+        rrca
+        rrca                            ; #C000: #30, #4000: #10
+        or h
         inc b
         out (c),a
         ld bc,#BC0D
@@ -207,16 +255,7 @@ t_scrpos:
 
 cur_toggle:
         call t_scrpos
-        call scr_addr
-        ld b,8
-.loop   ld a,(hl)
-        cpl
-        ld (hl),a
-        ld a,h
-        add a,8
-        ld h,a
-        djnz .loop
-        ret
+        jp scr_xor_cell
 cur_hide:
         bit TF_CURDRAWN,(ix+T_FLAGS)
         ret z
@@ -824,6 +863,7 @@ scr_putc:
 ; scr_xor_cell - invert the character cell at row D, column E
 scr_xor_cell:
         call scr_addr
+        call scr_map
         ld b,8
 .loop   ld a,(hl)
         cpl
@@ -832,7 +872,7 @@ scr_xor_cell:
         add a,8
         ld h,a
         djnz .loop
-        ret
+        jp scr_unmap
 
 ; Mouse pointer (desktops only): the cell under it is shown inverted. It is
 ; taken off the screen around every terminal update and repaint, so output
@@ -923,6 +963,7 @@ term_scroll:
         jr z,.wlast
         ld c,a                          ; rows to move
         ld d,(ix+T_SY)
+        call scr_map
 .wrow   push bc
         ld e,(ix+T_SX)
         call scr_addr
@@ -954,6 +995,7 @@ term_scroll:
         pop bc
         dec c
         jr nz,.wrow
+        call scr_unmap
 .wlast  ld a,(ix+T_SY)
         add a,(ix+T_H)
         dec a

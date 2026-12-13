@@ -98,8 +98,12 @@ cmd_free:
         ld d,(ix+5)
         call .row
         SAY "Proc pages"
-        ld hl,64
-        ld e,(ix+7)
+        ld hl,64                        ; 127 with a RAM expansion: the
+        ld a,(ix+6)                     ; screen is then in base page 1
+        cp 6
+        jr c,.ppg
+        ld l,127
+.ppg    ld e,(ix+7)
         ld d,0
         call .row
         ld a,(ix+9)                     ; swap: 32K for each page of its map

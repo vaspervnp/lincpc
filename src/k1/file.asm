@@ -2001,7 +2001,7 @@ sys_sysinfo:
         dec a
         jr z,.proc
         dec a
-        jr z,.term
+        jp z,.term
         dec a
         jp z,.uname
         dec a
@@ -2028,7 +2028,9 @@ sys_sysinfo:
         inc hl
         push hl
         ld hl,high_map
-        ld bc,#4000
+        ld a,(high_npg)
+        ld b,a
+        ld c,0
 .hc     ld a,(hl)
         or a
         jr nz,.hn

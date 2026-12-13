@@ -156,7 +156,7 @@ def main():
         # the programs in LinCPC
         dsk = os.path.join(BUILD, "csc.dsk")
         shutil.copy(os.path.join(ROOT, "dist", "lincpc.dsk"), dsk)
-        cpctest.disc_remove(dsk, "FM", "NEOFETCH", "SERVICE", "HELLO", "CC", "CC1", "CC2", "LIBC.LIB")
+        cpctest.disc_remove(dsk, "FM", "NEOFETCH", "SERVICE", "HELLO", "LINPK")
         for n in built:
             subprocess.run(["iDSK", dsk, "-i", os.path.join(work, n.upper()), "-t", "2"], stdout=subprocess.DEVNULL,
                            stderr=subprocess.DEVNULL, check=True)
@@ -207,7 +207,8 @@ def main():
 
 
 def native_test():
-    """csc itself in LinCPC: cc from the boot disc, csc and its runtime from the csc disc (dist/lincpc-csc.dsk)."""
+    """csc itself in LinCPC: cc from the code disc, csc and its runtime from the csc disc (dist/lincpc-csc.dsk),
+    both with linpk."""
     import cpctest
     import cc as cctest
     dsk = os.path.join(ROOT, "dist", "lincpc-csc.dsk")
@@ -222,14 +223,10 @@ def native_test():
         subprocess.run(["iDSK", mine, "-i", path, "-t", "2"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
                        check=True)
     s = cctest.login(os.path.join(ROOT, "dist", "lincpc.dsk"))
-    s.line("sh /media/fd0/ccinst.sh")
-    s.wait_for("cc is installed", 6000)
-    s.line("umount /media/fd0")
-    s.settle()
-    s.cpc.insert_disc(mine)
-    s.frames(100)
-    s.line("clear; mount /media/fd0; sh /media/fd0/cscinst.sh", settle=0)
-    check("csc is installed from its disc", s.wait_for("csc is installed", 12000), lambda: "\n".join(s.screen()))
+    ok = cctest.linpk(s, "cc", disc=os.path.join(ROOT, "dist", "lincpc-code.dsk"))
+    check("linpk installs cc from the code disc", ok, lambda: "\n".join(s.screen()))
+    ok = cctest.linpk(s, "csc", disc=mine)
+    check("linpk installs csc from its disc", ok, lambda: "\n".join(s.screen()))
     s.line("clear; mkdir /root/w; cp /media/fd0/hello.cs /root/w; cp /media/fd0/classes.cs /root/w; cd /root/w; echo ok")
     s.wait_for("ok", 3000)
     want = {n: expected(dotnet(), os.path.join(TESTS, n + ".cs"))[0] for n in ("hello", "classes")} if dotnet() else {}

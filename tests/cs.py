@@ -926,7 +926,7 @@ PROJECTS_REFUSED = [
     ({"A.csproj": P % (EXE + "<ItemGroup><Using Include=\"No.Such.Space\" /></ItemGroup>"), "a.cs": HELLO},
      ["A.csproj"], "A.csproj(1): error: ", "there is no namespace No.Such.Space"),
     ({"A.csproj": P % (EXE + "<PropertyGroup><LinCPCPages>400</LinCPCPages></PropertyGroup>"), "a.cs": HELLO},
-     ["A.csproj"], "A.csproj: error: ", "a number from 1 to 48 is meant"),
+     ["A.csproj"], "A.csproj: error: ", "a number from 1 to 96 is meant"),
     ({"A.csproj": P % EXE, "Program.cs": HELLO, "Model/Item.cs": "namespace M;\nclass Item\n{\n    int n = \"text\";\n}\n"},
      ["A.csproj"], "Model/Item.cs(4): error: ", "is a string, and an int is needed"),
     ({"A.csproj": P % EXE, "one.cs": HELLO, "two.cs": "Console.WriteLine(2);\n"},
@@ -1047,8 +1047,7 @@ def discs(files):
         n += 1
         dsk = os.path.join(BUILD, "cs%d.dsk" % n)
         shutil.copy(os.path.join(ROOT, "dist", "lincpc.dsk"), dsk)
-        cpctest.disc_remove(dsk, "FM", "NEOFETCH", "SERVICE", "HELLO", "CC", "CC1", "CC2", "CCINST.SH", "LIBC.LIB",
-                            "IOSTREAM", "ERRNO.H", "FCNTL.H", "STDIO.H", "STDLIB.H", "STRING.H", "UNISTD.H")
+        cpctest.disc_remove(dsk, "FM", "NEOFETCH", "SERVICE", "HELLO", "LINPK")
         subprocess.run(["iDSK", dsk, "-i", pg, "-t", "2"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, check=True)
         names = []
         while todo:

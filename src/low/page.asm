@@ -58,21 +58,29 @@ pg_alloc:
         pop bc
         ret c
         jr pg_alloc
+; Single pages (files, directories, pipes) come from the top: the last bank
+; first, and the last free page of it. Runs of pages (the code of programs,
+; terminals: pg_alloc_run) come from the bottom. So a program that ends
+; leaves its pages in one piece, not as holes between pages of files, and
+; the next large program (cc, csc) still finds a run in one bank.
 pg_take:
         push bc
         push de
         ld a,(cur_bank)
         push af
         ld a,(nbanks)
-        ld b,a
-        ld c,0                          ; bank index
-.bank   ld h,0
+        ld c,a                          ; bank index + 1
+.bank   ld a,c
+        or a
+        jr z,.none
+        dec c
+        ld h,0
         ld l,c
         ld de,bank_free
         add hl,de
         ld a,(hl)
         or a
-        jr z,.nextb
+        jr z,.bank
         dec (hl)
         ld h,0
         ld l,c
@@ -80,27 +88,24 @@ pg_take:
         add hl,de
         ld a,(hl)
         call bank_set
-        ld hl,BANK_HDR
-        ld e,0
+        ld hl,BANK_HDR+62*2+1           ; the high byte of the entry of page 62
+        ld e,62
 .scan   ld a,(hl)
-        inc hl
+        dec hl
         or (hl)
-        jr z,.found
-        inc hl
-        inc e
-        ld a,e
-        cp 63
-        jr c,.scan
-.nextb  inc c
-        djnz .bank
-        pop af
+        jr z,.found                     ; (HL at the low byte of entry E)
+        dec hl
+        dec e
+        jp p,.scan
+        jr .bank
+.none   pop af
         call bank_set
         pop de
         pop bc
         scf
         ret
 .found  ld (hl),#FF
-        dec hl
+        inc hl
         ld (hl),#FF
         ld hl,(pages_free)
         dec hl
@@ -483,7 +488,9 @@ bank_init_hdr:
         jp pg_leave
 
 ;-----------------------------------------------------------------------------
-; Process areas: 256 byte pages of HIGH (#8000-#BFFF), first fit.
+; Process areas: 256 byte pages of HIGH, first fit: #8000-#BFFF, or up to
+; #FEFF when the screen is in base page 1 (high_npg pages; the last page
+; stays out, so the top of an area is never #0000).
 ; high_map holds the owner slot + 1 per page, 0 = free.
 ; A small area (shells, commands: under AREA_BIG pages) is looked for from
 ; the bottom, a large one (a service, a C# program, the editor, cc) from the
@@ -516,9 +523,9 @@ area_probe:
 .used   ld d,0
 .adv    inc hl
         inc e
-        ld a,e
-        cp 64
-        jr c,.scan
+        ld a,(high_npg)
+        cp e
+        jr nz,.scan
         scf
         ret
 .found  ld a,e
@@ -526,8 +533,12 @@ area_probe:
         inc a
         or a
         ret
-.top    ld hl,high_map+63               ; (from the top: E the page, D the run)
-        ld de,63
+.top    ld a,(high_npg)                 ; (from the top: E the page, D the run)
+        dec a
+        ld e,a
+        ld d,0
+        ld hl,high_map
+        add hl,de
 .tscan  ld a,(hl)
         or a
         jr z,.tfree
@@ -569,7 +580,8 @@ area_alloc:
 ; area_free - release every HIGH page owned by tag C
 area_free:
         ld hl,high_map
-        ld b,64
+        ld a,(high_npg)
+        ld b,a
 .loop   ld a,(hl)
         cp c
         jr nz,.next

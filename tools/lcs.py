@@ -211,7 +211,7 @@ def main():
                 raise CsError("this project is a library (its OutputType is not Exe): lcs makes programs, and "
                               "compiles a library into the program whose project refers to it "
                               "(<ProjectReference>)", 0, proj.path)
-            pages = a.pages or proj.number("LinCPCPages", 1, 48) or 24
+            pages = a.pages or proj.number("LinCPCPages", 1, 96) or 24
             stack = a.stack or proj.number("LinCPCStack", 128, 8192) or 512
             fast, unchecked = a.fast or proj.on("LinCPCFast"), a.unchecked or proj.on("LinCPCUnchecked")
             out = a.out or proj.assembly.upper()

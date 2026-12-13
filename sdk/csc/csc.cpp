@@ -291,7 +291,7 @@ int main(int argc, char **argv)
     }
     if (out)
         strcpy(prog, out);
-    if (pages < 4 || pages > 48)
+    if (pages < 4 || pages > 96)
         pages = 24;
     stage("lexed");
     lex_done();

@@ -98,7 +98,7 @@ void read_project()                     // what the project file `pfile` says
         prop("Main", pmain, PATHLEN);
         if (prop("LinCPCPages", v, 8)) {
             ppages = atoi(v);
-            if (ppages < 1 || ppages > 48)
+            if (ppages < 1 || ppages > 96)
                 ppages = 4;
         }
         if (prop("Compiler", v, 8))

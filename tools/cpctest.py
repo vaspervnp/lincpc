@@ -93,6 +93,14 @@ class LinCPC:
         return data.decode("latin1")
 
     # ---- screen ----------------------------------------------------------
+    def screen_ram(self):
+        """The 16K the CRTC shows: base RAM page 3 at #C000, or base RAM page 1 once
+        the kernel moved the screen there (a RAM expansion: scr_hi is #40)."""
+        s = self.sym
+        if "SCR_HI" in s and self.byte(s["SCR_HI"]) == 0x40:
+            return self.bank(0xC0)
+        return self.cpc.read_ram(0xC000, 0x4000)
+
     def screen(self):
         """The 80x25 screen as a list of strings. Inverse cells decode to the
         same characters; unknown cells show as '?'."""
@@ -101,7 +109,7 @@ class LinCPC:
         glyphs = {}
         for ch in list(range(31, -1, -1)) + list(range(127, 31, -1)):
             glyphs[font[ch * 8:ch * 8 + 8]] = ch
-        ram = self.cpc.read_ram(0xC000, 0x4000)
+        ram = self.screen_ram()
         off = self.word(s["SCR_OFF"])
         rows = []
         for r in range(25):
@@ -128,7 +136,7 @@ class LinCPC:
         s = self.sym
         font = self.cpc.read_ram(s["FONT_BASE"] if "FONT_BASE" in s else 0x3C00, 1024)
         glyphs = set(font[ch * 8:ch * 8 + 8] for ch in range(128))
-        ram = self.cpc.read_ram(0xC000, 0x4000)
+        ram = self.screen_ram()
         off = self.word(s["SCR_OFF"])
         rows = []
         for r in range(25):

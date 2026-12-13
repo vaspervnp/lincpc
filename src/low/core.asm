@@ -58,6 +58,10 @@ kboot:
         ldir
         pop af
         ld (boot_dev),a
+        ld a,SCR_BASE >> 8              ; the screen at #C000 until scr_move
+        ld (scr_hi),a
+        ld a,(SCR_BASE-HIGH_BASE) >> 8
+        ld (high_npg),a
         call hw_init
         ld a,6
         ld (int_div),a

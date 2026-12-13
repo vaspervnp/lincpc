@@ -34,6 +34,14 @@ kinit:
         or a
         jr nz,.n0
         ld e,INITRD_PAGES               ; base page 1 starts with the seed
+        inc d                           ; (with a RAM expansion it becomes
+        ld a,(nbanks)                   ; the screen: none of it for the pool)
+        cp 6
+        ld a,c
+        jr nc,.scr
+        dec d
+        jr .n0
+.scr    ld e,63
 .n0     cp 1
         jr nz,.n1
         ld e,K1_PAGES
@@ -77,6 +85,41 @@ kinit:
         djnz .pool
         ld hl,(pages_free)
         ld (pages_total),hl
+        ; ---- with a RAM expansion the screen moves to base page 1, and the
+        ; seed root file system out of it, to pages of the pool -------------
+        ld a,(nbanks)
+        cp 6
+        jr c,.plain
+        ld b,INITRD_PAGES
+        call pg_alloc_run
+        jr c,.plain                     ; (cannot happen: the banks are empty)
+        ld (seed_pg),hl
+        ld de,INITRD_PAGE
+        ld b,INITRD_PAGES
+.seed   push bc
+        push hl
+        push de
+        ex de,hl
+        xor a
+        ld de,dirbuf
+        ld bc,256
+        call far_rd
+        pop de
+        pop hl
+        push hl
+        push de
+        xor a
+        ld de,dirbuf
+        ld bc,256
+        call far_wr
+        pop de
+        pop hl
+        pop bc
+        inc e
+        inc l
+        djnz .seed
+        call scr_move
+.plain
         ld a,(nbanks)                   ; RAM size: base 64K + 16K per bank
         dec a
         ld l,a

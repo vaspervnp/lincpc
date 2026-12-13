@@ -4,7 +4,8 @@
 #    make            assemble everything, build dist/lincpc.dsk and the ROMs
 #    make dsk        Extended DSK image only
 #    make rom        ROM images only
-#    make src        the source disc dist/lincpc-src.dsk and dist/sd/src for the M4's SD card
+#    make src        the source disc dist/lincpc-src.dsk
+#    make repo       every package for linpk, laid out for a web server: dist/repo/0.9.0
 #    make check      list the DSK catalogue and the ROM headers
 #    make test       run tests/smoke.lcs against the DSK in the headless emulator
 #    make test-sdk   compile tests/sdk/*.cpp with tools/lcc.py and run them in LinCPC
@@ -24,6 +25,7 @@
 #    make test-areas where private memory goes: a service of 32 pages still leaves 24 in one piece
 #    make test-trace what a debugger gets from the kernel: ptrace, breakpoints (RST #30), registers, memory
 #    make test-cdb   the debugger: sessions of cdb on C++ (one part and three) and on C#
+#    make test-linpk the package manager: install, remove, upgrade, refusals, from a disc and a damaged one
 #    make hellendb   HellenDB for this machine (build/hellendb)
 #    make sdk        write sdk/include/lincpc.inc and lincpc.h from src/defs.asm
 #    make rvm        boot in Retro Virtual Machine with M4 + SYMBiFACE II
@@ -43,7 +45,7 @@ SRC    := $(shell find src rootfs -type f)
 # system images: name on disc, load address
 IMAGES := LCLOW.BIN LCROOT.BIN LCK1.BIN LCK2.BIN LCU1.BIN LCU2.BIN
 
-all: dsk rom src hdb games code csc
+all: dsk rom src hdb games code csc repo
 
 # ---- 1. assemble --------------------------------------------------------------
 # One RASM run assembles the kernel core, both kernel banks, both user banks
@@ -78,6 +80,13 @@ $(BUILD)/FM: sdk/include/lincpc.inc $(SDKSRC)
 	@mkdir -p $(BUILD)
 	$(PYTHON) tools/lcc.py sdk/examples/fm.cpp -o $(BUILD)/FM --pages 24
 
+# linpk, the package manager (sdk/linpk/linpk.cpp, pkmanager.md): on the boot
+# disc, from where root copies it to /usr/bin once; every other package comes
+# through it.
+$(BUILD)/linpk/LINPK: sdk/include/lincpc.inc $(SDKSRC)
+	@mkdir -p $(BUILD)/linpk
+	$(PYTHON) tools/lcc.py sdk/linpk/linpk.cpp -o $(BUILD)/linpk/LINPK --pages 32
+
 $(BUILD)/NEOFETCH: sdk/include/lincpc.inc $(SDKSRC)
 	@mkdir -p $(BUILD)
 	$(PYTHON) tools/lcc.py sdk/examples/neofetch.cpp -o $(BUILD)/NEOFETCH
@@ -91,8 +100,8 @@ $(BUILD)/SERVICE: sdk/include/lincpc.inc $(SDKSRC)
 # into the LX programs CC, CC1 and CC2. CC1, the parser, is larger than a bank:
 # it is a program in two parts, and its data needs 44 pages of private memory. tools/mklib.py links the C library
 # once into LIBC.LIB, which the last stage puts in front of every program.
-# These, the compiler's own small headers and the script that installs it all
-# (sh /media/fd0/ccinst.sh) go on the disc.
+# These and the compiler's own small headers are the package cc (tools/mkrepo.py),
+# on the code disc beside the editor.
 CCDISC := $(BUILD)/cc/disc
 $(CCDISC)/CC: sdk/include/lincpc.inc $(SDKSRC) tools/mklib.py tools/cpmtext.py
 	@mkdir -p $(CCDISC)
@@ -100,7 +109,6 @@ $(CCDISC)/CC: sdk/include/lincpc.inc $(SDKSRC) tools/mklib.py tools/cpmtext.py
 	$(PYTHON) tools/lcc.py sdk/cc/cc1.c -o $(CCDISC)/CC1 --pages 44
 	$(PYTHON) tools/lcc.py sdk/cc/cc2.c -o $(CCDISC)/CC2 --pages 32
 	$(PYTHON) tools/mklib.py -o $(CCDISC)/LIBC.LIB
-	$(PYTHON) tools/cpmtext.py sdk/cc/include/* sdk/cc/ccinst.sh -d $(CCDISC)
 	$(PYTHON) tools/lcc.py sdk/cc/cc0.c -o $(CCDISC)/CC --pages 32
 
 # ---- 2. Extended DSK ------------------------------------------------------------
@@ -109,7 +117,7 @@ $(CCDISC)/CC: sdk/include/lincpc.inc $(SDKSRC) tools/mklib.py tools/cpmtext.py
 dsk: $(DSK)
 # LINCPC.BAS is a three line ASCII BASIC program (-t 0) that loads and calls
 # the machine code loader, so RUN"LINCPC" keeps the disc ROM initialised.
-$(DSK): $(BUILD)/LCLOW.BIN $(BUILD)/LCLOAD.BIN $(BUILD)/HELLO $(BUILD)/FM $(BUILD)/NEOFETCH $(BUILD)/SERVICE $(CCDISC)/CC src/boot/LINCPC.BAS
+$(DSK): $(BUILD)/LCLOW.BIN $(BUILD)/LCLOAD.BIN $(BUILD)/HELLO $(BUILD)/FM $(BUILD)/NEOFETCH $(BUILD)/SERVICE $(BUILD)/linpk/LINPK src/boot/LINCPC.BAS
 	@mkdir -p $(DIST)
 	rm -f $(DSK)
 	$(IDSK) $(DSK) -n
@@ -125,22 +133,24 @@ $(DSK): $(BUILD)/LCLOW.BIN $(BUILD)/LCLOAD.BIN $(BUILD)/HELLO $(BUILD)/FM $(BUIL
 	$(IDSK) $(DSK) -i $(BUILD)/FM         -t 2
 	$(IDSK) $(DSK) -i $(BUILD)/NEOFETCH   -t 2
 	$(IDSK) $(DSK) -i $(BUILD)/SERVICE    -t 2
-	for f in $(CCDISC)/*; do case $$f in *.map) continue;; esac; $(IDSK) $(DSK) -i $$f -t 2 >/dev/null || exit 1; done
+	$(IDSK) $(DSK) -i $(BUILD)/linpk/LINPK -t 2
 	$(IDSK) $(DSK) -l
 
-# ---- 2b. the source disc ---------------------------------------------------------
-# The boot disc is nearly full, so sources have a disc of their own: the
-# sample programs (what cc on the CPC compiles), with room left for the
-# user's. The same files are laid out as a directory for the M4's SD card:
-# copy dist/sd/src to the card and LinCPC shows it as /mnt/src.
-# tools/mksrc.py writes both, each with a script that copies the files to
-# /usr/src (sh /media/fd0/srcinst.sh or sh /mnt/src/srcinst.sh).
+# ---- 2b. the extra discs: repositories for linpk ----------------------------------
+# What does not fit on the boot disc comes as packages (tools/mkrepo.py,
+# pkmanager.md): each extra disc holds INDEX, INDEX.SUM and its packages, and
+# root installs from it with  linpk -s /media/fd0 install NAME.  "make repo"
+# lays all of them out for a web server (dist/repo/0.9.0, tools/linpkd.py),
+# which is what linpk fetches over the M4's network.
+#
+# The source disc: the package src (the sample programs, what cc on the CPC
+# compiles, into /usr/src) and the same files as they are, to copy one.
 SRCFILES := $(wildcard sdk/examples/*.cpp) $(wildcard sdk/examples/*.c) $(wildcard tests/cc/*.c)
 SRCDSK   := $(DIST)/lincpc-src.dsk
 src: $(SRCDSK)
-$(SRCDSK): $(SRCFILES) tools/mksrc.py
+$(SRCDSK): $(SRCFILES) tools/mkrepo.py
 	@mkdir -p $(DIST)
-	$(PYTHON) tools/mksrc.py $(SRCFILES) --disc $(BUILD)/srcdisc --sd $(DIST)/sd/src
+	$(PYTHON) tools/mkrepo.py --disc $(BUILD)/srcdisc src --raw $(SRCFILES)
 	rm -f $(SRCDSK)
 	$(IDSK) $(SRCDSK) -n
 	for f in $(BUILD)/srcdisc/*; do case $$f in *.map) continue;; esac; $(IDSK) $(SRCDSK) -i $$f -t 2 >/dev/null || exit 1; done
@@ -150,10 +160,8 @@ $(SRCDSK): $(SRCFILES) tools/mksrc.py
 # The database (sdk/hellendb) is one source for two machines. tools/lcc.py
 # makes the LinCPC program of it, five parts that just fit in one file of
 # LinCPC (should it grow past 65535 bytes, a second file HELLENDB.1 comes
-# along by itself); it has a disc of its own and a directory for the SD
-# card (/mnt/hdb), each with the script that
-# installs it (sh /media/fd0/hdbinst.sh) and an example to put to it. SERVICE,
-# which starts it as a service, comes along and is installed with it.
+# along by itself). Its disc holds the packages hellendb (with an example
+# to put to it, /usr/share/hellendb/shop.sql) and service, which it needs.
 # "make hellendb" builds the same source with g++, for this machine.
 HDBSRC  := $(wildcard sdk/hellendb/*)
 HDBPROG := $(BUILD)/hdb/HELLENDB
@@ -163,9 +171,9 @@ $(HDBPROG): sdk/include/lincpc.inc $(SDKSRC)
 	@mkdir -p $(BUILD)/hdb
 	$(PYTHON) tools/lcc.py sdk/hellendb/hellendb.cpp -o $(HDBPROG) --pages 32
 hdb: $(HDBDSK)
-$(HDBDSK): $(HDBPROG) $(BUILD)/SERVICE $(HDBSQL) tools/mkhdb.py
+$(HDBDSK): $(HDBPROG) $(BUILD)/SERVICE $(HDBSQL) tools/mkrepo.py
 	@mkdir -p $(DIST)
-	$(PYTHON) tools/mkhdb.py $(HDBPROG) $(HDBSQL) --with $(BUILD)/SERVICE --disc $(BUILD)/hdbdisc --sd $(DIST)/sd/hdb
+	$(PYTHON) tools/mkrepo.py --disc $(BUILD)/hdbdisc hellendb service
 	rm -f $(HDBDSK)
 	$(IDSK) $(HDBDSK) -n
 	for f in $(BUILD)/hdbdisc/*; do case $$f in *.map) continue;; esac; $(IDSK) $(HDBDSK) -i $$f -t 2 >/dev/null || exit 1; done
@@ -179,9 +187,8 @@ $(BUILD)/hellendb: $(HDBSRC)
 # The snake game twice: sdk/examples/snake.cpp through tools/lcc.py and
 # sdk/examples/snake.cs through tools/lcs.py. The boot disc has no room to
 # spare (the system saves itself there where there is no SD card), so they
-# have a disc of their own and a directory for the SD card (/mnt/games), each
-# with the script that installs them (sh /media/fd0/gameinst.sh) and with the
-# two sources, to read.
+# have a disc of their own: the packages snake and snakecs, and the two
+# sources, to read.
 GAMEDSK := $(DIST)/lincpc-games.dsk
 GAMES   := $(BUILD)/games/SNAKE $(BUILD)/games/SNAKECS
 $(BUILD)/games/SNAKE: sdk/include/lincpc.inc $(SDKSRC)
@@ -191,9 +198,9 @@ $(BUILD)/games/SNAKECS: sdk/include/lincpc.inc $(SDKSRC) tools/lcs.py $(wildcard
 	@mkdir -p $(BUILD)/games
 	$(PYTHON) tools/lcs.py sdk/examples/snake.cs -o $(BUILD)/games/SNAKECS
 games: $(GAMEDSK)
-$(GAMEDSK): $(GAMES) tools/mkgames.py
+$(GAMEDSK): $(GAMES) tools/mkrepo.py
 	@mkdir -p $(DIST)
-	$(PYTHON) tools/mkgames.py $(GAMES) --text sdk/examples/snake.cpp sdk/examples/snake.cs --disc $(BUILD)/gamesdisc --sd $(DIST)/sd/games
+	$(PYTHON) tools/mkrepo.py --disc $(BUILD)/gamesdisc snake snakecs --raw sdk/examples/snake.cpp sdk/examples/snake.cs
 	rm -f $(GAMEDSK)
 	$(IDSK) $(GAMEDSK) -n
 	for f in $(BUILD)/gamesdisc/*; do case $$f in *.map) continue;; esac; $(IDSK) $(GAMEDSK) -i $$f -t 2 >/dev/null || exit 1; done
@@ -203,9 +210,8 @@ $(GAMEDSK): $(GAMES) tools/mkgames.py
 # codemk, which runs a build for it, rbuild, which has a project built on
 # the PC (tools/rbuildd.py), where, which turns the "at" line of a program
 # that failed into its functions and lines (PROG.map), and cdb, the debugger
-# (the editor's Debug runs a program under it). A disc of their own and a directory for the SD
-# card (/mnt/code), each with the script that installs them
-# (sh /media/fd0/codeinst.sh).
+# (the editor's Debug runs a program under it): the package code. Its disc
+# holds it and the package cc, the compiler it builds with.
 CODEDSK := $(DIST)/lincpc-code.dsk
 CODESRC := $(wildcard sdk/code/*)
 CODEPRG := $(BUILD)/code/CODE $(BUILD)/code/CODEMK $(BUILD)/code/RBUILD $(BUILD)/code/WHERE $(BUILD)/code/CDB
@@ -225,9 +231,9 @@ $(BUILD)/code/RBUILD: sdk/include/lincpc.inc $(SDKSRC) sdk/code/rbuild.cpp
 	@mkdir -p $(BUILD)/code
 	$(PYTHON) tools/lcc.py sdk/code/rbuild.cpp -o $(BUILD)/code/RBUILD --pages 8
 code: $(CODEDSK)
-$(CODEDSK): $(CODEPRG) tools/mkgames.py
+$(CODEDSK): $(CODEPRG) $(CCDISC)/CC tools/mkrepo.py
 	@mkdir -p $(DIST)
-	$(PYTHON) tools/mkgames.py $(CODEPRG) --disc $(BUILD)/codedisc --sd $(DIST)/sd/code --kit code codeinst.sh "code is installed: code [project]"
+	$(PYTHON) tools/mkrepo.py --disc $(BUILD)/codedisc cc code
 	rm -f $(CODEDSK)
 	$(IDSK) $(CODEDSK) -n
 	for f in $(BUILD)/codedisc/*; do case $$f in *.map) continue;; esac; $(IDSK) $(CODEDSK) -i $$f -t 2 >/dev/null || exit 1; done
@@ -235,8 +241,8 @@ $(CODEDSK): $(CODEPRG) tools/mkgames.py
 
 # csc, the C# compiler that runs in LinCPC (sdk/csc/csc.cpp and the files it
 # takes in): it translates C# into the C++ of cc and hands it to cc. With its
-# runtime, which goes to /usr/lib/csc.rt. A disc of its own and a directory
-# for the SD card (/mnt/csc): sh /media/fd0/cscinst.sh. cc comes from the boot disc.
+# runtime, which goes to /usr/lib/csc.rt: the package csc, on a disc of its
+# own. It needs cc, from the code disc.
 CSCDSK := $(DIST)/lincpc-csc.dsk
 CSCSRC := $(wildcard sdk/csc/*)
 $(BUILD)/csc/CSC: sdk/include/lincpc.inc $(SDKSRC) $(CSCSRC)
@@ -246,13 +252,22 @@ $(BUILD)/csc/csc.rt: sdk/csc/csrt.c tools/mkcscrt.py
 	@mkdir -p $(BUILD)/csc
 	$(PYTHON) tools/mkcscrt.py sdk/csc/csrt.c -o $(BUILD)/csc/csc.rt
 csc: $(CSCDSK)
-$(CSCDSK): $(BUILD)/csc/CSC $(BUILD)/csc/csc.rt tools/mkgames.py
+$(CSCDSK): $(BUILD)/csc/CSC $(BUILD)/csc/csc.rt tools/mkrepo.py
 	@mkdir -p $(DIST)
-	$(PYTHON) tools/mkgames.py $(BUILD)/csc/CSC --lib $(BUILD)/csc/csc.rt --disc $(BUILD)/cscdisc --sd $(DIST)/sd/csc --kit csc cscinst.sh "csc is installed: csc file.cs, or csc project"
+	$(PYTHON) tools/mkrepo.py --disc $(BUILD)/cscdisc csc
 	rm -f $(CSCDSK)
 	$(IDSK) $(CSCDSK) -n
 	for f in $(BUILD)/cscdisc/*; do case $$f in *.map) continue;; esac; $(IDSK) $(CSCDSK) -i $$f -t 2 >/dev/null || exit 1; done
 	$(IDSK) $(CSCDSK) -l
+
+# Every package, for a web server: what linpk fetches. Copy dist/repo to the
+# site (lincpc.revive8bit.com/repo/0.9.0), or serve it from this PC with
+# tools/linpkd.py.
+REPO := $(DIST)/repo/0.9.0
+repo: $(REPO)/INDEX
+$(REPO)/INDEX: $(BUILD)/linpk/LINPK $(CCDISC)/CC $(CODEPRG) $(BUILD)/csc/CSC $(BUILD)/csc/csc.rt $(HDBPROG) \
+               $(BUILD)/SERVICE $(BUILD)/FM $(BUILD)/NEOFETCH $(BUILD)/HELLO $(GAMES) $(SRCFILES) $(HDBSQL) tools/mkrepo.py
+	$(PYTHON) tools/mkrepo.py --repo $(REPO)
 
 # ---- 3. ROM images ---------------------------------------------------------------
 # src/rom/stub.asm is the RAM part of the ROM boot; src/rom/roms.asm wraps the
@@ -305,7 +320,7 @@ $(BUILD)/cpcemu576/libcpcheadless.so:
 test-cc: $(DSK) $(BUILD)/cpcemu576/libcpcheadless.so
 	CPCEMU_DIR=$(BUILD)/cpcemu576 $(PYTHON) tests/cc.py
 
-test-cc-native: $(DSK) $(BUILD)/cpcemu576/libcpcheadless.so
+test-cc-native: $(DSK) $(CODEDSK) $(BUILD)/cpcemu576/libcpcheadless.so
 	CPCEMU_DIR=$(BUILD)/cpcemu576 $(PYTHON) tests/cc.py --native
 
 # fm, the file manager: the FM of the boot disc put through its keys, then
@@ -352,7 +367,7 @@ test-snake: $(DSK) $(GAMEDSK) $(BUILD)/cpcemu576/libcpcheadless.so
 test-code: $(DSK) $(CODEDSK) $(GAMEDSK) $(BUILD)/cpcemu576/libcpcheadless.so
 	CPCEMU_DIR=$(BUILD)/cpcemu576 $(PYTHON) tests/code.py
 
-test-csc: $(DSK) $(CSCDSK) $(BUILD)/cpcemu576/libcpcheadless.so
+test-csc: $(DSK) $(CSCDSK) $(CODEDSK) $(BUILD)/cpcemu576/libcpcheadless.so
 	CPCEMU_DIR=$(BUILD)/cpcemu576 $(PYTHON) tests/csc.py --native
 
 # The maps of programs (PROG.map) and where: a program built by lcc (in one
@@ -375,6 +390,9 @@ test-trace: $(DSK) $(BUILD)/cpcemu576/libcpcheadless.so
 # one part and in three and on a C# one, and what it must answer.
 test-cdb: $(DSK) $(CODEDSK) $(BUILD)/cpcemu576/libcpcheadless.so
 	CPCEMU_DIR=$(BUILD)/cpcemu576 $(PYTHON) tests/cdb.py
+
+test-linpk: $(DSK) $(BUILD)/cpcemu576/libcpcheadless.so
+	CPCEMU_DIR=$(BUILD)/cpcemu576 $(PYTHON) tests/linpk.py
 
 rvm: $(DSK)
 	tools/rvm.sh run

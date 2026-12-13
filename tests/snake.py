@@ -394,12 +394,13 @@ def window(s, names):
 def main():
     os.makedirs(BUILD, exist_ok=True)
     boot = os.path.join(ROOT, "dist", "lincpc.dsk")
-    files = sorted(os.listdir(DISC)) if os.path.isdir(DISC) else []
-    if "SNAKE" not in files or "SNAKECS" not in files:
+    files = sorted(f for f in os.listdir(DISC) if not f.endswith((".CPP", ".CS"))) if os.path.isdir(DISC) else []
+    # (the repository of the games disc; its sources, there to read, have no room on the test's disc)
+    if "SNAKE.LPK" not in files or "SNAKECS.LPK" not in files:
         sys.exit("FAIL: no games in build/gamesdisc: run make first")
     dsk = os.path.join(BUILD, "snake.dsk")
     shutil.copy(boot, dsk)
-    cpctest.disc_remove(dsk, "FM", "NEOFETCH", "SERVICE", "HELLO", "CC", "CC1", "CC2", "LIBC.LIB")
+    cpctest.disc_remove(dsk, "FM", "NEOFETCH", "SERVICE", "HELLO")
     with tempfile.TemporaryDirectory() as work:
         if "--cc" in sys.argv[1:]:                      # the C++ game as the compiler on the CPC makes it
             stages = cctest.host_stages()
@@ -407,16 +408,20 @@ def main():
             err = cctest.host_compile(stages, "snake.cpp", "SNAKE", work, ["-m", "8"])
             if not check("cc compiles snake.cpp" + (":\n" + err if err else ""), err is None):
                 return 1
+        if "--cc" in sys.argv[1:]:
+            os.rename(os.path.join(work, "SNAKE"), os.path.join(work, "SNAKECC"))
+            files.append("SNAKECC")
         for f in files:
-            src = os.path.join(work, f) if f == "SNAKE" and "--cc" in sys.argv[1:] else os.path.join(DISC, f)
+            src = os.path.join(work, f) if f == "SNAKECC" else os.path.join(DISC, f)
             subprocess.run(["iDSK", dsk, "-i", src, "-t", "2"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
                            check=True)
     if cpctest.disc_free(dsk)[0] < 0:
         sys.exit("FAIL: the test disc is full")
     s = cctest.login(dsk)
-    s.line("sh /media/fd0/gameinst.sh")
-    ok = until(s, lambda r: any("games are installed" in l for l in r), 3000, 10)
-    check("the disc's script installs the games", ok, s)
+    ok = cctest.linpk(s, "snake snakecs")
+    if "--cc" in sys.argv[1:]:                          # (the snake that cc made, over the package's)
+        ok = ok and cctest.until(s, "cp /media/fd0/snakecc /usr/bin/snake", "cpcc")
+    check("linpk installs the games from the disc", ok, s)
     if "--cc" in sys.argv[1:]:
         best = play(s, "snake", 0, 1)
         others(s, "snake")

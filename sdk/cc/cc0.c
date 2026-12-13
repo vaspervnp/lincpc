@@ -567,8 +567,8 @@ int main(int argc, char **argv)
         else
             src = argv[i];
     }
-    if (!src || pages < 2 || pages > 48) {
-        puts("usage: cc file.c [-o program] [-m pages of memory, 2 to 48]");
+    if (!src || pages < 2 || pages > 96) {
+        puts("usage: cc file.c [-o program] [-m pages of memory, 2 to 96]");
         return 2;
     }
     ifd = open(src, O_RDONLY, 0);

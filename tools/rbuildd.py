@@ -64,8 +64,8 @@ def build(directory, target, timeout=120):
         text = open(os.path.join(directory, target), encoding="utf-8", errors="replace").read()
         main = safe(prop(text, "Main", "main.cpp"))
         pages = prop(text, "LinCPCPages", "4")
-        if not pages.isdigit() or not 1 <= int(pages) <= 48:
-            return "%s: LinCPCPages is 1 to 48\n" % target, [], 1
+        if not pages.isdigit() or not 1 <= int(pages) <= 96:
+            return "%s: LinCPCPages is 1 to 96\n" % target, [], 1
         cmd = [sys.executable, os.path.join(HERE, "lcc.py"), main, "-o", out, "--pages", pages,
                "--map-base", directory]
     elif low.endswith((".c", ".cpp")):

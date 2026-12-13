@@ -171,7 +171,7 @@ def main():
         # in LinCPC
         dsk = os.path.join(BUILD, "where.dsk")
         shutil.copy(os.path.join(ROOT, "dist", "lincpc.dsk"), dsk)
-        cpctest.disc_remove(dsk, "FM", "NEOFETCH", "SERVICE", "HELLO", "CC", "CC1", "CC2", "LIBC.LIB")
+        cpctest.disc_remove(dsk, "FM", "NEOFETCH", "SERVICE", "HELLO", "LINPK")
         files = list(progs) + ["TL.map"]
         shutil.copy(os.path.join(ROOT, "build", "code", "WHERE"), os.path.join(work, "WHERE"))
         files.append("WHERE")

@@ -378,15 +378,15 @@ char *cs_get(unsigned n, char tag, unsigned w)  // a block for n bytes, all zero
 #endif
     b = cs_fit(need);
     if (!b) {
-        if ((unsigned)cs_top + need + cs_reserve >= (unsigned)&probe) {
-            cs_collect();
+        if (need + cs_reserve >= (unsigned)&probe - (unsigned)cs_top) {     // (as a difference: the heap may
+            cs_collect();                                                 // lie high enough for a sum to wrap)
             b = cs_fit(need);
         }
         if (!b) {
 #ifdef CS_TRY
-            if ((unsigned)cs_top + need + (cs_oom ? 96 : cs_reserve) >= (unsigned)&probe)
+            if (need + (cs_oom ? 96 : cs_reserve) >= (unsigned)&probe - (unsigned)cs_top)
 #else
-            if ((unsigned)cs_top + need + cs_reserve >= (unsigned)&probe)
+            if (need + cs_reserve >= (unsigned)&probe - (unsigned)cs_top)
 #endif
                 cs_err(CS_K_MEMORY, "OutOfMemory", "Insufficient memory to continue the execution of the program.");
             b = cs_top;
@@ -453,7 +453,7 @@ char cs_stretch(char *p, unsigned more, unsigned w)
     char *r;
     unsigned size;
     if (next == cs_top) {               // the last block: it takes from the room between heap and stack
-        if ((unsigned)cs_top + more + cs_reserve >= (unsigned)&probe)
+        if (more + cs_reserve >= (unsigned)&probe - (unsigned)cs_top)
             return 0;
         cs_top += more;
         setbrk(cs_top);

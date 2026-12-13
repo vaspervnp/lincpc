@@ -24,8 +24,12 @@ prepare() {
     [ -f "$DSK" ] || { echo "no $DSK - run make dsk first" >&2; exit 1; }
     mkdir -p "$RIG/sd" "$RIG/machine" "$RIG/home/.config/Retro Virtual Machine v2.x"
     cp "$DSK" "$RIG/sd/LINCPC.DSK"
-    # what "make src" laid out for the SD card: the sample sources, /mnt/src in LinCPC
-    [ -d "$ROOT/dist/sd" ] && cp -r "$ROOT/dist/sd/." "$RIG/sd/"
+    # the packages (make repo), for linpk without the network: linpk -s /mnt/repo/0.9.0 install ...
+    # (over the network: tools/linpkd.py on this PC, linpk -s http://127.0.0.1:8080/0.9.0 ...)
+    if [ -d "$ROOT/dist/repo" ]; then
+        rm -rf "$RIG/sd/repo"
+        cp -r "$ROOT/dist/repo" "$RIG/sd/repo"
+    fi
     # AUTOEXEC.BAS: 10 |CD,"LINCPC.DSK":RUN"LINCPC"  as a tokenised BASIC
     # program with an AMSDOS header (what the M4 ROM expects to RUN at boot)
     python3 - "$RIG/sd/AUTOEXEC.BAS" <<'PY'

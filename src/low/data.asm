@@ -50,10 +50,15 @@ pages_total:    ds 2
 bank_tab:       ds MAXBANK      ; bank descriptors (window values)
 bank_free:      ds MAXBANK      ; free pages per bank
 bank_own:       ds MAXBANK      ; 0 pool, 1 kernel code, 2 user code, pid+16 = process
-high_map:       ds 64           ; owner tag per HIGH page
+high_map:       ds HIGH_MAXPG   ; owner tag per HIGH page
+high_npg:       ds 1            ; HIGH pages: 64, or 127 once the screen moved
+seed_pg:        ds 2            ; first page of the seed root file system
 
 ; ---- screen / terminals ---------------------------------------------------------
 scr_off:        ds 2
+scr_hi:         ds 1            ; the screen: #C0 at #C000, #40 in the window
+scr_bank:       ds 1            ; 0, or BANK_BASE: map it for a write
+scr_old:        ds 1            ; what scr_map took out of the window
 tmap_old:       ds 1
 disp_cur:       ds 1            ; what the screen shows: 0-5 tty, 6-9 desktop
 cur_vt:         ds 1            ; last active console 0-5
@@ -107,6 +112,8 @@ hw_sf2:         ds 1            ; 1 = SYMBiFACE II RTC found
 m4_resp:        ds 2            ; response buffer address inside the M4 ROM
 m4_sock:        ds 2            ; socket status table inside the M4 ROM
 m4_lock:        ds 1            ; mutex: 0 free, else owner pid
+m4_cnt:         ds 2            ; (m4_rom_copy)
+m4_ans:         ds 256          ; the board's last answer, out of its ROM
 net_up:         ds 1
 ns_left:        ds 2            ; the socket call that runs: jiffies it may still wait, plus 1 (0: no limit)
 net_rxp:        ds 2            ; interface counters

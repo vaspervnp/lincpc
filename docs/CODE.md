@@ -12,17 +12,15 @@ It is written in C++ for the SDK ([SDK.md](SDK.md)): `sdk/code/code.cpp` and the
 
 ## Installing
 
-`make` (or `make code`) writes `dist/lincpc-code.dsk` and `dist/sd/code`. The programs live in the RAM file system, so after a boot, as root:
+`code` (with `codemk`, `rbuild`, `where` and `cdb`) is the package `code` for `linpk` ([LINPK.md](LINPK.md)); it brings the package `cc`, the compiler it builds with. `make` (or `make code`) writes the code disc, `dist/lincpc-code.dsk`, which holds both. As root:
 
 ```
-root@lincpc:/root# mount /media/fd0                 (the code disc in the drive)
-root@lincpc:/root# sh /media/fd0/codeinst.sh
-code is installed: code [project]
+root@lincpc:/root# linpk install code                  (over the network)
+root@lincpc:/root# linpk -s /media/fd0 install code    (or with the code disc in the drive)
+2 to install: cc 1.0 code 1.0
 ```
 
-With an M4 Board, copy `dist/sd/code` to the SD card and run `mount /mnt; sh /mnt/code/codeinst.sh`. `cc` comes from the boot disc (`sh /media/fd0/ccinst.sh`, [SDK.md](SDK.md) section 8).
-
-**Memory.** You need a RAM expansion. The editor takes 32 of the 64 pages of process memory and `cc` takes 44, so the two are never in memory together: for a build the editor steps aside (see "How a build works" below). The programs take RAM for files too: `cdb` alone is 28K of it. If a large file or a build by `csc` runs short, `rm /usr/bin/cdb` gives that back.
+**Memory.** You need a RAM expansion. The editor takes 32 of the 127 pages of process memory and `cc` takes 44 (before the screen moved to base RAM page 1 there were 64 pages), and the two are still never in memory together: for a build the editor steps aside (see "How a build works" below). The programs take RAM for files too: `cdb` alone is 28K of it. If a large file or a build by `csc` runs short, `rm /usr/bin/cdb` gives that back.
 
 ## Starting
 

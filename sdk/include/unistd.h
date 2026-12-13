@@ -121,7 +121,8 @@ int sockavail(int fd);                                  /* the bytes that wait t
 int sysinfo(int what, int which, char *buf);    /* what: SI_ of lincpc.h. 64 bytes hold any answer.
                                                    SI_UNAME: four texts, each ended by a 0: system, release, version, machine
                                                    SI_MEM:   +0 K of RAM (2)  +2 pages of 256 bytes for files (2)  +4 free ones (2)
-                                                             +6 RAM banks  +7 free pages of process memory  +8 processes
+                                                             +6 RAM banks  +7 free pages of process memory (of 127 when
+                                                             there are more than 5 banks, of 64 without)  +8 processes
                                                    SI_HW:    +0 M4 Board  +1 SYMBiFACE II  +2 mouse  +3 clock  +4 boot device
                                                    SI_TERM:  terminal `which`: +1 columns  +2 rows  +28 desktop 1-4 of a window,
                                                              0 on a console, 128 or more for a login over the network

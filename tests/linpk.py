@@ -1,0 +1,193 @@
+#!/usr/bin/env python3
+"""Test linpk, the package manager (sdk/linpk/linpk.cpp, pkmanager.md), in the 576K emulator.
+
+    python3 tests/linpk.py              (or: make test-linpk)
+
+The emulator has no network, so the repositories are discs, as tools/mkrepo.py
+makes them (linpk -s /media/fd0 ...). Packages of the test's own, built with
+mkrepo's functions:
+
+    disc A (a copy of the boot disc, with LINPK):
+        tone 1.0    /usr/bin/tone (the hello program), /etc/tone.conf (a configuration
+                    file: C), /usr/share/tone/old.txt
+        ttwo 1.0    needs tone
+        tbig        needs an M4 Board, which the emulator has not
+        tbad        INDEX gives it a wrong CRC-32
+    disc B:
+        tone 1.1    a new tone.conf and no old.txt
+        tpieces     64K: two pieces, the first of which ends in #1A, which a floppy takes away
+
+What is checked: list, search, show; install with what a package needs, in order;
+"already the newest version"; remove refused while another package needs it; a
+machine that lacks what a package needs; a damaged package leaves nothing behind;
+upgrade keeps a configuration file that root changed (and writes .new beside it) and
+takes away what the new version no longer has; a package in pieces; update of a disc
+source; remove and remove --purge.
+"""
+import os, shutil, subprocess, sys, tempfile
+
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+sys.path.insert(0, os.path.join(ROOT, "tools"))
+sys.path.insert(0, os.path.join(ROOT, "tests"))
+BUILD = os.path.join(ROOT, "build", "linpktest")
+bad = 0
+
+
+def check(what, ok, show=None):
+    global bad
+    print("%s %s" % ("ok:  " if ok else "FAIL:", what))
+    if not ok:
+        bad += 1
+        if show:
+            print(show() if callable(show) else show)
+    return ok
+
+
+def make_disc(path, packages, base=None, damage=()):
+    """A disc with a repository of these packages: {name: (version, desc, needs, machine, files, control)}."""
+    import mkrepo
+    work = tempfile.mkdtemp(prefix="linpkdisc")
+    try:
+        mkrepo.PACKAGES.clear()
+        mkrepo.PACKAGES.update(packages)
+        sys.argv = ["mkrepo", "--disc", work] + list(packages)
+        mkrepo.main()
+        if damage:                      # a wrong CRC in INDEX for these
+            text = open(os.path.join(work, "INDEX"), "rb").read().decode()
+            blocks = text.split("\n\n")
+            for i, b in enumerate(blocks):
+                if any(b.startswith("P %s\n" % d) for d in damage):
+                    blocks[i] = "\n".join(("H 0badc0de" if l.startswith("H ") else l) for l in b.split("\n"))
+            text = "\n\n".join(blocks).rstrip("\x1a")
+            raw = text.encode()
+            open(os.path.join(work, "INDEX"), "wb").write(mkrepo.record(raw))
+            open(os.path.join(work, "INDEX.SUM"), "wb").write(mkrepo.record((mkrepo.crc(raw) + "\n").encode()))
+        if base:
+            shutil.copy(base, path)
+        else:
+            if os.path.exists(path):
+                os.remove(path)
+            subprocess.run(["iDSK", path, "-n"], check=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        for f in sorted(os.listdir(work)):
+            subprocess.run(["iDSK", path, "-i", os.path.join(work, f), "-t", "2"], check=True,
+                           stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    finally:
+        shutil.rmtree(work, ignore_errors=True)
+
+
+def main():
+    import cpctest
+    import cc as cctest
+    os.makedirs(BUILD, exist_ok=True)
+    work = tempfile.mkdtemp(prefix="linpktest")
+    try:
+        def text(name, data):
+            p = os.path.join(work, name)
+            open(p, "wb").write(data.encode() if isinstance(data, str) else data)
+            return p
+        hello = os.path.join(ROOT, "build", "HELLO")
+        v1 = {
+            "tone": ("1.0", "The first test package", "", "",
+                     lambda: [(hello, "/usr/bin/tone", 0o755), (text("c1", "colour=red\n"), "/etc/tone.conf", 0o644),
+                              (text("old", "old file\n"), "/usr/share/tone/old.txt", 0o644)], ["C /etc/tone.conf"]),
+            "ttwo": ("1.0", "A second one, which needs the first", "tone", "",
+                     lambda: [(text("two", "two\n"), "/usr/share/ttwo/readme.txt", 0o644)], []),
+            "tbig": ("1.0", "One for a machine with an M4 Board", "", "m4",
+                     lambda: [(text("big", "big\n"), "/usr/share/tbig.txt", 0o644)], []),
+            "tbad": ("1.0", "A damaged one", "", "",
+                     lambda: [(hello, "/usr/bin/tbad", 0o755)], []),
+        }
+        v2 = {
+            "tone": ("1.1", "The first test package, again", "", "",
+                     lambda: [(hello, "/usr/bin/tone", 0o755), (text("c2", "colour=blue\n"), "/etc/tone.conf", 0o644)],
+                     ["C /etc/tone.conf"]),
+            "tpieces": ("1.0", "A package in two pieces", "", "",
+                        lambda: [(text("p1", b"\x1a" * 32000), "/usr/share/p1", 0o644),
+                                 (text("p2", b"\x1a" * 32000), "/usr/share/p2", 0o644)], []),
+        }
+        a = os.path.join(BUILD, "a.dsk")
+        b = os.path.join(BUILD, "b.dsk")
+        boot = os.path.join(BUILD, "boot.dsk")
+        shutil.copy(os.path.join(ROOT, "dist", "lincpc.dsk"), boot)
+        cpctest.disc_remove(boot, "FM", "NEOFETCH", "SERVICE")
+        make_disc(a, v1, base=boot, damage=("tbad",))
+        make_disc(b, v2)
+        for d in (a, b):
+            if cpctest.disc_free(d)[0] < 0:
+                sys.exit("FAIL: the test disc is full")
+        s = cctest.login(a)
+        until = cctest.until
+
+        def screen():
+            return "\n".join(s.screen())
+
+        ok = until(s, "cp /media/fd0/linpk /usr/bin/linpk", "cp") and until(s, "chmod 755 /usr/bin/linpk", "ch")
+        check("linpk comes from the boot disc", ok, screen)
+        ok = until(s, "linpk -s /media/fd0 list", "l1")
+        check("list: the four packages of the disc", ok and all(n + " 1.0" in screen() for n in v1), screen)
+        ok = until(s, "linpk -s /media/fd0 search second", "l2")
+        check("search: by a word of the description", ok and "ttwo 1.0" in screen() and "tone 1.0" not in screen(),
+              screen)
+        ok = until(s, "linpk -s /media/fd0 show ttwo", "l3")
+        check("show: what it needs, its size, that it is not installed",
+              ok and "Needs: tone" in screen() and "Installed: no" in screen(), screen)
+
+        ok = until(s, "linpk -y -s /media/fd0 install ttwo", "i1", 30000)
+        t = screen()
+        check("install ttwo brings tone first", ok and "2 to install: tone 1.0 ttwo 1.0" in t
+              and "ttwo 1.0 is installed" in t, screen)
+        ok = until(s, "tone; cat /usr/share/ttwo/readme.txt", "i2")
+        check("its files are in place, its program runs", ok and "Hello from C++" in screen() and "two" in screen(),
+              screen)
+        ok = until(s, "cat /var/lib/linpk/status", "i3")
+        check("status: what is installed, and what ttwo needs", ok and "tone 1.0" in screen()
+              and "ttwo 1.0 tone" in screen(), screen)
+        until(s, "linpk -y -s /media/fd0 install tone", "i4")
+        check("installing it again: already the newest version", "already the newest version (1.0)" in screen(), screen)
+        ok = until(s, "linpk -y remove tone", "r1")
+        check("remove tone is refused while ttwo needs it", not ok and "tone is needed by ttwo" in screen(), screen)
+        ok = until(s, "linpk -y -s /media/fd0 install tbig", "i5")
+        check("a package for an M4 Board is refused here", not ok and "it needs an M4 Board" in screen(), screen)
+        ok = until(s, "linpk -y -s /media/fd0 install tbad", "i6")
+        t = screen()
+        check("a damaged package is refused", not ok and "the package is damaged" in t, screen)
+        ok = until(s, "ls /usr/bin", "i7")
+        check("and leaves nothing behind", ok and "tbad" not in screen(), screen)
+        ok = until(s, "linpk -s /media/fd0 update", "u1")
+        check("update of a disc source checks its INDEX", ok and "4 packages" in screen(), screen)
+
+        until(s, "echo colour=green > /etc/tone.conf", "e1")
+        cctest.swap(s, b)
+        ok = until(s, "linpk -y -s /media/fd0 upgrade", "g1", 30000)
+        check("upgrade: tone 1.1", ok and "1 to install: tone 1.1" in screen()
+              and "/etc/tone.conf is kept" in screen(), screen)
+        ok = until(s, "cat /etc/tone.conf /etc/tone.conf.new", "g2")
+        check("root's tone.conf stays, the new one is beside it", ok and "colour=green" in screen()
+              and "colour=blue" in screen(), screen)
+        ok = until(s, "ls /usr/share/tone", "g3")
+        check("what tone 1.1 no longer has is gone", "old.txt" not in screen(), screen)
+
+        ok = until(s, "linpk -y -s /media/fd0 install tpieces", "p1", 60000)
+        check("a package in two pieces, the first ending in #1A", ok and "tpieces 1.0 is installed" in screen(), screen)
+        ok = until(s, "ls -l /usr/share", "p2")
+        check("its two files are whole", ok and screen().count("32000") == 2, screen)
+
+        ok = until(s, "linpk -y remove ttwo tpieces", "d1")
+        check("remove ttwo and tpieces", ok and "ttwo is removed" in screen(), screen)
+        ok = until(s, "linpk -y remove tone; cat /etc/tone.conf", "d2")
+        check("remove tone keeps the configuration file", "tone is removed" in screen()
+              and "colour=green" in screen(), screen)
+        until(s, "linpk -y -s /media/fd0 install tone", "d3", 30000)
+        ok = until(s, "linpk -y remove --purge tone; ls /etc", "d4")
+        check("remove --purge takes it too", ok and "tone.conf\n" not in screen() + "\n"
+              and " tone.conf " not in " " + screen().replace("\n", " ") + " ", screen)
+        ok = until(s, "linpk list --installed; ls /usr/bin", "d5")
+        check("nothing of them is left", ok and "tone" not in screen().replace("linpk", ""), screen)
+    finally:
+        shutil.rmtree(work, ignore_errors=True)
+    print("linpk: %s" % ("all ok" if not bad else "%d FAILED" % bad))
+    return 1 if bad else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

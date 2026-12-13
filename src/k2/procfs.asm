@@ -378,7 +378,9 @@ gen_meminfo:
         call pb_str
         db 10,"ProcPages:  ",0
         ld hl,high_map
-        ld bc,#4000
+        ld a,(high_npg)
+        ld b,a
+        ld c,0
 .cnt    ld a,(hl)
         or a
         jr z,.free
@@ -388,7 +390,11 @@ gen_meminfo:
         ld a,c
         call pb_a
         call pb_str
-        db " of 64 used",10,0
+        db " of ",0
+        ld a,(high_npg)
+        call pb_a
+        call pb_str
+        db " used",10,0
         jp pf_commit
 
 gen_uptime:
@@ -559,13 +565,11 @@ gen_nettcp:
         ld e,a
         ld d,0
         call m4_acquire
-        ld bc,#7F00+GA_M2_UROM
-        out (c),c
         ld hl,(m4_sock)
         add hl,de
         ld de,kbuf
         ld bc,16
-        ldir
+        call m4_rom_copy
         call m4_done
         ld a,(pf_tmp)
         add a,'0'
