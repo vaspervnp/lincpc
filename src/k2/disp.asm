@@ -115,14 +115,12 @@ tty_gone:
 ; init is told (vt_wanted) and starts a getty there.
 ;-----------------------------------------------------------------------------
 disp_switch:
-        push af
-        call gx_hide                    ; a program's picture goes (k2/gfx.asm)
-        pop af
         cp NVT
         jr nc,.desk
         ld (ds_new),a
         call vt_create
-        ret c                           ; no memory for another console
+        ret c                           ; no memory for another console (a
+        call gx_hide                    ; program's picture stays); now it goes
         call hide_all
         xor a
         ld (ptr_on),a
@@ -161,6 +159,9 @@ disp_switch:
 .desk   sub NVT
         cp NDESK
         ret nc
+        push af
+        call gx_hide                    ; (k2/gfx.asm)
+        pop af
         ld (cur_desk),a
         add a,NVT
         ld (disp_cur),a

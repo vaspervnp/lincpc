@@ -454,6 +454,8 @@ tp_ctrl:
         jr z,.bs
         cp 9
         jr z,.tab
+        cp 7
+        jp z,snd_beep                   ; BEL
         cp 27
         ret nz
         ld (ix+T_ESC),1

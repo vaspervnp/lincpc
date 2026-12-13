@@ -248,6 +248,7 @@ class Game
         Square(x, y);
         if (was == Food)
         {
+            Console.Beep();                 // the terminal's bell (on LinCPC the AY chip)
             grow += Growth;
             Score += level * 10;
             eaten++;
@@ -319,6 +320,8 @@ class Game
             if (alive && !won)
                 Thread.Sleep(180 - level * 20);     // 160 ms a step at speed 1, 60 at speed 6
         }
+        if (!won)
+            Console.Beep();
         Say(won ? " The field is full: you win! Again? (Y/N) " : " Game over. Again? (Y/N) ");
         Keep();
         while (true)

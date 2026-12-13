@@ -317,7 +317,7 @@ keymap_n:
         db '6','5','r','t','g','f','b','v'
         db '4','3','e','w','s','d','c','x'
         db '1','2',27,'q',9,'a',0,'z'
-        db 0,0,0,0,0,0,0,127
+        db K_UP,K_DOWN,K_LEFT,K_RIGHT,13,13,0,127       ; the joystick (both fire buttons: RETURN)
 keymap_s:
         db K_UP,K_RIGHT,K_DOWN,K_F0+9,K_F0+6,K_F0+3,13,K_FDOT
         db K_LEFT,0,K_F0+7,K_F0+8,K_F0+5,K_F0+1,K_F0+2,K_F0
@@ -328,4 +328,4 @@ keymap_s:
         db '&','%','R','T','G','F','B','V'
         db '$','#','E','W','S','D','C','X'
         db '!','"',27,'Q',9,'A',0,'Z'
-        db 0,0,0,0,0,0,0,127
+        db K_UP,K_DOWN,K_LEFT,K_RIGHT,13,13,0,127

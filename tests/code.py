@@ -312,7 +312,9 @@ def emu():
         os.makedirs(here)
         subprocess.run(["iDSK", disc, "-g", name.upper()], cwd=here, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
         path = os.path.join(here, name.upper())
-        return open(path, "rb").read().rstrip(b"\x1a") if os.path.exists(path) else None
+        # (iDSK -g gives whole blocks for an extent that uses all 16 of its blocks, the record count
+        # notwithstanding: what was never written there is #E5; then CP/M's #1A padding)
+        return open(path, "rb").read().rstrip(b"\xe5").rstrip(b"\x1a") if os.path.exists(path) else None
 
     shutil.copy(os.path.join(ROOT, "build", "gamesdisc", "SNAKE.CPP"), os.path.join(work, "snake.cpp"))
     subprocess.run(["iDSK", dsk, "-i", os.path.join(work, "snake.cpp"), "-t", "2"], stdout=subprocess.DEVNULL,
@@ -371,7 +373,7 @@ def emu():
     s.ctrl("t"); idle(); s.ctrl("x"); idle()
     s.ctrl("z"); idle(); s.ctrl("v"); idle()
     s.ctrl("s")
-    check("the changes are saved", wait(lambda: "Saved: 527 lines" in bottom(), 3000), s.text)
+    check("the changes are saved", wait(lambda: "Saved: %d lines" % (len(lines) - 1) in bottom(), 3000), s.text)
     s.ctrl("q")
     wait(lambda: "root@lincpc" in s.text(), 1500)
     # a file larger than the editor's memory
@@ -392,7 +394,7 @@ def emu():
     s.wait_for("copied", 6000)
     s.line("umount /media/fd0"); s.settle()
     want = lines[1:-1]
-    want.insert(526 - 1, lines[0])
+    want.insert(len(lines) - 3, lines[0])            # (the first line, cut and put in above the last)
     want[383 - 2] += " // here"
     got = get("snake2.cpp", dsk)
     check("snake.cpp as the editor saved it, on the PC", got == ("\n".join(want) + "\n").encode(),

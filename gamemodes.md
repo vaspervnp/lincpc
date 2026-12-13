@@ -95,6 +95,8 @@ gfx_close();
 
 ## 6. Sound and the joystick (next to it, not in it)
 
+(Built 2026-12-13 as plan.md item 42: `snd.h`, `LinCPC.Audio`, and the joystick as the cursor keys; [docs/GAMES.md](docs/GAMES.md), sections 4 and 5. What follows is the note written before.)
+
 Games want sound. The CPC's AY-3-8912 has no driver in LinCPC; that is the item in Proposed ("More games on the games disc, and sound"). It is separate work: a driver in the kernel that plays notes and effects from the 300 Hz interrupt, so that a program only says what to play. This design leaves room for it (`NR_SOUND`). The joystick needs nothing more than `GFX_KEYS`: it is row 9 of the keyboard matrix.
 
 ## 7. Order of work

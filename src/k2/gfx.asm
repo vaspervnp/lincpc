@@ -235,8 +235,10 @@ gfx_release:
         ld a,(gfx_term)
         jp disp_switch
 
-; gfx_gone - the current process ends or execs: what it held goes back
+; gfx_gone - the current process ends or execs: what it held goes back,
+; the screen and the sound
 gfx_gone:
+        call snd_gone                   ; and the sound (k2/snd.asm)
         call gx_mine
         ret nz
         jp gfx_release

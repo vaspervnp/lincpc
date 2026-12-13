@@ -67,6 +67,12 @@ gfx_term:       ds 1            ; the console it holds
 gfx_mode:       ds 1            ; its mode (0, 1, 2)
 gfx_off:        ds 2            ; its scroll offset
 gfx_pal:       ds 17           ; its pens 0-15 and border, as hardware colours
+snd_owner:     ds 1            ; slot + 1 of the program the sound is for, 0 none
+snd_act:       ds 1            ; the tick has something to do
+snd_qh:        ds 3            ; the head of each channel's queue (snd_qn follows)
+snd_qn:        ds 3            ; notes waiting in each
+snd_ch:        ds 24           ; what each channel plays (low/snd.asm)
+snd_q:         ds 3*SQ_N*6     ; the queues
 tmap_old:       ds 1
 disp_cur:       ds 1            ; what the screen shows: 0-5 tty, 6-9 desktop
 cur_vt:         ds 1            ; last active console 0-5

@@ -128,6 +128,7 @@
 #define NR_SWAP         56    
 #define NR_PTRACE       57    
 #define NR_GFX          58    
+#define NR_SND          59    
 #define GFX_OPEN        0       /* C = mode: the screen is the caller's, blank */
 #define GFX_CLOSE       1       /* back to the console, in Mode 2 */
 #define GFX_INKS        2       /* HL = 17 bytes: pens 0-15 and border, colours 0-26 */
@@ -140,6 +141,10 @@
 #define GFX_SAVE        110     /* B = width in bytes, C = height in lines */
 #define GFX_FILL        113     /* (fill: A = the byte; copy: HL = screen offset) */
 #define GFX_COPY        116   
+#define SND_PLAY        0       /* C = channel 0-2, HL = notes (6 bytes each), B = count: */
+#define SND_STOP        1       /* C = channels (bits 0-2): their queues dropped, silent */
+#define SND_BUSY        2       /* C = channel: BC = notes left (the one playing counted) */
+#define SND_CLOSE       3       /* silence, the sound is free for another program */
 #define PT_ATTACH       1       /* trace pid (and stop it) */
 #define PT_DETACH       2       /* let it go on, untraced */
 #define PT_CONT         3       /* let a stopped one go on */

@@ -2,10 +2,12 @@
 ; LinCPC kernel bank 1 - system start-up
 ;=============================================================================
 
-K1_PAGES        equ (k1_end-WIN_BASE+255)/256
-K2_PAGES        equ (k2_end-WIN_BASE+255)/256
-U1_PAGES        equ (u1_end-WIN_BASE+255)/256
-U2_PAGES        equ (u2_end-WIN_BASE+255)/256
+; (RASM divides in floating point and rounds: floor, or 15098 bytes would
+; take 60 pages where 59 hold them)
+K1_PAGES        equ floor((k1_end-WIN_BASE+255)/256)
+K2_PAGES        equ floor((k2_end-WIN_BASE+255)/256)
+U1_PAGES        equ floor((u1_end-WIN_BASE+255)/256)
+U2_PAGES        equ floor((u2_end-WIN_BASE+255)/256)
 
 ; kinit - entered from kboot: interrupts off, interrupt stack, window = K1
 kinit:

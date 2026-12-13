@@ -128,6 +128,8 @@ The files of the seed are dated when the clock has been set; restored files keep
 
 **SYMBiFACE II.** The DS12885 clock is probed at `#FD15`/`#FD14`. If it answers with a valid date not before 11/12/2026, the kernel takes date and time from it and boots straight through. The mouse is described above; the board's RAM is found by the bank detection.
 
+**Sound and the joystick.** The AY-3-8912 is reached through the PPI, port A for the data and port C for the chip's control lines, and the keyboard is the AY's own port A (register 14). So the chip is touched in one place only, the 50 Hz part of the interrupt: `kbd_scan` reads the matrix, then `snd_tick` (`low/snd.asm`) plays. The `snd` system call (59, `k2/snd.asm`) and the terminal's bell (`tp_ctrl`, character 7) only put notes into queues in LOW, 8 a channel, 6 bytes a note (period, noise, volume and fade, frames, slide). A queue's count is raised with a single `inc (hl)` after the note is written, and a channel only plays when its frames byte is set, so neither needs interrupts off. The tick writes the mixer with bit 6 clear: port A stays an input, or the keyboard would stop. The sound is one process's (`snd_owner`); `gfx_gone`, on exit and exec, silences it. The joystick is line 9 of the matrix, which `keymap_n` and `keymap_s` now turn into the cursor keys and RETURN.
+
 **Clock without an RTC.** Before `init` starts, the kernel asks on tty1 for the date as `dd/MM/yyyy` and the time as `HH:MM` or `HH:MM:SS`. A date that does not exist is "Invalid date"; a date before 11/12/2026 is rejected with its own message; both ask again. From then on a software clock counts jiffies. `date` (root) sets it under the same rules and writes the RTC if there is one.
 
 ## 6. Security

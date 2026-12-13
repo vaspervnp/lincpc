@@ -346,7 +346,8 @@ NR_REBOOT      equ 55
 NR_SWAP        equ 56
 NR_PTRACE      equ 57
 NR_GFX         equ 58
-NSYS            equ 59
+NR_SND         equ 59
+NSYS            equ 60
 
 ; ---- gfx: a program takes the screen in Mode 0, 1 or 2 (k2/gfx.asm) ----------
 GFX_OPEN        equ 0           ; C = mode: the screen is the caller's, blank
@@ -361,6 +362,14 @@ GFX_BLITM       equ #006B       ;   HL = source, DE = screen offset,
 GFX_SAVE        equ #006E       ;   B = width in bytes, C = height in lines
 GFX_FILL        equ #0071       ;   (fill: A = the byte; copy: HL = screen offset)
 GFX_COPY        equ #0074
+
+; ---- snd: the AY chip's three channels, from note queues (k2/snd.asm, low/snd.asm)
+SND_PLAY        equ 0           ; C = channel 0-2, HL = notes (6 bytes each), B = count:
+                                ;   BC = how many went into the queue
+SND_STOP        equ 1           ; C = channels (bits 0-2): their queues dropped, silent
+SND_BUSY        equ 2           ; C = channel: BC = notes left (the one playing counted)
+SND_CLOSE       equ 3           ; silence, the sound is free for another program
+SQ_N            equ 8           ; notes a channel's queue holds (a power of 2)
 
 ; ptrace requests (k1/trace.asm): A = request, C = pid, HL = address, DE = data -> BC
 PT_ATTACH       equ 1           ; trace pid (and stop it)

@@ -275,6 +275,45 @@ __gfxp: ld hl,2
         SYS NR_GFX
         jp __r0
 endif
+ifused _snd_play                        ; int snd_play(int channel, const char *notes, int count)   queued
+_snd_play:                              ;   (6 bytes a note, snd.h): how many went in
+        ld hl,2
+        add hl,sp
+        ld c,(hl)
+        inc hl
+        inc hl
+        ld e,(hl)
+        inc hl
+        ld d,(hl)
+        inc hl
+        ld b,(hl)
+        ex de,hl
+        ld a,SND_PLAY
+        SYS NR_SND
+        jp __rbc
+endif
+ifused _snd_stop                        ; int snd_stop(int channels)   bits 0-2: dropped, silent
+_snd_stop:
+        ld a,SND_STOP
+        jr __sndc
+endif
+ifused _snd_busy                        ; int snd_busy(int channel)   the notes it still has
+_snd_busy:
+        ld a,SND_BUSY
+        jr __sndc
+endif
+ifused _snd_close                       ; int snd_close(void)   silence: the sound is free again
+_snd_close:
+        ld a,SND_CLOSE
+        jr __sndc
+endif
+ifused __sndc
+__sndc: ld hl,2
+        add hl,sp
+        ld c,(hl)
+        SYS NR_SND
+        jp __rbc
+endif
 ifused _gfx_wait                        ; int gfx_wait(void)   the next frame: 1 if the picture was lost (redraw)
 _gfx_wait:
         ld a,GFX_WAIT

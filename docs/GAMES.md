@@ -1,6 +1,6 @@
-# Games: the whole screen in Mode 0, 1 or 2
+# Games: the whole screen in Mode 0, 1 or 2, sound, the joystick
 
-LinCPC draws everything in Mode 2, text in 80 columns. A program can take the whole screen for itself in any of the CPC's three modes, draw on it, read the keyboard as a game wants it, and give the screen back. LinCPC is then in Mode 2 again with the console's text as it was. The screen also comes back when the program fails, when CTRL+C ends it, and while the user is on another console. The design and the reasons behind it are in [gamemodes.md](../gamemodes.md).
+LinCPC draws everything in Mode 2, text in 80 columns. A program can take the whole screen for itself in any of the CPC's three modes, draw on it, read the keyboard and the joystick as a game wants them, play sound on the CPC's AY chip, and give the screen back. LinCPC is then in Mode 2 again with the console's text as it was. The screen also comes back when the program fails, when CTRL+C ends it, and while the user is on another console. The design and the reasons behind it are in [gamemodes.md](../gamemodes.md).
 
 | mode | pixels | pens | a byte holds | text in the system's font |
 |---|---|---|---|---|
@@ -8,7 +8,7 @@ LinCPC draws everything in Mode 2, text in 80 columns. A program can take the wh
 | 1 | 320×200 | 4 | 4 pixels | 40 columns |
 | 2 | 640×200 | 2 | 8 pixels | 80 columns |
 
-In C++ it is `#include <gfx.h>` ([sdk/include/gfx.h](../sdk/include/gfx.h)); in C#, `using LinCPC.Graphics;` ([sdk/cs/lib/LinCPC.Graphics.cs](../sdk/cs/lib/LinCPC.Graphics.cs)). The example is a game of both kinds: `comet` (catch the stars that fall, dodge the rocks), [sdk/examples/comet.cpp](../sdk/examples/comet.cpp) and [comet.cs](../sdk/examples/comet.cs). It is the package `comet` (and `cometcs`), on the network and on the games disc ([USAGE.md](USAGE.md), section 18).
+In C++ it is `#include <gfx.h>` ([sdk/include/gfx.h](../sdk/include/gfx.h)) and `#include <snd.h>` for the sound ([sdk/include/snd.h](../sdk/include/snd.h)); in C#, `using LinCPC.Graphics;` ([sdk/cs/lib/LinCPC.Graphics.cs](../sdk/cs/lib/LinCPC.Graphics.cs)) and `using LinCPC.Audio;` ([sdk/cs/lib/LinCPC.Audio.cs](../sdk/cs/lib/LinCPC.Audio.cs)). The example is a game of both kinds: `comet` (catch the stars that fall, dodge the rocks), [sdk/examples/comet.cpp](../sdk/examples/comet.cpp) and [comet.cs](../sdk/examples/comet.cs). It is the package `comet` (and `cometcs`), on the network and on the games disc ([USAGE.md](USAGE.md), section 18).
 
 ![comet](img/comet.png)
 
@@ -97,11 +97,63 @@ The routines are in LOW, the part of memory every program sees, and are called d
 
 CTRL+F1 to F6 still switch consoles (section 1), and CTRL+C still ends the program, as on any console.
 
-## 5. Scrolling
+Outside a game the joystick is the cursor keys: up, down, left and right give what the cursor keys give, and either fire button gives RETURN, with the keys' auto repeat. So `fm`, `edit`, `snake` and the menus of programs that read the cursor keys can be played or used with it. Like the cursor keys, it reaches only programs that read the terminal raw (not the shell's line editing).
+
+## 5. Sound
+
+The CPC's AY-3-8912 has three channels, A, B and C (0, 1, 2), each a tone, a noise or both, at a volume of 0 to 15. A program queues notes on a channel and goes on at once: the system plays them in the background, a step every 50th of a second.
+
+```cpp
+#include <snd.h>
+
+char tune[3 * 6];
+snd_note(tune, snd_pitch(4, 0), 0, 12, 0, 10, 0);          /* C4: volume 12, 10 frames */
+snd_note(tune + 6, snd_pitch(4, 4), 0, 12, 0, 10, 0);      /* E4 */
+snd_note(tune + 12, snd_pitch(4, 7), 0, 12, 2, 25, 0);     /* G4, fading */
+snd_play(0, tune, 3);                                      /* on channel A */
+snd_noise(2, 24, 30, 15);                                  /* a crash on channel C */
+```
+
+```csharp
+using LinCPC.Audio;
+
+var tune = new byte[3 * Sound.NoteSize];
+Sound.SetNote(tune, 0, Sound.Pitch(4, 0), 0, 12, 0, 10, 0);
+Sound.SetNote(tune, 1, Sound.Pitch(4, 4), 0, 12, 0, 10, 0);
+Sound.SetNote(tune, 2, Sound.Pitch(4, 7), 0, 12, 2, 25, 0);
+Sound.Play(0, tune);
+Sound.Noise(2, 24, 30, 15);
+```
+
+**A note** is 6 bytes, which `snd_note` (`Sound.SetNote`) fills in:
+
+| | |
+|---|---|
+| period | the tone: 62500 / Hz (`snd_pitch(octave, semitone)` and `Sound.Pitch` give the notes of the scale, octave 4 being middle C; `snd_period(hz)`, `Sound.Period`); 0: no tone |
+| noise | the noise's period, 1 (a hiss) to 31 (a rumble); 0: no noise |
+| volume | 0 to 15 |
+| fade | 0: the volume stays; n: a step quieter every n frames |
+| frames | how long, in 50ths of a second (1-255) |
+| slide | added to the period every frame, -128 to 127: a tone that falls (positive) or rises (negative) |
+
+| C++ | C# | |
+|---|---|---|
+| `snd_play(channel, notes, count)` | `Sound.Play(channel, notes)`, `Sound.Play(channel, notes, from, count)` | queues the notes: a queue holds 8, and what does not fit is not queued; the answer says how many were |
+| `snd_tone(channel, period, frames, volume)` | `Sound.Tone(...)` | one tone |
+| `snd_noise(channel, noise, frames, volume)` | `Sound.Noise(...)` | a noise that fades |
+| `snd_busy(channel)` | `Sound.Busy(channel)` | the notes the channel still has, the one it plays counted: a long tune is fed as this goes down |
+| `snd_stop(channels)` | `Sound.Stop()`, `Sound.Stop(channels)` | the channels of the bits (1 A, 2 B, 4 C; 7 all) drop their notes and are silent: an effect that cuts off the one before |
+| `snd_close()` | `Sound.Close()` | silence; the sound is free for another program |
+
+**Whose it is.** The sound is one program's at a time, from its first `snd_play` until `snd_close` or its end (also by CTRL+C or a fault: the system silences the chip). Another program gets `EBUSY` meanwhile (in C#, `InvalidOperationException`). While no program has it, the terminal's bell sounds: the character 7 (BEL, `\a`, `Console.Beep()`) makes a short beep, on any console or window. `snake` beeps that way, and so does its C# twin under .NET on a PC.
+
+`comet` chirps when a star is caught (a tone that rises: slide −12), crashes when a rock hits (a noise on C and a falling tone on B), and plays a few notes when a game begins and ends.
+
+## 6. Scrolling
 
 `gfx_scroll(offset)` (`Screen.Scroll`) tells the CRTC where the picture starts: 0 to 2047, even. 80 moves it up by a row of 8 lines. The hardware does this without copying a byte. The offsets of `gfx_at` do not follow it: after `gfx_scroll(off)`, the byte shown at x, y is at `((y & 7) << 11) + ((off + (y >> 3) * 80 + x) & 0x7FF)`, because each of the 8 blocks of 2048 bytes wraps around on its own. A line that crosses the end of its block has to be drawn in two pieces.
 
-## 6. Sprites from pictures: mksprite.py
+## 7. Sprites from pictures: mksprite.py
 
 `tools/mksprite.py` (on the PC; it needs Pillow) turns a PNG into sprite bytes:
 
@@ -114,17 +166,19 @@ tools/mksprite.py title.png --mode 0 --no-mask --raw --screen -o TITLE.SCR # a w
 
 Every pixel takes the nearest of the pens (`--pens`: their colours, the firmware's numbers, pen 0 first; without it, the colours `gfx_open` sets). A transparent pixel (alpha under 128, or the colour `--key` names) leaves the screen as it is: the result is pairs of mask and picture bytes for `gfx_blitm`. With `--no-mask` it is the picture alone, for `gfx_blit`, and transparent pixels are pen 0. The C++ header has the array and `NAME_W` (bytes), `NAME_H` (lines), `NAME_FRAMES` and `NAME_SIZE` (bytes of a frame); the C# class has `Data`, `W`, `H`, `Frames` and `Size`. `comet`'s pictures are [sdk/examples/comet/items.png](../sdk/examples/comet/items.png) and [ship.png](../sdk/examples/comet/ship.png); `make sprites` makes them into `items.h`, `ship.h`, `Items.cs` and `Ship.cs`.
 
-## 7. Building
+## 8. Building
 
 ```
 tools/lcc.py comet.cpp -o COMET --pages 8
 tools/lcs.py comet.cs comet/Items.cs comet/Ship.cs -o COMETCS
 ```
 
-`gfx.h` and `LinCPC.Graphics` are for the compilers on the PC. `cc`, the compiler on the CPC, does not have them: its C library has no room left. A C# game needs a RAM expansion, as C# programs generally do.
+`gfx.h`, `snd.h`, `LinCPC.Graphics` and `LinCPC.Audio` are for the compilers on the PC. `cc`, the compiler on the CPC, does not have them: its C library has no room left. A C# game needs a RAM expansion, as C# programs generally do.
 
-## 8. How it works
+## 9. How it works
 
 The kernel keeps the gate array's mode in a variable, `ga_mode`, where it used to write Mode 2 as a constant (the M4 driver, the console switch). `gfx_open` is system call 58 (`gfx`, `src/k2/gfx.asm`). It checks that the caller is in the foreground of the console on the screen, takes the console off the screen (it stops being `TF_VISIBLE`, so output goes into its cells only), and sets the mode, the pens and a blank screen. A console switch (`disp_switch`) puts Mode 2 and the consoles' colours back first, and coming back to the program's console shows its picture again, blank, with `gfx_lost` set for `gfx_wait`. `do_exit` and `exec` give the screen back. The drawing routines are in `src/low/ulib.asm`. With a RAM expansion the screen is base RAM page 1, which they map into the window around each line. A program of one part keeps its data in the window too, so for such a program the lines go through a buffer on its stack, which is in HIGH. More is in [ARCHITECTURE.md](ARCHITECTURE.md), section 3.
 
-`make test-gfx` (`tests/gfx.py`) tests all of it in the emulator, with a RAM expansion and without one: a program in C++ and one in C# draw, lose the screen and get it back, end in each way, are refused in the background, and the two `comet`s are played.
+The sound is system call 59 (`snd`, `src/k2/snd.asm`), and it only puts notes into queues in LOW. The AY sits behind the PPI, which the 50 Hz keyboard scan drives, so the chip is touched in one place only: `snd_tick` (`src/low/snd.asm`), in the interrupt right after the scan. It takes the next note of a channel that has finished, writes the periods, the volumes and the mixer (leaving the AY's port A an input, for the keyboard), and moves every note a frame on. When nothing plays any more it writes the silence once and rests.
+
+`make test-gfx` (`tests/gfx.py`) tests all of it in the emulator, with a RAM expansion and without one: a program in C++ and one in C# draw, lose the screen and get it back, end in each way, are refused in the background, and the two `comet`s are played. `make test-snd` (`tests/snd.py`) reads the AY's registers frame by frame while a C++ program and a C# one play (the periods, the volumes as they fade, the slide, the noise, the mixer), checks a full queue, stop, `EBUSY`, the end without `snd_close` and the bell, and moves the joystick at a raw reader.

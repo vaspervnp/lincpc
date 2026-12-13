@@ -414,6 +414,7 @@ int Game::step()
     square(d, was2);                    // where the head was is body now
     square(x, y);
     if (was == FOOD) {
+        scr.put(7);                     // the bell: a beep (where the terminal has one)
         grow = grow + GROWTH;
         score = score + level * 10;
         eaten++;
@@ -469,8 +470,10 @@ int Game::play()
         scr.flush();
         msleep(180 - level * 20);       // 160 ms a step at speed 1, 60 at speed 6
     }
-    if (alive != 2)
+    if (alive != 2) {
+        scr.put(7);
         say(" Game over. Again? (Y/N) ");
+    }
     scr.flush();
     best.keep();
     for (;;) {

@@ -3,7 +3,9 @@
 //
 //     tools/lcs.py sdk/examples/comet.cs sdk/examples/comet/Items.cs sdk/examples/comet/Ship.cs -o COMETCS
 //
-// The keys: the cursor keys, Z and X, or the joystick move the ship; ESC ends the game. A star is
+// The keys: the cursor keys, Z and X, or the joystick move the ship; ESC ends the game; SPACE or fire
+// starts another after the last ship. With sound (LinCPC.Audio): a star chirps, a rock crashes, and a
+// game begins and ends with a few notes. A star is
 // 10 points; a rock costs one of the three ships. The more points, the faster they fall and the more
 // of them there are.
 //
@@ -12,6 +14,7 @@
 // drawn whole with Screen.Blit, and what it leaves behind as it moves is blanked with Screen.Fill.
 using System;
 using LinCPC.Graphics;
+using LinCPC.Audio;
 
 try
 {
@@ -81,6 +84,41 @@ class Game
         PutShip();
     }
 
+    byte[] tune = new byte[4 * Sound.NoteSize];
+
+    void Jingle(bool down)              // C5 E5 G5 at the start; down: G4 E4 C4 C3 at the end
+    {
+        int[] up = { 0, 4, 7 };
+        int n = down ? 4 : 3;
+        for (int i = 0; i < n; i++)
+        {
+            if (!down)
+                Sound.SetNote(tune, i, Sound.Pitch(5, up[i]), 0, 11, 0, 6, 0);
+            else if (i < 3)
+                Sound.SetNote(tune, i, Sound.Pitch(4, up[2 - i]), 0, 12, 0, 12, 0);
+            else
+                Sound.SetNote(tune, i, Sound.Pitch(3, 0), 0, 12, 3, 40, 0);
+        }
+        Sound.Stop(1);
+        Sound.Play(0, tune, 0, n);
+    }
+
+    byte[] note = new byte[Sound.NoteSize];
+
+    void Chirp()                        // a star: a tone that rises
+    {
+        Sound.SetNote(note, 0, 180, 0, 13, 1, 10, -12);
+        Sound.Stop(1);
+        Sound.Play(0, note);
+    }
+
+    void Crash()                        // a rock: a noise, and a tone that falls
+    {
+        Sound.Noise(2, 24, 30, 15);
+        Sound.SetNote(note, 0, 500, 0, 13, 2, 20, 25);
+        Sound.Play(1, note);
+    }
+
     void Border(Colour colour, int frames)
     {
         Screen.SetBorder(colour);
@@ -100,6 +138,7 @@ class Game
         for (int i = 0; i < Most; i++)
             NewItem(i);
         Redraw();
+        Jingle(false);
         while (lives > 0)
         {
             if (Screen.Wait())
@@ -135,11 +174,13 @@ class Game
                         speed = Math.Min(4, 1 + score / 150);
                         count = Math.Min(Most, 3 + score / 100);
                         Border(Colour.BrightYellow, 3);
+                        Chirp();
                     }
                     else
                     {
                         lives--;
                         Border(Colour.BrightRed, 3);
+                        Crash();
                     }
                     PutScore();
                     PutShip();
@@ -155,6 +196,7 @@ class Game
             }
         }
         Screen.SetBorder(Colour.Black);
+        Jingle(true);
         for (bool first = true; ; first = false)
         {
             if (Screen.Wait() || first)
@@ -164,7 +206,7 @@ class Game
                 Screen.Text(Screen.At(0, 120), "SPACE:again ESC:end", 4, 0);
             }
             Keyboard.Read();
-            if (Keyboard.IsDown(Key.Space) || Keyboard.IsDown(Key.Fire1))
+            if (Keyboard.IsDown(Key.Space) || Keyboard.IsDown(Key.Fire1) || Keyboard.IsDown(Key.Fire2))
                 return true;
             if (Keyboard.IsDown(Key.Esc))
                 return false;

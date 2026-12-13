@@ -217,12 +217,21 @@ def run(label):
         s.frames(150)
         check("%s: CTRL+F1: the program's mode, and it drew its picture again" % label,
               ga() == 0x8D and picture_ok(scr()), lambda: "ga=%02x" % ga())
+        s.fkey(3)                       # tty3: a new console, if there is memory for it
+        s.frames(150)
+        if s.byte(sym["GFX_SHOWN"]):
+            check("%s: CTRL+F3 without memory for another console: the picture stays" % label,
+                  ga() == 0x8D and picture_ok(scr()), lambda: "ga=%02x" % ga())
+        else:
+            check("%s: CTRL+F3: Mode 2 and tty3" % label, ga() == 0x8E and "[tty3]" in s.text(), s.text)
+            s.fkey(1)
+            s.frames(150)
         hold(" ")
         ok = s.wait_for("mark_a=0", frames=1500)
         s.frames(20)
         t = s.text()
         check("%s: SPACE: gfx_close; the console is back with what was on it, and the program's output" % label,
-              ok and ga() == 0x8E and "before" in t and "after lost=1 state=2 saved=f5 5f aa 55" in t, s.text)
+              ok and ga() == 0x8E and "before" in t and ("after lost=1 state=2 saved=f5 5f aa 55" in t or "after lost=2 state=2 saved=f5 5f aa 55" in t), s.text)
 
         s.line("clear; gfxt; echo mark_b=$?", settle=0)
         for _ in range(100):
@@ -309,11 +318,18 @@ def run(label):
         for game, wait in (("comet", 300), ("cometcs", 900)):
             until(s, "cp /media/fd0/%s /usr/bin/%s; chmod 755 /usr/bin/%s" % (game, game, game), "g" + game)
             s.line("clear; %s; echo mark_h=$?" % game, settle=0)
-            for _ in range(200):
-                s.frames(20)
+            for _ in range(2000):
+                s.frames(2)
                 if ga() == 0x8C:
                     break
-            s.frames(wait)
+            heard = set()               # the jingle at the start: C5 E5 G5 on channel A
+            for _ in range(wait // 2):
+                r = s.cpc.psg_regs()
+                if r[8]:
+                    heard.add(r[0] | (r[1] & 15) << 8)
+                s.frames(2)
+            check("%s: %s: the jingle at the start (snd.h, LinCPC.Audio): C5 E5 G5" % (label, game),
+                  {119, 95, 80} <= heard, lambda: sorted(heard))
             ram = scr()
             first = ship_x()
             s.cpc.key_down("x")
@@ -330,7 +346,8 @@ def run(label):
             s.cpc.key_up(3)
             ok = s.wait_for("mark_h=0", frames=3000)
             check("%s: %s: ESC ends it, the console is back, without the keys of the game" % (label, game),
-                  ok and ga() == 0x8E and "points at best" in s.text() and "xx" not in s.text(), s.text)
+                  ok and ga() == 0x8E and "points at best" in s.text() and "xx" not in s.text()
+                  and s.byte(sym["SND_OWNER"]) == 0, s.text)
     finally:
         shutil.rmtree(work, ignore_errors=True)
 

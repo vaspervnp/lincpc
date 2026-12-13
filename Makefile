@@ -26,6 +26,7 @@
 #    make test-trace what a debugger gets from the kernel: ptrace, breakpoints (RST #30), registers, memory
 #    make test-cdb   the debugger: sessions of cdb on C++ (one part and three) and on C#
 #    make test-gfx   a program takes the screen in Mode 1 and 0, draws, loses it and gets it back, gives it back
+#    make test-snd   the sound (notes on the AY's three channels, the bell) and the joystick as cursor keys
 #    make test-linpk the package manager: install, remove, upgrade, refusals, from a disc and a damaged one
 #    make hellendb   HellenDB for this machine (build/hellendb)
 #    make sdk        write sdk/include/lincpc.inc and lincpc.h from src/defs.asm
@@ -420,6 +421,12 @@ test-gfx: $(DSK) $(GAMES) $(BUILD)/cpcemu576/libcpcheadless.so
 	CPCEMU_DIR=$(BUILD)/cpcemu576 $(PYTHON) tests/gfx.py 576K
 	$(PYTHON) tests/gfx.py 128K
 
+# The sound and the joystick: the AY's registers read frame by frame while a
+# program plays, with a RAM expansion and without one.
+test-snd: $(DSK) $(BUILD)/cpcemu576/libcpcheadless.so
+	CPCEMU_DIR=$(BUILD)/cpcemu576 $(PYTHON) tests/snd.py 576K
+	$(PYTHON) tests/snd.py 128K
+
 rvm: $(DSK)
 	tools/rvm.sh run
 
@@ -428,4 +435,4 @@ clean:
 	rm -rf $(DIST)
 
 .PHONY: all dsk rom src hdb games sprites hellendb check test test-sdk test-parts test-cc test-cc-native test-fm \
-	test-hdb test-hdb-cpc test-neofetch test-service test-cs test-snake test-code test-csc test-where test-areas test-trace test-cdb code csc sdk clean rvm
+	test-hdb test-hdb-cpc test-neofetch test-service test-cs test-snake test-code test-csc test-where test-areas test-trace test-cdb test-gfx test-snd code csc sdk clean rvm

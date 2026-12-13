@@ -3,7 +3,9 @@
 
        tools/lcc.py sdk/examples/comet.cpp -o COMET --pages 8
 
-   The keys: the cursor keys, Z and X, or the joystick move the ship; ESC ends the game. A star
+   The keys: the cursor keys, Z and X, or the joystick move the ship; ESC ends the game; SPACE
+   or fire starts another after the last ship. With sound (snd.h): a star chirps, a rock crashes,
+   and a game begins and ends with a few notes. A star
    is 10 points; a rock costs one of the three ships. The more points, the faster they fall and
    the more of them there are.
 
@@ -15,6 +17,7 @@
 #include <string.h>
 #include <unistd.h>
 #include <gfx.h>
+#include <snd.h>
 #include "comet/items.h"
 #include "comet/ship.h"
 
@@ -75,6 +78,39 @@ void redraw()                           /* all of it: at the start, and when the
     gfx_blit(gfx_at(shipx, SHIP_Y), ship, SHIP_W, SHIP_H);
 }
 
+char tune[4 * 6];                       /* the jingle and the tune of the end */
+
+void jingle(int down)                   /* C5 E5 G5 at the start; down: G4 E4 C4 C3 at the end */
+{
+    int i, n = down ? 4 : 3;
+    int up[3] = {0, 4, 7};
+    for (i = 0; i < n; i++) {
+        if (down)
+            snd_note(tune + i * 6, snd_pitch(i == 3 ? 3 : 4, i == 3 ? 0 : up[2 - i]), 0, 12, i == 3 ? 3 : 0,
+                     i == 3 ? 40 : 12, 0);
+        else
+            snd_note(tune + i * 6, snd_pitch(5, up[i]), 0, 11, 0, 6, 0);
+    }
+    snd_stop(1);
+    snd_play(0, tune, n);
+}
+
+void chirp()                            /* a star: a tone that rises */
+{
+    char n[6];
+    snd_note(n, 180, 0, 13, 1, 10, -12);
+    snd_stop(1);
+    snd_play(0, n, 1);
+}
+
+void crash()                            /* a rock: a noise, and a tone that falls */
+{
+    char n[6];
+    snd_noise(2, 24, 30, 15);
+    snd_note(n, 500, 0, 13, 2, 20, 25);
+    snd_play(1, n, 1);
+}
+
 void hit_border(int colour)             /* the border flashes for a moment */
 {
     pens[16] = colour;
@@ -98,6 +134,7 @@ int play()
     for (i = 0; i < MOST; i++)
         new_item(i);
     redraw();
+    jingle(0);
     while (lives > 0) {
         if (gfx_wait())
             redraw();
@@ -133,9 +170,11 @@ int play()
                     if (count > MOST)
                         count = MOST;
                     hit_border(GFX_BRIGHT_YELLOW);
+                    chirp();
                 } else {
                     lives--;
                     hit_border(GFX_BRIGHT_RED);
+                    crash();
                 }
                 flash = 3;
                 put_score();
@@ -149,6 +188,7 @@ int play()
         }
     }
     hit_border(GFX_BLACK);
+    jingle(1);
     gfx_text(0, gfx_at(20, 80), "GAME OVER", 3, 0);
     gfx_text(0, gfx_at(0, 120), "SPACE:again ESC:end", 4, 0);
     for (;;) {
@@ -158,7 +198,7 @@ int play()
             gfx_text(0, gfx_at(0, 120), "SPACE:again ESC:end", 4, 0);
         }
         gfx_keys(keys);
-        if (gfx_key(keys, KEY_SPACE) || gfx_key(keys, KEY_FIRE1))
+        if (gfx_key(keys, KEY_SPACE) || gfx_key(keys, KEY_FIRE1) || gfx_key(keys, KEY_FIRE2))
             return 1;
         if (gfx_key(keys, KEY_ESC))
             return 0;

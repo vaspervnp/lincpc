@@ -406,6 +406,7 @@ int_jiffy:
         ld a,(mouse_on)
         or a
         call nz,mouse_poll
+        call snd_tick                   ; the AY, after the scan (the PPI)
         ld a,1
         ld (softirq_pend),a
         ld a,(in_kernel)
@@ -1271,6 +1272,7 @@ sys_table:
         SYSENT sys_swap         ; 56
         SYSENT sys_ptrace       ; 57
         SYSENT sys_gfx          ; 58
+        SYSENT sys_snd          ; 59
         SYSLOW sys_nosys        ; NSYS
 
 ; sleep(HL = jiffies): CF=1 A=EINTR if a signal cut it short
