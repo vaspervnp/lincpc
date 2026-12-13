@@ -485,11 +485,21 @@ bank_init_hdr:
 ;-----------------------------------------------------------------------------
 ; Process areas: 256 byte pages of HIGH (#8000-#BFFF), first fit.
 ; high_map holds the owner slot + 1 per page, 0 = free.
+; A small area (shells, commands: under AREA_BIG pages) is looked for from
+; the bottom, a large one (a service, a C# program, the editor, cc) from the
+; top. The many small processes that come and go then leave their holes at
+; the bottom, and what is free for a large program stays in one piece: with
+; HellenDB's 32 pages taken at boot by way of /etc/rc, service and their
+; shells, a C# program of 24 still finds the 24 that are left.
 ;-----------------------------------------------------------------------------
+AREA_BIG        equ 16
 ; area_probe - where would B pages for owner tag C go, once the pages C
 ; holds now are free again?  out: A = first page, CF=1 if there is no room.
 ; Nothing changes. (HL = the map entry of the last of them.)
 area_probe:
+        ld a,b
+        cp AREA_BIG
+        jr nc,.top
         ld hl,high_map
         ld e,0                          ; page
         ld d,0                          ; run
@@ -514,6 +524,36 @@ area_probe:
 .found  ld a,e
         sub b
         inc a
+        or a
+        ret
+.top    ld hl,high_map+63               ; (from the top: E the page, D the run)
+        ld de,63
+.tscan  ld a,(hl)
+        or a
+        jr z,.tfree
+        cp c
+        jr nz,.tused
+.tfree  inc d
+        ld a,d
+        cp b
+        jr z,.tfound
+        jr .tadv
+.tused  ld d,0
+.tadv   dec hl
+        ld a,e
+        sub 1
+        ld e,a
+        jr nc,.tscan
+        ret                             ; (CF=1: page 0 was looked at)
+.tfound ld d,0                          ; the area is E .. E+B-1: HL at its last
+        ld hl,high_map-1
+        add hl,de
+        ld a,b
+        add a,l
+        ld l,a
+        jr nc,.tf1
+        inc h
+.tf1    ld a,e
         or a
         ret
 
