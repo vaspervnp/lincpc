@@ -1127,6 +1127,23 @@ def run(dsk, names, keys, filed=()):
     return out
 
 
+def drop_trace(rows):
+    """The rows of the screen without the line "   at 0:01A3 ..." that a program writes after an exception
+    nobody caught (tests/where.py looks at what it says), and whether there was one. A line longer than the
+    screen goes on in the next row."""
+    out, traced, more = [], False, False
+    for r in rows:
+        if more and re.match(r"^[0-9a-fA-F:]+( [0-9a-fA-F]:[0-9a-fA-F]{4})*$", r):
+            more = len(r) >= 80
+            continue
+        more = False
+        if re.match(r"^   at [0-9a-fA-F]:[0-9a-fA-F]{4}( [0-9a-fA-F]:[0-9a-fA-F]{4})*", r):
+            traced, more = True, len(r) >= 80
+            continue
+        out.append(r)
+    return out, traced
+
+
 def main():
     os.makedirs(BUILD, exist_ok=True)
     only = sys.argv[1:]
@@ -1225,6 +1242,9 @@ def main():
         got = run(dsk, names, keys, filed)
         for n in names:
             lines, rc, secs = got[n]
+            lines, traced = drop_trace(lines)
+            if any(l.startswith("Unhandled exception.") for l in lines) and not traced:
+                rc = "no \"   at\" line after the exception"
             if n in own:                # (the line that is LinCPC's own must be the one expected; the rest is compared)
                 rc = rc if own[n][1] in lines else "the line %r is missing" % own[n][1]
                 lines = [l for l in lines if not l.startswith(own[n][0])]

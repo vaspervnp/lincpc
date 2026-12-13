@@ -245,6 +245,24 @@ def pc():
 
 
 # ---- in the emulator ---------------------------------------------------------------------------
+CRASH = """#include <stdio.h>
+
+int down(int n)
+{
+    int pad[16];
+    pad[0] = n;
+    return down(n + 1) + pad[0];
+}
+
+int main(int argc, char **argv)
+{
+    printf("going down\\n");
+    return down(1);
+}
+"""
+CRASH_FIRST, CRASH_CALL = 6, 7         # the first line of down, where Stack overflow. finds it; the line that calls it
+
+
 def emu():
     import cpctest
     import cc as cctest
@@ -283,6 +301,7 @@ def emu():
     subprocess.run(["iDSK", dsk, "-i", os.path.join(work, "snake.cpp"), "-t", "2"], stdout=subprocess.DEVNULL,
                    stderr=subprocess.DEVNULL, check=True)
     put("big.txt", big)
+    put("crash.cpp", CRASH)
     snake = open(os.path.join(ROOT, "sdk", "examples", "snake.cpp")).read()
 
     s = cctest.login(os.path.join(ROOT, "dist", "lincpc.dsk"))
@@ -413,6 +432,32 @@ def emu():
     if "Save the changes" in bottom():
         s.type("n")
     wait(lambda: "root@lincpc" in s.text(), 1500)
+
+    # a program that fails: the editor goes to the line where it was (codemk keeps its error output,
+    # where turns the "at" line into the lines of PROG.map, which cc wrote beside the program)
+    s.line("clear; cp /media/fd0/crash.cpp /root/p/hello/main.cpp; echo copied")
+    s.wait_for("copied", 3000)
+    s.line("clear; cd /root/p/hello; code", settle=0)
+    wait(lambda: where() is not None); idle()
+    s.ctrl("r")
+    ok = wait(lambda: "RETURN goes back" in s.text(), 40000)
+    check("CTRL+R: a program that recurses for ever ends with Stack overflow. and where it was",
+          ok and "Stack overflow." in s.screen() and any(l.startswith("   at ") for l in s.screen()), s.text)
+    s.type("\n")
+    want = "Stopped at main.cpp:%d: in down" % CRASH_FIRST
+    ok = wait(lambda: want in bottom(), 3000)
+    idle()
+    check("RETURN: the editor is at the line where it stopped (%s)" % bottom().strip(),
+          ok and where() == (CRASH_FIRST, 1), s.text)
+    s.ctrl("l")
+    ok = wait(lambda: "What the build said" in top(), 1500)
+    idle()
+    check("CTRL+L shows the functions that called it, line %d" % CRASH_CALL,
+          ok and any("main.cpp:%d: in down" % CRASH_CALL in r for r in s.screen()), s.text)
+    s.press(27); idle()
+    s.ctrl("q"); s.frames(30)
+    wait(lambda: "root@lincpc" in s.text(), 1500)
+    s.line("clear; cd /root/p")
 
     # a C# project, which is built on the PC
     s.line("clear; code", settle=0)

@@ -167,6 +167,7 @@ void cs_fatal(char *kind, char *text)   // what .NET says when nobody catches an
         write(2, text, strlen(text));
     }
     write(2, "\n", 1);
+    stacktrace();                       // "   at 0:01A3 ...": where it was (tools/where.py, the map)
     exit(1);
 }
 
@@ -1102,6 +1103,7 @@ void cs_raise(Object *e)                // throw e
         write(2, "Unhandled exception. ", 21);
         write(2, s, ((unsigned *)s)[-1]);
         write(2, "\n", 1);
+        stacktrace();
         exit(1);
     }
     cs_trys = h->up;

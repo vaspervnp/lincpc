@@ -175,7 +175,15 @@ void resume(const char *how, int status)
     }
     target();
     stale = 1;
-    if (how[0] != 'b')
+    if (how[0] == 't') {                // the program failed, and the log says where: `where` (codemk)
+        stale = 0;
+        shown_place = -1;
+        next_error(1);
+        if (shown_place >= 0 && strlen(msg) < 66) {
+            memmove(msg + 11, msg, strlen(msg) + 1);
+            memcpy(msg, "Stopped at ", 11);     // "Stopped at t.cpp:11: in depth"
+        }
+    } else if (how[0] != 'b')
         stale = 0;
     else if (status == 0) {
         stale = 0;

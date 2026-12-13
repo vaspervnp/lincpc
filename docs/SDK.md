@@ -364,3 +364,57 @@ make test-cc-native     # cc itself, installed from the disc, compiling inside L
 ```
 
 (`make test-fm` adds a program of real size: the file manager.) Both compare the output of `tests/cc/*.c` with `g++`'s: nine programs, three of them with classes (fields and member functions, constructors and destructors, a linked list, a table of objects that is sorted, a class that extends another, virtual functions). They use a copy of the headless emulator with a 512K RAM expansion, which `tools/cpcemu576.sh` builds from the one in `~/cpcemu`.
+
+## 9. When a program fails: the map, stacktrace and where
+
+Every compiler of the SDK writes a **map** beside the program: `PROG.map`, a short text that says where each function starts and where the code of each line of the source begins. `tools/lcc.py`, `tools/lcs.py`, `cc` and `csc` all write it. The map is not needed to run the program. Leave it on the PC, or copy it beside the program when you want to look up addresses on the CPC.
+
+A program that fails writes where it was on its error output, after the message:
+
+```
+cpc@lincpc:/home/cpc$ ./t
+Stack overflow.
+   at 0:0084 0:00b1 0:00b1 0:00b1
+```
+
+Each pair is a **part** of the program and an **offset** into it, in hexadecimal. The first pair is the function that was running. The pairs after it are where each caller resumes, going back toward `main`. `where` turns them into lines:
+
+```
+cpc@lincpc:/home/cpc$ where t 0:0084 0:00b1
+t.cpp:7: in depth
+t.cpp:10: in depth
+```
+
+```bash
+tools/where.py T 0:0084 0:00b1          # the same on the PC
+tools/where.py T -f log.txt             # the addresses of every "at" line in a file (-: the input)
+```
+
+`where` comes with the editor ([CODE.md](CODE.md)). It reads `PROG.map`, or `/usr/bin/PROG.map` for a program in `/usr/bin`. A line of a file that is not part of the program (the C# runtime, the C++ that `csc` writes to `/tmp`) is written as `in rt_throw, /tmp/csc.cpp line 120`. That keeps the program's own lines the first `file:line:` the editor finds.
+
+**What writes an "at" line:**
+
+| | |
+|---|---|
+| `Stack overflow.` | a program that called `stackguard()` (a program of `cc`, and every C# program, always) |
+| an exception of C# that nobody catches | after `Unhandled exception. ...`, for programs of `lcs` and of `csc` |
+| `stacktrace()` | (unistd.h) anywhere in a program: where it is called from, and the callers; the program goes on |
+
+**What the trace cannot see.** It follows the chain of frames that IX links (section 5). A function that has neither arguments nor variables of its own gets no frame, so it does not appear. Its caller still does. A trace shows at most 16 functions. A program that runs into memory that is not its own, or into the system, does not get to write anything: there is no memory protection on a Z80.
+
+**C#.** `lcs` and `csc` write `#line` into the C++ they make, so the map names the lines of the `.cs` files. `#line N "file"` and `#line 0` (back to the file's own lines) work in the C++ of `lcc` and `cc` too.
+
+**The map, in detail** (`tools/lcc.py`, `write_map`):
+
+```
+LXMAP 1
+F t.cpp                 a file of the program (S name: a file from elsewhere)
+P 0                     part 0
+f 007F depth            a function starts at offset 007F
+l 0084 0 7              the code of line 7 of file 0 starts at 0084
+e 0375                  the end of the part
+```
+
+The rows need not be in order: `cc` writes the functions after the lines.
+
+**What it costs.** The line marks cost nothing, because they are labels and labels take no room. Where they split repeated code that `--small` would otherwise have shared, a program grows a little: `csc` (100K) grew by 168 bytes. `--no-map` leaves them out. A program in parts carries 4 bytes more per part, a record of where that part was loaded. The trace itself is about 100 bytes of the library. It writes through the buffer of `cout`, so a program that uses neither `cout` nor `printf` carries that buffer's 100 bytes too. Every program that `cc` makes carries the whole library, which grew by 109 bytes. That leaves `fm.cpp`, the largest example, 12 bytes under `cc`'s limit of 15,872.

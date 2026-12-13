@@ -22,6 +22,8 @@ enum { DEPTH = 4, NHASH = 32 };
 int c;                          /* the character we are looking at */
 int line, lastline;
 char fname[24];
+char lname[24];                 /* #line: the file's own name while its lines are given another, */
+int ldelta, lmapped;            /* and how far their numbers are from its own */
 int lev;                        /* files that wait for an include to end */
 int sfd[DEPTH], sline[DEPTH];
 unsigned spos[DEPTH];
@@ -159,6 +161,18 @@ void eol(void)
         nextch();
 }
 
+void setname(char *name)        /* fname: the name, or its end; a whole path keeps its "/" in front */
+{
+    int n = strlen(name);
+    if (n <= 23)
+        strcpy(fname, name);
+    else if (name[0] == '/') {
+        fname[0] = '/';
+        strcpy(fname + 1, name + n - 22);
+    } else
+        strcpy(fname, name + n - 23);
+}
+
 void include(void)
 {
     char name[40];
@@ -194,7 +208,7 @@ void include(void)
     lev++;
     reread(fd, 0);
     n = strlen(name);
-    strcpy(fname, n > 23 ? name + n - 23 : name);
+    setname(name);
     line = 1;
     lastline = 0;
     putstr(T_FILE, fname);
@@ -215,6 +229,51 @@ int leave(void)                 /* the end of a file: back to the one that inclu
     putstr(T_FILE, fname);
     c = '\n';                   /* the line of the #include ends here */
     return 1;
+}
+
+/* #line N "file": the lines after it are lines of that file (csc says so for the lines of C#
+   it translates, and the map that cc2 writes then names those); #line 0: the file's own again */
+void hashline(void)
+{
+    char name[40];
+    int n = 0, v = 0;
+    blanks();
+    while (c >= '0' && c <= '9') {
+        v = v * 10 + c - '0';
+        nextch();
+    }
+    blanks();
+    if (c == '"') {
+        nextch();
+        while (c != '"' && c != '\n' && c >= 0) {
+            if (n < 39)
+                name[n++] = c;
+            nextch();
+        }
+    }
+    name[n] = 0;
+    eol();
+    if (v == 0) {
+        if (lmapped) {
+            line = line - ldelta;
+            strcpy(fname, lname);
+            lmapped = 0;
+        }
+    } else {
+        if (!lmapped) {
+            strcpy(lname, fname);
+            ldelta = 0;
+            lmapped = 1;
+        }
+        n = line - ldelta;      /* the file's own number of this line */
+        line = v - 1;           /* (the end of this line counts one) */
+        ldelta = line - n;
+        n = strlen(name);
+        if (n)
+            setname(name);
+    }
+    lastline = 0;
+    putstr(T_FILE, fname);
 }
 
 void directive(void)
@@ -247,6 +306,9 @@ void directive(void)
         ;
     } else if (strcmp(id, "include") == 0) {
         include();
+        return;
+    } else if (strcmp(id, "line") == 0) {
+        hashline();
         return;
     } else if (strcmp(id, "define") == 0) {
         blanks();
@@ -534,8 +596,7 @@ int main(int argc, char **argv)
         puts("cc: cannot write to " TOKFILE);
         return 1;
     }
-    i = strlen(src);
-    strcpy(fname, i > 23 ? src + i - 23 : src);
+    setname(src);
     for (i = 0; first[i]; i++) {
         strcpy(id, first[i]);
         idlen = strlen(id);

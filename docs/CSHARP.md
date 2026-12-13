@@ -324,7 +324,7 @@ The types say how C sees the arguments. A `short` or `ushort` is C's `int` (16 b
 
 `try`, `catch` (by class, with a variable, with `when`), `finally`, `throw` and `throw;` work as in C#, across methods and across the parts of a large program; `using` disposes on the way out. What the runtime finds itself is thrown as the exception .NET throws: an index out of range, a null reference, a division by zero, a bad cast, a number that cannot be parsed, a missing key or file, no memory left.
 
-A program that ends with an exception writes .NET's first line (`Unhandled exception. System.FormatException: ...`) without the lines of the stack that follow it, and ends with status 1. A program that contains no `try` at all is compiled without the machinery for catching, and is the smaller for it.
+A program that ends with an exception writes .NET's first line (`Unhandled exception. System.FormatException: ...`), then where it was as addresses (`   at 0:0177 0:0d42 ...`), and ends with status 1. `tools/where.py PROG -f file` (or `where` in LinCPC) turns those addresses into the lines of the `.cs` files, through the map `PROG.map` that `lcs` writes beside the program ([SDK.md](SDK.md), section 9). The editor `code` goes to the line by itself. A program that contains no `try` at all is compiled without the machinery for catching, and is the smaller for it.
 
 ## 8. Memory, and what things cost
 

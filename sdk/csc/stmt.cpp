@@ -364,6 +364,13 @@ static void throw_()
 
 void statement()
 {
+    line_mark(line);
+    statement_();
+    line_mark(0);
+}
+
+void statement_()
+{
     E e;
     int keep = atop, t, save;
     switch (tk) {

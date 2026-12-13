@@ -88,6 +88,9 @@ enum {
                                    the stack in the order they were written: turn them
                                    into the arguments of a call (the first on top) */
     I_ADDI,                     /* W: HL += W */
+    I_LINE,                     /* W: the code of that line of the source starts here (for the map) */
+    I_SRC,                      /* length, name: the lines from here on are of that file */
+    I_FNAME,                    /* L, length, name: the function at label L is called that */
     /* from here on a table in cc2 holds the Z80 code */
     I_FRAME,                    /* L: room for the locals; minus the size is the value of L */
     I_RET,

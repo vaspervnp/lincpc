@@ -23,6 +23,7 @@ extern int main_member, str_fn_used;
 
 // ---- output ----
 char obuf[128];
+char olast = '\n';                      // the last character written before obuf
 int ofd = -1, on;
 
 void out_open(const char *path)
@@ -36,7 +37,26 @@ static void oflush()
 {
     if (on && write(ofd, obuf, on) != on)
         fail("the disc is full: the C++ file cannot be written");
+    if (on)
+        olast = obuf[on - 1];
     on = 0;
+}
+
+// For the map that cc writes beside the program: "#line N "file.cs"" before the C++ of a
+// statement, and "#line 0" behind it (the lines that follow are the C++ file's own again).
+void line_mark(int n)
+{
+    if ((on ? obuf[on - 1] : olast) != '\n')
+        outs("\n");
+    if (!n) {
+        outs("#line 0\n");
+        return;
+    }
+    outs("#line ");
+    outi(n);
+    outs(" \"");
+    outs(nm(files[fileno_]));
+    outs("\"\n");
 }
 
 void outn(const char *s, int n)

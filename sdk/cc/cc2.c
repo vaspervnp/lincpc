@@ -5,7 +5,10 @@
  * functions, linked once on the PC: LIBFILE), then the code, then the data.
  * The intermediate code is read five times: for the sizes and the labels,
  * for the code, for the data, and twice more for the list of the addresses
- * that the loader has to adjust.
+ * that the loader has to adjust. A sixth time writes the map beside the
+ * program, PROG.map: where its functions and the code of its lines are (the
+ * format is in tools/lcc.py, write_map; here the lines come in the order of
+ * the code and the functions after them).
  */
 #include "cc.h"
 
@@ -103,7 +106,9 @@ int irfd, lfd;
 unsigned hlp[NHELP];
 unsigned lsize, lrel, mainop, xsize, lstart;    /* of the library file */
 char *xt;                       /* its table of names */
-char outname[40];
+char outname[44];
+char srcs[8][24];               /* the map: the files named so far, */
+int nsrc, cursrc;               /* how many, and the one the lines are of */
 int pages;
 int a1, a2;                     /* the operands */
 int last;                       /* the flags say whether HL is 0 */
@@ -180,6 +185,69 @@ void external(void)             /* I_EXT: a name that the library must have */
         p = q + *p + 2;
     }
     fail("not defined in the program or in the library: ", name);
+}
+
+void mstr(char *s)              /* the map: text */
+{
+    while (*s)
+        putb(*s++);
+}
+
+void mhex(unsigned v)           /* the map: " " and 4 hexadecimal digits */
+{
+    int i, d;
+    putb(' ');
+    for (i = 12; i >= 0; i = i - 4) {
+        d = (v >> i) & 15;
+        putb(d < 10 ? '0' + d : 'A' - 10 + d);
+    }
+}
+
+void mdec(unsigned v)           /* the map: " " and the number */
+{
+    char num[8];
+    int n = 0;
+    putb(' ');
+    do {
+        num[n++] = '0' + v % 10;
+        v = v / 10;
+    } while (v);
+    while (n)
+        putb(num[--n]);
+}
+
+void mname(unsigned a)          /* the map: "f addr name", the name from the intermediate code */
+{
+    int n;
+    putb('f');
+    mhex(a);
+    putb(' ');
+    for (n = getb(); n; n--)
+        putb(getb());
+    putb('\n');
+}
+
+void msrc(void)                 /* I_SRC in the map: a file named before, or "F name" (S: by a whole
+                                   path, which is no file of the program's own: /tmp/csc.cpp of csc,
+                                   the headers in /usr/include) */
+{
+    char name[24];
+    int n = getb(), i;
+    for (i = 0; i < n; i++)
+        name[i < 23 ? i : 23] = getb();
+    name[n < 23 ? n : 23] = 0;
+    for (cursrc = 0; cursrc < nsrc; cursrc++)
+        if (!strcmp(srcs[cursrc], name))
+            return;
+    if (nsrc == 8) {
+        cursrc = 7;             /* (more files than that: the lines are given to the last) */
+        return;
+    }
+    strcpy(srcs[nsrc++], name);
+    putb(name[0] == '/' ? 'S' : 'F');
+    putb(' ');
+    mstr(name);
+    putb('\n');
 }
 
 void gen(void)                  /* once through the intermediate code */
@@ -330,6 +398,31 @@ void gen(void)                  /* once through the intermediate code */
                 ob(hlp[H_REV] >> 8);
             }
             break;
+        case I_LINE:
+            w = get2();
+            if (pass == 5 && sect == 0) {
+                putb('l');
+                mhex(base[0] + pc[0]);
+                mdec(cursrc);
+                mdec(w);
+                putb('\n');
+            }
+            break;
+        case I_SRC:
+            if (pass == 5)
+                msrc();
+            else
+                for (n = getb(); n; n--)
+                    getb();
+            break;
+        case I_FNAME:
+            w = get2();
+            if (pass == 5)
+                mname(lab[w]);
+            else
+                for (n = getb(); n; n--)
+                    getb();
+            break;
         case I_ADDI:
             w = (short)get2();
             if (w > 0 && w < 4)
@@ -446,6 +539,27 @@ int main(void)
     gen();
     oflush();
     close(ofd);
+    strcat(outname, ".map");    /* pass 5: the map, with the functions of the library first */
+    ofd = open(outname, O_WRONLY | O_CREAT | O_TRUNC, 0644);
+    if (ofd >= 0) {
+        mstr("LXMAP 1\nP 0\n");
+        for (i = 0; i < xsize; i = i + (xt[i] & 255) + 3) {
+            putb('f');
+            mhex((xt[i + 1 + (xt[i] & 255)] & 255) | (xt[i + 2 + (xt[i] & 255)] & 255) << 8);
+            putb(' ');
+            for (b = 0; b < (xt[i] & 255); b++)
+                putb(xt[i + 1 + b]);
+            putb('\n');
+        }
+        pass = 5;
+        gen();
+        putb('e');
+        mhex(total);
+        putb('\n');
+        oflush();
+        close(ofd);
+    }
+    outname[strlen(outname) - 4] = 0;
     unlink(IRFILE);
     printf("%s: %u bytes of program, %u of zeroed memory\n", outname, total, bss);
     return 0;

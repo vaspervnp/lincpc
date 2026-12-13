@@ -225,7 +225,9 @@ def main():
         src = a.cpp or os.path.join(tmp, os.path.splitext(os.path.basename(first))[0] + ".cpp")
         open(src, "w").write(cpp)
         cmd = [sys.executable, os.path.join(ROOT, "tools", "lcc.py"), src, "-o", out, "--pages", str(pages),
-               "-I", os.path.join(ROOT, "sdk", "cs")] + (["-S"] if a.S else [])
+               "-I", os.path.join(ROOT, "sdk", "cs"),
+               "--map-base", proj.dir if proj is not None else os.path.dirname(os.path.abspath(first))] + \
+              (["-S"] if a.S else [])
         for d in used:                  # a C header named by [DllImport("name.h")]: beside the file that names it
             cmd += ["-I", d]
         # code that is repeated becomes routines (lcc.py, outline): everywhere, or outside loops only

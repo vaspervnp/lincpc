@@ -8,7 +8,7 @@
 - C# projects are compiled in LinCPC by `csc` ([CSC.md](CSC.md)), which knows a smaller C#, or on the PC by `tools/lcs.py`, which knows all of what [CSHARP.md](CSHARP.md) describes.
 - To build on the PC, `rbuild` sends the project over the network to `tools/rbuildd.py`, which sends the program back. This needs an M4 Board.
 
-It is written in C++ for the SDK ([SDK.md](SDK.md)): `sdk/code/code.cpp` and the files it includes. It comes with two small helpers, `codemk` and `rbuild`.
+It is written in C++ for the SDK ([SDK.md](SDK.md)): `sdk/code/code.cpp` and the files it includes. It comes with three small helpers: `codemk`, `rbuild` and `where`.
 
 ## Installing
 
@@ -119,10 +119,20 @@ The exit status is 0 when the program was built. A C# build of a small project t
 
 1. The editor saves the file and writes down where it was (`/tmp/code<pid>.s`).
 2. It writes the steps of the job (`/tmp/code<pid>.j`): `cc`, `csc` or `rbuild` with its output going to a log, then the program to run, then the way back.
-3. It becomes `codemk` with `exec`. `codemk` is 2.5K and runs the steps. CTRL+C stops the compiler or the program, not `codemk`, so the way back stays open.
+3. It becomes `codemk` with `exec`. `codemk` is 3.5K and runs the steps. CTRL+C stops the compiler or the program, not `codemk`, so the way back stays open.
 4. `codemk` becomes `code -r` again. The editor reopens the file at its place and reads the log.
 
 A compiler line names a place as `file:line:` (`cc`, `lcc`) or `file(line)` (`lcs`). The editor opens that file and goes to that line, with the compiler's words on the bottom line. If no line names a place, the bottom line shows the log's first line.
+
+## When the program fails
+
+A program that stops with `Stack overflow.`, or with a C# exception that nobody catches, writes where it was: `   at 0:0084 0:00b1 ...` ([SDK.md](SDK.md), section 9). When you run it from the editor (CTRL+R):
+
+1. `codemk` keeps what the program writes to its error output (`/tmp/code<pid>.r`), and shows it when the program has ended. The error output therefore comes after the program's other output, not mixed in with it.
+2. If the program ended with a status other than 0 and wrote an "at" line, `codemk` runs `where` on it. `where` reads the map that the compiler wrote beside the program (`PROG.map`) and writes one line per address into the log: `main.cpp:7: in down`.
+3. Back in the editor (RETURN), the cursor is on the first of those lines that is the program's own, with `Stopped at main.cpp:6: in down` at the bottom. For C# that is a line of the `.cs` file. CTRL+L shows the whole list (the functions that called it, in order), and CTRL+K goes from one to the next, as through a compiler's mistakes.
+
+This works for programs built here by `cc` and `csc`. A program built on the PC comes back without its map (`rbuild` does not fetch it yet), so `where` has nothing to read.
 
 ## How the text is kept
 
@@ -167,6 +177,7 @@ make test-code          # tests/code.py: on the PC, then in the headless emulato
 - `snake.cpp` (527 lines) and a 40K file of 800 lines are opened, moved through, searched, changed and saved. Both are compared byte for byte on the PC.
 - A new C++ project is built with `cc` and run with arguments.
 - A mistake is added: the editor lands on its line with `cc`'s message, and CTRL+L shows the log.
+- The project's program is replaced by one that recurses for ever: CTRL+R ends in `Stack overflow.` and an "at" line, RETURN puts the cursor on the first line of the recursing function, and CTRL+L shows the line that calls it.
 - A C# project is built with no PC set: the editor says so.
 - `rbuild -w` writes its request to a file. That request goes to `rbuildd` on the PC, the answer goes back on the disc, and `rbuild -a` takes it: the program built on the PC runs in LinCPC.
 - `csc` is installed from its disc, and a new C# project of kind 3 is built and run by CTRL+R: `csc` and `cc` inside LinCPC. A mistake added to it takes the cursor to its line with `csc`'s message.

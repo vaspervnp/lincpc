@@ -838,7 +838,10 @@ class Gen(Exprs, Lib, Nums, Funcs, More, Names):
         self.free = dict((k, list(v)) for k, v in self.temps.items())
         self.pre = []
         self.assigned = set()           # the variables of the method this statement assigns to
-        return getattr(self, "s_" + n.kind)(n, ind)
+        out = getattr(self, "s_" + n.kind)(n, ind)
+        if out and getattr(n, "line", 0) and self.path:     # for the map of the program: the C# line (lcc.py)
+            out = ['#line %d "%s"' % (n.line, os.path.abspath(self.path))] + out + ["#line 0"]
+        return out
 
     def take_pre(self, ind):
         out = [ind + line for line in self.pre]

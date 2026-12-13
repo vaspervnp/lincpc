@@ -207,6 +207,8 @@ int assignable(int to, int from);
 // ---- statements (stmt.cpp) ----
 void block();
 void statement();
+void statement_();
+void line_mark(int n);                  // #line n "file", or #line 0: for the map of the program
 void method_body(int m);
 void top_level_body(int from);
 extern int temp_decl_pending;

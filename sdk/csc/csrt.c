@@ -54,6 +54,7 @@ int rt_throw(int name, int msg)         /* an exception nobody catches: what .NE
         write(2, (char *)msg, rt_slen0(msg));
     }
     write(2, "\n", 1);
+    stacktrace();                       /* "   at 0:01A3 ...": where, for where and the editor */
     exit(1);
     return 0;
 }

@@ -997,6 +997,218 @@ __err:  ld l,a
         ld hl,-1
         ret
 endif
+; the frame of a compiled function:  call __enter / dw -(bytes of locals)
+; ... jp __leave. Arguments are at IX+4, locals below IX.
+ifused __enter0                         ; (call __enter0: the same for a function without variables of its own,
+__enter_too equ __enter                 ; two bytes less each. It is a second way into __enter.)
+endif
+ifused __enter
+ifused __enter0
+__enter0: pop de
+        push ix
+        ld ix,0
+        add ix,sp
+        ld hl,0
+        jr __entr
+endif
+__enter: pop hl
+        push ix
+        ld ix,0
+        add ix,sp
+        ld e,(hl)
+        inc hl
+        ld d,(hl)
+        inc hl
+        ex de,hl
+__entr: add hl,sp
+ifused _stackguard                      ; (a program that asked for it: the frame must stay clear of the heap)
+        ld bc,(__brk)
+        or a
+        sbc hl,bc
+        jr c,__stkover
+        ld a,h
+        or a
+        jr nz,.room
+        ld a,l
+        cp 96
+        jr c,__stkover
+.room   add hl,bc
+endif
+        ld sp,hl
+        ex de,hl
+        jp (hl)
+ifused _stackguard
+__stkover:                              ; what .NET says of a recursion without end, where it was
+        ld sp,ix                        ; (DE: in the function that found no room), and the end
+        ld hl,.text
+        call __trace
+        ld a,1
+        SYS NR_EXIT
+.text   db "Stack overflow.",10,0
+endif
+endif
+ifused _stacktrace                      ; void stacktrace(void)   writes where the function that calls it is,
+_stacktrace:                            ; and the functions that called that one: "   at 0:01a3 0:0057"
+        pop de
+        push de
+        push ix
+        ld hl,__tr_at+5                 ; (no message before it)
+        call __trace
+        pop ix
+        ret
+endif
+ifused __trace
+; __trace - the text HL, then the line "   at P:OOOO P:OOOO ..." on the error output: DE is an address in the
+; function that stopped and IX its frame; then the return address of every frame that IX
+; leads to, until main. P is the part of the program, OOOO the offset in it; the map that
+; the compiler writes beside the program says which function and line that is
+; (tools/where.py, or where on the CPC). A function without a frame of its own (no
+; arguments, no variables) is not seen. IX is lost. It writes through the buffer of
+; cout (what the program wrote there goes out first), with __ofd 2 meanwhile. A program
+; in several parts: a return address outside the window is ufar_ret of the kernel, and
+; the far stack holds the real one and the caller's bank, which the part records
+; (__prec, see tools/mklx.py) name.
+__trace:
+        push hl
+        call __flush
+        ld a,2
+        ld (__ofd),a
+        pop hl
+        call __pstr
+        ld hl,__tr_at
+        call __pstr
+ifdef LX_PARTS
+        ld l,(iy+0)
+        ld h,(iy+1)
+        push hl                         ; [SP+2] the far stack: the calls between parts
+endif
+        ld hl,__trace
+        ld bc,__trace-LX_ORG
+        or a
+        sbc hl,bc
+        ld b,h                          ; B = the page where this part starts
+ifdef LX_PARTS
+        ld c,LX_PART
+        ld a,16                         ; frames still to show
+.loop   push af
+        ld a,d
+        and #C0
+        cp #40
+        jr z,.near
+        ld hl,2                         ; a call from another part: the far stack says from where
+        add hl,sp
+        push hl
+        ld a,(hl)
+        inc hl
+        ld h,(hl)
+        ld l,a
+        dec hl
+        ld a,(hl)                       ; the caller's bank
+        dec hl
+        ld d,(hl)
+        dec hl
+        ld e,(hl)                       ; where it goes on
+        ld b,h
+        ld c,l
+        pop hl
+        ld (hl),c
+        inc hl
+        ld (hl),b
+        ld bc,#000F                     ; C: the part (15: none has that bank), B: its page
+        ld hl,__prec+2
+        exx
+        ld b,LX_NPARTS
+        ld c,0
+        exx
+.find   inc hl                          ; (several parts may share a bank: the one that starts
+        cp (hl)                         ; last at or below the address, in that bank)
+        dec hl
+        jr nz,.next
+        push af
+        ld a,(hl)
+        cp b
+        jr c,.no
+        ld a,d
+        cp (hl)
+        jr c,.no
+        ld b,(hl)
+        exx
+        ld a,c
+        exx
+        ld c,a
+.no     pop af
+.next   inc hl
+        inc hl
+        inc hl
+        inc hl
+        exx
+        inc c
+        dec b
+        exx
+        jr nz,.find
+else
+        ld c,16                         ; (one part: C counts the frames still to show)
+.loop
+endif
+.near
+ifdef LX_PARTS
+        ld a,' '
+        call __putc
+        ld a,c
+        add a,'0'
+        call __putc
+        ld a,':'
+        call __putc
+else
+        ld hl,__tr_at+6                 ; " 0:" (one part)
+        call __pstr
+endif
+        push bc
+        ld a,d
+        sub b
+        ld c,1                          ; (all four digits)
+        call __phex.byte
+        ld a,e
+        call __phex.byte
+        pop bc
+ifdef LX_PARTS
+        pop af
+        dec a                           ; one frame fewer to go
+else
+        dec c
+endif
+        jr z,.end
+        ld l,(ix+0)
+        ld h,(ix+1)
+        ld e,(ix+2)
+        ld d,(ix+3)
+        push hl
+        pop ix
+ifdef LX_PARTS
+        inc h                           ; (0: the frame of main, which the start-up code called: a
+        dec h                           ; program starts with IX = 0, see proc_frame in k1/proc.asm)
+        jr nz,.loop
+        inc l
+        dec l
+        jr nz,.loop
+else
+        ld a,h
+        or l
+        jr nz,.loop
+endif
+.end
+ifdef LX_PARTS
+        pop hl
+endif
+        ld a,10
+        call __putc
+        call __flush
+        ld a,1
+        ld (__ofd),a
+        ret
+__tr_at db "   at",0," 0:",0
+__tr_hex equ __phex                     ; (for "ifused __phex": __trace calls __phex.byte)
+endif
 ifused __pint                           ; print HL as a signed number
 __pint: bit 7,h
         jr z,__puns
@@ -1087,7 +1299,7 @@ __flush:
         xor a
         ld (__olen),a
         ld hl,__obuf
-        inc a
+        ld a,(__ofd)                    ; (1; __trace makes it 2 for a while)
         SYS NR_WRITE
 .none   pop hl
         pop de
@@ -1095,6 +1307,7 @@ __flush:
         ret
 ifndef LX_PARTS
 __olen: db 0
+__ofd:  db 1
 __obuf: ds 64
 endif
 endif
@@ -1135,58 +1348,6 @@ __udec: ld bc,-10000
         inc de
         xor a
         ret
-endif
-; the frame of a compiled function:  call __enter / dw -(bytes of locals)
-; ... jp __leave. Arguments are at IX+4, locals below IX.
-ifused __enter0                         ; (call __enter0: the same for a function without variables of its own,
-__enter_too equ __enter                 ; two bytes less each. It is a second way into __enter.)
-endif
-ifused __enter
-ifused __enter0
-__enter0: pop de
-        push ix
-        ld ix,0
-        add ix,sp
-        ld hl,0
-        jr __entr
-endif
-__enter: pop hl
-        push ix
-        ld ix,0
-        add ix,sp
-        ld e,(hl)
-        inc hl
-        ld d,(hl)
-        inc hl
-        ex de,hl
-__entr: add hl,sp
-ifused _stackguard                      ; (a program that asked for it: the frame must stay clear of the heap)
-        ld bc,(__brk)
-        or a
-        sbc hl,bc
-        jr c,__stkover
-        ld a,h
-        or a
-        jr nz,.room
-        ld a,l
-        cp 96
-        jr c,__stkover
-.room   add hl,bc
-endif
-        ld sp,hl
-        ex de,hl
-        jp (hl)
-ifused _stackguard
-__stkover:                              ; what .NET says of a recursion without end, and the program is over
-        ld sp,ix
-        ld a,2
-        ld hl,.text
-        ld bc,16
-        SYS NR_WRITE
-        ld a,1
-        SYS NR_EXIT
-.text   db "Stack overflow.",10
-endif
 endif
 ifused _stackguard                      ; void stackguard(void)   from now on a function that has no room
 _stackguard:                            ; for its variables ends the program (the check itself is in __enter)

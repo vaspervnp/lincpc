@@ -57,7 +57,13 @@ int vtctl(int operation, int argument); /* the consoles: 0 which one the screen 
                                            service), 6 the first console that nobody uses */
 void stackguard(void);                  /* from here on, a function that finds no room for its variables between the
                                            stack and the heap ends the program with "Stack overflow." (a recursion
-                                           without end would otherwise run into the heap, and then into the system) */
+                                           without end would otherwise run into the heap, and then into the system),
+                                           and writes where it was, as stacktrace does */
+void stacktrace(void);                  /* writes "   at 0:01a3 0:0057 ..." to the error output: where the function
+                                           that calls it is, and the functions that called that one (part:offset).
+                                           The map the compiler writes beside the program, PROG.map, says which
+                                           function and line each one is: where PROG 0:01a3 (tools/where.py on
+                                           the PC). A function without arguments or variables is not seen */
 void setbrk(char *p);                   /* a program with a heap of its own says where it ends: malloc and stackguard
                                            go by that */
 int exec(const char *path, const char *args);    /* become that program */

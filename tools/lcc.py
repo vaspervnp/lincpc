@@ -248,6 +248,7 @@ class Source:
         self.checks = {}                # #pragma nonzero: functions that are a test for zero, done in line
         self.speed = set()              # #pragma speed, #pragma loops: functions (name, or start*) that stay as they are
                                         # compiled, or whose loops do: ("speed" or "loops", name)
+        self.linedirs = {}              # #line: path -> [(the line it is on, the file and line of the next one)]
         self.read(path, 0)
         self.tokens.append(("eof", None, path, 0))
 
@@ -300,6 +301,16 @@ class Source:
                     self.defines[m.group(1)] = m.group(3)
                 elif cmd == "undef":
                     self.defines.pop(rest, None)
+                elif cmd == "line":         # #line N "file": what the lines after it are, for the map (see where);
+                    m = re.match(r'(\d+)(?:\s+"([^"]*)")?$', rest)     # #line 0: the file's own lines again
+                    if not m:
+                        raise CError("%s: bad #line" % where)
+                    dirs = self.linedirs.setdefault(path, [])
+                    if m.group(1) == "0":
+                        dirs.append((no, None, 0))
+                    else:
+                        dirs.append((no, m.group(2) if m.group(2) is not None else (dirs[-1][1] if dirs else path),
+                                     int(m.group(1))))
                 elif cmd == "pragma":
                     if rest.split()[:1] == ["everypart"]:
                         self.everypart.update(rest.split()[1:])
@@ -316,6 +327,15 @@ class Source:
                 self.lex(line, path, no, ())
         if len(live) != 1:
             raise CError("%s: #endif missing" % path)
+
+    def where(self, path, no):
+        """The file and line that line no of path stands for: itself, or what a #line before it says."""
+        dirs = self.linedirs.get(path)
+        if dirs:
+            for at, f, n in reversed(dirs):
+                if at < no:
+                    return (f, n + no - at - 1) if f is not None else (path, no)
+        return path, no
 
     def lex(self, line, path, no, expanding):
         pos = 0
@@ -437,6 +457,10 @@ class Compiler:
         self.out = self.code
         self.global_ctors = []
         self.in_targs, self.split_gt = 0, False
+        self.source = source
+        self.files = []                 # for the map: the source files, in the order the line marks name them
+        self.fnames = {}                # and a label of a function -> its name in C++
+        self.lastmark = None
         self.scopes, self.cleanup, self.frame, self.loops = None, None, 0, None
         self.ret_label, self.this_off = None, 4
         for name, t in (("cout", OSTREAM), ("cin", ISTREAM), ("endl", ENDL)):
@@ -1233,6 +1257,9 @@ class Compiler:
         try:
             f.defined = True
             self.fn = f
+            self.fnames[f.label] = (f.cls.name + "::" + ("~" + f.cls.name if f.name == "__dtor" else f.cls.name
+                                    if f.name == "__ctor" else f.name)) if f.cls else f.name
+            self.lastmark = None
             self.scopes, self.cleanup = [{}], [[]]
             self.frame, self.loops = 0, []
             self.ret_label = self.label()
@@ -1383,7 +1410,20 @@ class Compiler:
         self.cleanup.pop()
 
     # ---- statements ----------------------------------------------------------
+    def mark(self):
+        """A line mark ";@L file line" where the code of a statement starts: assembled, it becomes a
+        label, and the map beside the program says where each one is (see write_map)."""
+        t = self.tok()
+        f, n = self.source.where(t[2], t[3])
+        if f not in self.files:
+            self.files.append(f)
+        m = ";@L %d %d" % (self.files.index(f), n)
+        if m != self.lastmark:
+            self.out.append(m)
+            self.lastmark = m
+
     def statement(self):
+        self.mark()
         k = self.peek()
         if k == "{":
             self.next()
@@ -3274,8 +3314,11 @@ class Compiler:
     # ---- the result ------------------------------------------------------------------
     @staticmethod
     def peephole(lines):
-        out = []
+        out, marks = [], []             # (line marks wait for the next line that stays, so that they see past them)
         for l in lines:
+            if l.startswith(";@"):
+                marks.append(l)
+                continue
             s = l.strip()
             if out:
                 p = out[-1].strip()
@@ -3293,16 +3336,32 @@ class Compiler:
                             and out[-3].strip() == "push hl":
                         out[-3] = "        ex de,hl"
                         continue
+            out += marks
+            marks = []
             out.append(l)
-        return out
+        return out + marks
 
     @staticmethod
     def reload(lines):
         """A variable of the function that is fetched right after it was stored: the registers still
-        hold it (a long, a word, or the low word of a long), so the fetching goes."""
-        out, i = [], 0
-        while i < len(lines):
+        hold it (a long, a word, or the low word of a long), so the fetching goes. (Line marks are
+        not lines here: each waits for the next line that stays.)"""
+        all_, lines, marks, pend = lines, [], [], []
+        for l in all_:
+            if l.startswith(";@"):
+                pend.append(l)
+            else:
+                lines.append(l)
+                marks.append(pend)
+                pend = []
+        out, i, carry = [], 0, []
+
+        def keep(i):
+            out.extend(carry + marks[i])
+            carry.clear()
             out.append(lines[i])
+        while i < len(lines):
+            keep(i)
             m = re.match(r"\s+ld \(ix([+-]\d+)\),l$", lines[i])
             i += 1
             if not m:
@@ -3310,7 +3369,7 @@ class Compiler:
             o = int(m.group(1))
             n = 1
             while n < 4 and i < len(lines) and lines[i].strip() == "ld (ix%+d),%s" % (o + n, "lhed"[n]):
-                out.append(lines[i])
+                keep(i)
                 i, n = i + 1, n + 1
             if n == 3:
                 continue
@@ -3318,8 +3377,10 @@ class Compiler:
             while k < n and i + k < len(lines) and lines[i + k].strip() == "ld %s,(ix%+d)" % ("lhed"[k], o + k):
                 k += 1
             if k == n or (k == 2 and n == 4) or (k == 1 and n == 1):
+                for j in range(i, i + k):
+                    carry.extend(marks[j])
                 i += k
-        return out
+        return out + carry + pend
 
     @staticmethod
     def weight(line):
@@ -3568,14 +3629,88 @@ class Compiler:
         return "\n".join(lines)
 
 
-def compile_file(path, incdirs, share=1):
+def compile_file(path, incdirs, share=1, lines=True, info=None):
     """share: 0 leaves every function as it was compiled, 1 makes routines of what is repeated
-    outside loops, 2 of what is repeated anywhere (the smallest program, and a slower one)."""
+    outside loops, 2 of what is repeated anywhere (the smallest program, and a slower one).
+    lines: line marks for the map (see marks_to_labels). info: a dict that gets what the map needs."""
     src = Source(path, list(incdirs) + [os.path.join(ROOT, "sdk", "include")])
     c = Compiler(src)
     c.share = share
+    if not lines:
+        c.mark = lambda: None
     c.program()
+    if info is not None:
+        info["files"], info["fnames"] = c.files, c.fnames
     return c.assembler()
+
+
+def marks_to_labels(asm):
+    """The line marks ";@L file line" of the assembler become labels __L1, __L2 ... -> the new text,
+    and a list: label number -> (file, line)."""
+    out, lines = [], [None]
+    for l in asm.split("\n"):
+        if l.startswith(";@L "):
+            f, n = l.split()[1:3]
+            lines.append((int(f), int(n)))
+            out.append("__L%d:" % (len(lines) - 1))
+        else:
+            out.append(l)
+    return "\n".join(out), lines
+
+
+LIBLABEL = re.compile(r"^(_[A-Za-z_]\w*):?(?:\s|$)")
+
+
+def write_map(path, info, symbols, lines, base, asm, sizes):
+    """PROG.map, beside the program: for every part its functions and the lines of the source
+    where code starts, by offset into the part (what __trace in libc.asm writes). Text:
+        LXMAP 1
+        F name              the source files, numbered from 0 in this order, by their names
+                            from the program's directory (--map-base); S name: a file from
+                            elsewhere, the SDK's headers or the runtime of C# (no path)
+        P part              then for that part, by offset:
+        f offset name       a function (or a routine of the library) starts
+        l offset file line  the code of that line starts
+        e offset            the end of the part
+    Offsets are 4 hexadecimal digits. tools/where.py and where on the CPC read it."""
+    names = {}                              # NAME -> name, for the labels RASM wrote in capitals
+    texts = [asm] + [open(os.path.join(ROOT, "sdk", "lib", f), encoding="latin1").read()
+                     for f in ("crt0.asm", "libc.asm", "libx.asm")]
+    for t in texts:
+        for l in t.split("\n"):
+            m = LIBLABEL.match(l)
+            if m:
+                names.setdefault(m.group(1).upper(), m.group(1))
+    pretty = {k.upper(): v for k, v in info["fnames"].items()}
+    out = ["LXMAP 1"]
+    for f in info["files"]:                 # (S: not a file of the program, which are those in its directory)
+        r = os.path.relpath(os.path.abspath(f), base)
+        out.append("S " + os.path.basename(f) if r.startswith("..") else "F " + r)
+    for k, syms in enumerate(symbols):
+        out.append("P %d" % k)
+        funcs, marks = {}, {}               # offset -> name; offset -> (label number, file, line)
+        for name, off in syms.items():
+            m = re.match(r"__L(\d+)$", name)
+            if m:
+                n = int(m.group(1))
+                if n < len(lines) and (off not in marks or marks[off][0] < n):
+                    marks[off] = (n,) + lines[n]        # (of marks at one place the last is the code's)
+                continue
+            if "." in name or off >= 0x4000:
+                continue
+            if name in pretty:
+                funcs[off] = pretty[name]
+            elif re.match(r"__O\d+$", name):
+                funcs.setdefault(off, "(shared code)")
+            elif name in names and not re.match(r"__(U\d+|UEND|T_|CEND|DIMG|INFO|DATA|DZERO|DEND|FSTK|PREC)", name):
+                funcs.setdefault(off, names[name][1:] if re.match(r"_[A-Za-z]", names[name]) else names[name])
+        for off in sorted(set(funcs) | set(marks)):
+            if off in funcs:
+                out.append("f %04X %s" % (off, funcs[off]))
+            if off in marks:
+                out.append("l %04X %d %d" % (off, marks[off][1], marks[off][2]))
+        out.append("e %04X" % sizes[k])
+    open(path, "w").write("\n".join(out) + "\n")
 
 
 def relax(asm, incs):
@@ -3643,10 +3778,14 @@ def main():
     ap.add_argument("--far-stack", type=int, default=64, help="how deep calls between parts nest")
     ap.add_argument("--file-max", type=int, default=0,
                     help="bytes a file holds: what is more goes to a second file (for testing)")
+    ap.add_argument("--no-map", action="store_true", help="no line marks, and no PROG.map beside the program")
+    ap.add_argument("--map-base", help="the directory the map names the source files from (that of the source)")
     args = ap.parse_args()
     out = args.output or os.path.splitext(args.source)[0]
+    minfo = {}
     try:
-        text = compile_file(args.source, args.incs, 2 if args.small else 0 if args.fast else 1)
+        text = compile_file(args.source, args.incs, 2 if args.small else 0 if args.fast else 1,
+                            not args.no_map, minfo)
     except CError as e:
         sys.exit("lcc: %s" % e)
     sys.path.insert(0, os.path.join(ROOT, "tools"))
@@ -3657,9 +3796,16 @@ def main():
         asm = (out + ".s") if args.S else os.path.join(tmp, "prog.s")
         open(asm, "w").write(text)
         relax(asm, args.incs)
+        text, lines = marks_to_labels(open(asm).read())
+        open(asm, "w").write(text)
         data, info = mklx.build(asm, args.pages, args.incs, args.split, args.far_stack,
                                 out if args.S else None)
     mklx.write(out, data, info)
+    if not args.no_map:
+        write_map(out + ".map", minfo, info["symbols"], lines,
+                  args.map_base or os.path.dirname(os.path.abspath(args.source)), text, info["parts"])
+    elif os.path.exists(out + ".map"):
+        os.remove(out + ".map")
     print(mklx.describe(out, data, info, args.pages))
 
 

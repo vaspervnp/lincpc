@@ -39,6 +39,7 @@ unsigned tpos;                  /* where it is in the file of tokens */
 int ct;                         /* the type of a constant token */
 int line;
 char fname[24];
+int fseq, lfseq, lline;         /* for the map: files read, and the file and line marked last */
 int ek, et, ev, es;             /* the expression just read (es: bytes of an array) */
 int pd, pdv;                    /* an operation that is held back */
 int noemit;                     /* inside sizeof: no code */
@@ -136,6 +137,7 @@ void next(void)
             for (n = getb(); n; n--)
                 *p++ = getb();
             *p = 0;
+            fseq++;
         } else
             break;
     }
@@ -1171,9 +1173,29 @@ void stream(int out)            /* cout << a << b;   cin >> a >> b; */
         emitw(I_CALL, func(N_FLUSH));
 }
 
+void mark(void)                 /* for the map: the code of this line starts here */
+{
+    int n;
+    if (line == lline && fseq == lfseq)
+        return;
+    flush();
+    if (fseq != lfseq) {
+        ob(I_SRC);
+        n = strlen(fname);
+        ob(n);
+        for (n = 0; fname[n]; n++)
+            ob(fname[n]);
+        lfseq = fseq;
+    }
+    ob(I_LINE);
+    ow(line);
+    lline = line;
+}
+
 void statement(void)
 {
     int l, b, c, n, d, i, bn, cn;
+    mark();
     if (istype()) {
         localdecl();
         return;
@@ -1437,6 +1459,7 @@ void fbegin(int l)              /* the function with label l starts */
     retlab = nlab++;
     fl = nlab++;
     frame = 0;
+    lline = -1;
     ob(I_FUNC);
     ow(l);
     ob(I_FRAME);
@@ -2034,6 +2057,15 @@ void toplevel(void)
     need(P_SEMI);
 }
 
+void fname_(int l, char *s, int n)      /* I_FNAME: label l is the function s */
+{
+    putb(I_FNAME);
+    put2(l);
+    putb(n);
+    while (n--)
+        putb(*s++);
+}
+
 int main(void)
 {
     int n, id;
@@ -2075,12 +2107,24 @@ int main(void)
             failn("a member function is declared but has no code: ", mid[n]);
         }
     close(ifd);
-    /* what is used but not here must come from the library: cc2 wants the names */
+    /* what is used but not here must come from the library: cc2 wants the names; and
+       those of the functions that are here, for the map */
+    for (n = 0; n < nmem; n++)
+        if (mid[n] >= 0)
+            gf[mid[n]] = gf[mid[n]] | 4;        /* (the name of a member function) */
+        else if (mk[n] & M_DEF)
+            fname_(mof[n], mid[n] == CTOR ? "(constructor)" : "(destructor)", 13 - (mid[n] == CTOR));
     ifd = open(NAMFILE, O_RDONLY, 0);
     for (id = 0; id < nnames; id++) {
         rdname(ifd);
+        if (gk[id] == G_FUNC && (gf[id] & DEFINED))
+            fname_(gv[id], nbuf + 1, nbuf[0]);
+        if (gf[id] & 4)
+            for (n = 0; n < nmem; n++)
+                if (mid[n] == id && (mk[n] & M_DEF))
+                    fname_(mof[n], nbuf + 1, nbuf[0]);
         n = 0;
-        if ((gk[id] == G_VAR || gk[id] == G_FUNC) && gf[id] == USED)
+        if ((gk[id] == G_VAR || gk[id] == G_FUNC) && (gf[id] & 3) == USED)
             n = gv[id];
         else if (gk[id] == G_CLASS)
             n = cfn[gv[id]];

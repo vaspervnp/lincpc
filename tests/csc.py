@@ -99,6 +99,22 @@ def translate(csc, src, work):
     return (base + ".cpp", None) if r.returncode == 0 else (None, r.stdout.strip())
 
 
+def drop_trace(rows):
+    """The rows without the line "   at 0:01a3 ..." written after an exception (tests/where.py looks at what it
+    says; a line longer than the screen goes on in the next row), and whether there was one."""
+    out, traced, more = [], False, False
+    for r in rows:
+        if more and re.match(r"^[0-9a-fA-F:]+( [0-9a-fA-F]:[0-9a-fA-F]{4})*$", r):
+            more = len(r) >= 80
+            continue
+        more = False
+        if re.match(r"^   at [0-9a-fA-F]:[0-9a-fA-F]{4}", r):
+            traced, more = True, len(r) >= 80
+            continue
+        out.append(r)
+    return out, traced
+
+
 def main():
     import cpctest
     import cc as cctest
@@ -165,14 +181,15 @@ def main():
             rows = [l.rstrip() for l in s.screen()[1:]]
             k = next((i for i, l in enumerate(rows) if l.startswith("rc=")), len(rows))
             got = rows[len(keys):k]                     # (the lines typed are on the screen first)
+            got, traced = drop_trace(got)
             status = int(rows[k][3:]) if k < len(rows) and rows[k][3:].isdigit() else -1
             if n in want:
                 lines, code = want[n]
                 if code == 134:                         # the exception's message is on the screen too
                     msg = next((l for l in got if l.startswith("Unhandled exception.")), None)
                     got = [l for l in got if l != msg]
-                    ok = got == lines and status == 1 and msg is not None
-                    check("%s ends with an exception as in .NET: %s" % (n, msg), ok,
+                    ok = got == lines and status == 1 and msg is not None and traced
+                    check("%s ends with an exception as in .NET, and where it was: %s" % (n, msg), ok,
                           lambda: "\n".join(rows))
                 else:
                     check("%s writes what .NET writes (%d lines)" % (n, len(lines)), got == lines and status == code,

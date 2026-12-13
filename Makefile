@@ -20,6 +20,7 @@
 #    make test-snake the snake games, played through their keys (and snake.cpp as cc builds it)
 #    make test-code  code, the editor for projects: its text, its keys, cc builds, rbuild and tools/rbuildd.py
 #    make test-csc   csc, the C# compiler on the CPC: programs through .NET and through csc and cc must write the same
+#    make test-where the maps beside programs: a program that fails (lcc, cc, lcs, csc) leads to its lines
 #    make hellendb   HellenDB for this machine (build/hellendb)
 #    make sdk        write sdk/include/lincpc.inc and lincpc.h from src/defs.asm
 #    make rvm        boot in Retro Virtual Machine with M4 + SYMBiFACE II
@@ -76,11 +77,11 @@ $(BUILD)/FM: sdk/include/lincpc.inc $(SDKSRC)
 
 $(BUILD)/NEOFETCH: sdk/include/lincpc.inc $(SDKSRC)
 	@mkdir -p $(BUILD)
-	$(PYTHON) tools/lcc.py sdk/examples/neofetch.cpp -o $(BUILD)/NEOFETCH --pages 6
+	$(PYTHON) tools/lcc.py sdk/examples/neofetch.cpp -o $(BUILD)/NEOFETCH
 
 $(BUILD)/SERVICE: sdk/include/lincpc.inc $(SDKSRC)
 	@mkdir -p $(BUILD)
-	$(PYTHON) tools/lcc.py sdk/examples/service.cpp -o $(BUILD)/SERVICE --pages 6
+	$(PYTHON) tools/lcc.py sdk/examples/service.cpp -o $(BUILD)/SERVICE
 
 # ---- 1c. cc: the C compiler that runs on the CPC ---------------------------------
 # Its three stages (sdk/cc/cc0.c, cc1.c, cc2.c) are C that tools/lcc.py turns
@@ -121,7 +122,7 @@ $(DSK): $(BUILD)/LCLOW.BIN $(BUILD)/LCLOAD.BIN $(BUILD)/HELLO $(BUILD)/FM $(BUIL
 	$(IDSK) $(DSK) -i $(BUILD)/FM         -t 2
 	$(IDSK) $(DSK) -i $(BUILD)/NEOFETCH   -t 2
 	$(IDSK) $(DSK) -i $(BUILD)/SERVICE    -t 2
-	for f in $(CCDISC)/*; do $(IDSK) $(DSK) -i $$f -t 2 >/dev/null || exit 1; done
+	for f in $(CCDISC)/*; do case $$f in *.map) continue;; esac; $(IDSK) $(DSK) -i $$f -t 2 >/dev/null || exit 1; done
 	$(IDSK) $(DSK) -l
 
 # ---- 2b. the source disc ---------------------------------------------------------
@@ -139,7 +140,7 @@ $(SRCDSK): $(SRCFILES) tools/mksrc.py
 	$(PYTHON) tools/mksrc.py $(SRCFILES) --disc $(BUILD)/srcdisc --sd $(DIST)/sd/src
 	rm -f $(SRCDSK)
 	$(IDSK) $(SRCDSK) -n
-	for f in $(BUILD)/srcdisc/*; do $(IDSK) $(SRCDSK) -i $$f -t 2 >/dev/null || exit 1; done
+	for f in $(BUILD)/srcdisc/*; do case $$f in *.map) continue;; esac; $(IDSK) $(SRCDSK) -i $$f -t 2 >/dev/null || exit 1; done
 	$(IDSK) $(SRCDSK) -l
 
 # ---- 2c. HellenDB ------------------------------------------------------------------
@@ -164,7 +165,7 @@ $(HDBDSK): $(HDBPROG) $(BUILD)/SERVICE $(HDBSQL) tools/mkhdb.py
 	$(PYTHON) tools/mkhdb.py $(HDBPROG) $(HDBSQL) --with $(BUILD)/SERVICE --disc $(BUILD)/hdbdisc --sd $(DIST)/sd/hdb
 	rm -f $(HDBDSK)
 	$(IDSK) $(HDBDSK) -n
-	for f in $(BUILD)/hdbdisc/*; do $(IDSK) $(HDBDSK) -i $$f -t 2 >/dev/null || exit 1; done
+	for f in $(BUILD)/hdbdisc/*; do case $$f in *.map) continue;; esac; $(IDSK) $(HDBDSK) -i $$f -t 2 >/dev/null || exit 1; done
 	$(IDSK) $(HDBDSK) -l
 hellendb: $(BUILD)/hellendb
 $(BUILD)/hellendb: $(HDBSRC)
@@ -192,23 +193,27 @@ $(GAMEDSK): $(GAMES) tools/mkgames.py
 	$(PYTHON) tools/mkgames.py $(GAMES) --text sdk/examples/snake.cpp sdk/examples/snake.cs --disc $(BUILD)/gamesdisc --sd $(DIST)/sd/games
 	rm -f $(GAMEDSK)
 	$(IDSK) $(GAMEDSK) -n
-	for f in $(BUILD)/gamesdisc/*; do $(IDSK) $(GAMEDSK) -i $$f -t 2 >/dev/null || exit 1; done
+	for f in $(BUILD)/gamesdisc/*; do case $$f in *.map) continue;; esac; $(IDSK) $(GAMEDSK) -i $$f -t 2 >/dev/null || exit 1; done
 	$(IDSK) $(GAMEDSK) -l
 
 # The editor for projects: code (sdk/code/code.cpp and the files it takes in),
-# codemk, which runs a build for it, and rbuild, which has a project built on
-# the PC (tools/rbuildd.py). A disc of their own and a directory for the SD
+# codemk, which runs a build for it, rbuild, which has a project built on
+# the PC (tools/rbuildd.py), and where, which turns the "at" line of a program
+# that failed into its functions and lines (PROG.map). A disc of their own and a directory for the SD
 # card (/mnt/code), each with the script that installs them
 # (sh /media/fd0/codeinst.sh).
 CODEDSK := $(DIST)/lincpc-code.dsk
 CODESRC := $(wildcard sdk/code/*)
-CODEPRG := $(BUILD)/code/CODE $(BUILD)/code/CODEMK $(BUILD)/code/RBUILD
+CODEPRG := $(BUILD)/code/CODE $(BUILD)/code/CODEMK $(BUILD)/code/RBUILD $(BUILD)/code/WHERE
 $(BUILD)/code/CODE: sdk/include/lincpc.inc $(SDKSRC) $(CODESRC)
 	@mkdir -p $(BUILD)/code
 	$(PYTHON) tools/lcc.py sdk/code/code.cpp -o $(BUILD)/code/CODE --pages 32
 $(BUILD)/code/CODEMK: sdk/include/lincpc.inc $(SDKSRC) sdk/code/codemk.cpp
 	@mkdir -p $(BUILD)/code
 	$(PYTHON) tools/lcc.py sdk/code/codemk.cpp -o $(BUILD)/code/CODEMK
+$(BUILD)/code/WHERE: sdk/include/lincpc.inc $(SDKSRC) sdk/code/where.cpp
+	@mkdir -p $(BUILD)/code
+	$(PYTHON) tools/lcc.py sdk/code/where.cpp -o $(BUILD)/code/WHERE
 $(BUILD)/code/RBUILD: sdk/include/lincpc.inc $(SDKSRC) sdk/code/rbuild.cpp
 	@mkdir -p $(BUILD)/code
 	$(PYTHON) tools/lcc.py sdk/code/rbuild.cpp -o $(BUILD)/code/RBUILD --pages 8
@@ -218,7 +223,7 @@ $(CODEDSK): $(CODEPRG) tools/mkgames.py
 	$(PYTHON) tools/mkgames.py $(CODEPRG) --disc $(BUILD)/codedisc --sd $(DIST)/sd/code --kit code codeinst.sh "code is installed: code [project]"
 	rm -f $(CODEDSK)
 	$(IDSK) $(CODEDSK) -n
-	for f in $(BUILD)/codedisc/*; do $(IDSK) $(CODEDSK) -i $$f -t 2 >/dev/null || exit 1; done
+	for f in $(BUILD)/codedisc/*; do case $$f in *.map) continue;; esac; $(IDSK) $(CODEDSK) -i $$f -t 2 >/dev/null || exit 1; done
 	$(IDSK) $(CODEDSK) -l
 
 # csc, the C# compiler that runs in LinCPC (sdk/csc/csc.cpp and the files it
@@ -239,7 +244,7 @@ $(CSCDSK): $(BUILD)/csc/CSC $(BUILD)/csc/csc.rt tools/mkgames.py
 	$(PYTHON) tools/mkgames.py $(BUILD)/csc/CSC --lib $(BUILD)/csc/csc.rt --disc $(BUILD)/cscdisc --sd $(DIST)/sd/csc --kit csc cscinst.sh "csc is installed: csc file.cs, or csc project"
 	rm -f $(CSCDSK)
 	$(IDSK) $(CSCDSK) -n
-	for f in $(BUILD)/cscdisc/*; do $(IDSK) $(CSCDSK) -i $$f -t 2 >/dev/null || exit 1; done
+	for f in $(BUILD)/cscdisc/*; do case $$f in *.map) continue;; esac; $(IDSK) $(CSCDSK) -i $$f -t 2 >/dev/null || exit 1; done
 	$(IDSK) $(CSCDSK) -l
 
 # ---- 3. ROM images ---------------------------------------------------------------
@@ -343,6 +348,12 @@ test-code: $(DSK) $(CODEDSK) $(GAMEDSK) $(BUILD)/cpcemu576/libcpcheadless.so
 test-csc: $(DSK) $(CSCDSK) $(BUILD)/cpcemu576/libcpcheadless.so
 	CPCEMU_DIR=$(BUILD)/cpcemu576 $(PYTHON) tests/csc.py --native
 
+# The maps of programs (PROG.map) and where: a program built by lcc (in one
+# part and in two), cc, lcs and csc fails; the "at" line it writes must lead
+# to the lines of its source, the C# ones for C#.
+test-where: $(DSK) $(CODEDSK) $(BUILD)/cpcemu576/libcpcheadless.so
+	CPCEMU_DIR=$(BUILD)/cpcemu576 $(PYTHON) tests/where.py
+
 rvm: $(DSK)
 	tools/rvm.sh run
 
@@ -351,4 +362,4 @@ clean:
 	rm -rf $(DIST)
 
 .PHONY: all dsk rom src hdb games hellendb check test test-sdk test-parts test-cc test-cc-native test-fm \
-	test-hdb test-hdb-cpc test-neofetch test-service test-cs test-snake test-code test-csc code csc sdk clean rvm
+	test-hdb test-hdb-cpc test-neofetch test-service test-cs test-snake test-code test-csc test-where code csc sdk clean rvm

@@ -76,9 +76,10 @@ def w(n):
 
 
 def rasm(src, defs, incs, cwd, out="out", fatal=True):
-    """Assemble src in cwd; what it saves is left there. Returns the text RASM printed
-    (None, if fatal is not set, when the code does not fit in the Z80's 64K)."""
-    cmd = ["rasm", src, "-o", os.path.join(cwd, out)] + ["-D%s=%d" % d for d in defs.items()]
+    """Assemble src in cwd; what it saves is left there, and its labels in sym.txt. Returns the
+    text RASM printed (None, if fatal is not set, when the code does not fit in the Z80's 64K)."""
+    cmd = ["rasm", src, "-o", os.path.join(cwd, out), "-s", "-os", os.path.join(cwd, "sym.txt")] + \
+          ["-D%s=%d" % d for d in defs.items()]
     for d in incs:
         cmd.append("-I" + d + os.sep)
     r = subprocess.run(cmd, cwd=cwd, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
@@ -88,6 +89,19 @@ def rasm(src, defs, incs, cwd, out="out", fatal=True):
         sys.stderr.write(r.stdout)
         die("the assembler failed")
     return r.stdout
+
+
+def symbols(d):
+    """The labels that RASM wrote to sym.txt in d: NAME (in capitals) -> value."""
+    out = {}
+    try:
+        for line in open(os.path.join(d, "sym.txt")):
+            f = line.split()
+            if len(f) >= 2 and f[1].startswith("#"):
+                out[f[0]] = int(f[1][1:], 16)
+    except OSError:
+        pass
+    return out
 
 
 def diff(a, b, what):
@@ -163,12 +177,14 @@ def single(src, incs, tmp):
         img.append(open(os.path.join(tmp, tag + ".bin"), "rb").read())
         if len(img[0]) > PART_MAX:
             return None
+        if org == 0:
+            syms = symbols(tmp)
     a, b = img
     relocs = diff(a, b, "the program")
     code = a.rstrip(b"\0")
     last = max(relocs) + 2 if relocs else 0
     code = a[:max(len(code), last, 1)]
-    return code, len(a) - len(code), relocs
+    return code, len(a) - len(code), relocs, syms
 
 
 # ---- several parts ---------------------------------------------------------------
@@ -229,7 +245,11 @@ class Parts:
         self.ucopies = [copies(u) for u in units]
         self.ecopies = [copies(u) - {i} for i, u in enumerate(self.each)]
         self.euses = [words(u) & set(self.home) for u in self.each]
+        # a program that calls stackguard() wants the check in every part's __enter, not only in that of the
+        # part that calls it (libc.asm decides with "ifused _stackguard", part by part)
+        self.guard = any("_stackguard" in words(u) for u in list(units) + self.each)
         self.n = 0
+        self.symbols = []                   # of every part as link() made it: its labels -> offsets
 
     def copies(self, part):
         """The routines for every part that the units of a part need, and those need."""
@@ -262,8 +282,11 @@ class Parts:
             mine = own(x) == k
             L += ["__T_%s:" % x, "        rst #20",
                   "        dw %s" % (x + "-LX_ORG" if mine else "0"), "        db %d" % (k if mine else 0)]
+        L += ["__prec:"]                    # a record for the start of every part: what bank and page
+        for j in range(len(parts)):         # it got (__trace in libc.asm reads them)
+            L += ["        rst #20", "        dw 0", "        db %d" % j]
         L += self.data
-        L += ['__arg0: db "prog",0', "_errno: dw 0", "__seed: dw 12345", "__dzero:",
+        L += ['__arg0: db "prog",0', "_errno: dw 0", "__seed: dw 12345", "__ofd: db 1", "__dzero:",
               "__brk:  dw 0", "__argv: ds 26", "__olen: db 0", "__obuf: ds 64"]
         L += self.bss
         L += ["__fstk: ds %d" % (3 * self.farstack), "__fstk_end:", "__dend:"]
@@ -274,7 +297,7 @@ class Parts:
         L += ['        include "crt0.asm"'] if k == 0 else ['        include "lincpc.inc"', "        org LX_ORG"]
         for u in parts[k]:
             L += ["__u%d:" % u] + self.units[u]
-        L += ["__uend:"]
+        L += ["__uend:"] + (["__guard equ _stackguard"] if self.guard else [])
         for e in self.copies(parts[k]):
             L += self.each[e]
         L += ['        include "libx.asm"', '        include "libc.asm"', "__dimg:", "__cend:"]
@@ -285,7 +308,7 @@ class Parts:
               '        save "i.bin",__info,2', ""]
         return "\n".join(L)
 
-    def run(self, text, org, dorg, keep=None, fatal=True):
+    def run(self, text, org, dorg, keep=None, fatal=True, part=0, nparts=1):
         self.n += 1
         d = os.path.join(self.tmp, "r%d" % self.n)
         os.mkdir(d)
@@ -293,7 +316,8 @@ class Parts:
         open(src, "w").write(text)
         if keep:
             open(keep, "w").write(text)
-        if rasm(src, {"LX_ORG": org, "LX_DORG": dorg, "LX_PARTS": 1}, self.incs, d, fatal=fatal) is None:
+        if rasm(src, {"LX_ORG": org, "LX_DORG": dorg, "LX_PARTS": 1, "LX_PART": part, "LX_NPARTS": nparts},
+                self.incs, d, fatal=fatal) is None:
             return None
         return [open(os.path.join(d, f), "rb").read() for f in ("c.bin", "d.bin", "i.bin")] + [d]
 
@@ -330,7 +354,7 @@ class Parts:
                   ["        dw __u%d-__u%d" % (g[j + 1], g[j]) for j in range(len(g) - 1)] + \
                   ["        dw __uend-__u%d" % g[-1], "        dw __cend-__uend",
                    '        save "u.bin",__utab,%d' % (2 * (len(g) + 2))]
-            r = self.run(self.source(k, groups, th, tab), 0, 0xA000, fatal=False)
+            r = self.run(self.source(k, groups, th, tab), 0, 0xA000, fatal=False, part=k, nparts=len(groups))
             if r is None:
                 return None
             u = open(os.path.join(r[3], "u.bin"), "rb").read()
@@ -350,9 +374,11 @@ class Parts:
         for k in range(len(parts)):
             text = self.source(k, parts, th)
             keep = "%s.part%d" % (listing, k) if listing else None
-            ca, da, ia, _ = self.run(text, 0, DORG, keep)
-            cb, db, _, _ = self.run(text, DELTA, DORG)
-            cc, dc, _, _ = self.run(text, 0, DORG + DELTA)
+            n = len(parts)
+            ca, da, ia, d0 = self.run(text, 0, DORG, keep, part=k, nparts=n)
+            cb, db, _, _ = self.run(text, DELTA, DORG, part=k, nparts=n)
+            cc, dc, _, _ = self.run(text, 0, DORG + DELTA, part=k, nparts=n)
+            self.symbols.append(symbols(d0))
             what = "part %d" % k
             if da != db:
                 die("the data holds the address of code (%s): mark it with ;;far" % what)
@@ -373,7 +399,7 @@ class Parts:
         code0 = out[0][0]
         out[0][0] = code0 + bytes(dimg)
         out[0][3] = out[0][3] + [len(code0) + r for r in drel0]
-        return out, len(code0) + 4, len(th), len(dimg), dbss
+        return out, len(code0) + 4, len(th) + len(parts), len(dimg), dbss
 
 
 def pack(sizes, caps):
@@ -404,6 +430,7 @@ def several(text, pages, incs, tmp, split, farstack, listing):
         if len(parts) > MAXPARTS:
             die("the program needs %d parts; %d is the most%s"
                 % (len(parts), MAXPARTS, " (choose a larger --split)" if split else ""))
+        prog.symbols = []
         out, far, nfar, dlen, dbss = prog.link(parts, listing)
         over = [(k, len(p[0]) - PART_MAX) for k, p in enumerate(out) if len(p[0]) > PART_MAX]
         if not over:
@@ -423,7 +450,7 @@ def several(text, pages, incs, tmp, split, farstack, listing):
             + (" (and %d is the most)" % MAXPAGES if dlen + dbss + 256 + U_USER > MAXPAGES * 256 else ""))
     info = {"parts": [len(p[0]) for p in out], "data": dlen + dbss, "far": nfar,
             "relocs": sum(len(p[2]) + len(p[3]) for p in out), "code": sum(len(p[0]) for p in out) - dlen,
-            "bss": 0}
+            "bss": 0, "symbols": prog.symbols}
     data, info["second"] = lx(pages, far, nfar, out)
     return data, info
 
@@ -437,8 +464,9 @@ def build(src, pages=4, incs=(), split=0, farstack=64, listing=None):
         one = None if split else single(src, incs, tmp)
         if one is None:
             return several(open(src).read(), pages, incs, tmp, split, farstack, listing)
-    code, bss, relocs = one
-    info = {"parts": [len(code)], "data": 0, "far": 0, "relocs": len(relocs), "code": len(code), "bss": bss}
+    code, bss, relocs, syms = one
+    info = {"parts": [len(code)], "data": 0, "far": 0, "relocs": len(relocs), "code": len(code), "bss": bss,
+            "symbols": [syms]}
     return lx(pages, 0, 0, [(code, bss, relocs, [])])[0], info
 
 
