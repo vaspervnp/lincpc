@@ -40,7 +40,14 @@ static void save_state()
 void build(int run)
 {
     char job[24], num[8];
-    int fd;
+    int fd, debug = run == 3;
+    if (debug) {
+        run = 1;
+        if (pf_filesize("/usr/bin/cdb") < 0) {
+            strcpy(msg, "/usr/bin/cdb is missing: it is the debugger");
+            return;
+        }
+    }
     if (!target()) {
         strcpy(msg, "Nothing to build: no project, and not a .c, .cpp or .cs file");
         return;
@@ -84,7 +91,7 @@ void build(int run)
         add_to(fd, "\n");
     }
     if (run) {
-        add_to(fd, "r ./");
+        add_to(fd, debug ? "r /usr/bin/cdb ./" : "r ./");
         add_to(fd, pout);
         if (pargs[0]) {
             add_to(fd, " ");

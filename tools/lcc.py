@@ -462,6 +462,7 @@ class Compiler:
         self.source = source
         self.files = []                 # for the map: the source files, in the order the line marks name them
         self.fnames = {}                # and a label of a function -> its name in C++
+        self.fvars = {}                 # and its variables, for a debugger: [(name, type, IX offset, line)]
         self.lastmark = None
         self.scopes, self.cleanup, self.frame, self.loops = None, None, 0, None
         self.ret_label, self.this_off = None, 4
@@ -1271,10 +1272,12 @@ class Compiler:
                 off += 2
             if f.cls:
                 self.this_off = off
+                self.fvar("this", ptr(Type("struct", st=f.cls)), off)
                 off += 2
             for name, t in f.params:
                 if name:
                     self.scopes[0][name] = Var(name, t, "local", off=off)
+                    self.fvar(name, t, off)
                 off += 4 if t.wide() else 2
             words = (off - 4) // 2          # of arguments: the function takes them off the stack itself, unless
             if f.varargs or (f.name == "main" and not f.cls):   # it cannot know how many there are, or is called
@@ -1366,10 +1369,19 @@ class Compiler:
         if inits:
             self.err("%s is not a member or the base class of %s" % (list(inits)[0], st.name))
 
+    def fvar(self, name, t, off):
+        """For the map: a variable of the function being compiled, at IX + off."""
+        if self.fn is None or name.startswith("?"):
+            return
+        tk = self.tok()
+        self.fvars.setdefault(self.fn.label, []).append((name, t, off, self.source.where(tk[2], tk[3])[1]))
+
     def local(self, name, t, named=True):
         if name in self.scopes[-1]:
             self.err("%s is declared twice" % name)
         self.frame += t.size()
+        if named:
+            self.fvar(name, t, -self.frame)
         v = Var(name, t, "local", off=-self.frame)
         self.scopes[-1][name] = v
         if named and t.kind == "struct" and t.st.find("__dtor"):
@@ -3644,7 +3656,8 @@ def compile_file(path, incdirs, share=1, lines=True, info=None):
     c.frames = lines
     c.program()
     if info is not None:
-        info["files"], info["fnames"] = c.files, c.fnames
+        info["files"], info["fnames"], info["fvars"] = c.files, c.fnames, c.fvars
+        info["globals"] = [(v.name, v.label, v.type) for v in c.globals.values() if v.kind == "global" and v.label]
     return c.assembler()
 
 
@@ -3680,6 +3693,14 @@ def write_map(path, info, symbols, lines, base, asm, sizes):
                             start of its private memory (IY): 4 bytes each, RST #20, 0, the
                             high byte of the address the part was loaded at, its bank - for a
                             debugger, which needs the bank of a part to reach its code
+    and for a debugger (cdb), the variables:
+        g part:offset name type     a global variable in the code of a part (a program in one part)
+        g D:offset name type        one in private memory, from IY (a program in parts)
+        s name size                 a struct or class, then its fields (those of its base first):
+        m offset name type
+        v ixoffset line name type   after the f line of its function: an argument (IX+4 and up) or a
+                                    variable (below IX), declared at that line
+    A type is written as C++ writes it: int, unsigned int, char*, int[10], Point, Point*, int&.
     Offsets are 4 hexadecimal digits. tools/where.py and where on the CPC read it."""
     names = {}                              # NAME -> name, for the labels RASM wrote in capitals
     texts = [asm] + [open(os.path.join(ROOT, "sdk", "lib", f), encoding="latin1").read()
@@ -3696,9 +3717,44 @@ def write_map(path, info, symbols, lines, base, asm, sizes):
         out.append("S " + os.path.basename(f) if r.startswith("..") else "F " + r)
     if len(symbols) > 1 and "__PREC" in symbols[0] and "__DATA" in symbols[0]:
         out.append("R %04X" % (symbols[0]["__PREC"] - symbols[0]["__DATA"]))
+    structs = {}                            # the structs the variables need, by name
+
+    def tname(t):
+        u = t
+        while u.kind in ("ptr", "ref", "arr"):
+            u = u.to
+        if u.kind == "struct" and u.st.complete and u.st.name not in structs:
+            structs[u.st.name] = u.st
+            st = u.st
+            while st:
+                for ft, _ in st.fields.values():
+                    tname(ft)
+                st = st.base
+        return repr(t)
+    data = symbols[0].get("__DATA") if len(symbols) > 1 else None
+    for name, label, t in sorted(info.get("globals", []), key=lambda g: g[0]):
+        at = symbols[0].get(label.upper())
+        if at is None or (name in ("errno",)):
+            continue
+        if data is not None and at >= data:
+            out.append("g D:%04X %s %s" % (at - data, name, tname(t)))
+        elif at < 0x4000:
+            out.append("g 0:%04X %s %s" % (at, name, tname(t)))
+    fvars = {k.upper(): v for k, v in info.get("fvars", {}).items()}
+    vlines = {k: ["v %+d %d %s %s" % (off, line, name, tname(t)) for name, t, off, line in vs]
+              for k, vs in fvars.items()}
+    for sname in list(structs):
+        st, chain = structs[sname], []
+        while st:
+            chain.insert(0, st)
+            st = st.base
+        out.append("s %s %d" % (sname, structs[sname].size))
+        for st in chain:
+            for fname, (ft, foff) in sorted(st.fields.items(), key=lambda f: f[1][1]):
+                out.append("m %d %s %s" % (foff, fname, tname(ft)))
     for k, syms in enumerate(symbols):
         out.append("P %d" % k)
-        funcs, marks = {}, {}               # offset -> name; offset -> (label number, file, line)
+        funcs, marks, flabels = {}, {}, {}  # offset -> name; offset -> (label number, file, line); -> label
         for name, off in syms.items():
             m = re.match(r"__L(\d+)$", name)
             if m:
@@ -3710,6 +3766,7 @@ def write_map(path, info, symbols, lines, base, asm, sizes):
                 continue
             if name in pretty:
                 funcs[off] = pretty[name]
+                flabels[off] = name
             elif re.match(r"__O\d+$", name):
                 funcs.setdefault(off, "(shared code)")
             elif name in names and not re.match(r"__(U\d+|UEND|T_|CEND|DIMG|INFO|DATA|DZERO|DEND|FSTK|PREC)", name):
@@ -3717,6 +3774,7 @@ def write_map(path, info, symbols, lines, base, asm, sizes):
         for off in sorted(set(funcs) | set(marks)):
             if off in funcs:
                 out.append("f %04X %s" % (off, funcs[off]))
+                out += vlines.get(flabels.get(off), [])
             if off in marks:
                 out.append("l %04X %d %d" % (off, marks[off][1], marks[off][2]))
         out.append("e %04X" % sizes[k])

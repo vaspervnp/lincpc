@@ -138,7 +138,7 @@ int key();
 
 // ---- one file on the screen (edit.cpp) ----
 enum { R_NONE, R_LINE, R_BELOW, R_ALL, R_FULL };    // how much of the screen a command has made wrong
-enum { C_SAVEAS = 512, C_NEW, C_ARGS, C_SERVER };   // commands of the menu that have no key
+enum { C_SAVEAS = 512, C_NEW, C_ARGS, C_SERVER, C_DEBUG };  // commands of the menu that have no key
 
 extern char fname[PATHLEN];             // the file that is edited ("": it has no name yet)
 extern unsigned cy, top;                // the line of the cursor, and the first one on the screen
@@ -181,7 +181,8 @@ void new_project();
 int target();
 
 // ---- building (build.cpp) ----
-void build(int run);                    // 0: build, 1: build if something changed, then run
+void build(int run);                    // 0: build, 1: build if something changed, then run; 3: the same
+                                        // under the debugger, cdb
 void resume(const char *how, int status);
 void next_error(int step);
 int place_of(char *l, char *file, unsigned *line);

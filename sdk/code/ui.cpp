@@ -299,7 +299,7 @@ int menu()
         out("   W  Save as ...                         R  Run, after a build        CTRL+R\r\n");
         out("   O  Files: open, new, delete  CTRL+O    L  What the build said       CTRL+L\r\n");
         out("   Q  Quit                    CTRL+Q      K  The next place it names   CTRL+K\r\n");
-        out("                                          A  What Run gives the program\r\n");
+        out("   D  Debug: run it under cdb             A  What Run gives the program\r\n");
         out("  The text                                N  New project\r\n");
         out("   F  Find                    CTRL+F      P  Open a project            CTRL+P\r\n");
         out("   G  Go to a line            CTRL+G      V  The PC that builds C#\r\n");
@@ -314,7 +314,7 @@ int menu()
         at(1, 0);
         out(" S save  W save as  O files  Q quit\r\n");
         out(" F find  G line     B build  R run\r\n");
-        out(" L build said       K next place\r\n");
+        out(" L build said  K next place  D debug\r\n");
         out(" A arguments  N new  P open project\r\n");
         out(" V the PC that builds\r\n");
         out(" ^X cut ^C copy ^V paste ^N next\r\n");
@@ -353,6 +353,8 @@ int menu()
         return 16;
     if (k == 'V')
         return C_SERVER;
+    if (k == 'D')
+        return C_DEBUG;
     return 0;
 }
 

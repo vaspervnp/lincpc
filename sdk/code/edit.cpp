@@ -620,6 +620,8 @@ void edit()
             build(0);
         else if (k == 18)                       // CTRL+R
             build(1);
+        else if (k == C_DEBUG)
+            build(3);
         else if (k == 12) {                     // CTRL+L
             messages();
             redraw = R_FULL;

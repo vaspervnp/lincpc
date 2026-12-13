@@ -279,6 +279,15 @@ def emu():
     os.makedirs(BUILD, exist_ok=True)
     dsk = os.path.join(BUILD, "code.dsk")
     shutil.copy(os.path.join(ROOT, "dist", "lincpc-code.dsk"), dsk)
+    # cdb, the debugger, has a disc of its own here: the code disc and the RAM have no room for it as well as
+    # for the 80K that the test writes (it comes in for the part that debugs, and goes again)
+    cpctest.disc_remove(dsk, "CDB")
+    cdbdsk = os.path.join(BUILD, "cdb.dsk")
+    if os.path.exists(cdbdsk):
+        os.remove(cdbdsk)
+    subprocess.run(["iDSK", cdbdsk, "-n"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, check=True)
+    subprocess.run(["iDSK", cdbdsk, "-i", os.path.join(ROOT, "build", "codedisc", "CDB"), "-t", "2"],
+                   stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, check=True)
     big = "".join("%04d %s\n" % (i, "abcdefghij" * (i % 7 + 1)) for i in range(1, 801))     # 40K, 800 lines
     work = tempfile.mkdtemp(prefix="codetest")
 
@@ -460,7 +469,39 @@ def emu():
     check("CTRL+L shows the functions that called it, line %d" % CRASH_CALL,
           ok and any("main.cpp:%d: in down" % CRASH_CALL in r for r in s.screen()), s.text)
     s.press(27); idle()
+    # Debug (ESC D): the program under cdb, with the map that cc wrote
     s.ctrl("q"); s.frames(30)
+    wait(lambda: "root@lincpc" in s.text(), 1500)
+    open(dsk, "wb").write(s.cpc.disc_image())          # (what was written to the code disc stays)
+    s.line("umount /media/fd0"); s.settle()
+    s.cpc.insert_disc(cdbdsk); s.frames(100)
+    s.line("clear; mount /media/fd0; cp /media/fd0/cdb /usr/bin/cdb; chmod 755 /usr/bin/cdb; echo back")
+    s.wait_for("back", 3000)
+    s.line("umount /media/fd0"); s.settle()
+    s.cpc.insert_disc(dsk); s.frames(100)
+    s.line("clear; mount /media/fd0"); s.settle()
+    s.line("clear; code", settle=0)
+    wait(lambda: where() is not None); idle()
+    s.press(27); idle(); s.type("d")
+    ok = wait(lambda: any(r.rstrip() == "(cdb)" for r in s.screen()), 6000)
+    check("ESC D: the program runs under cdb", ok, s.text)
+    for cmd, want in (("break down", "Breakpoint 1 at main.cpp:%d" % CRASH_FIRST),
+                      ("run", "Breakpoint 1, down () at main.cpp:%d" % CRASH_FIRST),
+                      ("next", "return down(n + 1) + pad[0];"),
+                      ("bt", "#1  main (")):
+        s.line(cmd, settle=0)
+        ok = wait(lambda: want in s.text(), 6000)
+        s.frames(30)
+        check("cdb: %s -> %s" % (cmd, want), ok, s.text)
+    s.line("quit", settle=0)
+    ok = wait(lambda: "RETURN goes back" in s.text(), 3000)
+    s.type("\n")
+    ok = ok and wait(lambda: where() is not None, 3000)
+    idle()
+    check("quit, RETURN: back in the editor", ok, s.text)
+    s.ctrl("q"); s.frames(30)
+    wait(lambda: "root@lincpc" in s.text(), 1500)
+    s.line("clear; rm /usr/bin/cdb")    # (its 28K of RAM: csc wants them below)
     wait(lambda: "root@lincpc" in s.text(), 1500)
     s.line("clear; cd /root/p")
 

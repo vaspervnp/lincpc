@@ -23,6 +23,7 @@
 #    make test-where the maps beside programs: a program that fails (lcc, cc, lcs, csc) leads to its lines
 #    make test-areas where private memory goes: a service of 32 pages still leaves 24 in one piece
 #    make test-trace what a debugger gets from the kernel: ptrace, breakpoints (RST #30), registers, memory
+#    make test-cdb   the debugger: sessions of cdb on C++ (one part and three) and on C#
 #    make hellendb   HellenDB for this machine (build/hellendb)
 #    make sdk        write sdk/include/lincpc.inc and lincpc.h from src/defs.asm
 #    make rvm        boot in Retro Virtual Machine with M4 + SYMBiFACE II
@@ -200,13 +201,14 @@ $(GAMEDSK): $(GAMES) tools/mkgames.py
 
 # The editor for projects: code (sdk/code/code.cpp and the files it takes in),
 # codemk, which runs a build for it, rbuild, which has a project built on
-# the PC (tools/rbuildd.py), and where, which turns the "at" line of a program
-# that failed into its functions and lines (PROG.map). A disc of their own and a directory for the SD
+# the PC (tools/rbuildd.py), where, which turns the "at" line of a program
+# that failed into its functions and lines (PROG.map), and cdb, the debugger
+# (the editor's Debug runs a program under it). A disc of their own and a directory for the SD
 # card (/mnt/code), each with the script that installs them
 # (sh /media/fd0/codeinst.sh).
 CODEDSK := $(DIST)/lincpc-code.dsk
 CODESRC := $(wildcard sdk/code/*)
-CODEPRG := $(BUILD)/code/CODE $(BUILD)/code/CODEMK $(BUILD)/code/RBUILD $(BUILD)/code/WHERE
+CODEPRG := $(BUILD)/code/CODE $(BUILD)/code/CODEMK $(BUILD)/code/RBUILD $(BUILD)/code/WHERE $(BUILD)/code/CDB
 $(BUILD)/code/CODE: sdk/include/lincpc.inc $(SDKSRC) $(CODESRC)
 	@mkdir -p $(BUILD)/code
 	$(PYTHON) tools/lcc.py sdk/code/code.cpp -o $(BUILD)/code/CODE --pages 32
@@ -216,6 +218,9 @@ $(BUILD)/code/CODEMK: sdk/include/lincpc.inc $(SDKSRC) sdk/code/codemk.cpp
 $(BUILD)/code/WHERE: sdk/include/lincpc.inc $(SDKSRC) sdk/code/where.cpp
 	@mkdir -p $(BUILD)/code
 	$(PYTHON) tools/lcc.py sdk/code/where.cpp -o $(BUILD)/code/WHERE
+$(BUILD)/code/CDB: sdk/include/lincpc.inc $(SDKSRC) sdk/code/cdb.cpp
+	@mkdir -p $(BUILD)/code
+	$(PYTHON) tools/lcc.py sdk/code/cdb.cpp -o $(BUILD)/code/CDB --pages 24
 $(BUILD)/code/RBUILD: sdk/include/lincpc.inc $(SDKSRC) sdk/code/rbuild.cpp
 	@mkdir -p $(BUILD)/code
 	$(PYTHON) tools/lcc.py sdk/code/rbuild.cpp -o $(BUILD)/code/RBUILD --pages 8
@@ -366,6 +371,11 @@ test-areas: $(DSK) $(BUILD)/cpcemu576/libcpcheadless.so
 test-trace: $(DSK) $(BUILD)/cpcemu576/libcpcheadless.so
 	CPCEMU_DIR=$(BUILD)/cpcemu576 $(PYTHON) tests/trace.py
 
+# the debugger, cdb (sdk/code/cdb.cpp): sessions typed into it, on a C++ program in
+# one part and in three and on a C# one, and what it must answer.
+test-cdb: $(DSK) $(CODEDSK) $(BUILD)/cpcemu576/libcpcheadless.so
+	CPCEMU_DIR=$(BUILD)/cpcemu576 $(PYTHON) tests/cdb.py
+
 rvm: $(DSK)
 	tools/rvm.sh run
 
@@ -374,4 +384,4 @@ clean:
 	rm -rf $(DIST)
 
 .PHONY: all dsk rom src hdb games hellendb check test test-sdk test-parts test-cc test-cc-native test-fm \
-	test-hdb test-hdb-cpc test-neofetch test-service test-cs test-snake test-code test-csc test-where test-areas test-trace code csc sdk clean rvm
+	test-hdb test-hdb-cpc test-neofetch test-service test-cs test-snake test-code test-csc test-where test-areas test-trace test-cdb code csc sdk clean rvm

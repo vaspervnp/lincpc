@@ -416,7 +416,18 @@ e 0375                  the end of the part
 R 000C                  (a program in parts) where the records of its parts are (section 10)
 ```
 
-The rows need not be in order: `cc` writes the functions after the lines.
+The rows need not be in order: `cc` writes the functions after the lines. `tools/lcc.py` (and so `tools/lcs.py`) writes the variables too, for the debugger `cdb` ([CODE.md](CODE.md), "Debugging: cdb"):
+
+```
+g 0:0327 counter int    a global in the code of part 0 (a program in one part)
+g D:008B counter int    a global in private memory, from IY (a program in parts)
+s Point 4               a struct or class and its size, then its fields:
+m 2 y int               at offset 2, y, an int
+v +4 9 n int            after the f line of its function: an argument at IX+4, declared at line 9
+v -2 10 doubled int     a variable at IX-2, from line 10
+```
+
+A type is written as C++ writes it: `int`, `unsigned int`, `char*`, `int[10]`, `Point`, `Point*`, `int&`. The maps of `cc` and `csc` have no variables.
 
 **What it costs.** The line marks cost nothing, because they are labels and labels take no room. Where they split repeated code that `--small` would otherwise have shared, a program grows a little: `csc` (100K) grew by 168 bytes. A function without arguments or variables gets a frame for the trace, 5 bytes and a little time each: `csc` grew by another 90 bytes, the C# programs of the tests by 0.1 to 0.3%. `--no-map` leaves both out. A program in parts carries 4 bytes more per part, a record of where that part was loaded. The trace itself is about 100 bytes of the library. It writes through the buffer of `cout`, so a program that uses neither `cout` nor `printf` carries that buffer's 100 bytes too. Every program that `cc` makes carries the whole library, which grew by 109 bytes. That leaves `fm.cpp`, the largest example, 12 bytes under `cc`'s limit of 15,872.
 
@@ -455,3 +466,5 @@ int ptrace(int request, int pid, unsigned addr, int data);     /* the PT_ number
 **Not in the programs of cc.** `cc` puts the whole library into every program, and there is no room for `ptrace` there: a debugger is built with `tools/lcc.py`.
 
 `make test-trace` (`tests/trace.py`) has a small debugger in C++ do all of this inside LinCPC: a program in one part and one in two, a breakpoint left behind, an attach, and what must be refused.
+
+`cdb` (`sdk/code/cdb.cpp`, with the editor: [CODE.md](CODE.md)) is the debugger built on this: breakpoints by line and function, `next`, `step`, `finish`, a backtrace and the variables, by the map.

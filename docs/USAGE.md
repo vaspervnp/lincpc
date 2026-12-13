@@ -535,6 +535,7 @@ cpc@lincpc:/home/cpc$ code notes.txt        (any file)
 - ESC shows every command. CTRL+S saves, CTRL+B builds, CTRL+R runs and CTRL+Q quits. ESC N makes a new project: C++ compiled here by `cc`, C++ compiled on the PC, or C#.
 - When a build finds a mistake, the cursor goes to its line with the compiler's message.
 - When the program it runs fails (`Stack overflow.`, a C# exception that nobody catches), the cursor goes to the line where it stopped. `where` (installed with `code`) does the same in the shell: `where prog 0:0084 0:00b1` turns the "at" line a program wrote into files and lines, from the map the compiler wrote beside it ([SDK.md](SDK.md), section 9).
+- ESC D runs the program under `cdb`, the debugger (installed with `code` too): `break main.cpp:12`, `run`, `next`, `step`, `print x`, `bt`, `quit` ([CODE.md](CODE.md), "Debugging: cdb"). `cdb prog` does the same in the shell.
 - C# is compiled here by `csc` ([CSC.md](CSC.md), from its own disc: `sh /media/fd0/cscinst.sh`), which knows a smaller C#, or on the PC, where `tools/rbuildd.py` runs; that needs an M4 Board.
 
 [CODE.md](CODE.md) has the rest: every key, the project files, building on the PC, and how a file larger than memory is edited.
