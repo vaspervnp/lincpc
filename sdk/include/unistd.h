@@ -63,7 +63,7 @@ void stacktrace(void);                  /* writes "   at 0:01a3 0:0057 ..." to t
                                            that calls it is, and the functions that called that one (part:offset).
                                            The map the compiler writes beside the program, PROG.map, says which
                                            function and line each one is: where PROG 0:01a3 (tools/where.py on
-                                           the PC). A function without arguments or variables is not seen */
+                                           the PC) */
 void setbrk(char *p);                   /* a program with a heap of its own says where it ends: malloc and stackguard
                                            go by that */
 int exec(const char *path, const char *args);    /* become that program */

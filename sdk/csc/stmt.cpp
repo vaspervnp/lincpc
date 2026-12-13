@@ -594,6 +594,7 @@ static void body_of(int m)              // the block, or => expression;
     int keep = atop;
     tok_at(mem[m].pos);
     if (mem[m].flags & MF_ARROW) {
+        line_mark(line);                // (its line for the map, as a statement has)
         if (ret_type == TY_VOID) {
             expression(e);
             write_line(e.t);
@@ -601,6 +602,7 @@ static void body_of(int m)              // the block, or => expression;
             expr_to(e, ret_type, "the value of =>");
             write_line(af("return @1", e.t, 0, 0, 0));
         }
+        line_mark(0);
         atop = keep;
         return;
     }

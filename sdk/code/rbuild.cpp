@@ -22,7 +22,8 @@
 //      E                               that was all
 //
 //      M 57                            the answer: so many bytes of what the compiler said
-//      P - 24058                       the program, so many bytes   (P .1 n: its second file, if it has one)
+//      P - 24058                       the program, so many bytes   (P .1 n: its second file, if it has one;
+//                                      P .map n: its map, PROG.map, for `where`)
 //      S 0                             the end, and the status
 //
 // For tests there are two more options: -w file writes the request into a
@@ -216,7 +217,7 @@ int answer()                            // what the PC says: the status of the b
     char l[64], path[PATHLEN + 4];
     char *p;
     long size;
-    int fd, r;
+    int fd, r, mode;
     for (;;) {
         if (get_line(l, 64) < 0)
             return 100 + fail("the PC ended the talk early", NULL);
@@ -230,15 +231,21 @@ int answer()                            // what the PC says: the status of the b
             if (p)
                 *p = 0;
             strcpy(path, prog);
+            if (l[2] == '-') {          // a new program: the map of the old one is wrong now
+                strcat(path, ".map");
+                unlink(path);
+                strcpy(path, prog);
+            }
             if (l[2] == '.')
                 strcat(path, l + 2);    // (the second file of a program of more than 64K: name.1)
-            fd = open(path, O_WRONLY | O_CREAT | O_TRUNC, 0755);
+            mode = strcmp(l + 2, ".map") ? 0755 : 0644;
+            fd = open(path, O_WRONLY | O_CREAT | O_TRUNC, mode);
             if (fd < 0)
                 failed(path);
             r = get_bytes(fd, size);
             if (fd >= 0) {
                 close(fd);
-                chmod(path, 0755);
+                chmod(path, mode);
             }
             if (r == -2)
                 return 100 + failed(path);

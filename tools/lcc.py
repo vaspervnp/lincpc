@@ -438,6 +438,8 @@ COMPARE = ("==", "!=", "<", ">", "<=", ">=")
 
 
 class Compiler:
+    frames = False                      # a frame (IX) for every function, so that a trace sees them all
+
     def __init__(self, source):
         self.toks, self.pos = source.tokens, 0
         self.globals, self.funcs, self.structs, self.consts = {}, {}, {}, {}
@@ -1298,7 +1300,8 @@ class Compiler:
                 kinds = {k for k, x in self.speed if f.name == x or (x.endswith("*") and f.name.startswith(x[:-1]))}
                 if kinds:
                     self.emit(";;speed" if "speed" in kinds else ";;loops")
-            bare = not f.params and not self.frame and not f.cls and not f.sret    # IX is not needed
+            bare = not f.params and not self.frame and not f.cls and not f.sret and not self.frames
+                                            # (IX is not needed)
             if bare:
                 leave = "        jr " + self.ret_label
                 body = ["        ret" if l == leave else l for l in body]
@@ -3638,6 +3641,7 @@ def compile_file(path, incdirs, share=1, lines=True, info=None):
     c.share = share
     if not lines:
         c.mark = lambda: None
+    c.frames = lines
     c.program()
     if info is not None:
         info["files"], info["fnames"] = c.files, c.fnames

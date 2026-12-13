@@ -1062,8 +1062,8 @@ ifused __trace
 ; function that stopped and IX its frame; then the return address of every frame that IX
 ; leads to, until main. P is the part of the program, OOOO the offset in it; the map that
 ; the compiler writes beside the program says which function and line that is
-; (tools/where.py, or where on the CPC). A function without a frame of its own (no
-; arguments, no variables) is not seen. IX is lost. It writes through the buffer of
+; (tools/where.py, or where on the CPC). A function without a frame of its own (lcc
+; --no-map leaves it out where there are no arguments and no variables) is not seen. IX is lost. It writes through the buffer of
 ; cout (what the program wrote there goes out first), with __ofd 2 meanwhile. A program
 ; in several parts: a return address outside the window is ufar_ret of the kernel, and
 ; the far stack holds the real one and the caller's bank, which the part records

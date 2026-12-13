@@ -839,7 +839,11 @@ class Gen(Exprs, Lib, Nums, Funcs, More, Names):
         self.pre = []
         self.assigned = set()           # the variables of the method this statement assigns to
         out = getattr(self, "s_" + n.kind)(n, ind)
-        if out and getattr(n, "line", 0) and self.path:     # for the map of the program: the C# line (lcc.py)
+        return self.lined(out, n)
+
+    def lined(self, out, n):
+        """The C++ lines of the statement (or => expression) n, with its C# line for the map (lcc.py)."""
+        if out and getattr(n, "line", 0) and self.path:
             out = ['#line %d "%s"' % (n.line, os.path.abspath(self.path))] + out + ["#line 0"]
         return out
 
@@ -1402,10 +1406,10 @@ class Gen(Exprs, Lib, Nums, Funcs, More, Names):
                 v = self.expr(m.expr)
                 if v.typeinfo is not None:
                     self.err("%s is a type, not something to do" % self.type_name(v), m.expr)
-                out += self.take_pre(ind) + [ind + v.code + ";"]
+                out += self.lined(self.take_pre(ind) + [ind + v.code + ";"], m.expr)
             else:
                 v = self.conv(self.value(m.expr, ret), ret, m.expr, what="what is returned")
-                out += self.take_pre(ind) + ["%sreturn %s;" % (ind, self.result(v))]
+                out += self.lined(self.take_pre(ind) + ["%sreturn %s;" % (ind, self.result(v))], m.expr)
         elif m.body is not None:
             was = self.main_at
             self.main_at = len(self.scopes) + 1 if m.name == "Main" and m.static and not m.cls.lazy else 0

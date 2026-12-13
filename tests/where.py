@@ -13,8 +13,9 @@ in the headless emulator:
     lcs         tools/lcs.py, C#
     csc         the C# compiler of LinCPC (built for the PC), then cc
 
-The C++ program calls stacktrace() and then recurses until "Stack
-overflow."; the C# program throws an exception that nobody catches. What
+The C++ program calls stacktrace() (from a function without arguments or
+variables, which must be in the trace all the same) and then recurses until
+"Stack overflow."; the C# program throws an exception that nobody catches. What
 each writes after that ("   at 0:01A3 ...") is turned into lines by
 tools/where.py with the map the compiler wrote beside the program, and they
 must be the lines that the comments of the source name (// HERE ...). The
@@ -45,10 +46,15 @@ int depth(int n)
     return depth(n + 1) + pad[0];   // RECURSE
 }
 
+void note()                         // (no arguments, no variables: it gets a frame all the same)
+{
+    stacktrace();                   // HERE
+}
+
 void show(int k)
 {
     printf("k=%d\n", k);
-    stacktrace();                   // HERE
+    note();                         // NOTE
 }
 
 int main()
@@ -72,9 +78,10 @@ Console.WriteLine("not reached");
 class Stock
 {
     public int Count { get; private set; } = 5;
+    public bool Enough(int n) => n <= Count;                                         // ARROW
     public void Take(int n)
     {
-        if (n > Count)
+        if (!Enough(n))
             throw new InvalidOperationException($"only {Count} left, {n} wanted");     // THROW
         Count -= n;
     }
@@ -154,6 +161,12 @@ def main():
         progs["TK"] = ("csc and cc", "cs")
         for n in progs:
             check("%s writes a map beside the program" % progs[n][0], os.path.exists(os.path.join(work, n + ".map")))
+        for n in ("TS", "TK"):                  # a method that is "=> expression": its line is in the map too
+            rows = open(os.path.join(work, n + ".map")).read().split("\n")
+            names = [r[2:] for r in rows if r[:2] in ("F ", "S ")]
+            mine = [str(i) for i, f in enumerate(names) if f == "throws.cs"]
+            check("%s: the line of a => method is in the map" % progs[n][0],
+                  any(r.split()[2:] in ([f, str(line_of(CS, "ARROW"))] for f in mine) for r in rows if r.startswith("l ")))
 
         # in LinCPC
         dsk = os.path.join(BUILD, "where.dsk")
@@ -203,7 +216,8 @@ def main():
                 if len(ats) != 2:
                     continue
                 a, b = where(os.path.join(work, n), ats[0] + "\n")
-                want = ["t.cpp:%d: in show" % line_of(CPP, "HERE"), "t.cpp:%d: in main" % line_of(CPP, "CALL")]
+                want = ["t.cpp:%d: in note" % line_of(CPP, "HERE"), "t.cpp:%d: in show" % line_of(CPP, "NOTE"),
+                        "t.cpp:%d: in main" % line_of(CPP, "CALL")]
                 check("%s: stacktrace() is %s" % (what, ", ".join(want)), a == want, lambda: "\n".join(a))
                 check("%s: where.cpp says the same" % what, a == b, lambda: "\n".join(b))
                 a, b = where(os.path.join(work, n), ats[1] + "\n")

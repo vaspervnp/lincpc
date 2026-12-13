@@ -111,7 +111,7 @@ rbuild [-o program] [project file | source file | directory]
 
 1. `rbuild` sends every source file below the project's directory (`.cs .csproj .proj .props .targets .c .cpp .h .hpp .cproj`, three directories deep, skipping `bin` and `obj`).
 2. The PC builds in a temporary directory of its own. It refuses any file name that would lead out of that directory, and it only runs the two compilers on the sources.
-3. What the compiler said comes back and is printed. If the build worked, the program comes back too, with mode 755.
+3. What the compiler said comes back and is printed. If the build worked, the program comes back too, with mode 755, and its map (`PROG.map`, for `where`).
 
 The exit status is 0 when the program was built. A C# build of a small project takes about five seconds in Retro Virtual Machine.
 
@@ -132,7 +132,7 @@ A program that stops with `Stack overflow.`, or with a C# exception that nobody 
 2. If the program ended with a status other than 0 and wrote an "at" line, `codemk` runs `where` on it. `where` reads the map that the compiler wrote beside the program (`PROG.map`) and writes one line per address into the log: `main.cpp:7: in down`.
 3. Back in the editor (RETURN), the cursor is on the first of those lines that is the program's own, with `Stopped at main.cpp:6: in down` at the bottom. For C# that is a line of the `.cs` file. CTRL+L shows the whole list (the functions that called it, in order), and CTRL+K goes from one to the next, as through a compiler's mistakes.
 
-This works for programs built here by `cc` and `csc`. A program built on the PC comes back without its map (`rbuild` does not fetch it yet), so `where` has nothing to read.
+This works for programs built here by `cc` and `csc`, and for those built on the PC: `rbuild` brings the map back with the program.
 
 ## How the text is kept
 

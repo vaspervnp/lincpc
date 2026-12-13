@@ -222,6 +222,8 @@ def pc():
         said = out[m.end():m.end() + int(m.group(1))].decode()
         rest = out[m.end() + int(m.group(1)):]
         prog = re.match(rb"P - (\d+)\n", rest)
+        mp = re.search(rb"P \.map (\d+)\n", rest)
+        ask.map = rest[mp.end():mp.end() + int(mp.group(1))].decode() if mp else None
         return said, (rest[prog.end():prog.end() + int(prog.group(1))] if prog else None), int(rest.split()[-1])
 
     proj = '<Project Sdk="Microsoft.NET.Sdk">\n<PropertyGroup><OutputType>Exe</OutputType><AssemblyName>hi</AssemblyName></PropertyGroup>\n</Project>\n'
@@ -229,6 +231,9 @@ def pc():
                                        "Lib/Two.cs": "static class Two { public static int It() => 2; }\n"})
     check("rbuildd builds a C# project of two files: %s" % said.strip(), st == 0 and prog and prog[:2] == b"LX"
           and said.startswith("hi:"), said)
+    mp = ask.map or ""
+    check("and sends its map, with the project's names of the files",
+          "\nF Program.cs\n" in mp and "\nF Lib/Two.cs\n" in mp and "rbuild" not in mp and "/tmp" not in mp, mp[:300])
     said, prog, st = ask("Hi.csproj", {"Hi.csproj": proj, "Program.cs": "Console.WriteLine(1 + );\n"})
     check("what lcs says comes back: %s" % said.strip(), st == 1 and prog is None and said.startswith("Program.cs(1): error"),
           said)
@@ -499,6 +504,17 @@ def emu():
     s.line("clear; ./sharp")
     ok2 = s.wait_for("Hello from Sharp!", 3000)
     check("rbuild takes the answer: the program the PC built runs here", ok and ok2, s.text)
+    # and the map: where finds the C# line of an address of it
+    m = re.search(rb"P \.map (\d+)\n", data)
+    mp = data[m.end():m.end() + int(m.group(1))].decode() if m else ""
+    fno = [l.split()[1] for l in mp.split("\n") if l[:2] in ("F ", "S ")]
+    row = next((l.split() for l in mp.split("\n")
+                if l.startswith("l ") and fno[int(l.split()[2])] == "Program.cs"), None) if fno else None
+    if row:
+        s.line("clear; where sharp 0:%04x; echo rc=$?" % (int(row[1], 16) + 1))
+        ok = s.wait_for("rc=", 3000) and ("Program.cs:%s:" % row[3]) in s.text()
+    check("rbuild keeps the map too: where sharp gives Program.cs:%s" % (row[3] if row else "?"), bool(row) and ok,
+          lambda: mp[:300] + "\n" + s.text())
 
     # a C# project built here, by csc (from its own disc)
     if os.path.exists(os.path.join(ROOT, "dist", "lincpc-csc.dsk")):

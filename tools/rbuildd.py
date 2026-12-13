@@ -7,7 +7,7 @@ r"""The PC's side of building on the PC: it waits for LinCPC's `rbuild`.
 and for C++ projects that say <Compiler>pc</Compiler>, sends the sources of a
 project; this program builds them with tools/lcs.py (a .csproj, a .proj or a
 .cs file) or tools/lcc.py (a .cproj, a .c or a .cpp file) and sends back
-what the compiler said and the program.
+what the compiler said, the program and its map (for `where`).
 
   --bind ADDRESS   where to listen: 127.0.0.1 if nothing is said, which an
                    emulator on this PC reaches. A real CPC with an M4 Board is
@@ -27,7 +27,8 @@ The talk (text lines, and bytes where a length says so):
     RBUILD 1 Stock.csproj       what to build              F name length + bytes, as often as needed
     E                           that was all
     M length + bytes            what the compiler said     P - length + bytes: the program
-    S status                    the end                    (P .1 length: its second file, beyond 64K)
+    S status                    the end                    (P .1 length: its second file, beyond 64K;
+                                                            P .map length: its map, PROG.map)
 """
 import argparse, os, re, shutil, socket, socketserver, subprocess, sys, tempfile, time
 
@@ -65,7 +66,8 @@ def build(directory, target, timeout=120):
         pages = prop(text, "LinCPCPages", "4")
         if not pages.isdigit() or not 1 <= int(pages) <= 48:
             return "%s: LinCPCPages is 1 to 48\n" % target, [], 1
-        cmd = [sys.executable, os.path.join(HERE, "lcc.py"), main, "-o", out, "--pages", pages]
+        cmd = [sys.executable, os.path.join(HERE, "lcc.py"), main, "-o", out, "--pages", pages,
+               "--map-base", directory]
     elif low.endswith((".c", ".cpp")):
         cmd = [sys.executable, os.path.join(HERE, "lcc.py"), target, "-o", out]
     else:
@@ -85,6 +87,9 @@ def build(directory, target, timeout=120):
                 files.append((suffix or "-", open(out + suffix, "rb").read()))
         if not files:
             said, status = said + "the compiler wrote no program\n", 1
+        elif os.path.exists(out + ".map"):     # the map (where a failed program was): its names are of
+            text = open(out + ".map", "rb").read()     # the project's files, never of this directory
+            files.append((".map", text.replace(directory.encode() + os.sep.encode(), b"")))
     return said, files, status & 255
 
 
@@ -124,7 +129,7 @@ def serve(read_line, read_bytes, keep=None):
                 raise Refused("%s was to be built and was not sent" % target)
             said, files, status = build(work, target)
             log = "%s: %d files, %d bytes; %s" % (target, count, total,
-                                                  "built, %d bytes" % sum(len(b) for _, b in files) if status == 0
+                                                  "built, %d bytes" % sum(len(b) for s, b in files if s != ".map") if status == 0
                                                   else "failed: " + (said.strip().split("\n") or [""])[0][:60])
         except Refused as e:
             said, files, status, log = "rbuildd: %s\n" % e, [], 1, "refused: %s" % e

@@ -332,9 +332,9 @@ class Funcs:
                 v = self.expr(n.expr)
                 if v.typeinfo is not None:
                     self.err("%s is a type, not something to do" % self.type_name(v), n)
-                return self.take_pre(ind) + [ind + v.code + ";"]
+                return self.lined(self.take_pre(ind) + [ind + v.code + ";"], n.expr)
             v = self.conv(self.value(n.expr, d.ret), d.ret, n.expr, what="what the lambda gives")
-            return self.take_pre(ind) + ["%sreturn %s;" % (ind, self.result(v))]
+            return self.lined(self.take_pre(ind) + ["%sreturn %s;" % (ind, self.result(v))], n.expr)
 
         code = self.function(fn, header, lines, lam=lam, body=[n.body, n.expr])
         self.bodies += code
