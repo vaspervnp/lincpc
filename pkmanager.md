@@ -1,0 +1,152 @@
+# linpk — a package manager for LinCPC (design)
+
+Status: design, not built yet (plan.md item 37). Asked 2026-12-13: a package manager named `linpk` that works like `apt-get`, with a repository on the host PC and one at `http://lincpc.revive8bit.com/repo/0.9.0/`.
+
+## 1. What it is for
+
+Today software beyond the system image comes as **kits**: a directory on the SD card (`/mnt/code`, `/mnt/hdb`, `/mnt/csc`, `/mnt/games`) or a disc, with a script (`codeinst.sh` …) that copies files into `/usr/bin` and `/usr/lib`. Nothing records what was installed. Nothing removes it again, and nothing says that a newer version exists.
+
+`linpk` replaces the kits with packages fetched over the M4's network:
+
+```
+linpk update                  fetch the list of packages from every source
+linpk install code csc        install them, and what they need
+linpk remove csc              take its files away again
+linpk upgrade                 install the newer version of everything installed
+linpk list [--installed]      what there is, or what is here
+linpk search editor           packages whose name or description has the word
+linpk show code               everything about one package
+linpk clean                   empty the download cache
+```
+
+Like `apt-get`, it asks before it changes anything (`-y` answers yes) and says what it will do: "2 to install (code 1.0, where 1.0), 58K to fetch, 61K of memory."
+
+## 2. Sources
+
+`/etc/linpk/sources` lists where packages come from, in the order they are tried:
+
+```
+# LinCPC packages: a line per repository, the first that has a package wins
+http://192.168.1.20:8080/repo/0.9.0/
+http://lincpc.revive8bit.com/repo/0.9.0/
+```
+
+- **The host PC.** The release's own packages, as `make repo` builds them. `tools/linpkd.py` serves them (section 7); so does any static web server.
+- **The public repository** at `http://lincpc.revive8bit.com/repo/0.9.0/`: the same packages, for a CPC that has no PC beside it.
+- The last part of the path is the release (`uname -r`, "0.9.0"). A new release of LinCPC gets a directory of its own, because a package built for one kernel's system calls is not promised to run on another. `linpk` puts `$RELEASE` in place of the release in a source line, so the file outlives an upgrade of the system.
+- `file:/mnt/repo/0.9.0/` is a source too: a repository copied onto the SD card or a disc, for a CPC without a network and for the tests.
+- `linpk source add URL` and `linpk source del N` change the file (root).
+
+**Only plain HTTP.** The M4 has no TLS, so `https://` cannot be fetched (docs/CSHARP.md section 5 says the same of `HttpClient`). The public site serves `/repo/` over plain HTTP, without a redirect to https (confirmed by the site's owner, 2026-12-13). Step 5 of section 9 still fetches from it in RVM before a release counts as published.
+
+## 3. The repository
+
+```
+repo/0.9.0/
+    INDEX           the packages: one block each, in text
+    INDEX.sum       SHA-256 of INDEX (see section 6)
+    pkgs/code_1.0.lpk
+    pkgs/csc_1.0.lpk
+    ...
+```
+
+**INDEX** is text that a small C++ program reads a line at a time. A block per package, an empty line between them:
+
+```
+P code                          the name: small letters, digits, -
+V 1.0                           its version (numbers and dots; compared part by part)
+D An editor for C++ and C# projects, with builds and the line where a program failed
+N where                         what it needs (other packages), on one line
+Q ram576 m4                     what it needs of the machine: ram576 (a RAM expansion of
+                                512K), m4 (an M4 Board), sf2 (a SYMBiFACE II)
+S 58210                         the size of the .lpk file
+I 61440                         the memory its files take once installed
+H 3f1a...                       SHA-256 of the .lpk file
+F pkgs/code_1.0.lpk             where it is, from the repository's directory
+```
+
+`linpk` checks `Q` against `sysinfo(SI_HW)` and `SI_MEM`. It refuses, and says why, to install HellenDB on a CPC without a RAM expansion.
+
+## 4. The package file (.lpk)
+
+A package is a small archive of its own, not tar or deb. A tar header is 512 bytes, as big as many of the files, and every byte crosses a slow link and sits in a small memory. The archive has a header and then the files one after the other, so it can be unpacked as it is read, through a buffer of 256 bytes:
+
+```
++0   "LPK", 1          magic and version
++4   the length of the control text, 2 bytes
+     the control text (as in INDEX: P V D N Q, and the lines below)
+     then for every file:
+       the path, ended by a 0       /usr/bin/code
+       mode (2 bytes), size (3 bytes: a file may pass 64K: csc.1)
+       the bytes
+```
+
+Control lines beyond the INDEX ones:
+
+```
+C /etc/linpk.conf      a configuration file: an upgrade does not overwrite it if root
+                       changed it, it writes /etc/linpk.conf.new beside it
+X service hellendb     what to run once the files are in place (a line for sh)
+Y service hellendb stop    what to run before it is removed
+```
+
+`X` and `Y` cover what the kit scripts did beyond copying: `mkdir /usr/lib`, adding a line to `/etc/svctab`. They run as root, so a package is as trusted as its repository. For that reason section 6 matters.
+
+## 5. What it keeps on the CPC
+
+```
+/etc/linpk/sources            section 2
+/var/lib/linpk/status         installed packages, a line each: name version (and "held")
+/var/lib/linpk/NAME.list      the files of package NAME, with the SHA-256 of each config file
+/var/lib/linpk/INDEX.N        the last INDEX of source N (linpk update)
+/mnt/linpk/cache/             downloaded .lpk files (on the SD card: not in memory)
+```
+
+- All of `/var` and `/etc` is on the root file system. LinCPC already saves that in `LINCPC.SAV` (USAGE.md section 12), so what is installed survives a reset with nothing more to do.
+- The cache goes on the SD card because RAM is what the system has least of. A package is fetched there, checked, and only then unpacked into the RAM file system. A failed fetch therefore never leaves half a package in `/usr/bin`.
+- `linpk remove` deletes what `NAME.list` names, keeps a changed configuration file (as `apt-get remove` does; `--purge` removes it too), runs `Y` first and refuses while another installed package needs it.
+
+## 6. Checks
+
+- **Each package** is checked against the `S` size and `H` SHA-256 of INDEX before it is unpacked. SHA-256 is about 1.5K of Z80 code and checks some 3–4K a second: 15 to 20 seconds for csc, which is acceptable once, at install time. A mismatch deletes the download and stops.
+- **INDEX itself** comes over plain HTTP, so on a network anyone could change it and its sums together. Three levels, in the order of what they cost:
+  1. **Phase 1:** the sources are trusted as they are: the host PC on your own network, the public site as it is. `INDEX.sum` only catches a damaged transfer. The docs and `linpk update` say this plainly.
+  2. **Phase 2:** INDEX is signed (Ed25519), and `linpk` holds the public key of each source in `/etc/linpk/keys/`. A Z80 needs minutes for one Ed25519 check, not seconds. A check once per `update` might still be acceptable, if it fits in the memory. Before choosing, measure it in the emulator.
+  3. Lighter alternative to phase 2: root writes the SHA-256 of a release's INDEX down once by hand (`linpk trust`), for a repository that never changes, such as a published release.
+- `linpk` runs as root (or with `sudo`) for anything that changes the system. `list`, `search` and `show` work for anyone.
+
+## 7. The host side
+
+- **`tools/mkrepo.py`** (Python, on the PC) builds `dist/repo/0.9.0/` from what `make` built:
+  - a package for each of today's kits: `code` (with `codemk`, `rbuild`, `where`), `csc`, `hellendb`, `service`, `fm`, `neofetch`, `snake`, `snakecs`, `src` (the sample sources), and `linpk` itself;
+  - `INDEX` and `INDEX.sum`.
+  
+  Each package's version and description come from a small table in the script. `make repo` runs it.
+- **`tools/linpkd.py`** serves `dist/repo` over HTTP/1.0, like `tools/rbuildd.py`: `127.0.0.1` for an emulator by default, `--bind 0.0.0.0` for a real CPC on a network you trust. It only serves files below `dist/repo`. `python3 -m http.server -d dist/repo 8080` works as well. `linpkd` adds a line per request to its log ("code_1.0.lpk 58210 bytes to 192.168.1.40").
+- **Publishing** to `lincpc.revive8bit.com` means copying `dist/repo/0.9.0/` to the site (`rsync` or FTP, by you; the build never sends anything anywhere). The site serves it as static files.
+
+## 8. linpk on the CPC
+
+- **C++ with the SDK** (the rule of plan.md, 2026-12-12), built by `tools/lcc.py`. That makes it about 20–25K in two or three parts, with 16–24 pages of private memory. It has to fit beside the shell, and beside a service such as HellenDB (32 pages; plan item 36).
+- **HTTP/1.0 GET** over the socket calls of `unistd.h` (`resolve`, `connect`, `read`), with `Host:` and `Connection: close`. It follows a redirect to another `http://` address and refuses `https://`. It is written once as `sdk/include/http.h`, so other C++ programs get it too (C# has `HttpClient`).
+- **Streaming:** the socket goes straight into a file in the cache, 256 bytes at a time, with the SHA-256 worked out as the bytes pass. Unpacking reads the file back the same way. Nothing larger than one buffer is ever in memory.
+- **Replacing itself:** `linpk install linpk` writes `/usr/bin/linpk.new`, and the running copy renames it into place as its last step. That is safe, because a loaded program runs from its own pages and not from the file.
+- **First install:** `linpk` comes on the SD card as a kit like today's (`sh /mnt/linpk/linpkinst.sh`), and on the boot disc if room allows. After that it updates itself.
+
+## 9. Order of work
+
+1. `tools/mkrepo.py`, the `.lpk` format and INDEX, `make repo`; the kits as packages.
+2. `linpk` with `file:` sources: `list`, `show`, `search`, `install`, `remove` and the status files. Tested in the headless emulator with a repository on a disc (it has no network).
+3. HTTP: `sdk/include/http.h`, `linpk update` and downloads into the cache; `tools/linpkd.py`. Tested in Retro Virtual Machine with the M4 against `linpkd` on the PC.
+4. `upgrade`, configuration files, `X` / `Y` lines, `Q` requirements, `-y`, `--purge`, `clean`.
+5. The public repository: check that the site serves plain HTTP, publish `0.9.0`, and test from RVM against the real address.
+6. Phase 2 of section 6 (signatures), after a measurement.
+
+Docs: `docs/LINPK.md` for users, a section in USAGE.md, the formats in this file (which then becomes the reference), and tests `make test-linpk` (headless, `file:` source) and a scripted RVM run for the network.
+
+## 10. Open questions
+
+- ~~Does `lincpc.revive8bit.com` serve `/repo/` over plain HTTP with no redirect to https?~~ Yes (answered 2026-12-13).
+- What is the host PC's address on your network (for the default `sources` line)? Or should `linpk` ask for it the first time, as the editor asks for the build server (`rbuild -s`)?
+- Are the kits on the SD card and the extra discs kept alongside the packages, or do the packages replace them?
+- Signatures: phase 1 only for now (trust the network), or measure Ed25519 on the Z80 before the first release?
