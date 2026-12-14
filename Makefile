@@ -512,9 +512,14 @@ test-csspeed: $(DSK) $(BUILD)/cpcemu576/libcpcheadless.so
 rvm: $(DSK)
 	tools/rvm.sh run
 
+# A folder for Windows with the 1984 emulator and LinCPC's ROMs, discs and SD
+# card (tools/mk1984.sh): make win1984 EMU1984=/path/to/1984
+win1984: $(DSK) $(ROMS)
+	tools/mk1984.sh $(EMU1984)
+
 clean:
 	rm -f $(BUILD)/*.BIN $(BUILD)/*.sym $(BUILD)/*.cpr $(BUILD)/*.rom $(BUILD)/*.bin
 	rm -rf $(DIST)
 
 .PHONY: all dsk rom src hdb games sprites hellendb check test test-sh test-csspeed test-sdk test-parts test-cc test-cc-native test-fm \
-	test-hdb test-hdb-cpc test-neofetch test-service test-cs test-snake test-code test-csc test-where test-areas test-trace test-cdb test-gfx test-snd test-crypto test-vrouves test-lang test-pccs pc-vrouves pc-comet lang code csc sdk clean rvm
+	test-hdb test-hdb-cpc test-neofetch test-service test-cs test-snake test-code test-csc test-where test-areas test-trace test-cdb test-gfx test-snd test-crypto test-vrouves test-lang test-pccs pc-vrouves pc-comet lang code csc sdk clean rvm win1984
