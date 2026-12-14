@@ -902,6 +902,8 @@ class Exprs:
             return str(c - 0x10000 if c >= 0x8000 else c)
         if getattr(v, "code16", None) is not None:
             return v.code16
+        if getattr(v, "m16", None) is not None:
+            return v.m16
         if v.t is SHORT or v.t is SBYTE:
             return v.code
         return "((int)%s)" % v.code
@@ -951,7 +953,12 @@ class Exprs:
                     and ranges.fits(rb):
                 r = (ra[0] // rb[1], ra[1] // rb[0]) if op == "/" else (0, min(ra[1], rb[1] - 1))
                 return self.int16("(%s %s %s)" % (self.as16(a), op, self.as16(b)), r, pure, simple)
-        return self.arith(op, self.as_num(a, t), self.as_num(b, t), t, n)
+        out = self.arith(op, self.as_num(a, t), self.as_num(b, t), t, n)
+        if t in (INT, UINT) and op in ("+", "-", "*", "&", "|", "^") and (a.pure or b.pure):
+            # the low 16 bits of + - * & | ^ come from the low 16 bits of the numbers alone: what a cast to
+            # short, ushort, byte or char keeps of this is worked out in 16 bits (plan item 69)
+            out.m16 = "(%s %s %s)" % (self.as16(a), op, self.as16(b))
+        return out
 
     def small(self, v):
         """Can the number v be compared as 16 bits? -> "s" (as an int), "u" (unsigned), or None."""

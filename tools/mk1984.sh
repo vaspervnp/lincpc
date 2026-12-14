@@ -128,11 +128,13 @@ linpk, the package manager, is not installed at first (it is 30K, too much
 for a CPC without a RAM expansion). Once, as root (or with sudo as cpc):
   mount /mnt
   cp /mnt/linpk /usr/bin; chmod 755 /usr/bin/linpk
-/usr is the SD card's folder sd\usr (mounted at boot), so what is copied or
-installed there stays on the card and takes no memory until it runs.
+/usr and /home are the SD card's folders sd\usr and sd\home (mounted at
+boot): what is installed in /usr and what users keep at home stays on the
+card and takes no memory. A user's home is made there at the first login.
 more (a screen at a time: ps | more) comes the same way:
   cp /mnt/more /usr/bin; chmod 755 /usr/bin/more
-Owners and modes on the card are kept in sd\PERM.SAV.
+Owners and modes on the card are kept in a PERM.SAV in each folder of it
+(LinCPC's ls does not show them).
 
 Saving: about ten seconds after something changes LinCPC saves the rest of
 its file system to sd\LINCPC.SAV, and stands still meanwhile (about 5

@@ -2,4 +2,5 @@
 none      /tmp        tmpfs  rw
 /dev/m4   /mnt        m4fs   rw,user,noauto
 /dev/m4/usr /usr      m4fs   rw,noauto
+/dev/m4/home /home    m4fs   rw,noauto
 /dev/fd0  /media/fd0  cpmfs  rw,user,noauto

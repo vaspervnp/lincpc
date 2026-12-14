@@ -53,7 +53,7 @@ SRC    := $(shell find src rootfs -type f)
 # system images: name on disc, load address
 IMAGES := LCLOW.BIN LCROOT.BIN LCK1.BIN LCK2.BIN LCU1.BIN LCU2.BIN
 
-all: dsk rom src hdb games code csc repo
+all: dsk rom src hdb games apps code csc repo
 
 # ---- 1. assemble --------------------------------------------------------------
 # One RASM run assembles the kernel core, both kernel banks, both user banks
@@ -108,6 +108,25 @@ $(BUILD)/MORE: sdk/include/lincpc.inc $(SDKSRC) sdk/examples/more.cpp
 	@mkdir -p $(BUILD)
 	$(PYTHON) tools/lcc.py sdk/examples/more.cpp -o $(BUILD)/MORE
 
+# editmd and editmdcs, a Markdown editor after V-OS's MARKDOWN, in C++ and in C# (plan item 67):
+# the packages editmd and editmdcs, on a disc of their own with their sources, and on the network
+APPDSK  := $(DIST)/lincpc-apps.dsk
+APPS    := $(BUILD)/EDITMD $(BUILD)/EDITMDCS
+$(BUILD)/EDITMD: sdk/include/lincpc.inc $(SDKSRC) sdk/examples/editmd.cpp
+	@mkdir -p $(BUILD)
+	$(PYTHON) tools/lcc.py sdk/examples/editmd.cpp -o $(BUILD)/EDITMD --pages 52
+$(BUILD)/EDITMDCS: sdk/include/lincpc.inc $(SDKSRC) sdk/examples/editmd.cs tools/lcs.py $(wildcard tools/cs/*.py)
+	@mkdir -p $(BUILD)
+	$(PYTHON) tools/lcs.py sdk/examples/editmd.cs -o $(BUILD)/EDITMDCS --pages 72
+apps: $(APPDSK)
+$(APPDSK): $(APPS) tools/mkrepo.py
+	@mkdir -p $(DIST)
+	$(PYTHON) tools/mkrepo.py --disc $(BUILD)/appsdisc editmd editmdcs --raw sdk/examples/editmd.cpp sdk/examples/editmd.cs
+	rm -f $(APPDSK)
+	$(IDSK) $(APPDSK) -n
+	for f in $(BUILD)/appsdisc/*; do $(IDSK) $(APPDSK) -i $$f -t 2 >/dev/null || exit 1; done
+	$(IDSK) $(APPDSK) -l
+
 # ---- 1c. cc: the C compiler that runs on the CPC ---------------------------------
 # Its three stages (sdk/cc/cc0.c, cc1.c, cc2.c) are C that tools/lcc.py turns
 # into the LX programs CC, CC1 and CC2. CC1, the parser, is larger than a bank:
@@ -159,7 +178,8 @@ $(DSK): $(BUILD)/LCLOW.BIN $(BUILD)/LCLOAD.BIN $(BUILD)/HELLO $(BUILD)/FM $(BUIL
 #
 # The source disc: the package src (the sample programs, what cc on the CPC
 # compiles, into /usr/src) and the same files as they are, to copy one.
-SRCFILES := $(wildcard sdk/examples/*.cpp) $(wildcard sdk/examples/*.c) $(wildcard tests/cc/*.c)
+# (editmd.cpp is on the apps disc: it is not for cc, and this disc has no room for it)
+SRCFILES := $(filter-out sdk/examples/editmd.cpp,$(wildcard sdk/examples/*.cpp)) $(wildcard sdk/examples/*.c) $(wildcard tests/cc/*.c)
 SRCDSK   := $(DIST)/lincpc-src.dsk
 src: $(SRCDSK)
 $(SRCDSK): $(SRCFILES) tools/mkrepo.py
@@ -207,7 +227,7 @@ $(BUILD)/hellendb: $(HDBSRC)
 # and C# by tools/mksprite.py (make sprites; the results are in git too, so
 # that the sources build without Pillow).
 GAMEDSK := $(DIST)/lincpc-games.dsk
-GAMES   := $(BUILD)/games/SNAKE $(BUILD)/games/SNAKECS $(BUILD)/games/COMET $(BUILD)/games/COMETCS
+GAMES   := $(BUILD)/games/SNAKE $(BUILD)/games/SNAKECS $(BUILD)/games/COMET $(BUILD)/games/COMETCS $(BUILD)/games/VROUVES2
 COMETPENS := 0,24,20,6,26,15,14,5
 COMETSPR := sdk/examples/comet/items.h sdk/examples/comet/ship.h sdk/examples/comet/Items.cs sdk/examples/comet/Ship.cs
 sprites: $(COMETSPR)
@@ -234,7 +254,7 @@ $(BUILD)/games/SNAKECS: sdk/include/lincpc.inc $(SDKSRC) tools/lcs.py $(wildcard
 games: $(GAMEDSK)
 $(GAMEDSK): $(GAMES) tools/mkrepo.py
 	@mkdir -p $(DIST)
-	$(PYTHON) tools/mkrepo.py --disc $(BUILD)/gamesdisc snake snakecs comet cometcs --raw sdk/examples/snake.cpp \
+	$(PYTHON) tools/mkrepo.py --disc $(BUILD)/gamesdisc snake snakecs comet cometcs vrouves2 --raw sdk/examples/snake.cpp \
 		sdk/examples/snake.cs sdk/examples/comet.cpp sdk/examples/comet.cs $(COMETSPR)
 	rm -f $(GAMEDSK)
 	$(IDSK) $(GAMEDSK) -n
@@ -257,6 +277,15 @@ $(VRDSK): $(BUILD)/games/VROUVES $(wildcard sdk/vrouves/data/*.DAT) tools/mkrepo
 	for f in $(BUILD)/vrouvesdisc/*; do $(IDSK) $(VRDSK) -i $$f -t 2 >/dev/null || exit 1; done
 	$(IDSK) $(VRDSK) -l
 games: $(VRDSK)
+
+# The same game in C++ (plan item 66): sdk/vrouves2, on the games disc (the package vrouves2, which
+# takes its data from the package vrouves). gen.h: the numbers of Gen.cs as #defines.
+$(BUILD)/vrouves2/gen.h: sdk/vrouves/Gen.cs tools/gen2h.py
+	@mkdir -p $(BUILD)/vrouves2
+	$(PYTHON) tools/gen2h.py sdk/vrouves/Gen.cs -o $@
+$(BUILD)/games/VROUVES2: sdk/include/lincpc.inc $(SDKSRC) sdk/vrouves2/vrouves2.cpp $(BUILD)/vrouves2/gen.h
+	@mkdir -p $(BUILD)/games
+	$(PYTHON) tools/lcc.py sdk/vrouves2/vrouves2.cpp -I $(BUILD)/vrouves2 -o $@ --pages 80
 
 # The editor for projects: code (sdk/code/code.cpp and the files it takes in),
 # codemk, which runs a build for it, rbuild, which has a project built on
@@ -350,7 +379,7 @@ pc-comet: sdk/examples/comet.cs $(PCLIB)
 REPO := $(DIST)/repo/0.9.0
 repo: $(REPO)/INDEX
 $(REPO)/INDEX: $(BUILD)/linpk/LINPK $(CCDISC)/CC $(CODEPRG) $(BUILD)/csc/CSC $(BUILD)/csc/csc.rt $(HDBPROG) \
-               $(BUILD)/SERVICE $(BUILD)/MORE $(BUILD)/FM $(BUILD)/NEOFETCH $(BUILD)/HELLO $(GAMES) $(SRCFILES) $(HDBSQL) tools/mkrepo.py \
+               $(BUILD)/SERVICE $(BUILD)/MORE $(BUILD)/FM $(BUILD)/NEOFETCH $(BUILD)/HELLO $(GAMES) $(APPS) $(SRCFILES) $(HDBSQL) tools/mkrepo.py \
                $(BUILD)/games/VROUVES $(wildcard sdk/vrouves/data/*.DAT) \
                $(BUILD)/lang/LANG $(BUILD)/lang/kmod.bin $(LANGPK)
 	$(PYTHON) tools/mkrepo.py --repo $(REPO)
@@ -480,8 +509,12 @@ test-cdb: $(DSK) $(CODEDSK) $(BUILD)/cpcemu576/libcpcheadless.so
 test-linpk: $(DSK) $(BUILD)/cpcemu576/libcpcheadless.so
 	CPCEMU_DIR=$(BUILD)/cpcemu576 $(PYTHON) tests/linpk.py
 
-test-vrouves: $(DSK) $(VRDSK) $(BUILD)/cpcemu576/libcpcheadless.so
+test-vrouves: $(DSK) $(VRDSK) $(BUILD)/games/VROUVES2 $(BUILD)/cpcemu576/libcpcheadless.so
 	CPCEMU_DIR=$(BUILD)/cpcemu576 $(PYTHON) tests/vrouves.py
+	CPCEMU_DIR=$(BUILD)/cpcemu576 $(PYTHON) tests/vrouves.py cpp
+
+test-editmd: $(DSK) $(APPDSK) $(BUILD)/cpcemu576/libcpcheadless.so
+	CPCEMU_DIR=$(BUILD)/cpcemu576 $(PYTHON) tests/editmd.py
 
 test-lang: $(DSK) $(LANGDSK) $(BUILD)/cpcemu576/libcpcheadless.so
 	CPCEMU_DIR=$(BUILD)/cpcemu576 $(PYTHON) tests/lang.py
@@ -527,5 +560,5 @@ clean:
 	rm -f $(BUILD)/*.BIN $(BUILD)/*.sym $(BUILD)/*.cpr $(BUILD)/*.rom $(BUILD)/*.bin
 	rm -rf $(DIST)
 
-.PHONY: all dsk rom src hdb games sprites hellendb check test test-sh test-csspeed test-sdk test-parts test-cc test-cc-native test-fm \
-	test-hdb test-hdb-cpc test-neofetch test-service test-cs test-snake test-code test-csc test-where test-areas test-trace test-cdb test-gfx test-snd test-crypto test-vrouves test-lang test-pccs pc-vrouves pc-comet lang code csc sdk clean rvm win1984
+.PHONY: all dsk rom src hdb games apps sprites hellendb check test test-sh test-csspeed test-sdk test-parts test-cc test-cc-native test-fm \
+	test-hdb test-hdb-cpc test-neofetch test-service test-cs test-snake test-code test-csc test-where test-areas test-trace test-cdb test-gfx test-snd test-crypto test-vrouves test-editmd test-lang test-pccs pc-vrouves pc-comet lang code csc sdk clean rvm win1984

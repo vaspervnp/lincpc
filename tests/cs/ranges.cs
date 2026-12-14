@@ -116,6 +116,23 @@ for (int n = 8; n < 16; n++)
     wide += (row[8] << n) >> 4;
 Console.WriteLine($"shifted: {shs} {wide} {(byte)(row[8] << 4)} {1 << seven + 8}");
 
+// casts to 16 bits and fewer of int arithmetic: worked out in 16 bits (plan item 69), the numbers
+// leaving 16 bits on the way or not
+int huge = 100000, odd = -70001;
+short[] keep = { 30000, -30000, 12345, 0 };
+Sums.A = 30000;
+Sums.B = 25000;
+short s1 = (short)(Sums.A + Sums.B), s2 = (short)(Sums.A * 3 - huge), s3 = (short)(-Sums.A - Sums.B);
+ushort u1 = (ushort)(odd * 7 + huge), u2 = (ushort)~huge, u3 = (ushort)(huge << 3);
+byte b1 = (byte)(huge + 77), b2 = (byte)(odd * odd), b3 = (byte)(keep[1] ^ huge | 5);
+sbyte y1 = (sbyte)(huge + 200), y2 = (sbyte)(odd & 0xFFF);
+Console.WriteLine($"cast: {s1} {s2} {s3} {u1} {u2} {u3} {b1} {b2} {b3} {y1} {y2}");
+for (int q = 0; q < 4; q++)
+    keep[q] = (short)(keep[q] * 3 + Sums.Next() + (q << 14));
+Console.WriteLine($"kept: {keep[0]} {keep[1]} {keep[2]} {keep[3]} {Sums.A}");
+Sums.A = (short)(Sums.A + Sums.Next() * 2);         // (the field is read before Next changes it)
+Console.WriteLine($"order: {Sums.A} {(short)(Sums.Next() - Sums.A)} {(short)(huge >> 2)} {(short)(huge / 3)}");
+
 int Upto(int n)
 {
     int last = 0;
@@ -138,3 +155,9 @@ int Budget(int b)
 }
 
 enum Hue { Red = 3, Blue = 12, Far = 300 }
+
+static class Sums
+{
+    public static short A, B;
+    public static int Next() { A += 1000; return A; }
+}

@@ -241,12 +241,22 @@ sv_erase:
 ; store's files or the swap file: they hold /etc/shadow and everybody's
 ; data, so bank 1 lets only root touch them. FAT ignores case and drops
 ; trailing dots and spaces, so every name that begins with LINCPC.SAV,
-; LINCPC.NEW or LINCPC.SWP counts, and PERM.SAV (the card's owners).
+; LINCPC.NEW or LINCPC.SWP counts, and PERM.SAV in any directory.
 sv_guard:
         push hl
-        ld de,pm_n                      ; and PERM.SAV, the owners of the card's files
-        ld b,9
-        call .cmp
+        ld d,h                          ; a PERM.SAV in any directory (perm.asm)
+        ld e,l
+.last   ld a,(hl)
+        inc hl
+        or a
+        jr z,.lend
+        cp '/'
+        jr nz,.last
+        ld d,h
+        ld e,l
+        jr .last
+.lend   ex de,hl
+        call pm_is
         pop hl
         ret z
         push hl

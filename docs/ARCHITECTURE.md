@@ -26,7 +26,7 @@ The CRTC shows any 16K page of base RAM, whatever the CPU sees, so the kernel po
 |---|---|
 | `#C0` (base page 1) | data pages; at boot it carries the seed root file system. With a RAM expansion: the screen |
 | `#C4` K1 | kernel bank 1: processes, VFS, files, system call bodies, program table |
-| `#C5` K2 | kernel bank 2: clock/RTC, display and window manager, M4 storage (with `PERM.SAV`, `k2/perm.asm`) and sockets, `/proc` |
+| `#C5` K2 | kernel bank 2: clock/RTC, display and window manager, M4 storage (owners and modes in a `PERM.SAV` per directory, `k2/perm.asm`) and sockets, `/proc` |
 | `#C6` U1 | user bank 1: `init`, `getty`, `login`, `sh`, `su`, `sudo`, account tools; and kernel code for the screen modes and the sound (`k2/gfx.asm`, `k2/snd.asm`, reached with far calls), where there was room |
 | `#C7` U2 | user bank 2: all other commands |
 | expansion banks | data pages: 64K blocks 0–7 on port `#7Fxx`, and seven more 512K segments on `#7Exx` … `#78xx` |

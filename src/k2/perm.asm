@@ -3,37 +3,71 @@
 ; owners and modes in PERM.SAV, mv there, folders of the card mounted at
 ; their own path (/usr), and programs started from the card
 ;
-; FAT has no owners or modes. PERM.SAV, at the top of the card, keeps them
-; for what chmod and chown changed: records of 64 bytes, the path from the
-; top of the card (at most 57 characters, NUL terminated; a record that
-; starts with 0 is free), then mode, uid and gid. A file or directory
-; without a record of its own has those of the nearest directory above it
-; that has one; with none at all, root:users rw-rw-r-- (rwxrwxr-x for a
-; directory), as the card always had. PERM.SAV is read through at every
-; lookup, nothing of it is kept in memory. It is root's alone, as
-; LINCPC.SAV is (sv_guard).
+; FAT has no owners or modes. Every directory of the card may have a
+; PERM.SAV that keeps them for its entries that chmod or chown changed:
+; records of 64 bytes, the entry's name (at most 57 characters, NUL
+; terminated; a record that starts with 0 is free), then mode, uid and gid.
+; A file or directory without a record has those of the nearest directory
+; above it that has one; with none at all, root:users rw-rw-r-- (rwxrwxr-x
+; for a directory), as the card always had. A directory's own record is in
+; its parent's PERM.SAV, so mv of a directory takes everything below along.
+; The files are read at every lookup, nothing of them is kept in memory.
+; Listings do not show them (m4fs_readdir), they are root's alone (sv_guard),
+; and rmdir takes a directory's along.
 ;
 ; mount /dev/m4 DIR mounts the top of the card; any longer source
 ; (/dev/m4/usr in /etc/fstab) mounts the card's folder that has DIR's own
 ; path: /usr is the card's /usr, made if it is not there, and root's
-; (rwxr-xr-x) unless PERM.SAV says otherwise.
+; (rwxr-xr-x) unless it has a record already.
 ;=============================================================================
 PMR_SIZE        equ 64                  ; a record
-PMR_PATH        equ 57                  ; its longest path; then mode, uid, gid
+PMR_PATH        equ 57                  ; its longest name; then mode, uid, gid
 PM_RW           equ FA_REALMODE|FA_READ|FA_WRITE|FA_OPEN_ALWAYS ; (1984's M4 empties a file
                                         ; opened for writing without OPEN_ALWAYS)
+PM_RONLY           equ FA_REALMODE|FA_READ
 
 pm_n:   db "PERM.SAV",0
 
-; pm_open - open PERM.SAV, A = the board's open mode -> pm_fd, pm_cnt
-; (records). CF=1: it is not there
+; pm_is - HL = a name: Z if it is PERM.SAV (any case)
+pm_is:  ld de,pm_n
+.c      ld a,(hl)
+        call pm_up
+        ld c,a
+        ld a,(de)
+        cp c
+        ret nz
+        or a
+        ret z
+        inc hl
+        inc de
+        jr .c
+
+; pm_open - open the PERM.SAV of pm_path's directory (pm_dlen), A = the
+; board's open mode -> pm_fd, pm_cnt (records). CF=1: it is not there
 pm_open:
         ld (m4buf+3),a
-        ld hl,pm_n
         ld de,m4buf+4
-        call m4_path
-        ld a,c
-        inc a
+        ld a,'/'
+        ld (de),a
+        inc de
+        ld a,(pm_dlen)
+        or a
+        jr z,.top
+        ld c,a
+        ld b,0
+        ld hl,(pm_path)
+        ldir
+        ld a,'/'
+        ld (de),a
+        inc de
+.top    ld hl,pm_n
+        ld bc,9
+        ldir
+        ex de,hl                        ; the payload: mode and path
+        ld de,m4buf+3
+        or a
+        sbc hl,de
+        ld a,l
         ld hl,C_OPEN
         call m4_cmd
         inc hl
@@ -127,25 +161,41 @@ pm_up:  cp 'a'
         sub 32
         ret
 
-; pm_scan - HL = path, A = open mode: PERM.SAV read through. pm_at = the
-; path's own record (#FFFF: none), pm_free = the first free one (#FFFF:
-; none), pm_best = the length of the nearest record (0: none) and pm_hit its
-; mode, uid and gid. pm_hook, if not 0, is called for every record in use
-; with B = the length the path and the record have in common, E = the
-; path's character there and C = the record's. The file stays open (CF=0);
-; CF=1: there is no PERM.SAV
+; pm_scan - HL = path: its record in its directory's PERM.SAV. pm_name =
+; its last name, pm_dlen = the length of the directory in front (0: the
+; top). pm_at = the record (#FFFF: none; then pm_rec holds it and pm_hit
+; its mode, uid and gid), pm_free = a free one (#FFFF: none), pm_cnt = how
+; many. The file stays open (CF=0); CF=1: there is no PERM.SAV
 pm_scan:
         ld (pm_path),hl
+        ld (pm_name),hl
+        ld d,h
+        ld e,l
+.f      ld a,(hl)
+        or a
+        jr z,.e
+        inc hl
+        cp '/'
+        jr nz,.f
+        ld (pm_name),hl
+        jr .f
+.e      ld hl,(pm_name)
+        or a
+        sbc hl,de
+        ld a,l
+        or a
+        jr z,.d
+        dec a
+.d      ld (pm_dlen),a
         ld hl,#FFFF
         ld (pm_at),hl
-        call pm_open
-        ret c
-        ld hl,#FFFF
         ld (pm_free),hl
         inc hl
+        ld (pm_cnt),hl
         ld (pm_i),hl
-        xor a
-        ld (pm_best),a
+        ld a,PM_RONLY
+        call pm_open
+        ret c
 .loop   ld hl,(pm_i)
         ld de,(pm_cnt)
         or a
@@ -165,70 +215,61 @@ pm_scan:
         ld hl,(pm_i)
         ld (pm_free),hl
         jr .next
-.used   ld hl,(pm_path)                 ; how far do they agree (any case)?
+.used   ld hl,(pm_name)                 ; the same name (any case)?
         ld de,pm_rec
-        ld b,0
 .cmp    ld a,(de)
         call pm_up
         ld c,a
         ld a,(hl)
         call pm_up
         cp c
-        jr nz,.cmpd
-        or a
-        jr z,.cmpd
-        inc hl
-        inc de
-        inc b
-        jr .cmp
-.cmpd   ld e,a
-        ld a,c
-        or a
-        jr nz,.hook                     ; the record goes on: not the path or above it
-        ld a,e
+        jr nz,.next
         or a
         jr z,.own
-        cp '/'
-        jr nz,.hook
-        ld a,(pm_best)                  ; a directory above it: the nearest counts
-        cp b
-        jr nc,.hook
-        jr .hit
+        inc hl
+        inc de
+        jr .cmp
 .own    ld hl,(pm_i)
         ld (pm_at),hl
-.hit    ld a,b
-        ld (pm_best),a
-        push bc
-        push de
         ld hl,pm_rec+PMR_PATH+1
         ld de,pm_hit
         ld bc,6
         ldir
-        pop de
-        pop bc
-.hook   ld hl,(pm_hook)
-        ld a,h
-        or l
-        call nz,pm_jp
+        ret
 .next   ld hl,(pm_i)
         inc hl
         ld (pm_i),hl
-        jp .loop
-pm_jp:  jp (hl)
+        jr .loop
 
-; pm_get - HL = path: the owner and mode PERM.SAV gives it, if any, into
-; statbuf (the type in the mode stays)
-pm_get:
-        ld de,0
-        ld (pm_hook),de
-        ld a,FA_REALMODE|FA_READ
+; pm_find - HL = path -> pm_at (#FFFF: no record), pm_hit; the file closed
+pm_find:
         call pm_scan
         ret c
-        call pm_close
-        ld a,(pm_best)
+        jp pm_close
+
+; pm_get - HL = path: the owner and mode its record gives it, or the
+; nearest directory's above it, into statbuf (the type in the mode stays).
+; The path is cut at each '/' in turn while the directories are looked at,
+; and made whole again at the end.
+pm_get:
+        ld (pm_full),hl
+        call strlen
+        ld (pm_flen),bc
+.level  ld hl,(pm_full)
+        call pm_find
+        ld hl,(pm_at)
+        ld a,h
+        and l
+        inc a
+        jr nz,.found
+        ld a,(pm_dlen)                  ; none: the directory it is in
         or a
-        ret z
-        ld hl,(pm_hit)
+        jr z,.whole
+        ld hl,(pm_name)
+        dec hl
+        ld (hl),0
+        jr .level
+.found  ld hl,(pm_hit)
         ld a,(statbuf+ST_MODE+1)
         and #F0
         ld b,a
@@ -241,19 +282,24 @@ pm_get:
         ld de,statbuf+ST_UID
         ld bc,4
         ldir
-        ret
+.whole  ld hl,(pm_full)
+        ld bc,(pm_flen)
+.r      ld a,b
+        or c
+        ret z
+        ld a,(hl)
+        or a
+        jr nz,.rn
+        ld (hl),'/'
+.rn     inc hl
+        dec bc
+        jr .r
 
 ; pm_put - HL = path: the mode, uid and gid in statbuf become its record
 ; (chmod, chown). CF=1 A=errno
 pm_put:
-        push hl
-        ld de,0
-        ld (pm_hook),de
-        ld a,PM_RW
-        call pm_scan
-        pop hl
-        ld a,EIO
-        ret c
+        call pm_find
+        ld hl,(pm_name)
         ld de,pm_rec
         ld b,PMR_PATH+1
 .cp     ld a,(hl)
@@ -263,7 +309,6 @@ pm_put:
         or a
         jr z,.end
         djnz .cp
-        call pm_close
         ld a,ENAMETOOLONG
         scf
         ret
@@ -275,48 +320,96 @@ pm_put:
         ld a,h
         and l
         inc a
-        jr nz,.at
+        jr nz,pm_wrat
         ld hl,(pm_free)
         ld a,h
         and l
         inc a
-        jr nz,.at
+        jr nz,pm_wrat
         ld hl,(pm_cnt)
-.at     call pm_seek
+; pm_wrat - pm_rec to record HL of the PERM.SAV that pm_scan looked at
+; (made if it is not there). CF=1 A=errno
+pm_wrat:
+        push hl
+        ld a,PM_RW
+        call pm_open
+        pop hl
+        ld a,EIO
+        ret c
+        call pm_seek
         call pm_wr
         jp pm_close
 
 ; pm_del - HL = path: its record goes (rm, rmdir). CF=0
 pm_del:
-        ld de,0
-        ld (pm_hook),de
-        ld a,PM_RW
-        call pm_scan
-        ccf
-        ret nc
+        call pm_find
         ld hl,(pm_at)
         ld a,h
         and l
         inc a
-        jp z,pm_close
-        call pm_seek
+        ret z
         xor a
         ld (pm_rec),a
-        call pm_wr
-        jp pm_close
+        jr pm_wrat
 
-; m4fs_unlink - HL = path inside the mount; its record in PERM.SAV goes too
+; m4fs_unlink - HL = path inside the mount; its record goes too
 m4fs_unlink:
         push hl
         ld bc,C_ERASEFILE
         call m4fs_nameop
         pop hl
         ret c
-        jr pm_del
+        call pm_del
+        xor a
+        ret
+
+; m4fs_rmdir - HL = a directory: removed when nothing is in it but its
+; PERM.SAV, which goes first. CF=1 A=errno
+m4fs_rmdir:
+        push hl
+        ld c,O_RDONLY                   ; a listing of it
+        call m4fs_open
+        jr c,.pop
+.l      call m4fs_readdir               ; (which leaves PERM.SAV out)
+        jr c,.empty
+        ld hl,kbuf                      ; . and .. are no contents
+        ld a,(hl)
+        cp '.'
+        jr nz,.full
+        inc hl
+        ld a,(hl)
+        or a
+        jr z,.l
+        cp '.'
+        jr nz,.full
+        inc hl
+        ld a,(hl)
+        or a
+        jr z,.l
+.full   call m4d_close
+        ld a,ENOTEMPTY
+        scf
+.pop    pop hl
+        ret
+.empty  pop hl
+        push hl
+        ld de,kbuf                      ; its PERM.SAV
+        call strcpy
+        ex de,hl
+        ld (hl),'/'
+        inc hl
+        ex de,hl
+        ld hl,pm_n
+        call strcpy
+        ld hl,kbuf
+        ld bc,C_ERASEFILE
+        call m4fs_nameop
+        pop hl
+        jr m4fs_unlink
 
 ; m4fs_rename - HL = old path, DE = new one (from the top of the card). A
-; file of the new name is replaced; the records of the old name and of what
-; is below it get the new name. CF=1 A=errno
+; file of the new name is replaced; the old name's record becomes the new
+; name's. CF=1 A=errno
 m4fs_rename:
         call m4_need
         ret c
@@ -340,54 +433,22 @@ m4fs_rename:
         call m4_ren
 .pop    pop hl
         ret c
-        ld de,pm_ren
-        ld (pm_hook),de
-        ld a,PM_RW
-        call pm_scan
-        ccf
-        ret nc
-        jp pm_close
-; the hook: a record of the old path or below it -> the new path in front
-pm_ren: ld a,e
-        or a
-        ret nz
-        ld a,c
-        or a
-        jr z,.yes
-        cp '/'
-        ret nz
-.yes    ld hl,(pm_new)                  ; new path + the rest of the record, in kbuf
-        ld de,kbuf
-.new    ld a,(hl)
-        or a
-        jr z,.rest
-        ld (de),a
-        inc hl
-        inc de
-        jr .new
-.rest   ld hl,pm_rec
-        ld c,b
-        ld b,0
-        add hl,bc
-        ld bc,PMR_PATH+1
+        call pm_find                    ; the old name's record
+        ld hl,(pm_at)
+        ld a,h
+        and l
+        inc a
+        ret z
+        ld hl,pm_hit
+        ld de,statbuf+ST_MODE
+        ld bc,6
         ldir
-        ld hl,kbuf                      ; longer than a record holds: it goes
-        ld bc,PMR_PATH+1
         xor a
-        cpir
-        jr z,.fits
-        ld (kbuf),a
-.fits   ld hl,kbuf
-        ld de,pm_rec
-        ld bc,PMR_PATH+1
-        ldir
-        ld hl,(pm_i)                    ; back where it was read
-        push hl
-        call pm_seek
-        call pm_wr
-        pop hl                          ; and on to the next one: a read right
-        inc hl                          ; after a write needs a seek between
-        jp pm_seek                      ; them in 1984 (C's stdio)
+        ld (pm_rec),a
+        ld hl,(pm_at)
+        call pm_wrat                    ; gone from the old directory,
+        ld hl,(pm_new)
+        jp pm_put                       ; in the new one
 
 ; m4_ren - rename HL to DE on the card. Boards take C_RENAME's names in
 ; either order (new, old: the M4 and the RVM add-on; old, new: 1984) and
@@ -502,9 +563,8 @@ m4_mnt: call m4_need
         ld hl,kabs+1
         call m4fs_mkdir
         ld hl,kabs+1                    ; without a record of its own it becomes
-        call m4fs_stat                  ; root's, rwxr-xr-x: what is below is
-        jr c,.done                      ; the system's, as on the RAM file system
-        ld hl,(pm_at)
+        call pm_find                    ; root's, rwxr-xr-x: what is below is
+        ld hl,(pm_at)                   ; the system's, as on the RAM file system
         ld a,h
         and l
         inc a

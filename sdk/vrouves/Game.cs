@@ -2,14 +2,20 @@
 // src/game.asm, synergy.asm, lyra.asm, shepherd.asm, priest.asm; the numbers are those of
 // VrouvesPC's docs/cpc_mechanics.md). A tick is a 25th of a second; the screen is drawn every
 // other tick (12.5 times a second) by Draw.cs.
+//
+// The numbers are bytes and shorts, as the CPC game's are (plan item 69): lcs works out an int in
+// 32 bits unless it can prove that it stays within 16, and it cannot for a field or a parameter
+// that is an int. An index, a type or a cell is a byte (so what is worked out of it is known to fit
+// in 16 bits), money, hit points and timers are shorts, and a cast back to one of them, (short)(a + b),
+// is worked out in 16 bits too.
 using System;
 using LinCPC.Graphics;
 
 partial class Game
 {
     // ---- the tables (game.asm: etype_tab, ttype_tab) ----
-    public const int Drone = 1, Guard = 2, Tank = 3;
-    public const int Cretan = 1, Yiayia = 2, Bride = 3, Psssst = 4, Cauldron = 5, Baker = 6, Lyra = 7, Shepherd = 8,
+    public const byte Drone = 1, Guard = 2, Tank = 3;
+    public const byte Cretan = 1, Yiayia = 2, Bride = 3, Psssst = 4, Cauldron = 5, Baker = 6, Lyra = 7, Shepherd = 8,
                      Priest = 9;
     // enemies: base hp, hp per wave, speed (16ths of a step a tick), armour, reward, damage to the base
     static readonly byte[] ETab = { 6, 3, 20, 0, 3, 4,  16, 8, 9, 2, 4, 8,  50, 19, 7, 4, 10, 20 };
@@ -24,12 +30,12 @@ partial class Game
         90, 26, 26, 4, 1, 0, Sfx.Lyra, 45,
         70, 44, 26, 14, 1, PStone, Sfx.Sling, 35,
         60, 30, 75, 0, 1, 0, Sfx.Bell, 30 };
-    public const int PBullet = 1, PPistol = 2, PLaser = 3, PDakos = 4, PStone = 5;
+    public const byte PBullet = 1, PPistol = 2, PLaser = 3, PDakos = 4, PStone = 5;
     static readonly byte[] PSpeed = { 6, 9, 7, 10, 10, 15, 3, 5, 4, 6 };
     static readonly byte[] TowerImage = { Spr.Cretan, Spr.Yiayia, Spr.Bride, Spr.Psssst, Spr.Cauldron, Spr.Baker, Spr.Lyra,
                                           Spr.Shepherd, Spr.Priest };
     static readonly byte[] ProjImage = { Spr.Bullet, Spr.Pistol, Spr.Laser, Spr.Dakos, Spr.Stone };
-    public const int FxSpark = 1, FxPuff = 2, FxBash = 3, FxPoof = 4, FxBoom = 5, FxZap = 6, FxNote = 7;
+    public const byte FxSpark = 1, FxPuff = 2, FxBash = 3, FxPoof = 4, FxBoom = 5, FxZap = 6, FxNote = 7;
     // effects: frame a, frame b, how long
     static readonly byte[] FxTab = { Spr.SparkA, Spr.SparkB, 6,  Spr.PuffA, Spr.PuffB, 12,  Spr.BashA, Spr.BashB, 8,
                                      Spr.PoofA, Spr.PoofB, 10,  Spr.BoomA, Spr.BoomB, 12,  Spr.ZapA, Spr.SparkB, 6,
@@ -42,11 +48,12 @@ partial class Game
 
     // ---- the stage ----
     readonly Res res;
-    public readonly int StageNo;            // 0 .. 19
+    public readonly byte StageNo;           // 0 .. 19
     readonly byte[] tilemap, cellmap, sacks, ground, air, ground2, waves;
-    readonly int unlock, toughness;
-    readonly int ann1, ann2;                // the strings announcing a new defender (255: none)
-    readonly int flagX, flagY;
+    readonly short unlock;
+    readonly byte toughness;
+    readonly byte ann1, ann2;               // the strings announcing a new defender (255: none)
+    readonly byte flagX, flagY;
     readonly bool priestStage;
 
     // ---- enemies ----
@@ -66,11 +73,12 @@ partial class Game
     readonly byte[] fType = new byte[MaxFx], fX = new byte[MaxFx], fY = new byte[MaxFx], fT = new byte[MaxFx];
 
     // ---- the state of play ----
-    public int Funds, Hp, WaveNum, Score, GameOver;   // GameOver: 1 won, 2 lost
+    public short Funds, Hp, WaveNum, GameOver;          // GameOver: 1 won, 2 lost
+    public int Score;                                   // (0 .. 65535)
     public bool Quit;
     short waveState, cdSec, cdSub, sacksGone;
     short spType, spLeft, spIv, spTimer, spAt;          // the wave being sent: its group, and where the next group is
-    int curC = 7, curR = 3, selType = Cretan;
+    byte curC = 7, curR = 3, selType = Cretan;
     bool paused, quitAsk;
     short banTimer, msgTimer;
     short budget;                                     // target searches left this tick
@@ -84,11 +92,11 @@ partial class Game
     public Game(Res res, int stage, int score)
     {
         this.res = res;
-        StageNo = stage;
+        StageNo = (byte)stage;
         Score = score;
         using var d = new Dat(res.Path(string.Format("stage{0:D2}.dat", stage + 1)));
         byte[] info = d.Take(StageSection.Info);
-        unlock = info[0] | (info[1] << 8);
+        unlock = (short)(info[0] | (info[1] << 8));
         ann1 = info[2];
         ann2 = info[3];
         toughness = info[4];
@@ -123,24 +131,24 @@ partial class Game
     }
 
     // ---- the defenders this stage has: bit t-1 ----
-    bool Has(int t) => (unlock & (1 << (t - 1))) != 0;
-    int TT(int t, int k) => TTab[(t - 1) * 8 + k];
+    bool Has(byte t) => (unlock & (1 << (t - 1))) != 0;
+    byte TT(byte t, byte k) => TTab[(t - 1) * 8 + k];
 
     // ---- one tick (game_tick) ----
     void Tick()
     {
         budget = 4;
         WaveUpdate();
-        for (int i = 0; i < enTop; i++)
+        for (byte i = 0; i < enTop; i++)
             if (eType[i] != 0)
                 EnemyMove(i);
-        for (int j = 0; j < twTop; j++)
+        for (byte j = 0; j < twTop; j++)
             if (tType[j] != 0)
                 TowerThink(j);
-        for (int p = 0; p < prTop; p++)
+        for (byte p = 0; p < prTop; p++)
             if (pType[p] != 0)
                 ProjStep(p);
-        for (int f = 0; f < fxTop; f++)
+        for (byte f = 0; f < fxTop; f++)
             if (fType[f] != 0 && --fT[f] == 0)
                 fType[f] = 0;
         while (enTop > 0 && eType[enTop - 1] == 0)
@@ -181,7 +189,7 @@ partial class Game
         SpawnTick();
         if (spLeft != 0 || enCount != 0)
             return;
-        Funds += 15 + 3 * WaveNum;          // wave cleared
+        Funds += (short)(15 + 3 * WaveNum); // wave cleared
         HudSet(HudFunds | HudStatus);
         if (WaveNum == Waves)
         {
@@ -203,7 +211,7 @@ partial class Game
         if (WaveNum >= Waves)
             return;
         spAt = 0;                           // the wave's groups: (type, count, interval) ..., 0
-        for (int w = 0; w < WaveNum; w++)
+        for (short w = 0; w < WaveNum; w++)
         {
             while (waves[spAt] != 0)
                 spAt += 3;
@@ -255,28 +263,32 @@ partial class Game
     {
         if (waveState != 0)
             return;
-        Pay(cdSec >> 1, cdSec);
+        Pay((short)(cdSec >> 1), cdSec);
         HudSet(HudFunds | HudTop);
         StartWave();
     }
 
     // ---- enemies ----
-    byte[] RoadOf(int i) => eRoad[i] == 1 ? air : eRoad[i] == 2 ? ground2 : ground;
+    byte[] RoadOf(byte i) => eRoad[i] == 1 ? air : eRoad[i] == 2 ? ground2 : ground;
 
-    bool SpawnEnemy(int t)
+    bool SpawnEnemy(short type)
     {
-        int i = 0;
+        byte t = (byte)type, i = 0;
         while (i < MaxEn && eType[i] != 0)
             i++;
         if (i == MaxEn)
             return false;
-        eType[i] = (byte)t;
+        eType[i] = t;
         if (i >= enTop)
             enTop = (short)(i + 1);
         int k = (t - 1) * 6;
         int hp = ETab[k];
-        for (int n = WaveNum + toughness; n > 0; n--)       // (it stops at 255 on the way)
-            hp = Math.Min(255, hp + ETab[k + 1]);
+        for (short n = (short)(WaveNum + toughness); n > 0; n--)    // (it stops at 255 on the way)
+        {
+            hp += ETab[k + 1];
+            if (hp > 255)
+                hp = 255;
+        }
         eHp[i] = (byte)hp;
         eSpd[i] = ETab[k + 2];
         eArm[i] = ETab[k + 3];
@@ -297,7 +309,7 @@ partial class Game
         return true;
     }
 
-    void EnemyMove(int i)
+    void EnemyMove(byte i)
     {
         int c = eSpd[i];
         int s = eSlow[i];
@@ -313,7 +325,7 @@ partial class Game
         for (int n = t >> 4; n > 0; n--)
             if (EnemyStep(i))
             {
-                int dmg = ETab[(eType[i] - 1) * 6 + 5];     // it reached the base
+                byte dmg = ETab[(eType[i] - 1) * 6 + 5];    // it reached the base
                 eType[i] = 0;
                 enCount--;
                 BaseHit(dmg);
@@ -324,7 +336,7 @@ partial class Game
             TankCrush(i);
     }
 
-    bool EnemyStep(int i)                   // true: it has arrived
+    bool EnemyStep(byte i)                  // true: it has arrived
     {
         byte[] road = RoadOf(i);
         int at = 4 + eSeg[i] * 3;
@@ -347,9 +359,11 @@ partial class Game
         return false;
     }
 
-    void BaseHit(int dmg)
+    void BaseHit(byte dmg)
     {
-        Hp = Math.Max(0, Hp - dmg);
+        Hp -= dmg;
+        if (Hp < 0)
+            Hp = 0;
         HudSet(HudHp);
         res.Sfx(Sfx.Hurt);
         while (sacksGone < 5 && Hp <= 80 - 20 * sacksGone)      // the sacks go at 80, 60, 40, 20, 0
@@ -362,7 +376,7 @@ partial class Game
     }
 
     // A = damage; ignore: the armour does not count
-    void DamageEnemy(int i, int dmg, bool ignore)
+    void DamageEnemy(byte i, short dmg, bool ignore)
     {
         if (!ignore)
         {
@@ -370,13 +384,13 @@ partial class Game
             if (dmg <= 0)
                 dmg = 1;
         }
-        int hp = eHp[i] - dmg;
+        short hp = (short)(eHp[i] - dmg);
         if (hp > 0)
         {
             eHp[i] = (byte)hp;
             return;
         }
-        int t = eType[i];                   // killed
+        byte t = eType[i];                  // killed
         Pay(ETab[(t - 1) * 6 + 4], ETab[(t - 1) * 6 + 5]);
         eType[i] = 0;
         enCount--;
@@ -385,16 +399,16 @@ partial class Game
         HudSet(HudFunds | HudTop);
     }
 
-    void TankCrush(int i)                   // tanks dent the cauldrons next to their cell
+    void TankCrush(byte i)                  // tanks dent the cauldrons next to their cell
     {
-        int c = ((eX[i] + 2) >> 2) & 63, r = (eY[i] + 6) / 12;
-        CrushAt(c - 1, r);
-        CrushAt(c + 1, r);
-        CrushAt(c, r - 1);
-        CrushAt(c, r + 1);
+        short c = (short)(((eX[i] + 2) >> 2) & 63), r = (short)((eY[i] + 6) / 12);
+        CrushAt((short)(c - 1), r);
+        CrushAt((short)(c + 1), r);
+        CrushAt(c, (short)(r - 1));
+        CrushAt(c, (short)(r + 1));
     }
 
-    void CrushAt(int c, int r)
+    void CrushAt(short c, short r)
     {
         if (c < 0 || c >= Cols || r < 0 || r >= Rows)
             return;
@@ -405,12 +419,12 @@ partial class Game
         if (tType[j] != Cauldron || tDis[j] != 0)
             return;
         tDis[j] = 125;
-        RedrawCell(c, r);
+        RedrawCell((byte)c, (byte)r);
         res.Sfx(Sfx.Crush);
     }
 
     // ---- defenders ----
-    void TowerThink(int j)
+    void TowerThink(byte j)
     {
         if (tDis[j] != 0)
         {
@@ -426,13 +440,13 @@ partial class Game
         if (budget == 0)                    // only a few look for a target in a tick
             return;
         budget--;
-        int t = tType[j];
-        trRange = (short)TT(t, 1);
+        byte t = tType[j];
+        trRange = TT(t, 1);
         trRange2 = (short)(trRange * trRange);
-        trCd = (short)TT(t, 2);
-        trDmg = (short)SynDmg(j, TT(t, 3));
-        trFlags = (short)TT(t, 4);
-        trProj = (short)TT(t, 5);
+        trCd = TT(t, 2);
+        trDmg = SynDmg(j, TT(t, 3));
+        trFlags = TT(t, 4);
+        trProj = TT(t, 5);
         if (!FindTarget(j))
         {
             tCd[j] = 4;                     // nobody in reach: look again later
@@ -449,33 +463,34 @@ partial class Game
             case Lyra: FireLyra(j); return;
             case Priest: FirePriest(j); return;
         }
-        int dmg = trDmg, flag = 0;
+        short dmg = trDmg;
+        byte flag = 0;
         if (t == Bride && res.Rand() < 64)  // one in four: a critical
         {
             dmg *= 3;
             flag = 1;
         }
-        SpawnProj(trProj, dmg, flag, best, j);
+        SpawnProj((byte)trProj, dmg, flag, (byte)best, j);
     }
 
-    bool FindTarget(int j)                  // the one furthest along within reach -> best
+    bool FindTarget(byte j)                 // the one furthest along within reach -> best
     {
-        int bp = 0;
-        for (int i = 0; i < enTop; i++)
+        short bp = 0;
+        for (byte i = 0; i < enTop; i++)
         {
             if (eType[i] == 0 || eType[i] == Drone && trFlags == 0 || !InRange(i, j))
                 continue;
-            int p = eProg[i] + 1;
+            short p = (short)(eProg[i] + 1);
             if (p > bp)
             {
                 bp = p;
-                best = (short)i;
+                best = i;
             }
         }
         return bp != 0;
     }
 
-    bool InRange(int i, int j)              // a circle in cells: a byte counts 3, a line 1
+    bool InRange(byte i, byte j)            // a circle in cells: a byte counts 3, a line 1
     {
         int dx = eX[i] + 2 - tCx[j];
         if (dx < 0)
@@ -486,22 +501,22 @@ partial class Game
         int dy = eY[i] + 6 - tCy[j];
         if (dy < 0)
             dy = -dy;
-        return dy <= trRange && dx * dx + dy * dy <= trRange2;
+        return dy <= trRange && (short)(dx * dx + dy * dy) <= trRange2;     // (both under 7000: 16 bits)
     }
 
-    void FireYiayia(int j)                  // slows every walker in reach, whacks the target
+    void FireYiayia(byte j)                 // slows every walker in reach, whacks the target
     {
-        for (int i = 0; i < enTop; i++)
+        for (byte i = 0; i < enTop; i++)
             if (eType[i] > Drone && InRange(i, j))
                 eSlow[i] = 40;
         SpawnFx(FxBash, eX[best], eY[best]);
-        DamageEnemy(best, trDmg, false);
+        DamageEnemy((byte)best, trDmg, false);
     }
 
-    void FireCauldron(int j)                // hurts every walker in reach, armour or not, and slows them
+    void FireCauldron(byte j)               // hurts every walker in reach, armour or not, and slows them
     {
         int clouds = 2;
-        for (int i = 0; i < enTop; i++)
+        for (byte i = 0; i < enTop; i++)
         {
             if (eType[i] <= Drone || !InRange(i, j))
                 continue;
@@ -515,10 +530,10 @@ partial class Game
         }
     }
 
-    void FireLyra(int j)                    // every invader in reach; the drones, charmed, slow down
+    void FireLyra(byte j)                   // every invader in reach; the drones, charmed, slow down
     {
         int notes = 2;
-        for (int i = 0; i < enTop; i++)
+        for (byte i = 0; i < enTop; i++)
         {
             if (eType[i] == 0 || !InRange(i, j))
                 continue;
@@ -533,23 +548,23 @@ partial class Game
         }
     }
 
-    void FirePriest(int j)                  // the bell: drones and guards in reach stand still
+    void FirePriest(byte j)                 // the bell: drones and guards in reach stand still
     {
-        for (int i = 0; i < enTop; i++)
+        for (byte i = 0; i < enTop; i++)
             if (eType[i] != 0 && eType[i] != Tank && InRange(i, j))
                 eSlow[i] = BellStun;
-        SpawnFx(FxBash, tCx[j] - 2, tCy[j] - 16);
+        SpawnFx(FxBash, (short)(tCx[j] - 2), (short)(tCy[j] - 16));
     }
 
-    void Bless(int j)                       // a Priest next door: the wait halves
+    void Bless(byte j)                      // a Priest next door: the wait halves
     {
         if (tType[j] != Priest && Neighbour(tCol[j], tRow[j], Priest))
             trCd >>= 1;
     }
 
-    bool Neighbour(int c, int r, int type)  // one of that type left, right, above or below
+    bool Neighbour(byte c, byte r, byte type)   // one of that type left, right, above or below
     {
-        for (int k = 0; k < twTop; k++)
+        for (byte k = 0; k < twTop; k++)
         {
             if (tType[k] != type)
                 continue;
@@ -560,25 +575,25 @@ partial class Game
         return false;
     }
 
-    int SynFind(int type, int c, int r)     // the factor of the first pair that applies, 0: none
+    byte SynFind(byte type, byte c, byte r) // the factor of the first pair that applies, 0: none
     {
-        for (int k = 0; k < SynTab.Length; k += 3)
+        for (byte k = 0; k < SynTab.Length; k += 3)
             if (SynTab[k] == type && Neighbour(c, r, SynTab[k + 1]))
                 return SynTab[k + 2];
         return 0;
     }
 
-    int SynDmg(int j, int dmg) => tSyn[j] == 0 ? dmg : (dmg * tSyn[j] + 8) >> 4;
+    short SynDmg(byte j, byte dmg) => tSyn[j] == 0 ? dmg : (short)((dmg * tSyn[j] + 8) >> 4);
 
     void SynUpdate()                        // after a build or a sale: bonuses for three at most
     {
         synCnt = 0;
         for (int pass = 0; pass < 2; pass++)
-            for (int j = 0; j < twTop; j++)
+            for (byte j = 0; j < twTop; j++)
             {
                 if (tType[j] == 0 || (tSyn[j] >= 17) != (pass == 0))
                     continue;
-                int f = SynFind(tType[j], tCol[j], tRow[j]);
+                byte f = SynFind(tType[j], tCol[j], tRow[j]);
                 if (f >= 17)
                 {
                     if (synCnt < SynMax)
@@ -586,34 +601,34 @@ partial class Game
                     else
                         f = 0;
                 }
-                tSyn[j] = (byte)f;
+                tSyn[j] = f;
             }
     }
 
     // ---- shots ----
-    void SpawnProj(int type, int dmg, int flag, int i, int j)
+    void SpawnProj(byte type, short dmg, byte flag, byte i, byte j)
     {
-        int p = 0;
+        byte p = 0;
         while (p < MaxPr && pType[p] != 0)
             p++;
         if (p == MaxPr)
             return;                         // lost (the wait and the sound still count)
-        pType[p] = (byte)type;
+        pType[p] = type;
         if (p >= prTop)
             prTop = (short)(p + 1);
         pX[p] = (byte)(tCx[j] * 2);
         pY[p] = (byte)(tCy[j] - 4);
-        pTgt[p] = (byte)i;
+        pTgt[p] = i;
         pDmg[p] = (byte)dmg;
-        pFlag[p] = (byte)flag;
+        pFlag[p] = flag;
         pTx[p] = (byte)((eX[i] + 2) * 2);
         pTy[p] = (byte)(eY[i] + 6);
         pGen[p] = eGen[i];
     }
 
-    void ProjStep(int p)
+    void ProjStep(byte p)
     {
-        int i = pTgt[p];
+        byte i = pTgt[p];
         if (eType[i] != 0 && eGen[i] == pGen[p])
         {
             pTx[p] = (byte)((eX[i] + 2) * 2);
@@ -647,13 +662,13 @@ partial class Game
         }
         if (!hx || !hy)
             return;
-        int t = pType[p];                   // it lands
+        byte t = pType[p];                  // it lands
         pType[p] = 0;
         if (t == PDakos)
         {
             int cx = pX[p] >> 1;
-            SpawnFx(FxBash, cx - 2, pY[p] - 6);
-            for (int e = 0; e < enTop; e++)
+            SpawnFx(FxBash, (short)(cx - 2), (short)(pY[p] - 6));
+            for (byte e = 0; e < enTop; e++)
             {
                 if (eType[e] == 0)
                     continue;
@@ -663,7 +678,7 @@ partial class Game
             }
             return;
         }
-        SpawnFx(t == PLaser ? FxZap : FxSpark, (pX[p] >> 1) - 1, pY[p] - 2);
+        SpawnFx(t == PLaser ? FxZap : FxSpark, (short)((pX[p] >> 1) - 1), (short)(pY[p] - 2));
         if ((pFlag[p] & 0x80) != 0)
             return;                         // a lost shot hurts nobody
         if (t == PStone)
@@ -673,7 +688,7 @@ partial class Game
         DamageEnemy(i, pDmg[p], false);
     }
 
-    void Knockback(int i)                   // a stone throws a guard back along his road
+    void Knockback(byte i)                  // a stone throws a guard back along his road
     {
         if (eType[i] != Guard)
             return;
@@ -701,9 +716,9 @@ partial class Game
     }
 
     // ---- effects ----
-    void SpawnFx(int type, int x, int y)
+    void SpawnFx(byte type, short x, short y)
     {
-        int f = 0;
+        byte f = 0;
         while (f < MaxFx && fType[f] != 0)
             f++;
         if (f == MaxFx)
@@ -712,7 +727,7 @@ partial class Game
         if (x > 76) x = 76;
         if (y < 0 || y >= 200) y = 0;
         if (y > 156) y = 156;
-        fType[f] = (byte)type;
+        fType[f] = type;
         if (f >= fxTop)
             fxTop = (short)(f + 1);
         fX[f] = (byte)x;
@@ -721,15 +736,16 @@ partial class Game
     }
 
     // ---- money and points ----
-    void Pay(int funds, int points)
+    void Pay(short funds, short points)
     {
         Funds += funds;
         AddScore(points);
     }
 
-    void AddScore(int n)
+    void AddScore(short n)
     {
-        Score = Math.Min(65535, Math.Max(0, Score + n));
+        int s = Score + n;
+        Score = s < 0 ? 0 : s > 65535 ? 65535 : s;
     }
 
     // ---- building and selling ----
@@ -741,7 +757,7 @@ partial class Game
 
     void TryBuild()
     {
-        int j = 0;
+        byte j = 0;
         if (CanBuild() && Funds >= TT(selType, 0))
             while (j < MaxTw && tType[j] != 0)
                 j++;
@@ -750,11 +766,11 @@ partial class Game
             res.Sfx(Sfx.Error);
             return;
         }
-        tType[j] = (byte)selType;
+        tType[j] = selType;
         if (j >= twTop)
             twTop = (short)(j + 1);
-        tCol[j] = (byte)curC;
-        tRow[j] = (byte)curR;
+        tCol[j] = curC;
+        tRow[j] = curR;
         tCx[j] = (byte)(curC * 4 + 2);
         tCy[j] = (byte)(curR * 12 + 6);
         tCd[j] = 8;
@@ -776,9 +792,10 @@ partial class Game
         if ((v & 0x80) == 0)
             return;
         cellmap[at] = (byte)((v & 0x40) != 0 ? 2 : 0);
-        int j = v & 0x1F, t = tType[j];
+        int j = v & 0x1F;
+        byte t = tType[j];
         Funds += TT(t, 7);
-        AddScore(-TT(t, 3));
+        AddScore((short)-TT(t, 3));
         tType[j] = 0;
         SynUpdate();
         RedrawCell(curC, curR);

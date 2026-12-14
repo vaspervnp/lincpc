@@ -109,11 +109,13 @@ pm_cnt:         ds 2
 pm_i:           ds 2            ;   the record read,
 pm_at:          ds 2            ;   the path's own, the first free,
 pm_free:        ds 2
-pm_best:        ds 1            ;   the nearest: its length, mode, uid, gid
-pm_hit:         ds 6
-pm_path:        ds 2
+pm_hit:         ds 6            ;   the path's: its mode, uid, gid
+pm_path:        ds 2            ;   the path, its last name, its directory's length
+pm_name:        ds 2
+pm_dlen:        ds 1
+pm_full:        ds 2            ; pm_get: the path and its length
+pm_flen:        ds 2
 pm_new:         ds 2            ; (rename: the new path)
-pm_hook:        ds 2
 pm_acc:         ds 1
 pm_rec:         ds PMR_SIZE
 k2_bss_end:

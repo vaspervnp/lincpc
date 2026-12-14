@@ -54,7 +54,8 @@ def vrouves():
 
 
 def srcs():
-    files = sorted(f for f in os.listdir(os.path.join(ROOT, "sdk", "examples")) if f.endswith((".cpp", ".c")))
+    files = sorted(f for f in os.listdir(os.path.join(ROOT, "sdk", "examples")) if f.endswith((".cpp", ".c"))
+                   and f != "editmd.cpp")     # (on the apps disc, with its package: not a program for cc)
     out = [(os.path.join(ROOT, "sdk", "examples", f), "/usr/src/" + f, 0o644) for f in files]
     cc = sorted(f for f in os.listdir(os.path.join(ROOT, "tests", "cc")) if f.endswith(".c"))
     out += [(os.path.join(ROOT, "tests", "cc", f), "/usr/src/" + f, 0o644) for f in cc]
@@ -94,6 +95,10 @@ PACKAGES = {
                  "", "ram", lambda: prog(os.path.join(B, "NEOFETCH"), "/usr/bin/neofetch"), []),
     "more": ("1.0", "A screen at a time: ps | more, more FILE",
              "", "", lambda: prog(os.path.join(B, "MORE"), "/usr/bin/more"), []),
+    "editmd": ("1.0", "A Markdown editor, after V-OS's MARKDOWN: the text, and the page it makes, in C++",
+               "", "ram", lambda: prog(os.path.join(B, "EDITMD"), "/usr/bin/editmd"), []),
+    "editmdcs": ("1.0", "A Markdown editor, after V-OS's MARKDOWN: the text, and the page it makes, in C#",
+                 "", "ram", lambda: prog(os.path.join(B, "EDITMDCS"), "/usr/bin/editmdcs"), []),
     "hello": ("1.0", "The smallest program of the SDK",
               "", "", lambda: prog(os.path.join(B, "HELLO"), "/usr/bin/hello"), []),
     "snake": ("1.1", "The snake game, in C++",
@@ -106,6 +111,8 @@ PACKAGES = {
                 "", "ram", lambda: prog(os.path.join(B, "games", "COMETCS"), "/usr/bin/cometcs"), []),
     "vrouves": ("1.0", "Let's Go for Vrouves: a tower defence in the village of Zoniana, Crete, in C#",
                 "", "ram", vrouves, []),
+    "vrouves2": ("1.0", "Let's Go for Vrouves in C++: the same game, smaller and faster (vrouves2)",
+                 "vrouves", "ram", lambda: prog(os.path.join(B, "games", "VROUVES2"), "/usr/bin/vrouves2"), []),
     "lang": ("1.0", "Other languages in the console: UTF-8, and the module the language packs need (lang)",
              "", "ram", lambda: prog(os.path.join(B, "lang", "LANG"), "/usr/bin/lang")
              + [(os.path.join(B, "lang", "kmod.bin"), "/usr/lib/lang/kmod.bin", 0o644)], []),

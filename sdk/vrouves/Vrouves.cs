@@ -48,7 +48,7 @@ title.Scored(9999);                                 // (lcs -D HSTEST, for tests
 #endif                                              // just scored 9999, as VrouvesCPC's rasm -DHSTEST=1)
 while (title.Show())
 {
-    res.Seed ^= res.Frames & 255;
+    res.Seed ^= (ushort)(res.Frames & 255);
     int score = 0, stage = 0;
     res.Lives = Title.DifLives[res.Difficulty];
     while (true)
@@ -192,9 +192,9 @@ class Res
     }
 
     // ---- the dice (main.asm: rand, a 16-bit xorshift; the seed takes the frame count at the title) ----
-    public int Seed = 0xA5F3;
+    public ushort Seed = 0xA5F3;                    // (16 bits, as the CPC's: plan item 69)
 
-    public int Rand()
+    public byte Rand()
     {
         int h = Seed >> 8, l = Seed & 255, a;
         int c = 0;                                  // (the CPC's carry, as it comes in: taken as clear)
@@ -205,8 +205,8 @@ class Res
         a = (h >> 1) | (c << 7);                    // ld a,h  rra
         l = a ^ l;                                  // xor l   ld l,a
         h = l ^ h;                                  // xor h   ld h,a
-        Seed = (h << 8) | l;
-        return h;
+        Seed = (ushort)((h << 8) | l);
+        return (byte)h;
     }
 
     // ---- time: 50ths of a second since the start ----
@@ -370,7 +370,7 @@ class Res
     // ---- sound: effects on channel C, by priority; the music on A and B (hw.asm) ----
     int sfxPrio;
 
-    public void Sfx(int id)
+    public void Sfx(byte id)
     {
         int at = 1 + id * 4, first = sfxTab[at] | (sfxTab[at + 1] << 8), n = sfxTab[at + 2], prio = sfxTab[at + 3];
         if (Sound.Busy(2) > 0 && sfxPrio > prio)

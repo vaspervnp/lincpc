@@ -169,6 +169,8 @@ class Val:
         self.setter = None              # a property with a set method: how to assign (a function of the value's code)
         self.rng = None                 # an int known to be in (lo, hi): see ranges.py
         self.code16 = None              # and its C++ as a 16-bit int, where it has one (code is always a long)
+        self.m16 = None                 # int arithmetic: its value modulo 65536 as a 16-bit C++ int, which a
+                                        # cast to short, ushort, byte or char takes instead of code
 
 
 class Field:

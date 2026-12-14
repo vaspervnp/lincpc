@@ -383,10 +383,41 @@ lg_nogroups:
         ret
 
 ; lg_become - switch to LG_UID / LG_GID / LG_GRP for good and run the shell
-; named in LG_PW. A = 1: start in the home directory.
+; named in LG_PW. A = 1: start in the home directory, which is made first
+; (the user's, 0700) if it is not there: /home is on the SD card, where a
+; user's home appears at the first login.
 lg_become:
         push af
-        call iv_lg_grp
+        or a
+        jr z,.mkh
+        ld a,5
+        call lg_field
+        ld a,(hl)
+        or a
+        jr z,.mkh
+        push hl
+        call iv_lg_pass                 ; (the password is done with)
+        ex de,hl
+        pop hl
+        push hl
+        SYS NR_STAT
+        pop hl
+        jr nc,.mkh
+        push hl
+        ld de,#1C0
+        SYS NR_MKDIR
+        pop hl
+        jr c,.mkh
+        push hl
+        ld de,#1C0
+        SYS NR_CHMOD
+        pop hl
+        ld e,(iy+LG_UID)
+        ld d,(iy+LG_UID+1)
+        ld c,(iy+LG_GID)
+        ld b,(iy+LG_GID+1)
+        SYS NR_CHOWN
+.mkh    call iv_lg_grp
         SYS NR_SETGROUPS
         ld l,(iy+LG_GID)
         ld h,(iy+LG_GID+1)

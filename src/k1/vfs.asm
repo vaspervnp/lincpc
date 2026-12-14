@@ -1367,7 +1367,7 @@ sys_rmdir:
         scf
         ret nz
         ld hl,(n_rest)
-        FARCALL m4fs_unlink
+        FARCALL m4fs_rmdir
         ret nc
         cp EACCES                       ; what the board says of one that is not empty
         scf

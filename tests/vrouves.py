@@ -2,6 +2,7 @@
 """Test Let's Go for Vrouves, the C# port of VrouvesCPC (sdk/vrouves), in the headless emulator.
 
     python3 tests/vrouves.py           (or: make test-vrouves)
+    python3 tests/vrouves.py cpp       vrouves2, the same game in C++ (sdk/vrouves2): the same checks
 
 The package comes from its own disc (dist/lincpc-vrouves.dsk) with linpk, as a user installs it,
 and the game is played through its keys, the screen read back as bytes:
@@ -28,7 +29,9 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import cpctest
 import cc as cctest
 
-BUILD = os.path.join(ROOT, "build", "vrouves")
+CPP = "cpp" in sys.argv[1:]
+NAME = "vrouves2" if CPP else "vrouves"
+BUILD = os.path.join(ROOT, "build", "vrouves2test" if CPP else "vrouves")
 DISC = os.path.join(ROOT, "dist", "lincpc-vrouves.dsk")
 SRC = ["Vrouves.cs", "Game.cs", "Draw.cs", "Title.cs", "Gen.cs"]
 K_ESC, K_UP, K_DOWN, K_RIGHT = 0x03, 0x0B, 0x0A, 0x09   # (the emulator's key codes)
@@ -101,26 +104,44 @@ def main():
         sys.exit("FAIL: no %s: run make games first" % DISC)
     # the high score build, on a disc of its own beside the boot disc's programs
     prog = os.path.join(BUILD, "VRTEST")
-    r = subprocess.run([sys.executable, os.path.join(ROOT, "tools", "lcs.py")]
-                       + [os.path.join(ROOT, "sdk", "vrouves", f) for f in SRC]
-                       + ["-o", prog, "--pages", "96", "--fast", "-D", "HSTEST"], capture_output=True, text=True)
-    if not check("lcs -D HSTEST builds the game" + (":\n" + r.stdout + r.stderr if r.returncode else ""),
+    if CPP:                                     # (lcc has no -D: a source that defines it and takes the game in)
+        gen = os.path.join(ROOT, "build", "vrouves2")
+        wrap = os.path.join(BUILD, "hstest.cpp")
+        open(wrap, "w").write('#define HSTEST 1\n#include "vrouves2.cpp"\n')
+        r = subprocess.run([sys.executable, os.path.join(ROOT, "tools", "lcc.py"), wrap, "-I", gen, "-I",
+                            os.path.join(ROOT, "sdk", "vrouves2"), "-o", prog, "--pages", "80"],
+                           capture_output=True, text=True)
+    else:
+        r = subprocess.run([sys.executable, os.path.join(ROOT, "tools", "lcs.py")]
+                           + [os.path.join(ROOT, "sdk", "vrouves", f) for f in SRC]
+                           + ["-o", prog, "--pages", "96", "--fast", "-D", "HSTEST"], capture_output=True, text=True)
+    if not check("-D HSTEST builds the game" + (":\n" + r.stdout + r.stderr if r.returncode else ""),
                  r.returncode == 0):
         return 1
     hsdisc = os.path.join(BUILD, "hstest.dsk")
     if os.path.exists(hsdisc):
         os.remove(hsdisc)
     subprocess.run(["iDSK", hsdisc, "-n"], check=True, capture_output=True)
-    for f in (prog, prog + ".1"):
-        subprocess.run(["iDSK", hsdisc, "-i", f, "-t", "2"], check=True, capture_output=True)
+    files = [prog, prog + ".1"]
+    if CPP:                                     # (as VR2: iDSK spoils the name of 8 letters and no type)
+        shutil.copy(os.path.join(ROOT, "build", "games", "VROUVES2"), os.path.join(BUILD, "VR2"))
+        files.append(os.path.join(BUILD, "VR2"))
+    for f in files:
+        if os.path.exists(f):
+            subprocess.run(["iDSK", hsdisc, "-i", f, "-t", "2"], check=True, capture_output=True)
 
     s = cctest.login(os.path.join(ROOT, "dist", "lincpc.dsk"))
     check("linpk installs vrouves from its disc", cctest.linpk(s, "vrouves", disc=DISC), s)
     ok = cctest.until(s, "ls /usr/share/vrouves/stage20.dat /usr/share/vrouves/tiles.dat", "lsd")
     check("the data in /usr/share/vrouves", ok, s)
+    if CPP:                                     # vrouves2 itself, from the test's disc
+        cctest.swap(s, hsdisc)
+        ok = cctest.until(s, "cp /media/fd0/vr2 /usr/bin/vrouves2", "c0") and \
+            cctest.until(s, "chmod 755 /usr/bin/vrouves2", "c00")
+        check("vrouves2 copied to /usr/bin", ok, s)
 
     # ---- the title ----
-    s.line("clear; vrouves; echo vrq=$?", settle=0)
+    s.line("clear; %s; echo vrq=$?" % NAME, settle=0)
     ok = wait(s, lambda: s.cpc.mode == 0 and lit(s, 40, 104) > 4000, 6000)
     check("the title: Mode 0, the picture of the village", ok, s)
     check("the big title in its 16 lines", lit(s, 10, 26) > 200, s)
@@ -178,16 +199,17 @@ def main():
     press(s, K_ESC)
     ok = wait(s, lambda: ended(s, "vrq"), 3000)
     lines = s.text().splitlines()
-    best = [l for l in lines if l.startswith("vrouves: ") and "points at best" in l]
+    best = [l for l in lines if l.startswith(NAME + ": ") and "points at best" in l]
     pts = int(best[0].split()[1]) if best else 0
     check("ESC on the title: the game ends with status 0", ok and "vrq=0" in lines, s)
     check("and says its best: %d points (the seconds of the wave called early)" % pts, pts > 0, s)
 
     # ---- the high scores (built with -D HSTEST) ----
-    cctest.swap(s, hsdisc)
+    if not CPP:
+        cctest.swap(s, hsdisc)
     ok = cctest.until(s, "cp /media/fd0/vrtest /tmp/vrt", "c1") and \
-        cctest.until(s, "cp /media/fd0/vrtest.1 /tmp/vrt.1", "c2") and \
-        cctest.until(s, "chmod 755 /tmp/vrt; chmod 755 /tmp/vrt.1", "c3")
+        (CPP or cctest.until(s, "cp /media/fd0/vrtest.1 /tmp/vrt.1", "c2")) and \
+        cctest.until(s, "chmod 755 /tmp/vrt" + ("" if CPP else "; chmod 755 /tmp/vrt.1"), "c3")
     check("the HSTEST build copied", ok, s)
     cctest.until(s, "rm -f /root/.vrouves", "rmh")
     s.line("clear; /tmp/vrt; echo vrh=$?", settle=0)
@@ -210,7 +232,7 @@ def main():
     row = [l for l in s.text().splitlines() if ".vrouves" in l and "ls" not in l]
     check("the table saved in ~/.vrouves (44 bytes)", ok and row and " 44 " in " %s " % row[0], s)
 
-    print("%d failed" % bad if bad else "vrouves: all ok")
+    print("%d failed" % bad if bad else NAME + ": all ok")
     return 1 if bad else 0
 
 

@@ -12,10 +12,10 @@ partial class Game
 
     Scene scene;
     readonly byte[] tiles;                          // (res.Tiles: the stage's tiles)
-    int hud;                                        // what of the bars is to be drawn again
+    byte hud;                                       // what of the bars is to be drawn again
     bool banOn, msgOn;
     int ban1, ban2, msg1, msg2;
-    int frames;                                     // 50ths of a second, for the blinking
+    short frames;                                   // 50ths of a second, for the blinking
 
     // The scene, its tiles and map: made once, at the start, for every stage (in one piece, the 5.6K of
     // the tiles would not always be found in the heap later)
@@ -101,7 +101,7 @@ partial class Game
 
     // ---- keys (handle_input): read once a frame, into an array of the game's own (a call into the
     // library for each key would cost a millisecond each) ----
-    int rep;                                        // the cursor's repeat
+    byte rep;                                       // the cursor's repeat
     readonly byte[] keys = new byte[20];            // what is down, then what was pressed since the last look
 
     bool anyKey, anyLast;                           // a key down or pressed now or at the last look
@@ -163,7 +163,7 @@ partial class Game
         if (paused)
             return;
         Cursor();
-        for (int t = 1; t <= 9; t++)
+        for (byte t = 1; t <= 9; t++)
             if (Hit(sel[t - 1]) && Has(t))
             {
                 selType = t;
@@ -192,7 +192,7 @@ partial class Game
 
     void Cursor()
     {
-        int dir = 0;
+        byte dir = 0;
         if (On(Key.Up) || On(Key.JoyUp) || On(Key.Q)) dir |= 1;
         if (On(Key.Down) || On(Key.JoyDown) || On(Key.A)) dir |= 2;
         if (On(Key.Left) || On(Key.JoyLeft) || On(Key.O)) dir |= 4;
@@ -217,10 +217,10 @@ partial class Game
     }
 
     // ---- the scene ----
-    void RedrawCell(int c, int r)                   // a tile or a defender changed there
+    void RedrawCell(byte c, byte r)                 // a tile or a defender changed there
     {
         scene.Touch(c, r);
-        for (int j = 0; j < MaxTw; j++)
+        for (byte j = 0; j < MaxTw; j++)
         {
             if (tType[j] == 0)
             {
@@ -242,7 +242,7 @@ partial class Game
         rEn = enTop;                                // (up to the marks as they were too: what emptied there is
         rPr = prTop;                                // hidden once)
         rFx = fxTop;
-        for (int i = 0; i < ne; i++)
+        for (byte i = 0; i < ne; i++)
         {
             int at = (SlEnemy + i) * 8;
             if (eType[i] == 0)
@@ -256,7 +256,7 @@ partial class Game
             sp[at + 1] = eY[i];
             sp[at + 2] = res.EnemyFrames[((eType[i] - 1) * 3 + dir) * 2 + ((eAnim[i] >> 2) & 1)];
         }
-        for (int p = 0; p < np; p++)
+        for (byte p = 0; p < np; p++)
         {
             int at = (SlProj + p) * 8;
             if (pType[p] == 0)
@@ -268,7 +268,7 @@ partial class Game
                 sp[at + 2] = (byte)((pFlag[p] & 1) != 0 ? Spr.PistolCrit : ProjImage[pType[p] - 1]);
             }
         }
-        for (int f = 0; f < nf; f++)
+        for (byte f = 0; f < nf; f++)
         {
             int at = (SlFx + f) * 8;
             if (fType[f] == 0)
@@ -280,8 +280,8 @@ partial class Game
                 sp[at + 2] = (byte)FxTab[(fType[f] - 1) * 3 + ((fT[f] & 4) != 0 ? 1 : 0)];
             }
         }
-        sp[SlFlag * 8] = (byte)flagX;
-        sp[SlFlag * 8 + 1] = (byte)flagY;
+        sp[SlFlag * 8] = flagX;
+        sp[SlFlag * 8 + 1] = flagY;
         sp[SlFlag * 8 + 2] = (byte)((frames & 16) != 0 ? Spr.FlagB : Spr.FlagA);
         if (GameOver != 0)
             sp[SlCursor * 8 + 2] = 255;
@@ -378,7 +378,7 @@ partial class Game
     }
 
     // ---- the bars ----
-    void HudSet(int what) { hud |= what; }
+    void HudSet(byte what) { hud |= what; }
 
     bool aff;                                       // could the selected defender be paid for, as shown
 
@@ -388,7 +388,7 @@ partial class Game
             hud |= HudInfo;
         if (hud == 0)
             return;
-        int h = hud;
+        byte h = hud;
         hud = 0;
         if ((h & HudTop) != 0)
         {
@@ -458,7 +458,7 @@ partial class Game
             int v = cellmap[curR * Cols + curC];
             if ((v & 0x80) != 0)                    // a defender: its name, and what selling it gives back
             {
-                int t = tType[v & 0x1F];
+                byte t = tType[v & 0x1F];
                 res.SetInk(5, 0);
                 res.Write(0, HudY2, Str.SName1 + t - 1);
                 res.SetInk(8, 0);
@@ -470,7 +470,7 @@ partial class Game
                 aff = Funds >= TT(selType, 0);
                 res.SetInk(aff ? 8 : 4, 0);
                 res.Write(0, HudY2, Str.SInfo1 + selType - 1);
-                int f = SynFind(selType, curC, curR);   // the neighbour bonus it would get here
+                byte f = SynFind(selType, curC, curR);  // the neighbour bonus it would get here
                 if (f != 0 && (f < 17 || synCnt < SynMax))
                 {
                     res.SetInk(f >= 17 ? 10 : 9, 0);

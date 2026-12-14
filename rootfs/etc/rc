@@ -1,6 +1,7 @@
 # /etc/rc - commands run once at every boot, as root, with no terminal.
 # Take the # away from the ones you want.
 mount /usr
+mount /home
 #swapon
 #telnetd
 #service hellendb start

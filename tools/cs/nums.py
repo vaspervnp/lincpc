@@ -151,7 +151,9 @@ class Nums:
         keep = dict(pure=v.pure, simple=v.simple)
         if t is SBYTE:
             inner = v if not (s.big or s.real) else self.num_conv(v, INT)
-            return Val("%s((int)%s)" % (self.rt("cs_s8"), inner.code), t, pure=v.pure, simple=False)
+            # its low eight bits, the eighth the sign: worked out where it stands, in 16 bits (plan item 69)
+            m = getattr(inner, "m16", None) or getattr(inner, "code16", None)
+            return Val("(((%s & 255) ^ 128) - 128)" % (m or "((int)%s)" % inner.code), t, pure=v.pure, simple=v.simple)
         if not s.big and not t.big:
             if s is FLOAT and t.bits < 32:
                 return Val("((%s)(long)%s)" % (t.ctype(), v.code), t, **keep)
@@ -162,6 +164,9 @@ class Nums:
             if s is FLOAT and t is UINT:
                 return Val("%s(%s)" % (self.rt("cs_ftou"), v.code), t, pure=v.pure, simple=False)
             out = Val("((%s)%s)" % (t.ctype(), v.code), t, **keep)
+            if t in (SHORT, USHORT, BYTE, CHAR) and s in (INT, UINT) and \
+                    (getattr(v, "m16", None) or getattr(v, "code16", None)):
+                out = Val("((%s)%s)" % (t.ctype(), self.as16(v)), t, **keep)  # (worked out in 16 bits: Val.m16)
             r = None if s.real or t.real else self.rng_of(v)
             if r is not None and t in (INT, SHORT, USHORT, BYTE, SBYTE, CHAR) and \
                     t.wrap(r[0]) == r[0] and t.wrap(r[1]) == r[1]:
@@ -345,7 +350,10 @@ class Nums:
             else:
                 code = "%s(%s, %s, %s, %d)" % (self.rt("cs_qshr"), self.place_for(t), x, count, t is LONG)
             return Val(self.seq(pre, code), t, pure=pure, simple=False)
-        return Val("(%s %s %s)" % (a.code, op, count), t, pure=pure, simple=simple)
+        out = Val("(%s %s %s)" % (a.code, op, count), t, pure=pure, simple=simple)
+        if op == "<<" and t in (INT, UINT) and b.const is not None and (b.const & mask) < 16:
+            out.m16 = "(%s << %d)" % (self.as16(a), b.const & mask)    # (its low 16 bits: see Val.m16)
+        return out
 
     def negate(self, op, v, node):
         """-v, ~v, +v"""
@@ -378,7 +386,10 @@ class Nums:
             return Val("%s(%s, %s)" % (self.rt(fn), self.place_for(t), v.code), t, pure=v.pure, simple=False)
         if t is DOUBLE:
             return Val("%s(%s, %s)" % (self.rt("cs_dneg"), self.place_for(t), v.code), t, pure=v.pure, simple=False)
-        return Val("(%s%s)" % (op, v.code), t, pure=v.pure, simple=v.simple)
+        out = Val("(%s%s)" % (op, v.code), t, pure=v.pure, simple=v.simple)
+        if t in (INT, UINT):
+            out.m16 = "(%s%s)" % (op, self.as16(v))   # (its low 16 bits: see Val.m16)
+        return out
 
     def compare_big(self, op, a, b, t):
         """a op b for two numbers of a big type or two floats: a bool."""

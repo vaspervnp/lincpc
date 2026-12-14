@@ -185,12 +185,13 @@ root@lincpc:/home/cpc# tail -n 5 /var/log/auth.log
 
 ## 8. Mounting
 
-`mount` and `df` list the file systems. `/etc/fstab` describes four more:
+`mount` and `df` list the file systems. `/etc/fstab` describes five more:
 
 ```
 none      /tmp        tmpfs  rw
 /dev/m4   /mnt        m4fs   rw,user,noauto
 /dev/m4/usr /usr      m4fs   rw,noauto
+/dev/m4/home /home    m4fs   rw,noauto
 /dev/fd0  /media/fd0  cpmfs  rw,user,noauto
 ```
 
@@ -205,9 +206,9 @@ cpc@lincpc:/home/cpc$ umount /mnt
 
 On the SD card files are read, written, renamed (`mv`) and removed, and directories made (`mkdir`) and removed when they are empty (`rmdir`). Without an M4 Board `mount /mnt` answers `mount: No such device`. Root can mount a second RAM file system anywhere: `sudo mount -t tmpfs none /mnt`.
 
-**Owners and modes on the SD card.** FAT keeps no owners or modes, so LinCPC keeps them in `PERM.SAV` at the top of the card (root's alone, like `LINCPC.SAV`): `chmod` and `chown` work there and are obeyed, `mv` carries them along, `rm` drops them. A file without a record of its own has those of the nearest directory above it that has one, so `chmod 700 /mnt/private` closes everything inside; with none at all a file is `root:users rw-rw-r--` and a directory `rwxrwxr-x`, as before. `chmod` there is for the owner or root, `chown` for root. The file is read at every lookup: it costs a few board commands, and nothing of it stays in memory. A file someone makes on the card is root's until it is `chown`ed.
+**Owners and modes on the SD card.** FAT keeps no owners or modes, so LinCPC keeps them in a `PERM.SAV` in each directory of the card that needs one, for that directory's entries: `chmod` and `chown` work there and are obeyed, `mv` carries them along (a directory's own `PERM.SAV` moves with it), `rm` drops them, and `rmdir` takes a directory's `PERM.SAV` with it. `ls` does not show these files, and only root can open them. A file without a record of its own has those of the nearest directory above it that has one, so `chmod 700 /mnt/private` closes everything inside; with none at all a file is `root:users rw-rw-r--` and a directory `rwxrwxr-x`, as before. `chmod` there is for the owner or root, `chown` for root. The files are read at every lookup, one for each directory up to the nearest record: that costs a few board commands, and nothing of them stays in memory. A file someone makes on the card is root's until it is `chown`ed.
 
-**`/usr` on the SD card.** `/etc/rc` mounts `/usr` at boot: with a source longer than `/dev/m4`, a mount of the card takes the card's folder that has the mount point's own path, so `/usr` is the card's `/usr` (made, and given to root `rwxr-xr-x`, the first time). Programs start from there as from the RAM file system (with the same rule: a user starts only a program of root's or their own that group and others cannot write), and what `linpk install` puts in `/usr` is on the card: it takes no memory while it is not running and is not part of `LINCPC.SAV`, so saving and booting stay fast. `mv` between `/mnt` and `/usr` works too, since both are the card; to or from the RAM file system it answers `Invalid cross-device link`. Without an M4 Board the mount fails and `/usr` stays on the RAM file system. A system saved before this (an older `LINCPC.SAV`) keeps its own `/etc/rc` and `/etc/fstab`: add the two lines by hand, or delete `LINCPC.SAV` on the PC; what was installed in the RAM `/usr` is hidden under the mount (install it again).
+**`/usr` and `/home` on the SD card.** `/etc/rc` mounts both at boot: with a source longer than `/dev/m4`, a mount of the card takes the card's folder that has the mount point's own path, so `/usr` is the card's `/usr` and `/home` the card's `/home` (made, and given to root `rwxr-xr-x`, the first time). A user's home that is not there yet is made at the user's first login (`login`, `su -`): the user's, `rwx------`. What a user writes there is on the card at once, and stays the user's: files without a record of their own take their owner from the home's. Programs start from there as from the RAM file system (with the same rule: a user starts only a program of root's or their own that group and others cannot write), and what `linpk install` puts in `/usr` is on the card: it takes no memory while it is not running and is not part of `LINCPC.SAV`, so saving and booting stay fast. `mv` between `/mnt` and `/usr` works too, since both are the card; to or from the RAM file system it answers `Invalid cross-device link`. Without an M4 Board the mount fails and `/usr` stays on the RAM file system. A system saved before this (an older `LINCPC.SAV`) keeps its own `/etc/rc` and `/etc/fstab`: add the lines by hand, or delete `LINCPC.SAV` on the PC. What was in the RAM `/usr` and `/home` is hidden under the mounts: install packages again, and to bring old files over, as root, `umount /home`, `mount /mnt`, copy them to `/mnt/home/<user>`, and `mount /home` again.
 
 In the 1984 emulator `rmdir` on the card answers `Input/output error`: 1984 removes with C's `remove()`, which takes no directories on Windows.
 
@@ -554,6 +555,20 @@ Frankenstein & Moreau Co. send drones, guards and tanks down the roads of Zonian
 
 It takes the whole screen in Mode 0 and needs a RAM expansion; the program is 94K in two files and its data 87K in `/usr/share/vrouves`. Without invaders it keeps the CPC game's pace, 25 turns a second and a picture every other one; with many on the screen it is slower than the original, which is written in assembly: C# here costs about 0.15 ms a statement.
 
+**vrouves2** is the same game written again in C++ ([sdk/vrouves2](../sdk/vrouves2)), rule for rule, from the same data: `linpk install vrouves2` (on the games disc and the network; it needs the package `vrouves` for the data). It is 34K in one file instead of 94K in two, and wants 80 pages of memory instead of 96 (a RAM expansion all the same). Measured in the emulator with 576K:
+
+| | vrouves (C#) | vrouves2 (C++) |
+|---|---|---|
+| the program | 94,226 bytes, 7 parts | 34,338 bytes, 3 parts |
+| memory while it runs | 96 pages | 80 pages |
+| the title, from the command | 8.2 s | 3.4 s |
+| the title drawn again (L) | 2.1 s | 1.15 s |
+| a page of the title (RIGHT) | 0.5-0.8 s | 0.4-0.65 s |
+| stage 1 on the screen (SPACE) | 1.94 s | 0.84 s |
+| pictures in 10 s of the first wave | 174-204 | 244-273 |
+
+The drawing itself is the same assembly in both (the scene, the font, the pictures: the C library's); what C++ saves is the work around it: no checks of every array index, no collector, calls without a runtime between. The C# game counts in bytes and shorts, as the CPC game does, so that `lcs` works its numbers out in 16 bits too ([CSHARP.md](CSHARP.md), section 8): before that it drew 149-180 pictures in those 10 s. A stage spends most of its time in the scene's assembly and the kernel; the game's own C# is about a quarter of it. Both keep the high scores in the same `~/.vrouves`.
+
 ## 19. code, an editor for projects
 
 ![code](img/rvm-code.png)
@@ -576,10 +591,10 @@ cpc@lincpc:/home/cpc$ code notes.txt        (any file)
 
 ## 20. Packages: linpk
 
-The software that is not part of the system image comes as packages: `cc`, `code`, `csc`, `hellendb`, `service`, `src`, the games. `linpk` installs them over the M4's network, like `apt-get`, or from the extra discs, which are repositories. Copy it from the boot disc once, as root, then:
+The software that is not part of the system image comes as packages: `cc`, `code`, `csc`, `hellendb`, `service`, `src`, `editmd`, the games. `linpk` installs them over the M4's network, like `apt-get`, or from the extra discs, which are repositories. Copy it from the SD card once, as root (the boot disc has it too: `/media/fd0` for `/mnt`), then:
 
 ```
-root@lincpc:/root# cp /media/fd0/linpk /usr/bin/linpk; chmod 755 /usr/bin/linpk
+root@lincpc:/root# mount /mnt; cp /mnt/linpk /usr/bin/linpk; chmod 755 /usr/bin/linpk
 root@lincpc:/root# linpk update                        (the list of packages, from lincpc.revive8bit.com)
 root@lincpc:/root# linpk install code
 root@lincpc:/root# linpk -s /media/fd0 install csc     (from the disc in the drive instead)
@@ -615,6 +630,47 @@ A dead key followed by a space, or typed twice, types itself; followed by a key 
 - A character no pack has shows as `?`; so does all of UTF-8 when no pack is loaded. The bytes #80-#9F alone still draw the CPC's graphics, as `neofetch`'s picture does.
 - What it costs: the glyphs and the code that draws them, 18 pages with all three packs; and every terminal keeps a second byte beside each character, so a console's buffer is 16 pages instead of 8 and a window's 4 instead of 2. A plain 6128 does not have 16 pages in one piece to spare, so the packs need a RAM expansion.
 - The packs are made on the PC by `tools/mkfont.py` from a WOFF2 font (`fonts/press-start-2p`, Press Start 2P, SIL Open Font License): each glyph is cut to 8x8 pixels. `tools/mkfont.py greek -o greek.lp --font your.woff2` makes one from another font; a font drawn on a grid of eight gives exact glyphs, others what their outlines give at that size.
+
+## 22. editmd, a Markdown editor
+
+`editmd` edits Markdown files and shows the page they make, after MARKDOWN of V-OS. `editmdcs` is the same editor written in C#. They are the packages `editmd` and `editmdcs`, on the network and on the apps disc, `dist/lincpc-apps.dsk`, with their sources (`editmd.cpp`, `editmd.cs`). Both need a RAM expansion. To install them, as root: `linpk install editmd editmdcs`, or from the disc, `linpk -s /media/fd0 install editmd editmdcs`. Then:
+
+```
+cpc@lincpc:/home/cpc$ editmd notes.md           (a new file if it is not there yet)
+cpc@lincpc:/home/cpc$ editmdcs                  (no name yet: CTRL+S asks for one)
+```
+
+- **The text.** You edit the text with the marks in it. The cursor keys move. DEL takes the character before the cursor, CLR the one under it. RETURN starts a new line that keeps the indentation of the line before, and TAB puts in blanks up to the next column of four. The top line shows the file, a `*` when it has changed, and the line and column. A text can hold 6144 characters. Lines longer than the screen scroll sideways. A TAB in a file shows as a blank (`editmdcs` makes it one when it reads the file).
+- **Moving.** CTRL+A and CTRL+E go to the start and end of the line, CTRL+U and CTRL+D a screen up and down, and CTRL+T and CTRL+Z to the top and end of the text. CTRL+F finds a text, from the cursor on and then from the top.
+- **Copy and paste.** CTRL+K marks where a selection starts; the cursor is its other end, and the selection is shown in inverse video. CTRL+C copies it, CTRL+X cuts it, CTRL+V pastes. A selection can be up to 512 characters.
+- **Files.** CTRL+S saves, CTRL+W saves under another name, CTRL+O opens a file, and CTRL+N starts a new text. CTRL+Q quits. The editor asks first when the text has changed.
+- **The menu.** ESC opens a menu with every command, plus "select all" and "about". Choose with a command's letter, or with the cursor keys and RETURN.
+- **The page.** CTRL+P shows the page, starting from the cursor's line. The marks are gone and what they mean is drawn:
+  - `#` headings are bold and twice as high, `##` bold and underlined, `###` bold.
+  - `**bold**` and `__bold__` are bold; `*italic*` and `_italic_` are slanted.
+  - `` `code` `` and ```` ``` ```` blocks are in inverse video.
+  - `- * +` lists get a bullet and `1.` lists keep their number.
+  - `>` quotes get a bar and slanted text.
+  - The text of `[links](to)` is underlined.
+  - `---` draws a line across the page.
+  - `\` before a mark shows the mark itself.
+
+  A line of the file is a line of the page, wrapped at a blank. On the console the page is in Mode 2, with the CPC's font drawn bold, slanted, underlined or twice as high. In a window or over telnet the terminal shows it, with inverse video for headings, bold and code. Up and down scroll a row, left/right and SPACE a page, and RETURN or ESC go back to the text. On the console, the page's bottom line says which rows of the page are shown (`editmd`) or which line of the file is at its top (`editmdcs`, which lays the page out as it scrolls, since C# is slower).
+
+The two programs compared (a 33-line file on a 6128 with a RAM expansion, in the emulator):
+
+| | editmd (C++) | editmdcs (C#) |
+|---|---|---|
+| Program | 20,105 bytes in 2 parts | 53,205 bytes in 4 parts |
+| Private memory | 52 pages | 72 pages |
+| A character typed, on the screen | 0.08 s | 0.14 s |
+| The whole screen drawn again (CTRL+T) | 0.5 s | 1.2 s |
+| The page shown (CTRL+P) | 1.9 s | 5.5 s |
+| The page a row down | 0.18 s | 0.26 s |
+
+The page is drawn a row at a time: a row is made in memory, 80 bytes by 8 lines, and goes to the screen whole. Blank cells cost nothing, and a glyph is made over in a style the first time a cell of that style needs it. Both programs work this way; the C# one lays out only the rows it shows.
+
+`tests/editmd.py` (`make test-editmd`) installs both programs with `linpk` from the apps disc and tests them with the keys: typing, the selection, find, the menu, saving, the page in Mode 2 and in a window.
 
 ## Running in Retro Virtual Machine
 

@@ -757,7 +757,12 @@ m4fs_readdir:
         djnz .copy
 .term   xor a
         ld (de),a
-        jp m4_done
+        call m4_done
+        ld hl,kbuf                      ; a directory's PERM.SAV is not shown
+        call pm_is
+        jr z,m4fs_readdir
+        or a
+        ret
 .end    call m4_done
         xor a
         ld (m4d_busy),a

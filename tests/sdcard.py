@@ -6,12 +6,15 @@
 The headless emulator of the other tests has no M4, so this one boots a copy of the boot disc in
 1984 (from WSL: 1984.exe runs on Windows, and reaches the SD folder through \\\\wsl.localhost). Its
 /etc/rc mounts /usr and /mnt and runs three scripts from the card, as root, as cpc (su < file) and
-as root again, which write what they see to the card; the test reads that and PERM.SAV.
+as root again, which write what they see to the card; the test reads that and the PERM.SAV files
+(one in each directory that has records).
 
-What is checked: /usr is the card's /usr, made root's rwxr-xr-x at the first mount; a program runs
+What is checked: /usr is the card's /usr, made root's rwxr-xr-x at the first mount; /home is the
+card's too, and cpc's home there is made at cpc's login (su -), cpc's, 0700; a program runs
 from the card; chmod and chown on the card are kept (PERM.SAV) and obeyed: a file of cpc's mode
 600, a directory of root's mode 700 whose files inherit it; mv of a file and of a directory, which
-carries their records; cpc may not write /usr nor start a program there that group can write, nor
+carries their records (a directory's PERM.SAV goes with it); PERM.SAV is not listed and cpc cannot
+read it; cpc may not write /usr nor start a program there that group can write, nor
 read in root's 700 directory, nor chmod a file that is not cpc's; rm drops a record.
 """
 import os, shutil, subprocess, sys, tempfile
@@ -36,12 +39,19 @@ ls -l /mnt/b.txt
 mkdir /mnt/d
 chmod 700 /mnt/d
 echo x > /mnt/d/f
+echo z > /mnt/d/g
+chmod 604 /mnt/d/g
 mv /mnt/d /mnt/e
 echo mvd=$?
 ls -l /mnt/e
+ls /mnt
+ls /usr/bin
 echo == done
 """
 U_SH = """id
+pwd
+echo hi > note.txt
+ls -l /home/cpc
 cat /mnt/b.txt
 echo catb=$?
 cat /mnt/e/f
@@ -57,12 +67,16 @@ echo chmodb=$?
 echo y > /mnt/y
 chmod 644 /mnt/y
 echo chmody=$?
+cat /mnt/PERM.SAV
+echo permsav=$?
 """
-V_SH = """rm /mnt/b.txt
+V_SH = """ls -l /home
+rm /mnt/b.txt
 echo rm=$?
 mv /usr/bin/more2 /usr/bin/more3
 echo mv3=$?
 ls -l /usr/bin
+ls /usr/bin
 echo == done
 """
 
@@ -76,14 +90,15 @@ def check(what, ok, show=None):
             print(show)
 
 
-def records(perm):
-    """PERM.SAV -> {path: (mode, uid, gid)} of the records in use."""
+def records(path):
+    """A PERM.SAV -> {name: (mode, uid, gid)} of the records in use."""
     out = {}
+    perm = open(path, "rb").read() if os.path.exists(path) else b""
     for i in range(0, len(perm) - 63, 64):
         r = perm[i:i + 64]
         if r[0]:
-            path = r[:58].split(b"\0")[0].decode()
-            out[path] = tuple(int.from_bytes(r[58 + 2 * k:60 + 2 * k], "little") for k in range(3))
+            name = r[:58].split(b"\0")[0].decode()
+            out[name] = tuple(int.from_bytes(r[58 + 2 * k:60 + 2 * k], "little") for k in range(3))
     return out
 
 
@@ -95,8 +110,8 @@ def main():
     rc = os.path.join(ROOT, "rootfs", "etc", "rc")
     saved = open(rc, "rb").read()
     try:                                # the boot disc, with an /etc/rc of the test's
-        open(rc, "w").write("mount /usr\nmount /mnt\nsh /mnt/T.SH > /mnt/OUT.TXT\n"
-                            "su cpc < /mnt/U.SH > /mnt/OUT2.TXT\nsh /mnt/V.SH > /mnt/OUT3.TXT\n")
+        open(rc, "w").write("mount /usr\nmount /home\nmount /mnt\nsh /mnt/T.SH > /mnt/OUT.TXT\n"
+                            "su - cpc < /mnt/U.SH > /mnt/OUT2.TXT\nsh /mnt/V.SH > /mnt/OUT3.TXT\n")
         subprocess.run(["make", "dsk"], cwd=ROOT, check=True, stdout=subprocess.DEVNULL)
         shutil.copy(os.path.join(ROOT, "dist", "lincpc.dsk"), os.path.join(work, "SDT.DSK"))
     finally:
@@ -133,18 +148,30 @@ def main():
     check("mv of a file", "mv=0\nhello" in o1, o1)
     check("chmod 600 and chown cpc", "-rw-------   1 cpc " in o1, o1)
     check("mv of a directory keeps its mode, its file inherits it",
-          "mvd=0\n-rwx------   1 root " in o1, o1)
+          "mvd=0" in o1 and any(l.startswith("-rwx------   1 root ") and l.endswith(" f") for l in o1.split("\n")), o1)
     for want in ("uid=1000(cpc)", "catb=0", "catf=1", "more=0", "chmodb=0", "chmody=1"):
         check("as cpc: " + want, want in o2, o2)
     check("as cpc: /usr is not writable", "usrx=0" not in o2 and not os.path.exists(os.path.join(sd, "usr", "x")), o2)
     check("as cpc: a program that group can write does not start", "more2=0" not in o2, o2)
     check("rm and mv on /usr", "rm=0" in o3 and "mv3=0" in o3 and "more3" in o3, o3)
-    recs = records(open(os.path.join(sd, "PERM.SAV"), "rb").read()) if os.path.exists(os.path.join(sd, "PERM.SAV")) else {}
-    check("PERM.SAV: usr root 755", recs.get("usr") == (0o40755, 0, 0), recs)
-    check("PERM.SAV: more3 775, more2 gone", recs.get("usr/bin/more3", (0,))[0] & 0o777 == 0o775
-          and "usr/bin/more2" not in recs, recs)
-    check("PERM.SAV: e 700, d and b.txt gone", recs.get("e", (0,))[0] & 0o777 == 0o700
-          and "d" not in recs and "b.txt" not in recs, recs)
+    check("/home is the card's: cpc's home made at the login, cpc's, 0700",
+          "\n/home/cpc\n" in o2 and "drwx------   1 cpc      cpc" in o3, o2 + o3)
+    check("a file of cpc's there is cpc's", "-rwx------   1 cpc      cpc            3" in o2
+          and open(os.path.join(sd, "home", "cpc", "note.txt")).read().strip() == "hi"
+          if os.path.exists(os.path.join(sd, "home", "cpc", "note.txt")) else False, o2)
+    hm = records(os.path.join(sd, "home", "PERM.SAV"))
+    check("home's PERM.SAV: cpc 700 1000:1000", hm.get("cpc") == (0o40700, 1000, 1000), hm)
+    check("PERM.SAV is not listed", "PERM.SAV" not in o1 + o3 and "e\n" in o1, o1 + o3)
+    check("as cpc: PERM.SAV cannot be read", "permsav=0" not in o2 and "permsav=" in o2, o2)
+    check("mv of a directory: its file keeps its mode", "-rw----r--   1 root " in o1, o1)
+    top = records(os.path.join(sd, "PERM.SAV"))
+    ub = records(os.path.join(sd, "usr", "bin", "PERM.SAV"))
+    e = records(os.path.join(sd, "e", "PERM.SAV"))
+    check("top PERM.SAV: usr root 755, e 700, d and b.txt gone", top.get("usr") == (0o40755, 0, 0)
+          and top.get("e", (0,))[0] & 0o777 == 0o700 and "d" not in top and "b.txt" not in top, top)
+    check("usr/bin's PERM.SAV: more3 775, more2 gone", ub.get("more3", (0,))[0] & 0o777 == 0o775
+          and "more2" not in ub, ub)
+    check("e's PERM.SAV (was d's): g 604", e.get("g", (0,))[0] & 0o777 == 0o604, e)
     if bad == 0:
         shutil.rmtree(work, ignore_errors=True)
     else:

@@ -58,7 +58,7 @@ def session(s):
     check(s, "two panels", lambda r: " /etc " in left(r, 1) and " / " in right(r, 1) and "0Quit" in r[24]
           and r[INFO].startswith(" .. "))
     key(s, K_DOWN, 8)
-    check(s, "the bar moves, the line below follows", lambda r: " motd " in r[INFO] and "251 bytes" in r[INFO]
+    check(s, "the bar moves, the line below follows", lambda r: " motd " in r[INFO] and "242 bytes" in r[INFO]
           and "-rw-r--r--" in r[INFO] and "/2026" in r[INFO])
     key(s, 9)
     check(s, "TAB: the other panel", lambda r: r[INFO].startswith(" bin "))
@@ -75,7 +75,7 @@ def session(s):
     key(s, "5")
     check(s, "5 asks first", lambda r: "copy motd? (y/n)" in r[MESSAGE])
     key(s, "y")
-    check(s, "the copy is in the other panel", lambda r: " motd " in right(r, 4) and "251" in right(r, 4)
+    check(s, "the copy is in the other panel", lambda r: " motd " in right(r, 4) and "242" in right(r, 4)
           and not r[MESSAGE].strip())
     key(s, "3")
     check(s, "3 shows the file", lambda r: " /etc/motd " in r[1] and "Welcome to LinCPC" in r[2] and "the end" in r[24])

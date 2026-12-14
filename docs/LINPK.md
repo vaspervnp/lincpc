@@ -4,15 +4,15 @@
 
 ## Getting linpk
 
-`linpk` is on the boot disc. As root, once:
+`linpk` is on the boot disc, and with an M4 Board it belongs on the SD card too (the 1984 package and `tools/rvm.sh` put it there; on a real card, copy the boot disc's `LINPK` file to the card's top folder as `linpk`). As root, once:
 
 ```
-root@lincpc:/root# mount /media/fd0
-root@lincpc:/root# cp /media/fd0/linpk /usr/bin/linpk
+root@lincpc:/root# mount /mnt
+root@lincpc:/root# cp /mnt/linpk /usr/bin/linpk
 root@lincpc:/root# chmod 755 /usr/bin/linpk
 ```
 
-`/usr/bin` is in RAM. LinCPC saves it with the rest of the root file system (to the SD card, or with `sync` to the disc: [USAGE.md](USAGE.md), section 12), so this, and every package installed afterwards, survives a reset. Without a save it has to be done again after each boot.
+With an M4 Board `/usr` is the SD card's (`/etc/rc` mounts it at boot), so `linpk` and every package installed afterwards stay on the card. Without one, take it from the boot disc (`mount /media/fd0`, `cp /media/fd0/linpk /usr/bin/linpk`): `/usr/bin` is in RAM then, and LinCPC saves it with the rest of the root file system ([USAGE.md](USAGE.md), section 12, with `sync` to the disc), so it survives a reset once saved.
 
 ## Over the network (M4 Board)
 
@@ -49,7 +49,8 @@ root@lincpc:/root# linpk -s /media/fd0 install code
 | `dist/lincpc-code.dsk` | `cc` (the C/C++ compiler) and `code` (the editor with `codemk`, `rbuild`, `where`, `cdb`) |
 | `dist/lincpc-csc.dsk` | `csc`, the C# compiler (it needs `cc`, from the code disc) |
 | `dist/lincpc-hdb.dsk` | `hellendb` and `service` |
-| `dist/lincpc-games.dsk` | `snake` and `snakecs`, `comet` and `cometcs` (a game in Mode 0), and their sources to read |
+| `dist/lincpc-games.dsk` | `snake` and `snakecs`, `comet` and `cometcs` (a game in Mode 0), and their sources to read; `vrouves2`, Let's Go for Vrouves in C++ (it needs `vrouves` from its disc first) |
+| `dist/lincpc-apps.dsk` | `editmd` and `editmdcs`, the Markdown editor in C++ and in C#, and their sources to read |
 | `dist/lincpc-src.dsk` | `src`, the sample sources into `/usr/src`, and the same files to copy one by one |
 | `dist/lincpc-vrouves.dsk` | `vrouves`, Let's Go for Vrouves, and its data |
 | `dist/lincpc-lang.dsk` | `lang` (the language module and the program that loads it) and the packs `lang-el` (Greek), `lang-we` (Western European), `lang-ce` (Central European) |
