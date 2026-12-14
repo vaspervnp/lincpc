@@ -31,6 +31,7 @@ C_WRITE         equ #4303
 C_CLOSE         equ #4304
 C_SEEK          equ #4305
 C_READDIR       equ #4306
+C_CD            equ #4308
 C_ERASEFILE     equ #430E
 C_MAKEDIR       equ #4310
 C_FSIZE         equ #4311
@@ -374,7 +375,12 @@ m4fs_open:
         ld hl,(mo_path)
         ld de,m4buf+3
         call m4_path
-        ld a,c
+        ld a,c                          ; into the directory, then list it with
+        ld hl,C_CD                      ; no argument, as the M4 ROM's |DIR does
+        call m4_cmd1                    ; (1984 lists nothing for a path)
+        xor a
+        ld (m4buf+3),a
+        inc a
         ld hl,C_DIRSETARGS
         call m4_cmd1
         ld a,1

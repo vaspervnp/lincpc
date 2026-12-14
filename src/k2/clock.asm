@@ -34,7 +34,7 @@ k2_init:
         or a
         jr z,.nosf2
         ld (mouse_on),a                 ; the board's PS/2 mouse
-        KMSG "sf2: SYMBiFACE II found (RTC at #FD14/#FD15, PS/2 mouse at #FD10)\n"
+        KMSG "sf2: SYMBiFACE II found (RTC #FD14/#FD15, PS/2 mouse #FD10)\n"
         jr .m4
 .nosf2  KMSG "sf2: SYMBiFACE II not found\n"
 .m4     call m4_probe
@@ -51,7 +51,7 @@ k2_init:
         ld a,1
         ld (net_up),a
         ret
-.nom4   KMSG "m4: M4 Board not found (no SD storage, no network)\n"
+.nom4   KMSG "m4: no M4 Board (no SD storage, no network)\n"
         ret
 
 ; rtc_reg - A = register -> A = value
@@ -448,7 +448,7 @@ boot_clock:
         ld (clk_src),a
         KMSG "rtc: date and time read from the SYMBiFACE II RTC: "
         jp clock_show
-.rtcbad KMSG "rtc: the SYMBiFACE II RTC holds no usable date (before 11/12/2026)\n"
+.rtcbad KMSG "rtc: no usable date in the SYMBiFACE II RTC (before 11/12/2026)\n"
         jr .askd
 .ask    KMSG "rtc: no real-time clock - please set the date and time\n"
 .askd   KMSG "Enter the current date (dd/MM/yyyy): "

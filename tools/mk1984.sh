@@ -13,7 +13,8 @@
 #  and roms/ (OS_6128.ROM, BASIC_1.1.ROM, AMSDOS.ROM, M4ROM.ROM). It is only
 #  read. The result is $OUT (default dist/lincpc-1984) and the same as a zip:
 #
-#    LinCPC.bat          LinCPC from the ROMs: |LINCPC, about 20 seconds
+#    LinCPC.bat          LinCPC from the ROMs: |LINCPC, about 20 seconds (the boot
+#                        disc in drive A all the same, as /media/fd0)
 #    LinCPC-disc.bat     LinCPC from the floppy disks/lincpc.dsk: RUN"LINCPC"
 #    disks/              lincpc.dsk and the package discs that make built
 #    rom/                LINCPC.ROM LCK1 LCK2 LCU1 LCU2
@@ -83,9 +84,9 @@ BAT
 
 {
     printf '%s\n' '@echo off'
-    printf '%s\n' 'rem LinCPC in 1984: from the ROMs in slots 1-5 (|LINCPC). CPC 6128, 576K, M4 (sd), SYMBiFACE II RTC and mouse'
+    printf '%s\n' 'rem LinCPC in 1984: from the ROMs in slots 1-5 (|LINCPC), the boot disc in drive A for /media/fd0. CPC 6128, 576K, M4 (sd), SYMBiFACE II RTC and mouse'
     conf
-    printf '%s\n' 'start "" 1984.exe --config="%~dp0lincpc.conf" --rom-slot=1:"%~dp0rom\LINCPC.ROM" --rom-slot=2:"%~dp0rom\LCK1.ROM" --rom-slot=3:"%~dp0rom\LCK2.ROM" --rom-slot=4:"%~dp0rom\LCU1.ROM" --rom-slot=5:"%~dp0rom\LCU2.ROM" --paste="|lincpc\n" %*'
+    printf '%s\n' 'start "" 1984.exe --config="%~dp0lincpc.conf" --rom-slot=1:"%~dp0rom\LINCPC.ROM" --rom-slot=2:"%~dp0rom\LCK1.ROM" --rom-slot=3:"%~dp0rom\LCK2.ROM" --rom-slot=4:"%~dp0rom\LCU1.ROM" --rom-slot=5:"%~dp0rom\LCU2.ROM" --disk-a="%~dp0disks\lincpc.dsk" --paste="|lincpc\n" %*'
 } | crlf > "$OUT/LinCPC.bat"
 
 {
@@ -101,6 +102,7 @@ LinCPC in the 1984 emulator
 
 Double-click LinCPC.bat. The emulator starts a CPC 6128 and types |LINCPC;
 LinCPC boots from its ROMs in about 20 seconds and asks for a login.
+The boot disc is in drive A all the same: /media/fd0 in LinCPC.
 LinCPC-disc.bat boots the same system from the floppy disks\lincpc.dsk instead
 (slower, as a CPC without the ROMs would).
 
