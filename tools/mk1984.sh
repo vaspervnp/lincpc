@@ -17,8 +17,8 @@
 #    LinCPC-disc.bat     LinCPC from the floppy disks/lincpc.dsk: RUN"LINCPC"
 #    disks/              lincpc.dsk and the package discs that make built
 #    rom/                LINCPC.ROM LCK1 LCK2 LCU1 LCU2
-#    sd/                 the M4's SD card (/mnt in LinCPC): the packages for
-#                        linpk -s /mnt/repo/0.9.0, and the discs' files
+#    sd/                 the M4's SD card (/mnt in LinCPC): linpk itself, the
+#                        packages for linpk -s /mnt/repo/0.9.0, the discs' files
 #    1984.exe ... roms/  the emulator
 #    README.txt
 #
@@ -38,7 +38,7 @@ DIST=$ROOT/dist
 for f in OS_6128.ROM BASIC_1.1.ROM AMSDOS.ROM M4ROM.ROM; do
     [ -f "$EMU/roms/$f" ] || { echo "no roms/$f in $EMU" >&2; exit 1; }
 done
-[ -f "$DIST/lincpc.dsk" ] || { echo "no dist/lincpc.dsk - run make dsk first" >&2; exit 1; }
+[ -f "$DIST/lincpc.dsk" ] && [ -f "$ROOT/build/linpk/LINPK" ] || { echo "no dist/lincpc.dsk - run make dsk first" >&2; exit 1; }
 for f in LINCPC LCK1 LCK2 LCU1 LCU2; do
     [ -f "$DIST/rom/$f.ROM" ] || { echo "no dist/rom/$f.ROM - run make rom first" >&2; exit 1; }
 done
@@ -55,6 +55,7 @@ for f in OS_6128.ROM BASIC_1.1.ROM AMSDOS.ROM M4ROM.ROM; do cp "$EMU/roms/$f" "$
 for f in LINCPC LCK1 LCK2 LCU1 LCU2; do cp "$DIST/rom/$f.ROM" "$OUT/rom/"; done
 for f in "$DIST"/lincpc*.dsk; do cp "$f" "$OUT/disks/"; done
 [ -d "$DIST/repo" ] && cp -r "$DIST/repo" "$OUT/sd/repo"
+cp "$ROOT/build/linpk/LINPK" "$OUT/sd/linpk"     # for /usr/bin: the ROM boot has no disc
 if [ -d "$DIST/sd" ]; then
     for d in "$DIST"/sd/*; do [ -e "$d" ] && cp -r "$d" "$OUT/sd/"; done
 fi
@@ -112,6 +113,12 @@ The emulated hardware, what LinCPC finds at boot:
   ROM board          LinCPC's five ROMs in slots 1-5 (rom\)
 
 Accounts:  root / lincpc     cpc / amstrad (may use sudo)     guest / guest
+
+linpk, the package manager, is not installed at first (it is 30K, too much
+for a CPC without a RAM expansion). Once, as root (or with sudo as cpc):
+  mount /mnt
+  cp /mnt/linpk /usr/bin; chmod 755 /usr/bin/linpk
+LinCPC saves the root file system on the SD card (LINCPC.SAV), so it stays.
 
 Packages without the network, from the SD card:
   linpk -s /mnt/repo/0.9.0 install <package>
