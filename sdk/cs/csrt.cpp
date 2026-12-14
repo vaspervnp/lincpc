@@ -668,6 +668,29 @@ void cs_sortw(unsigned *a, int n) { cs_sortq(a, n); }           // ushort[]
 void cs_sortb(unsigned char *a, int n) { cs_sortq(a, n); }      // byte[], char[]
 #endif
 
+// Array.Copy, Fill and Clear of arrays of numbers (prelude.cs), once the arguments are checked there: a
+// memmove or a memset, not an element at a time in C#.
+//@ cs_amove:
+#ifdef CS_cs_amove
+template <class T> void cs_amove(T *s, long si, T *d, long di, long n)
+{
+    memmove(d + (unsigned)di, s + (unsigned)si, (unsigned)n * sizeof(T));
+}
+#endif
+//@ cs_aset:
+#ifdef CS_cs_aset
+template <class T, class V> void cs_aset(T *a, long i, long n, V v)
+{
+    T *p = a + (unsigned)i;
+    if (sizeof(T) == 1) {
+        memset(p, (int)v, (unsigned)n);
+        return;
+    }
+    for (unsigned k = (unsigned)n; k; k--)
+        *p++ = (T)v;
+}
+#endif
+
 // The chains of Dictionary and HashSet (prelude.cs: cs_Hash). buckets[h & (Length - 1)] is the first
 // entry of hash h + 1 (0: none), nexts[i] the entry after i (-1: none), hashes[i] the hash of entry i.
 //@ cs_hfindi:

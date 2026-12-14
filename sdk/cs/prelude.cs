@@ -1123,6 +1123,14 @@ namespace System
                 array[i] = value;
         }
 
+        public static void Fill<T>(T[] array, T value, int startIndex, int count)
+        {
+            if (startIndex < 0 || count < 0 || startIndex + count > array.Length)
+                throw new ArgumentOutOfRangeException("startIndex");
+            for (int i = startIndex; i < startIndex + count; i++)
+                array[i] = value;
+        }
+
         public static void Clear<T>(T[] array)
         {
             for (int i = 0; i < array.Length; i++)
@@ -1135,6 +1143,99 @@ namespace System
                 throw new IndexOutOfRangeException();
             for (int i = index; i < index + length; i++)
                 array[i] = default;
+        }
+
+        // The same for arrays of bytes, chars, shorts and ints: checked as above, then a memmove or a memset of
+        // the C library (csrt.cpp: cs_amove, cs_aset) instead of an element at a time (0.15 ms each).
+        [DllImport("libc")] static extern void cs_amove(byte[] s, int si, byte[] d, int di, int n);
+        [DllImport("libc")] static extern void cs_amove(char[] s, int si, char[] d, int di, int n);
+        [DllImport("libc")] static extern void cs_amove(short[] s, int si, short[] d, int di, int n);
+        [DllImport("libc")] static extern void cs_amove(int[] s, int si, int[] d, int di, int n);
+        [DllImport("libc")] static extern void cs_aset(byte[] a, int i, int n, byte v);
+        [DllImport("libc")] static extern void cs_aset(char[] a, int i, int n, char v);
+        [DllImport("libc")] static extern void cs_aset(short[] a, int i, int n, short v);
+        [DllImport("libc")] static extern void cs_aset(int[] a, int i, int n, int v);
+
+        static void CopyCheck(int sl, int si, int dl, int di, int length)
+        {
+            if (length < 0 || si < 0 || di < 0 || si + length > sl || di + length > dl)
+                throw new ArgumentException("Destination array was not long enough. Check the destination index, length, and the array's lower bounds.");
+        }
+
+        static void RangeCheck(int al, int index, int length)
+        {
+            if (index < 0 || length < 0 || index + length > al)
+                throw new IndexOutOfRangeException();
+        }
+
+        public static void Copy(byte[] source, int sourceIndex, byte[] destination, int destinationIndex, int length)
+        {
+            CopyCheck(source.Length, sourceIndex, destination.Length, destinationIndex, length);
+            cs_amove(source, sourceIndex, destination, destinationIndex, length);
+        }
+
+        public static void Copy(char[] source, int sourceIndex, char[] destination, int destinationIndex, int length)
+        {
+            CopyCheck(source.Length, sourceIndex, destination.Length, destinationIndex, length);
+            cs_amove(source, sourceIndex, destination, destinationIndex, length);
+        }
+
+        public static void Copy(short[] source, int sourceIndex, short[] destination, int destinationIndex, int length)
+        {
+            CopyCheck(source.Length, sourceIndex, destination.Length, destinationIndex, length);
+            cs_amove(source, sourceIndex, destination, destinationIndex, length);
+        }
+
+        public static void Copy(int[] source, int sourceIndex, int[] destination, int destinationIndex, int length)
+        {
+            CopyCheck(source.Length, sourceIndex, destination.Length, destinationIndex, length);
+            cs_amove(source, sourceIndex, destination, destinationIndex, length);
+        }
+
+        public static void Copy(byte[] source, byte[] destination, int length) { Copy(source, 0, destination, 0, length); }
+        public static void Copy(char[] source, char[] destination, int length) { Copy(source, 0, destination, 0, length); }
+        public static void Copy(short[] source, short[] destination, int length) { Copy(source, 0, destination, 0, length); }
+        public static void Copy(int[] source, int[] destination, int length) { Copy(source, 0, destination, 0, length); }
+
+        public static void Fill(byte[] array, byte value) { cs_aset(array, 0, array.Length, value); }
+        public static void Fill(char[] array, char value) { cs_aset(array, 0, array.Length, value); }
+        public static void Fill(short[] array, short value) { cs_aset(array, 0, array.Length, value); }
+        public static void Fill(int[] array, int value) { cs_aset(array, 0, array.Length, value); }
+
+        public static void Fill(byte[] array, byte value, int startIndex, int count)
+        {
+            if (startIndex < 0 || count < 0 || startIndex + count > array.Length)
+                throw new ArgumentOutOfRangeException("startIndex");
+            cs_aset(array, startIndex, count, value);
+        }
+
+        public static void Clear(byte[] array) { cs_aset(array, 0, array.Length, (byte)0); }
+        public static void Clear(char[] array) { cs_aset(array, 0, array.Length, (char)0); }
+        public static void Clear(short[] array) { cs_aset(array, 0, array.Length, (short)0); }
+        public static void Clear(int[] array) { cs_aset(array, 0, array.Length, 0); }
+
+        public static void Clear(byte[] array, int index, int length)
+        {
+            RangeCheck(array.Length, index, length);
+            cs_aset(array, index, length, (byte)0);
+        }
+
+        public static void Clear(char[] array, int index, int length)
+        {
+            RangeCheck(array.Length, index, length);
+            cs_aset(array, index, length, (char)0);
+        }
+
+        public static void Clear(short[] array, int index, int length)
+        {
+            RangeCheck(array.Length, index, length);
+            cs_aset(array, index, length, (short)0);
+        }
+
+        public static void Clear(int[] array, int index, int length)
+        {
+            RangeCheck(array.Length, index, length);
+            cs_aset(array, index, length, 0);
         }
 
         public static void Copy<T>(T[] source, T[] destination, int length)

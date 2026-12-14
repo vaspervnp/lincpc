@@ -36,3 +36,18 @@ void gfxcs_glyphs(int at, char *hdr, char *font, char *text, int from, int n, ch
 {
     gfx_glyphs(at, hdr, font, text + from, n, buf + off, stride);
 }
+
+/* Rle.UnpackLine: one line of a run-length coded picture from src[at] into dst[to] (sdk/lib/libc.asm:
+   gfx_unrle). Gives where the next line starts, -1 at the end of the picture, -2 if the line goes beyond
+   src (n bytes) or dst (room). */
+char *gfx_unrle(char *src, char *end, char *dst, int room);
+
+int gfxcs_unrle(char *src, int at, int n, char *dst, int to, int room)
+{
+    char *r = gfx_unrle(src + at, src + n, dst + to, room);
+    if (!r)
+        return -1;
+    if (r == (char *)1)
+        return -2;
+    return (int)(r - src);
+}

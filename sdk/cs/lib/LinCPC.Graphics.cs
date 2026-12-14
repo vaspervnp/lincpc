@@ -18,6 +18,7 @@
 //     Screen      taking and giving back the screen, the pens, waiting for a frame, drawing
 //     Scene       a map of tiles with sprites over it, drawn where it changed, without flicker
 //     Font        text in a font of the program's own, on the screen or into memory
+//     Rle         pictures in run-length coded lines, a line at a time
 //     Keyboard    the keys that are down, as a game wants them
 //     Colour      the CPC's 27 colours
 //     Key         the keys, by the CPC's numbers
@@ -368,6 +369,25 @@ namespace LinCPC.Graphics
             if (offset < 0 || stride < count * Width || offset + (Height - 1) * stride + count * Width > into.Length)
                 throw new ArgumentOutOfRangeException("offset", "The text does not fit there.");
             gfxcs_glyphs(-1, hdr, glyphs, text, (short)from, (short)count, into, (short)offset, (short)stride);
+        }
+    }
+
+    // Pictures in run-length coded lines (VrouvesCPC's art, tools/vrouves.py): a byte 1-127 is that many
+    // bytes as they are, 129-255 the next byte (n - 128) times, 128 the end of a line, 0 the end of the
+    // picture. UnpackLine gives where the next line starts, or -1 at the end of the picture.
+    public static class Rle
+    {
+        [DllImport("gfxcs.h")] static extern short gfxcs_unrle(byte[] src, short at, short n, byte[] dst, short to, short room);
+
+        public static int UnpackLine(byte[] data, int at, byte[] line, int to)
+        {
+            if (at < 0 || at >= data.Length || to < 0 || to > line.Length)
+                throw new ArgumentOutOfRangeException("at");
+            int n = data.Length > 32767 ? 32767 : data.Length, room = line.Length - to;
+            int r = gfxcs_unrle(data, (short)at, (short)n, line, (short)to, (short)(room > 32767 ? 32767 : room));
+            if (r == -2)
+                throw new ArgumentException("The line does not fit, or the data ends inside it.");
+            return r;
         }
     }
 

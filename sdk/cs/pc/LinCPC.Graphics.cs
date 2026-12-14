@@ -533,6 +533,42 @@ namespace LinCPC.Graphics
         }
     }
 
+    // Pictures in run-length coded lines (VrouvesCPC's art, tools/vrouves.py): a byte 1-127 is that many
+    // bytes as they are, 129-255 the next byte (n - 128) times, 128 the end of a line, 0 the end of the
+    // picture. UnpackLine gives where the next line starts, or -1 at the end of the picture.
+    public static class Rle
+    {
+        public static int UnpackLine(byte[] data, int at, byte[] line, int to)
+        {
+            if (at < 0 || at >= data.Length || to < 0 || to > line.Length)
+                throw new ArgumentOutOfRangeException("at");
+            while (at < data.Length)
+            {
+                int c = data[at++];
+                if (c == 0)
+                    return -1;
+                if (c == 128)
+                    return at;
+                if (c < 128)
+                {
+                    if (to + c > line.Length || at + c > data.Length)
+                        break;
+                    Array.Copy(data, at, line, to, c);
+                    at += c;
+                }
+                else
+                {
+                    c -= 128;
+                    if (to + c > line.Length || at >= data.Length)
+                        break;
+                    Array.Fill(line, data[at++], to, c);
+                }
+                to += c;
+            }
+            throw new ArgumentException("The line does not fit, or the data ends inside it.");
+        }
+    }
+
     public static class Keyboard
     {
         static byte[] matrix = new byte[10];

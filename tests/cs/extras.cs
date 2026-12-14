@@ -57,6 +57,51 @@ Console.WriteLine(" " + string.Join(",", wiped) + " " + (names[0] == null) + (na
 try { Array.Clear(wiped, 3, 4); }
 catch (IndexOutOfRangeException) { Console.WriteLine("nothing to clear out there"); }
 
+// Copy, Fill and Clear of bytes, chars, shorts and ints (prelude.cs: a memmove, a memset), overlapping too
+byte[] bs = { 1, 2, 3, 4, 5, 6, 7, 8 };
+Array.Copy(bs, 0, bs, 2, 5);
+Console.Write(string.Join(",", bs));
+Array.Copy(bs, 3, bs, 1, 4);
+Console.Write(" " + string.Join(",", bs));
+var bd = new byte[3];
+Array.Copy(bs, bd, 3);
+Array.Fill(bs, (byte)9, 6, 2);
+Console.Write(" " + string.Join(",", bd) + " " + string.Join(",", bs));
+Array.Fill(bd, (byte)200);
+Array.Clear(bs, 0, 2);
+Console.WriteLine(" " + string.Join(",", bd) + " " + bs[0] + bs[1] + bs[2]);
+Array.Clear(bd);
+char[] cs1 = "abcdef".ToCharArray(), cs2 = new char[4];
+Array.Copy(cs1, 2, cs2, 0, 4);
+Array.Copy(cs1, cs2, 1);
+Array.Fill(cs1, 'z');
+Array.Clear(cs1, 0, 1);
+Console.Write(new string(cs2) + " " + (int)cs1[0] + cs1[1] + " " + bd[0] + bd[2]);
+Array.Clear(cs1);
+short[] ss = { -1, 2, -3, 4 }, ss2 = new short[4];
+Array.Copy(ss, 1, ss2, 0, 3);
+Array.Copy(ss, ss2, 1);
+Array.Fill(ss, (short)-7);
+Array.Clear(ss, 2, 2);
+Console.Write(" " + string.Join(",", ss2) + " " + string.Join(",", ss) + " " + (int)cs1[3]);
+Array.Clear(ss);
+int[] is1 = { 100000, -2, 3, 70000 }, is2 = new int[5];
+Array.Copy(is1, 0, is2, 1, 4);
+Array.Copy(is1, is2, 1);
+Console.Write(" " + string.Join(",", is2) + " " + ss[0]);
+Array.Fill(is1, -70000);
+Array.Clear(is1, 1, 2);
+Console.WriteLine(" " + string.Join(",", is1));
+int[] gs = { 1, 2, 3, 4 };
+Array.Fill(gs, 5, 1, 2);
+Console.Write(string.Join(",", gs));
+try { Array.Copy(bs, 4, bd, 0, 5); }
+catch (ArgumentException) { Console.Write(" too long"); }
+try { Array.Fill(bs, (byte)1, 7, 2); }
+catch (ArgumentOutOfRangeException) { Console.Write(" beyond the end"); }
+try { Array.Clear(cs2, 3, 2); }
+catch (IndexOutOfRangeException) { Console.WriteLine(" nothing there"); }
+
 // what is added is worked out before the list grows
 var grown = new List<int>();
 grown.Add(grown.Count + 1);

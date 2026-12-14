@@ -194,6 +194,8 @@ scene.Flush();                      // what changed, on the screen
 
 `LinCPC.Graphics.Font` writes text in a font of the program's own: glyphs of one byte a row (the leftmost pixel in bit 7), `height` rows each, `width` pixels wide on the screen. `SetPens(ink, paper)`, then `Write(x, y, text, from, count)` on the screen or `Render(array, offset, stride, text, from, count)` into memory (into tiles, say); text is glyph numbers. `sdk/vrouves` uses both: the village is a Scene of 78 sprites, the bars and the banner are written in the game's own font.
 
+`LinCPC.Graphics.Rle` unpacks pictures kept in run-length coded lines, a line at a time: in the data a byte 1-127 is that many bytes as they are, 129-255 the next byte (n - 128) times, 128 the end of a line and 0 the end of the picture. `Rle.UnpackLine(data, at, line, to)` writes the line into `line` from `to` and gives where the next one starts, or -1 at the end of the picture; the unpacking is the C library's (`gfx_unrle`). The title of `sdk/vrouves` reads its village 512 bytes at a time this way, unpacks eight lines and draws them with one `Blit`. In Mode 0, `Font` makes a table of the two screen bytes for each four pixels of a row once a call, and a glyph's row is then two lookups.
+
 ## 8. Building
 
 ```

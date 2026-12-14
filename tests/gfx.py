@@ -151,6 +151,10 @@ font.SetPens(3, 0);
 font.Write(0, 0, new byte[] { 0, 1, 0 }, 0, 3);
 byte[] pic = new byte[6 * 8];
 font.Render(pic, 0, 6, new byte[] { 1, 0, 1 }, 0, 3);
+byte[] rle = { 3, 1, 2, 3, 130, 9, 128, 133, 4, 128, 0 }, two = new byte[10];  // two lines, then the end
+int r1 = Rle.UnpackLine(rle, 0, two, 0), r2 = Rle.UnpackLine(rle, r1, two, 5), r3 = Rle.UnpackLine(rle, r2, two, 0);
+string over = "fits";
+try { Rle.UnpackLine(rle, 0, two, 8); } catch (ArgumentException) { over = "too long"; }
 byte[] keys = new byte[10], press = new byte[20];
 int lost = 0, xs = 0;
 for (;;)
@@ -180,7 +184,7 @@ for (;;)
 Screen.Close();
 int sum = 0;
 foreach (byte b in pic) sum += b;
-Console.WriteLine($"scene lost={lost} xs={xs} pic={sum}");
+Console.WriteLine($"scene lost={lost} xs={xs} pic={sum} rle={r1},{r2},{r3} {string.Join(",", two)} {over}");
 """
 
 
@@ -405,8 +409,8 @@ def run(label):
         hold(" ")
         ok = s.wait_for("mark_s=0", frames=3000)
         s.frames(20)
-        check("%s: C#: Keyboard.Read into 10 bytes; Font.Render" % label,
-              ok and "scene lost=1 xs=1 pic=1360" in s.text(), s.text)
+        check("%s: C#: Keyboard.Read into 10 bytes; Font.Render; Rle.UnpackLine" % label,
+              ok and "scene lost=1 xs=1 pic=1360 rle=7,10,-1 1,2,3,9,9,4,4,4,4,4 too long" in s.text(), s.text)
 
         # the example game (sdk/examples/comet.cpp, comet.cs): its score line, the ship moves, ESC
         def ship_x():                   # the ship's tip, white: pen 4 in the right, then the left pixel
@@ -436,6 +440,11 @@ def run(label):
                   {119, 95, 80} <= heard, lambda: sorted(heard))
             ram = scr()
             first = ship_x()
+            for _ in range(50):         # (an asteroid beside the ship may hide its tip and base for a moment;
+                if first >= 0:          # the ship stays where it is without a key)
+                    break
+                s.frames(2)
+                first = ship_x()
             s.cpc.key_down("x")
             s.frames(wait // 3)
             s.cpc.key_up("x")

@@ -43,6 +43,10 @@ Screen.Save(Screen.At(0, 8), sv, 0, 8, 12);
 Screen.Blit(Screen.At(40, 100), sv, 0, 8, 12);
 Screen.Copy(Screen.At(60, 150), Screen.At(0, 5), 12, 20);
 for (int x = 0; x < 160; x += 3) Screen.Plot(x, 190 - x / 2, x & 15);
+byte[] rl = { 3, 0x12, 0x34, 0x56, 140, 0xC3, 128, 2, 0xF0, 0x0F, 150, 0x3C, 128, 0 }, rows = new byte[2 * 24];
+int rn = Rle.UnpackLine(rl, 0, rows, 0);           // two run-length coded lines, drawn
+Rle.UnpackLine(rl, rn, rows, 24);
+Screen.Blit(Screen.At(50, 60), rows, 0, 24, 2);
 
 byte[] tiles = new byte[3 * 32];
 for (int i = 0; i < 32; i++) { tiles[i] = Screen.Pen(2); tiles[32 + i] = Screen.Pen(3); tiles[64 + i] = (byte)(i * 7); }

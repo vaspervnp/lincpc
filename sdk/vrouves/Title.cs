@@ -18,7 +18,8 @@ class Title
     // are in res.Tiles (the stage's tiles are not there yet), and so is a piece at a time of the
     // picture of the village as it is drawn, and the big text as it is made.
     byte[] strEn, strGr, strData, raw, nameChars;
-    const int ArtAt = 2400, ArtPiece = 512, BigAt = 2944;     // (the texts are 2.3K; res.Tiles 3.6K)
+    Dat dat;
+    const int ArtAt = 2400, ArtPiece = 512, BigAt = 2944, ArtLines = 8;     // (the texts are 2.3K; res.Tiles 3.6K)
     readonly string hsPath;
     int page, hsNew = -1;
 
@@ -38,7 +39,7 @@ class Title
 
     void Load()
     {
-        using var d = new Dat(res.Path("title.dat"));
+        var d = dat = new Dat(res.Path("title.dat"));     // (open while the title is shown: Art reads it)
         strEn = d.Take(TitleSection.StringsEn);
         strGr = d.Take(TitleSection.StringsGr);
         strData = res.Tiles;
@@ -49,6 +50,8 @@ class Title
 
     void Drop()
     {
+        dat.Dispose();
+        dat = null;
         strEn = strGr = strData = raw = nameChars = null;
     }
 
@@ -166,19 +169,20 @@ class Title
     void Big(int x, int y, int ink, byte[] t, int at, int n)
     {
         byte[] b = res.Tiles;
-        int stride = n * 2, row = BigAt + stride * 8;
+        int stride = (byte)(n * 2), row = (short)(BigAt + stride * 8), src = BigAt;   // (16 bits: no 32-bit
+        int w = (byte)(stride * 2), yy = (byte)y;                                       // products a byte)
         res.SetInk(ink, 0);
         res.RenderBytes(b, BigAt, stride, t, at, n);
-        for (int r = 0; r < 8; r++)
+        for (int r = 0; r < 8; r++, src += stride, yy += 2)
         {
-            for (int i = 0; i < stride; i++)
+            for (int i = 0, o = row; i < stride; i++, o += 2)
             {
-                int v = b[BigAt + r * stride + i];
-                b[row + 2 * i] = (byte)((v & 0xAA) | ((v & 0xAA) >> 1));
-                b[row + 2 * i + 1] = (byte)((v & 0x55) | ((v & 0x55) << 1));
+                int v = b[src + i];
+                b[o] = (byte)((v & 0xAA) | ((v & 0xAA) >> 1));
+                b[o + 1] = (byte)((v & 0x55) | ((v & 0x55) << 1));
             }
-            Screen.Blit(Screen.At(x, y + 2 * r), b, row, stride * 2, 1);
-            Screen.Blit(Screen.At(x, y + 2 * r + 1), b, row, stride * 2, 1);
+            Screen.Blit(Screen.At(x, yy), b, row, w, 1);
+            Screen.Blit(Screen.At(x, yy + 1), b, row, w, 1);
         }
     }
 
@@ -263,46 +267,32 @@ class Title
 
     void Art()                                      // title_art_draw: run-length coded lines
     {
-        using var d = new Dat(res.Path("title.dat"));
+        var d = dat;
         d.Seek(TitleSection.Art);
-        byte[] t = res.Tiles;
-        int p = ArtAt, end = ArtAt;                 // what was read and not used yet: t[p .. end)
-        for (int y = 40; ; y++)
+        byte[] t = res.Tiles;                       // (its end, where Big works, holds the eight lines)
+        int p = ArtAt, end = ArtAt, k = 0, y = 40;  // what was read and not used yet: t[p .. end)
+        while (true)
         {
-            int x = 0;
-            while (true)
+            if (end - p < 130)                      // a whole line at hand (at most 83 bytes coded)
             {
-                if (end - p < 130)                  // a whole token at hand: its byte and up to 127 more
-                {
-                    Array.Copy(t, p, t, ArtAt, end - p);
-                    end -= p - ArtAt;
-                    p = ArtAt;
-                    int n = d.Read(t, end, ArtPiece - (end - ArtAt));
-                    if (n > 0)
-                        end += n;
-                    if (end == p)
-                        return;
-                }
-                int c = t[p++];
-                if (c == 0)
-                    return;
-                if (c == 128)
-                    break;
-                if (c < 128)
-                {
-                    Array.Copy(t, p, line, x, c);
-                    p += c;
-                }
-                else
-                {
-                    c -= 128;
-                    byte v = t[p++];
-                    for (int k = x; k < x + c; k++)
-                        line[k] = v;
-                }
-                x += c;
+                Array.Copy(t, p, t, ArtAt, end - p);
+                end -= p - ArtAt;
+                p = ArtAt;
+                int n = d.Read(t, end, ArtPiece - (end - ArtAt));
+                if (n > 0)
+                    end += n;
             }
-            Screen.Blit(Screen.At(0, y), line, 0, 80, 1);
+            p = end == ArtAt ? -1 : Rle.UnpackLine(t, p, t, BigAt + k * 80);     // (LinCPC.Graphics: in assembly)
+            if (p >= 0)
+                k++;
+            if (k == ArtLines || p < 0 && k > 0)    // eight lines on the screen at a time
+            {
+                Screen.Blit(Screen.At(0, y), t, BigAt, 80, k);
+                y += k;
+                k = 0;
+            }
+            if (p < 0)
+                return;
         }
     }
 

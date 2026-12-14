@@ -4679,20 +4679,104 @@ _gfx_glyphs:                            ;   int stride)   LinCPC.Graphics.Font: 
         ld (__gfb),hl                   ; where the glyph goes in buf
         ld hl,(__gfa+6)
         ld (__gft),hl
-        ld a,(__gfa+8)
+        xor a                           ; two pixels a byte and a glyph of whole pairs of bytes (Mode 0's
+        ld (__gff),a                    ; fonts): a table of the two bytes for each 4 bits of a row, made
+        ld a,(ix+2)                     ; now from the 4 patterns, and a row is two lookups a pair
+        cp 2
+        jr nz,.slow
+        ld a,(ix+1)
+        rra
+        jr c,.slow
+        ld (__gff),a                    ; (the pairs a row)
+        ld hl,__gft2
+        ld c,0
+.tab    ld a,c
+        rrca
+        rrca
+        call .pat
+        ld a,c
+        call .pat
+        inc c
+        bit 4,c
+        jr z,.tab
+.slow   ld a,(__gfa+8)
         or a
-        jr z,.done
+        jp z,.done
         ld b,a
 .glyph  push bc
         ld hl,(__gft)                   ; its rows: font + glyph * h
         ld l,(hl)
-        ld c,(ix+0)
+        ld h,0
+        ld a,(ix+0)
+        cp 8
+        jr nz,.mul
+        add hl,hl
+        add hl,hl
+        add hl,hl
+        jr .rows
+.mul    ld c,a
         call __gfmul
-        ld de,(__gfa+4)
+.rows   ld de,(__gfa+4)
         add hl,de
         ex de,hl                        ; DE = its rows
         ld hl,(__gfb)
         ld b,(ix+0)
+        ld a,(__gff)
+        or a
+        jr z,.row
+.frow   push bc                         ; the table's way: B the rows left
+        push hl
+        ld a,(de)
+        inc de
+        push de
+        ld c,a
+        ld a,(__gff)
+        ld b,a
+.pair   ld a,c                          ; the top 4 bits, times 2, into the table (32 bytes)
+        rrca
+        rrca
+        rrca
+        and #1E
+        ld de,__gft2
+        add a,e
+        ld e,a
+        adc a,d
+        sub e
+        ld d,a
+        ld a,(de)
+        ld (hl),a
+        inc hl
+        inc de
+        ld a,(de)
+        ld (hl),a
+        inc hl
+        ld a,c
+        add a,a
+        add a,a
+        add a,a
+        add a,a
+        ld c,a
+        djnz .pair
+        pop de
+        pop hl
+        ld bc,(__gfs)
+        add hl,bc
+        pop bc
+        djnz .frow
+        jr .next
+.pat    push hl                         ; (HL) = the byte of pattern A & 3; HL on
+        and 3
+        ld hl,(__gfp)
+        add a,l
+        ld l,a
+        adc a,h
+        sub l
+        ld h,a
+        ld a,(hl)
+        pop hl
+        ld (hl),a
+        inc hl
+        ret
 .row    push bc                         ; B: the rows left
         push hl                         ; where the row goes
         ld a,(de)                       ; the row's bits
@@ -4725,7 +4809,7 @@ _gfx_glyphs:                            ;   int stride)   LinCPC.Graphics.Font: 
         add hl,bc
         pop bc
         djnz .row
-        ld hl,(__gfb)
+.next   ld hl,(__gfb)
         ld e,(ix+1)
         ld d,0
         add hl,de
@@ -4734,7 +4818,8 @@ _gfx_glyphs:                            ;   int stride)   LinCPC.Graphics.Font: 
         inc hl
         ld (__gft),hl
         pop bc
-        djnz .glyph
+        dec b
+        jp nz,.glyph
         ld hl,(__gfa+0)                 ; on the screen, unless -1
         inc hl
         ld a,h
@@ -4769,4 +4854,85 @@ __gfb:  ds 2
 __gft:  ds 2
 __gfk:  ds 1
 __gfp:  ds 2
+__gff:  ds 1
+__gft2: ds 32
+endif
+
+ifused _gfx_unrle                       ; char *gfx_unrle(char *src, char *end, char *dst, int room)
+_gfx_unrle:                             ; LinCPC.Graphics.Rle: one line of a run-length coded picture from src
+        ld hl,2                         ; (up to end) into dst (room bytes): 1-127 that many bytes as they are,
+        add hl,sp                       ; 129-255 the next byte (n - 128) times, 128 the end of the line, 0 the
+        ld de,__ura                     ; end of the picture. -> where the next line starts; 0 at the end of
+        ld bc,8                         ; the picture; 1 if the line goes beyond end or room.
+        ldir
+        ld hl,(__ura)                   ; HL the source, DE the destination
+        ld de,(__ura+4)
+.tok    ld bc,(__ura+2)
+        or a
+        sbc hl,bc
+        add hl,bc
+        jr nc,.bad                      ; at the end of the source inside the line
+        ld a,(hl)
+        inc hl
+        or a
+        jr z,.end
+        cp 128
+        ret z                           ; the end of the line: HL is where the next one starts
+        jr c,.lit
+        and 127                         ; a run: the next byte, n times
+        ld c,a
+        ld b,0
+        call .room
+        jr c,.bad
+        push bc
+        ld bc,(__ura+2)
+        or a
+        sbc hl,bc
+        add hl,bc
+        pop bc
+        jr nc,.bad
+        ld a,(hl)
+        inc hl
+        ld (de),a
+        inc de
+        dec bc
+        ld a,b
+        or c
+        jr z,.tok
+        push hl
+        ld h,d
+        ld l,e
+        dec hl
+        ldir                            ; (from the byte before: the same byte on and on)
+        pop hl
+        jr .tok
+.lit    ld c,a                          ; n bytes as they are
+        ld b,0
+        call .room
+        jr c,.bad
+        push hl
+        add hl,bc
+        push de
+        ld de,(__ura+2)
+        ex de,hl
+        or a
+        sbc hl,de                       ; the end - (the source + n): below 0, beyond the end
+        pop de
+        pop hl
+        jr c,.bad
+        ldir
+        jr .tok
+.end    ld hl,0
+        ret
+.bad    ld hl,1
+        ret
+.room   push hl                         ; room -= BC; CF if it is not there
+        ld hl,(__ura+6)
+        or a
+        sbc hl,bc
+        jr c,.full
+        ld (__ura+6),hl
+.full   pop hl
+        ret
+__ura:  ds 8
 endif

@@ -392,6 +392,7 @@ The compilers work for size, because a program lives in banks of 16K and on disc
 | `Array.Sort` of 100 numbers with a comparison; of 60 strings | 1.2 s; 0.9 s |
 | `Where`, `Select` and `Sum` over a list of 200 | 0.5 s |
 | `OrderBy` over a list of 100 | 1.5 s |
+| `Array.Copy`, `Array.Fill`, `Array.Clear` | of `byte`, `char`, `short` or `int` arrays: the checks of the call, then the C library's `memmove` or `memset` (80 bytes in a fraction of a millisecond); of other element types, an element at a time (`a[i] = ...` each) |
 
 With `--fast` a loop step is 0.26 ms; the rest is within a tenth of the above.
 
