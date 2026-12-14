@@ -20,7 +20,7 @@ typedef unsigned long u32;
 // are called with can stay in the banks of the code: private memory, which
 // all processes of LinCPC share, is too scarce for some 4K of messages.
 // (They use what they are given at once and keep no pointer to it.)
-#pragma everypart fail failn unsupported ieq word_of
+#pragma everypart fail failn unsupported ieq word_of text
 #else
 typedef int i32;
 typedef unsigned int u32;
@@ -112,7 +112,11 @@ int pf_getline(const char *prompt, char *buf, int size);        // a typed line 
 int pf_isatty(void);                            // is somebody typing?
 unsigned pf_random(void);                       // 16 bits that are not the same every time
 unsigned pf_stack(void);                        // bytes the stack may still grow
-int pf_serve(int port);                         // waits for the next client: a handle, or -1
+int pf_listen(int port, int patient);           // a socket that waits for clients, or -1 (patient: try a while)
+int pf_accept(int l, int wait);                 // a client that came to l: its handle (on LinCPC l itself),
+                                                // -1 nobody yet (wait: until somebody comes), -2 l is broken
+int pf_ready(int c);                            // has the client sent something, or gone?
+void pf_nap(int n);                             // sleep n times 20 ms
 int pf_recv(int c, char *buf, int n);           // up to n bytes; 0 or less: the client is gone
 int pf_send(int c, const char *buf, int n);
 void pf_hangup(int c);
@@ -141,7 +145,7 @@ void sha1(const char *data, int len, char *out);        // of at most 55 bytes
 
 // ---- store.cpp ----
 extern char g_data[];                           // the directory the databases are in
-extern char g_db[];                             // the one in use, "" for none
+extern char *g_db;                              // the one in use, "" for none
 extern Table g_tab[];
 int name_ok(const char *p, int n, char *out);   // a name for a database or a table, in small letters: 0 or -1
 void db_path(char *out, const char *db, const char *table);
@@ -166,7 +170,8 @@ int tb_place(Table *t, const char *row, unsigned self, char *other, unsigned *sl
 // ---- sql.cpp: a statement, read ----
 enum {
     S_SELECT = 1, S_INSERT, S_UPDATE, S_DELETE, S_CREATE_DB, S_DROP_DB, S_CREATE_TABLE, S_DROP_TABLE,
-    S_USE, S_SHOW_DBS, S_SHOW_TABLES, S_DESCRIBE, S_NOTHING, S_SET_PASSWORD, S_DROP_USER
+    S_USE, S_SHOW_DBS, S_SHOW_TABLES, S_DESCRIBE, S_SHOW_VARS, S_SHOW_NONE,     // (these five answer with rows)
+    S_NOTHING, S_SET_PASSWORD, S_DROP_USER
 };
 enum {
     N_INT = 1, N_STR, N_NULL, N_COL, N_VAR, N_FUNC, N_AGG,
@@ -214,7 +219,8 @@ struct Stmt {
     int nvals, percol;                  // INSERT: the values, row after row
     char vals[NNODES];
     int ifexists;                       // IF EXISTS, IF NOT EXISTS
-    const char *str;                    // a password
+    int full;                           // SHOW FULL
+    const char *str;                    // a password; SHOW ... LIKE: the pattern
     int slen;
 };
 
@@ -233,6 +239,6 @@ void run(char *sql, Out *out);          // all of it: read, do, answer
 int user_hash(const char *name, char *hash);    // 1 and the 20 bytes, 0: no password, -1: no such user
 
 // ---- proto.cpp ----
-void serve(int port);                   // answer clients on that port, one after the other, for ever
+void serve(int port);                   // answer clients on that port, two at a time, for ever
 
 #endif

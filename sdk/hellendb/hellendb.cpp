@@ -189,8 +189,7 @@ static void answer(char *sql, int boxes)
 {
     g_term.mode = T_TABS;
     if (parse(sql) == 0) {
-        if (boxes && (g_st.kind == S_SELECT || g_st.kind == S_SHOW_DBS || g_st.kind == S_SHOW_TABLES
-                      || g_st.kind == S_DESCRIBE)) {
+        if (boxes && (g_st.kind == S_SELECT || (g_st.kind >= S_SHOW_DBS && g_st.kind <= S_SHOW_NONE))) {
             g_term.mode = T_MEASURE;    // once for the widths of the columns,
             execute(&g_term);
         }

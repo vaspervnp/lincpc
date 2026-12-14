@@ -11,7 +11,10 @@ enum {
     K_INNER, K_ON, K_IF, K_EXISTS, K_GROUP, K_DIV, K_MOD, K_IN, K_BETWEEN, K_DEFAULT, K_TRUE, K_FALSE, K_EXPLAIN,
     K_CROSS, K_LEFT, K_DISTINCT, K_HAVING,
     K_OFFSET, K_AUTO_INCREMENT, K_COUNT, K_SUM, K_MIN, K_MAX, K_AVG, K_COLUMNS, K_FIELDS, K_SCHEMA, K_SCHEMAS,
-    K_USER, K_PASSWORD, K_FOR, K_IDENTIFIED, K_BEGIN, K_START, K_TRANSACTION, K_COMMIT, K_ROLLBACK, K_NAMES, K_WORK
+    K_USER, K_PASSWORD, K_FOR, K_IDENTIFIED, K_BEGIN, K_START, K_TRANSACTION, K_COMMIT, K_ROLLBACK, K_NAMES, K_WORK,
+    K_FULL, K_SESSION, K_GLOBAL, K_VARIABLES,                   // SHOW [FULL | SESSION | GLOBAL] ...
+    K_STATUS, K_ENGINES, K_CHARSET, K_CHARACTER, K_COLLATION,   // SHOWs that answer without rows
+    K_INDEX, K_INDEXES, K_KEYS, K_TRIGGERS, K_PROCEDURE, K_FUNCTION
 };
 
 Node g_node[NNODES];
@@ -73,7 +76,8 @@ static int keyword(const char *p, int n)        // its K_ number, or -1
         "use describe desc asc and or not null is like order by limit int integer varchar char primary key unique "
         "as join inner on if exists group div mod in between default true false explain cross left distinct having "
         "offset auto_increment count sum min max avg columns fields schema schemas user password for identified "
-        "begin start transaction commit rollback names work ");
+        "begin start transaction commit rollback names work full session global variables status engines charset "
+        "character collation index indexes keys triggers procedure function ");
 }
 
 static void next(void)
@@ -615,7 +619,7 @@ static int table_ref(void)              // a table in FROM: name, or db.name, an
     }
     g_st.alias[t] = g_st.tname[t];
     g_st.alen[t] = g_st.tlen[t];
-    if (gotk(K_AS) || tk == TK_IDENT)
+    if (gotk(K_AS) || tk == TK_IDENT || tk >= TK_KW + K_FULL)
         if (name(&g_st.alias[t], &g_st.alen[t]) < 0)
             return -1;
     g_st.ntab++;
@@ -744,7 +748,7 @@ static int select(void)
                 s->name = g_node[e].str;
                 s->len = g_node[e].len;
             }
-            if (gotk(K_AS) || tk == TK_IDENT || tk == TK_STR) {    // or the one that AS gives it
+            if (gotk(K_AS) || tk == TK_IDENT || tk >= TK_KW + K_FULL || tk == TK_STR) {    // or the name AS gives
                 if (tk != TK_STR && !is_name())
                     return syntax();
                 s->name = tkp;
@@ -885,7 +889,7 @@ static int column_def(Table *t)
         t->col[n].flags |= c;
         return 0;
     }
-    if (gotk(K_KEY) || (tk == TK_IDENT && ieq(tkp, tkn, "index"))) {    // KEY name (columns): there are no indexes
+    if (gotk(K_KEY) || gotk(K_INDEX)) {         // KEY name (columns): there are no indexes
         if (tk == TK_IDENT)
             next();
         while (tk != TK_EOF && tk != ')')
@@ -1035,23 +1039,38 @@ static int statement(void)
         return table_ref();
     }
     if (gotk(K_SHOW)) {
-        if (gotk(K_DATABASES) || gotk(K_SCHEMAS)) {
+        while (tk >= TK_KW + K_FULL && tk <= TK_KW + K_GLOBAL) {
+            g_st.full |= tk == TK_KW + K_FULL;  // SHOW FULL TABLES, SHOW FULL COLUMNS: more columns
+            next();
+        }
+        if (gotk(K_DATABASES) || gotk(K_SCHEMAS))
             g_st.kind = S_SHOW_DBS;
-            return 0;
-        }
-        if (gotk(K_TABLES)) {
+        else if (gotk(K_TABLES)) {
             g_st.kind = S_SHOW_TABLES;
-            if (gotk(K_FROM) || gotk(K_IN))
-                return name(&g_st.db, &g_st.dblen);
-            return 0;
-        }
-        if (gotk(K_COLUMNS) || gotk(K_FIELDS)) {
+            if ((gotk(K_FROM) || gotk(K_IN)) && name(&g_st.db, &g_st.dblen) < 0)
+                return -1;
+        } else if (gotk(K_COLUMNS) || gotk(K_FIELDS)) {
             g_st.kind = S_DESCRIBE;
             if (!gotk(K_FROM) && !gotk(K_IN))
                 return syntax();
-            return table_ref();
+            if (table_ref() < 0)
+                return -1;
+        } else if (gotk(K_VARIABLES))
+            g_st.kind = S_SHOW_VARS;
+        else if (tk >= TK_KW + K_STATUS) {      // what clients ask on their own (MySQL Workbench at every
+            g_st.kind = S_SHOW_NONE;            // connection): HellenDB has none of it, the answer no rows
+            while (tk != TK_EOF && tk != ';')
+                next();
+        } else
+            return failn(1235, "This version of HellenDB doesn't yet support 'SHOW %s'", tkp, tkn);
+        if (gotk(K_LIKE)) {             // ... LIKE 'pattern': only the names that fit it
+            if (tk != TK_STR)
+                return syntax();
+            g_st.str = tkp;
+            g_st.slen = tkn;
+            next();
         }
-        return failn(1235, "This version of HellenDB doesn't yet support 'SHOW %s'", tkp, tkn);
+        return 0;
     }
     if (tk == TK_KW + K_CREATE || tk == TK_KW + K_DROP) {
         n = tk == TK_KW + K_DROP;
@@ -1091,6 +1110,8 @@ static int statement(void)
         }
         return syntax();
     }
+    if (tk == TK_IDENT && ieq(tkp, tkn, "do"))
+        tk = TK_KW + K_SET;             // DO 1 (how MySQL Workbench sees that the server is there): as SET
     if (gotk(K_SET)) {
         if (gotk(K_PASSWORD)) {         // SET PASSWORD [FOR name] = PASSWORD('text')
             g_st.kind = S_SET_PASSWORD;

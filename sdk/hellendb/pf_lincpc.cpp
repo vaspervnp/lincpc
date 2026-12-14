@@ -1,5 +1,6 @@
 // pf_lincpc.cpp - HellenDB on LinCPC: the system underneath
 #include <unistd.h>
+#include <errno.h>
 #include "hdb.h"
 
 #define PF_DATA "/var/lib/hellendb"     // where the databases are when nothing else is said
@@ -87,31 +88,48 @@ unsigned pf_random(void)                // the clock decides where the series be
 
 // The M4 Board turns the socket that listens into the connection itself, so
 // a new one is made for every client; and the port is free again only a
-// moment after a client has gone, so it is tried for a while. Not the first
-// time: with no network at all there is nothing to wait for.
+// moment after a client has gone, so it is tried for a while (patient). Not
+// the first time: with no network at all there is nothing to wait for.
 int pf_served;
 
-int pf_serve(int port)
+int pf_listen(int port, int patient)
 {
     int s;
-    int tries = pf_served ? 10 : 1;
-    while (tries > 0) {
+    int tries = patient && pf_served ? 10 : 1;
+    while (tries--) {
         s = socket(SOCK_STREAM);
         if (s >= 0) {
             if (bind(s, port) == 0 && listen(s) == 0) {
                 pf_served = 1;
-                if (accept(s) >= 0)
-                    return s;
-                tries = 11;             // nobody came after all: listen again
+                return s;
             }
             close(s);
         }
-        tries--;
         if (tries)
             sleep(1);
     }
     return -1;
 }
+
+int pf_accept(int l, int wait)          // the client: l itself, the board's way
+{
+    int r;
+    socktimeout(l, !wait);              // 1: do not wait at all
+    r = accept(l);
+    socktimeout(l, 0);
+    return r >= 0 ? r : errno == ETIMEDOUT ? -1 : -2;
+}
+
+int pf_ready(int c)                     // bytes have come, or the client has gone
+{
+    int s;
+    if (sockavail(c) > 0)
+        return 1;
+    s = ioctl(c, 0, 0);                 // the socket's state: 0 open, 2 sending, 3 closed, 240 on: errors
+    return s && s != 2;
+}
+
+void pf_nap(int n) { msleep(20 * n); }
 
 int pf_recv(int c, char *buf, int n) { return read(c, buf, n); }
 

@@ -3,8 +3,8 @@
 // command line clients and the connectors of most languages.
 //
 // Everything travels in packets: 3 bytes of length, a number that counts up
-// within one question and its answer, then the bytes. A client is served
-// until it leaves, then the next one: one at a time.
+// within one question and its answer, then the bytes. Two clients are
+// served at a time, a packet and its answer at a time (serve, below).
 #include "hdb.h"
 
 enum { PKMAX = 400, OBUF = 128 };
@@ -17,7 +17,7 @@ static int g_pn;
 static int g_seq;
 static char g_obuf[OBUF];               // what goes to the client, collected
 static int g_on;
-static char g_name[20];                 // who logged in
+static char *g_name;                    // who logged in (20 characters)
 
 static void flush(void)
 {
@@ -309,65 +309,120 @@ static int login(NetOut *out)           // 0: the client may ask
     return 0;
 }
 
-static void session(void)
+static int request(NetOut *out)         // a packet from the client, answered: -1 when the client has gone
 {
-    NetOut out;
-    int n;
-    if (login(&out) < 0)
-        return;
-    for (;;) {
-        n = pk_read(g_sqlbuf, SQLMAX);
-        if (n == -1)
-            return;
-        g_errno = 0;
-        if (n == -2) {
-            fail(1153, "Got a packet bigger than 'max_allowed_packet' bytes", 0);
-            out.error(g_errno, g_errmsg);
-            continue;
-        }
-        if (n < 1)
-            continue;
-        g_sqlbuf[n] = 0;
-        switch (g_sqlbuf[0]) {
-        case 1:                         // quit
-            return;
-        case 2:                         // "use" as a command of its own
-            memmove(g_sqlbuf + 5, g_sqlbuf + 1, n);
-            memcpy(g_sqlbuf, "use `", 5);
-            strcat(g_sqlbuf, "`");
-            run(g_sqlbuf, &out);
-            break;
-        case 3:                         // a statement
-            run(g_sqlbuf + 1, &out);
-            break;
-        case 4:                         // the columns of a table, the old way: none
-        case 27:
-            eof();
-            flush();
-            break;
-        case 14:                        // ping
-            out.ok(0, 0);
-            break;
-        default:
-            fail(1047, "Unknown command", 0);
-            out.error(g_errno, g_errmsg);
-        }
+    int n = pk_read(g_sqlbuf, SQLMAX);
+    if (n == -1)
+        return -1;
+    g_errno = 0;
+    if (n == -2) {
+        fail(1153, "Got a packet bigger than 'max_allowed_packet' bytes", 0);
+        out->error(g_errno, g_errmsg);
+        return 0;
     }
+    if (n < 1)
+        return 0;
+    g_sqlbuf[n] = 0;
+    switch (g_sqlbuf[0]) {
+    case 1:                             // quit
+        return -1;
+    case 2:                             // "use" as a command of its own
+        memmove(g_sqlbuf + 5, g_sqlbuf + 1, n);
+        memcpy(g_sqlbuf, "use `", 5);
+        strcat(g_sqlbuf, "`");
+        run(g_sqlbuf, out);
+        break;
+    case 3:                             // a statement
+        run(g_sqlbuf + 1, out);
+        break;
+    case 4:                             // the columns of a table, the old way: none
+    case 27:
+        eof();
+        flush();
+        break;
+    case 14:                            // ping
+        out->ok(0, 0);
+        break;
+    default:
+        fail(1047, "Unknown command", 0);
+        out->error(g_errno, g_errmsg);
+    }
+    return 0;
 }
+
+// Two clients at a time: MySQL Workbench comes with two connections and
+// keeps both. While nobody is there, accept waits in the system; while
+// somebody is, the server takes turns: a new client at the socket that
+// listens again, a client that has sent a packet; and when nothing happens
+// it naps, the longer the longer nothing happens (20 ms to 0.64 s), so that
+// a sleeping server costs the others little.
+enum { NCONN = 2 };
+struct Conn {
+    int fd;                             // -1: a free place
+    int in;                             // logged in
+    u32 insert_id;                      // its g_insert_id while another is answered
+    char db[NAMELEN + 1];               // what g_db and g_name point to while it is answered
+    char name[20];
+};
+static Conn g_cn[NCONN];
 
 void serve(int port)
 {
+    NetOut out;
+    Conn *c, *room;
+    int l = -1;                         // the socket that waits for a client, -1: none
+    int n, k;
+    int nap = 1;
+    for (c = g_cn; c < g_cn + NCONN; c++)
+        c->fd = -1;
     for (;;) {
-        g_conn = pf_serve(port);
-        if (g_conn < 0) {
-            puts("hellendb: cannot listen on that port (is the network up?)");
-            return;
+        n = 0;
+        room = 0;
+        for (c = g_cn; c < g_cn + NCONN; c++) {
+            if (c->fd < 0)
+                room = c;               // a place for one more,
+            else
+                n++;                    // and the clients here
         }
-        g_db[0] = 0;
-        g_insert_id = 0;
-        g_on = 0;
-        session();
-        g_user = "root";
-        pf_hangup(g_conn);
+        k = -1;
+        if (room) {
+            if (l < 0)
+                l = pf_listen(port, !n);
+            if (l < 0 && !n) {
+                puts("hellendb: cannot listen on that port (is the network up?)");
+                return;
+            }
+            if (l >= 0) {
+                k = pf_accept(l, !n);   // with nobody here: wait for somebody
+                if (k == -2)
+                    pf_hangup(l);
+                if (k == -2 || k == l)  // (the board's way: the socket that listened is the connection now)
+                    l = -1;
+            }
+        }
+        nap += nap;
+        for (c = g_cn; c < g_cn + NCONN; c++) {
+            if (c == room && k >= 0) {  // a new client
+                memset(c, 0, sizeof(Conn));
+                c->fd = k;
+            } else if (c->fd < 0 || !pf_ready(c->fd))
+                continue;
+            g_conn = c->fd;
+            g_db = c->db;
+            g_user = g_name = c->name;
+            g_insert_id = c->insert_id;
+            n = c->in ? request(&out) : login(&out);
+            c->insert_id = g_insert_id;
+            c->in = 1;
+            if (n < 0) {
+                pf_hangup(c->fd);
+                c->fd = -1;
+            }
+            nap = 1;
+        }
+        if (nap > 1)
+            pf_nap(nap > 32 ? 32 : nap / 2);
+        if (nap > 64)
+            nap = 64;
     }
 }

@@ -473,7 +473,7 @@ HellenDB answers a part of MariaDB's SQL, at the keyboard and over the network. 
 
 ```
 root@lincpc:/root# linpk install hellendb              (or from its disc: linpk -s /media/fd0 install hellendb)
-2 to install: service 1.0 hellendb 1.0
+2 to install: service 1.0 hellendb 1.1
 root@lincpc:/root# hellendb
 HellenDB 10.6.0-HellenDB-0.1. Statements end with ;  quit leaves.
 
@@ -507,7 +507,7 @@ With an M4 Board, `service hellendb start` makes it a server on port 3306, and t
 pc> mysql -h 192.168.1.50 -u root -t -e "select * from shop.items"
 ```
 
-Give `root` a password before that (`SET PASSWORD = PASSWORD('...');`): a fresh HellenDB asks for none. What it knows of SQL, its limits (tables of 64K, one client at a time, no second `hellendb` while the service runs) and how it is built and tested are in [HELLENDB.md](HELLENDB.md).
+Give `root` a password before that (`SET PASSWORD = PASSWORD('...');`): a fresh HellenDB asks for none. What it knows of SQL, its limits (tables of 64K, two clients at a time, no second `hellendb` while the service runs) and how it is built and tested are in [HELLENDB.md](HELLENDB.md).
 
 ## 17. neofetch
 

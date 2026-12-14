@@ -426,7 +426,7 @@ def refusals(c, port):
             if e.code != code:
                 wrong += 1
                 print("FAIL: %s\n      error %d %s, MariaDB says %d" % (q, e.code, e.text, code))
-    c.close()                           # (one client at a time)
+    c.close()
     c2 = Client(port)
     try:
         c2.query("select * from people")
@@ -492,6 +492,93 @@ def logins(port):
     check("an unknown database at login is refused", ok)
 
 
+# ---- MySQL Workbench: two connections at once, and what it asks ----
+
+def workbench(port):
+    """What MySQL Workbench 8.0 sends, read in its source (library/cdbc/src/driver_manager.cpp,
+    backend/wbprivate/sqlide/wb_sql_editor_form.cpp and wb_sql_editor_tree_controller.cpp), in its
+    order: it opens two connections and keeps both, one for the schema tree and one for the editor,
+    and gives up when most of these are refused. Then the turns the server takes between them."""
+    def connect(editor):
+        c = Client(port)
+        ok = c.query("SELECT current_user()")[2] == [("root@%",)]
+        c.query("SET CHARACTER SET utf8")
+        c.query("SET NAMES utf8")
+        if editor:
+            c.query("SET SQL_SAFE_UPDATES=1")
+        else:
+            ok &= c.query("SHOW SESSION VARIABLES LIKE 'sql_mode'")[2] == [("sql_mode", "STRICT_TRANS_TABLES")]
+        ok &= isinstance(c.query("SELECT CONNECTION_ID()")[2][0][0], int)
+        ok &= c.query("show character set where charset = 'utf8mb4'")[2] == []
+        c.query("SET NAMES 'utf8'")
+        ok &= c.query("SHOW SESSION STATUS LIKE 'Ssl_cipher'")[2] == []
+        return c, ok
+
+    try:
+        aux, ok = connect(False)
+        ed, ok2 = connect(True)         # while the first stays
+    except (Refused, OSError, EOFError) as e:
+        check("MySQL Workbench's two connections come in", False, str(e))
+        return
+    check("MySQL Workbench's two connections come in, one beside the other", ok and ok2)
+
+    def var(name):
+        r = ed.query("SHOW SESSION VARIABLES LIKE '%s'" % name)[2]
+        return r[0][1] if r else None
+    check("its questions about the server", var("sql_mode") == "STRICT_TRANS_TABLES"
+          and var("version_comment") == "HellenDB" and var("version").startswith("10.")
+          and var("lower_case_table_names") == "1" and var("wait_timeout") is None
+          and ed.query("SELECT current_user()")[2] == [("root@%",)]
+          and all(ed.query(q)[2] == [] for q in ("show engines", "show charset", "show collation"))
+          and [r[0] for r in ed.query("show variables")[2]] == ["autocommit", "lower_case_table_names",
+              "max_allowed_packet", "sql_mode", "version", "version_comment"])
+    tables = aux.query("SHOW FULL TABLES FROM `t`")
+    cols = aux.query("SHOW FULL COLUMNS FROM `t`.`people`")
+    check("the schema tree: databases, tables, columns", "t" in [r[0] for r in aux.query("SHOW DATABASES")[2]]
+          and tables[1] == ["Tables_in_t", "Table_type"] and ("people", "BASE TABLE") in tables[2]
+          and cols[1] == ["Field", "Type", "Collation", "Null", "Key", "Default", "Extra", "Privileges", "Comment"]
+          and cols[2][0][:7] == ("id", "int(11)", None, "NO", "PRI", None, "auto_increment")
+          and cols[2][1][:4] == ("name", "varchar(20)", "latin1_swedish_ci", "NO"),
+          "%r %r" % (tables, cols))
+    check("... and no routines, triggers or indexes to list",
+          all(aux.query(q)[2] == [] for q in ("SHOW PROCEDURE STATUS WHERE Db='t'",
+              "SHOW FUNCTION STATUS WHERE Db='t'", "SHOW TRIGGERS FROM `t` LIKE 'people'",
+              "SHOW INDEXES FROM `t`.`people`")))
+    n = aux.query("select count(*) from t.people")[2][0][0]
+    check("the editor: DO 1 (its ping), USE, SELECT ... LIMIT 0, 1000", ed.query("do 1")[0] == "ok"
+          and ed.query("USE `t`")[0] == "ok" and len(ed.query("SELECT * FROM t.people LIMIT 0, 1000")[2]) == n
+          and aux.query("select database()")[2] == [(None,)])
+
+    try:                                # a third: on Linux it waits at the socket that listens; on the M4
+        third = socket.create_connection(("127.0.0.1", port), timeout=1)   # nobody listens, it is refused
+        try:
+            third.recv(1)
+            waits = False
+        except socket.timeout:
+            waits = True
+    except ConnectionRefusedError:
+        third, waits = None, True
+    aux.s.close()                       # (gone without a word)
+    came = False
+    for _ in range(20):
+        try:
+            if third is None:
+                third = socket.create_connection(("127.0.0.1", port), timeout=1)
+            third.settimeout(10)
+            came = len(third.recv(1)) == 1  # (the greeting)
+            break
+        except ConnectionRefusedError:
+            time.sleep(0.5)
+        except socket.timeout:
+            break
+    if third:
+        third.close()
+    check("a third client waits until one of the two has gone, then comes in", waits and came)
+    check("and the one that stayed is still answered, its database still chosen",
+          ed.query("select database()")[2] == [("t",)] and ed.query("select count(*) from people")[2] == [(n,)])
+    ed.close()
+
+
 # ---- 3. the terminal ----
 
 def terminal(exe):
@@ -530,7 +617,7 @@ def cpc():
     shutil.copy(disc, dsk)
     scripts = sorted(glob.glob(os.path.join(TESTS, "*.sql")))
     on_it = subprocess.run(["iDSK", dsk, "-l"], stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True).stdout
-    two = "HELLENDB.1" in on_it.replace(" ", "")
+    two = os.path.exists(os.path.join(BUILD, "HELLENDB.1"))    # (in its package, beside the first)
     with tempfile.TemporaryDirectory() as tmp:
         more = [f for f in scripts if os.path.basename(f)[:-4].upper().ljust(8) + ".SQL" not in on_it]
         subprocess.run([sys.executable, os.path.join(ROOT, "tools", "cpmtext.py")] + more + ["-d", tmp], check=True)
@@ -626,6 +713,7 @@ def main():
             answers(c, exe)
             refusals(c, srv.port)
             logins(srv.port)
+            workbench(srv.port)
         finally:
             out = srv.stop()
         check("the server ran clean (address and undefined behaviour checks)", "ERROR" not in out and "runtime error" not in out,

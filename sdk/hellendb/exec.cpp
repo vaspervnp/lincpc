@@ -905,20 +905,29 @@ static void do_modify(void)             // UPDATE and DELETE
 
 // ---- databases, tables, lists ----
 
-static void one_column(const char *name, int width)
+static void heads(const char *h, int n) // the columns of an answer: n names, each ended by a 0
 {
-    g_out->begin(1);
-    g_out->column(name, strlen(name), V_STR, width);
+    g_out->begin(n);
+    while (n--) {
+        g_out->column(h, strlen(h), V_STR, 64);
+        h += strlen(h) + 1;
+    }
     g_out->columns_end();
 }
 
-static void text(const char *s)         // a cell with that text
-{
+static void text(const char *s)         // a cell with that text (32 characters at most: a copy, so that the
+{                                       // texts written in calls stay in the code's bank, hdb.h)
+    char b[33];
     Value v;
     v.type = V_STR;
-    v.str = s;
-    v.len = strlen(s);
+    v.str = b;
+    v.len = strlen(strcpy(b, s));
     g_out->cell(&v);
+}
+
+static int unlike(const char *s)        // SHOW ... LIKE 'pattern': is this name left out?
+{
+    return g_st.str && !like(s, strlen(s), g_st.str, g_st.slen);
 }
 
 static void names(const char *dir, int dirs, const char *head)  // what a directory holds, in order
@@ -928,13 +937,14 @@ static void names(const char *dir, int dirs, const char *head)  // what a direct
     char *list = g_arena + g_atop;
     int n = 0;
     int i;
+    int full = !dirs && g_st.full;      // SHOW FULL TABLES: and what each is
     int d = pf_opendir(dir);
     if (d >= 0) {
         while (pf_readdir(d, name) && (n + 1) * 16 <= ARENA - g_atop) {
             strcpy(path, dir);
             strcat(path, "/");
             strcat(path, name);
-            if (name[0] == '.' || pf_isdir(path) != dirs)
+            if (name[0] == '.' || pf_isdir(path) != dirs || unlike(name))
                 continue;
             for (i = n; i > 0 && strcmp(name, list + (i - 1) * 16) < 0; i--)
                 memcpy(list + i * 16, list + (i - 1) * 16, 16);
@@ -943,34 +953,38 @@ static void names(const char *dir, int dirs, const char *head)  // what a direct
         }
         pf_closedir(d);
     }
-    one_column(head, 64);
+    if (full)                           // (the head is in a buffer then, with room behind it)
+        strcpy((char *)head + strlen(head) + 1, "Table_type");
+    heads(head, 1 + full);
     for (i = 0; i < n; i++) {
         text(list + i * 16);
+        if (full)
+            text("BASE TABLE");
         g_out->row_end();
     }
     g_out->end();
 }
 
-static const char *g_heads = "Field\0Type\0Null\0Key\0Default\0Extra\0";
-
-static void do_describe(void)
+static void do_describe(void)           // DESCRIBE, SHOW [FULL] COLUMNS
 {
     Table *t = &g_tab[0];
     Column *k;
     Value v;
     char type[16];
-    const char *h = g_heads;
     int c;
+    int full = g_st.full;
+    char h[72];                         // (memcpy: the texts stay in the code's bank)
     if (open_tables() < 0)
         return;
-    g_out->begin(6);
-    for (c = 0; c < 6; c++) {
-        g_out->column(h, strlen(h), V_STR, 16);
-        h += strlen(h) + 1;
-    }
-    g_out->columns_end();
+    if (full)
+        heads((char *)memcpy(h, "Field\0Type\0Collation\0Null\0Key\0Default\0Extra\0Privileges\0Comment", 63), 9);
+    else
+        heads((char *)memcpy(h, "Field\0Type\0Null\0Key\0Default\0Extra", 34), 6);
+    v.type = V_NULL;
     for (c = 0; c < t->ncols; c++) {
         k = &t->col[c];
+        if (unlike(k->name))
+            continue;
         text(k->name);
         if (k->type == T_INT)
             strcpy(type, "int(11)");
@@ -980,11 +994,42 @@ static void do_describe(void)
             strcat(type, ")");
         }
         text(type);
+        if (full) {
+            if (k->type == T_INT)
+                g_out->cell(&v);
+            else
+                text("latin1_swedish_ci");
+        }
         text(k->flags & F_NOTNULL ? "NO" : "YES");
         text(k->flags & F_PRIMARY ? "PRI" : k->flags & F_UNIQUE ? "UNI" : "");
-        v.type = V_NULL;
         g_out->cell(&v);
         text(k->flags & F_AUTOINC ? "auto_increment" : "");
+        if (full) {
+            text("select,insert,update,references");
+            text("");
+        }
+        g_out->row_end();
+    }
+    g_out->end();
+}
+
+static void do_vars(void)               // SHOW VARIABLES; and SHOW STATUS, ENGINES ...: of those, no rows
+{
+    char b[108];
+    Node e;
+    Value v;
+    char *p = (char *)memcpy(b, "Variable_name\0Value", 20);
+    heads(p, 2);
+    memcpy(b + 20, "autocommit\0lower_case_table_names\0max_allowed_packet\0sql_mode\0version\0version_comment\0",
+           87);                         // (a 0 more behind the last: the end)
+    for (p += 20; *p && g_st.kind == S_SHOW_VARS; p += e.len + 1) {
+        e.str = p;
+        e.len = strlen(p);
+        if (unlike(p))
+            continue;
+        text(p);
+        variable(&e, &v);
+        g_out->cell(&v);
         g_out->row_end();
     }
     g_out->end();
@@ -994,7 +1039,7 @@ static void do_tables(void)             // CREATE TABLE, DROP TABLE, SHOW TABLES
 {
     char path[PATHLEN];
     char name[NAMELEN + 1];
-    char head[NAMELEN + 12];
+    char head[NAMELEN + 24];            // Tables_in_db, a 0, Table_type
     unsigned size;
     int there;
     const char *db = the_db();
@@ -1234,6 +1279,8 @@ void execute(Out *out)
     case S_USE: do_databases(); break;
     case S_SHOW_DBS: names(g_data, 1, "Database"); break;
     case S_DESCRIBE: do_describe(); break;
+    case S_SHOW_VARS:
+    case S_SHOW_NONE: do_vars(); break;
     case S_SET_PASSWORD:
     case S_DROP_USER: do_users(); break;
     default: out->ok(0, 0); break;

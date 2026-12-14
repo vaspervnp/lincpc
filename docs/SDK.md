@@ -149,7 +149,7 @@ What changes for such a program:
 - **A call into another part costs more.** It goes through the kernel, which changes the bank and changes it back on return: about 800 clock cycles there and back, a fifth of a millisecond, against 27 for a plain call and return. Calls inside a part are as they were. A function is never divided, and functions that follow each other in the source usually end up together.
 - **Every part has its own copy of the library functions it calls**, so the parts together are somewhat larger than the same program would be in one piece.
 - **Calls between parts nest 64 deep** by default; `--far-stack N` changes it (3 bytes of private memory each). A program that goes deeper ends with `far call stack overflow`.
-- **A program of more than 64K is two files.** A file of LinCPC holds 65535 bytes. What does not fit goes, in whole parts, into a second file with `.1` behind the name (`PROG` and `PROG.1`; HellenDB, at 65K, is the largest program there is and just fits in one), and the loader looks for it beside the first: install both in the same directory, both executable. Eight parts are 127K at most.
+- **A program of more than 64K is two files.** A file of LinCPC holds 65535 bytes. What does not fit goes, in whole parts, into a second file with `.1` behind the name (`PROG` and `PROG.1`; HellenDB, at 67K, is two), and the loader looks for it beside the first: install both in the same directory, both executable. Eight parts are 127K at most.
 
 `--split N` makes parts even of a small program, a new one whenever the functions of one would pass N bytes. That is how the tests run every test program in parts.
 

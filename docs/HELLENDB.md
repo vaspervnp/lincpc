@@ -27,10 +27,10 @@ HellenDB is the package `hellendb` for `linpk` ([LINPK.md](LINPK.md)), on the ne
 
 ```
 root@lincpc:/root# linpk install hellendb              (or from its disc: linpk -s /media/fd0 install hellendb)
-2 to install: service 1.0 hellendb 1.0
+2 to install: service 1.0 hellendb 1.1
 ```
 
-It puts `hellendb` in `/usr/bin` (65K: it just fits in one file of LinCPC), and the example `/usr/share/hellendb/shop.sql`. It brings the package `service`, the command that starts it as a service. `/usr/bin` is part of what LinCPC saves, so this is done once.
+It puts `hellendb` in `/usr/bin` (67K, more than a file of LinCPC holds: `hellendb` and `hellendb.1` beside it), and the example `/usr/share/hellendb/shop.sql`. It brings the package `service`, the command that starts it as a service. `/usr/bin` is part of what LinCPC saves, so this is done once.
 
 `SHOP.SQL` on the same disc is an example to put to it: `hellendb -t < /media/fd0/shop.sql`.
 
@@ -58,13 +58,17 @@ root@lincpc:/root# service hellendb stop
 hellendb: stopped
 ```
 
-That is `hellendb -s` started without a terminal (see "Services" in [USAGE.md](USAGE.md)); what it has to say is in `/var/log/hellendb.log`. To have it at every boot, put the line `service hellendb start` in `/etc/rc`. It answers one client at a time: while one is connected, nobody else gets through. `-p` chooses another port.
+That is `hellendb -s` started without a terminal (see "Services" in [USAGE.md](USAGE.md)); what it has to say is in `/var/log/hellendb.log`. To have it at every boot, put the line `service hellendb start` in `/etc/rc`. It answers two clients at a time, a statement of one, then of the other (MySQL Workbench comes with two connections and keeps both); a third gets through when one of them has gone. `-p` chooses another port.
 
 From the PC, with the address `ifconfig` shows on the CPC:
 
 ```
 mysql -h 192.168.1.50 -u root
 ```
+
+In the 1984 emulator the address `ifconfig` shows (192.168.1.100) is made up by 1984: the service listens on the PC that runs it, so a client on that PC connects to `127.0.0.1`, and one elsewhere to that PC's address.
+
+**MySQL Workbench.** A new connection with the hostname as above, port 3306, user `root`, and in its SSL tab *Use SSL: No* (HellenDB has none). Workbench may say that it does not know the server's version: *Continue Anyway*. Its schema tree lists the databases, their tables and their columns, with types and keys; the editor runs statements, and *Select Rows* shows a table. What HellenDB does not have stays empty or says so in the output panel: the grid of results is read-only (Workbench edits rows by an index, and HellenDB lists none), and `SHOW CREATE TABLE` (*Copy to Clipboard*, *Alter Table*), the table inspector, the query statistics and the server's status pages are not there.
 
 **Passwords.** A fresh HellenDB lets `root` in without a password, from anywhere on the network: give it one first.
 
@@ -76,7 +80,7 @@ DROP USER anna;
 
 Users are for logging in only: whoever is in may do everything. Passwords are kept as MariaDB keeps them for `mysql_native_password` (SHA-1 of SHA-1), in the file `hdb.users` of the data directory, and are checked without crossing the network; everything else does cross it as it is, statements and answers. Use it on a network you trust.
 
-**Memory beside the service.** The program takes 32 of the 127 pages of memory that all processes of LinCPC share on a CPC with a RAM expansion; `init` and a shell take 8, and some 87 are left: the editor (32), `cc` (44), a C# program or the small tools (`ls`, `ps`, `cat`, `service` ..., 2 or 3 pages each) run beside it, and a program that needs more lies over the sleeping service's pages, which wait in the pool until it answers again. (Before the screen moved to base RAM page 1 there were 64 pages, and only the small tools fitted.)
+**Memory beside the service.** The program takes 32 of the 127 pages of memory that all processes of LinCPC share on a CPC with a RAM expansion; `init` and a shell take 8, and some 87 are left: the editor (32), `cc` (44), a C# program or the small tools (`ls`, `ps`, `cat`, `service` ..., 2 or 3 pages each) run beside it, and a program that needs more lies over the sleeping service's pages, which wait in the pool until it answers again. (Before the screen moved to base RAM page 1 there were 64 pages, and only the small tools fitted.) While nobody is connected the service sleeps in the system; while a client is, it looks at its clients and for a second one, at the longest every 0.64 s when nothing happens, and each time a program that lies over its pages gives them back for a moment: a client left connected slows such a program down.
 
 ## 4. Where the data is
 
@@ -90,11 +94,12 @@ A table file is 64K at most, which is what a file of the RAM file system holds.
 
 ```sql
 CREATE DATABASE [IF NOT EXISTS] name          DROP DATABASE [IF EXISTS] name
-USE name                                      SHOW DATABASES
+USE name                                      SHOW DATABASES [LIKE 'pattern']
+SHOW [FULL] TABLES [FROM db] [LIKE 'pattern'] SHOW [FULL] COLUMNS FROM table [LIKE 'pattern']
+SHOW [SESSION | GLOBAL] VARIABLES [LIKE 'pattern']
 CREATE TABLE [IF NOT EXISTS] name (column type [NOT NULL] [PRIMARY KEY | UNIQUE] [AUTO_INCREMENT], ...
                                    [, PRIMARY KEY (column)])
-DROP TABLE [IF EXISTS] name                   SHOW TABLES
-DESCRIBE name                                 SHOW COLUMNS FROM name
+DROP TABLE [IF EXISTS] name                   DESCRIBE name
 INSERT INTO name [(columns)] VALUES (...), (...)
 UPDATE name SET column = expression, ... [WHERE ...]
 DELETE FROM name [WHERE ...]
@@ -107,11 +112,11 @@ SELECT expressions | * | table.* FROM a [[INNER | CROSS] JOIN b ON ... | , b]
 - **Functions**: `COUNT(*)`, `COUNT(x)`, `SUM`, `MIN`, `MAX`; `LENGTH`, `DATABASE()`, `USER()`, `VERSION()`, `LAST_INSERT_ID()`, `CONNECTION_ID()`.
 - Names for columns and tables (`AS`), columns of two tables told apart with `table.column`, `ORDER BY` and `GROUP BY` by expression, by a name given with `AS` or by position (`ORDER BY 2 DESC`).
 - One statement at a time: `a; b;` on one line is a syntax error.
-- What clients send on their own is accepted and does nothing: `SET NAMES ...`, `SET autocommit = ...`, `BEGIN`, `COMMIT`, `ROLLBACK`; `SELECT @@version_comment` and a few such variables have answers.
+- What clients send on their own is accepted and does nothing: `SET NAMES ...`, `SET autocommit = ...`, any other `SET`, `DO ...`, `BEGIN`, `COMMIT`, `ROLLBACK`; `SELECT @@version_comment` and a few such variables have answers, and `SHOW VARIABLES` lists them. The `SHOW`s of what HellenDB has none of answer with no rows: `STATUS`, `ENGINES`, `CHARSET`, `CHARACTER SET`, `COLLATION`, `INDEX` (`INDEXES`, `KEYS`), `TRIGGERS`, `PROCEDURE STATUS`, `FUNCTION STATUS`. `SHOW FULL` adds what MariaDB adds: the type of a table (`BASE TABLE`), and of a column its collation, privileges and comment.
 
 It is strict, as MariaDB is in its strict mode: a value that does not fit its column is an error, not something else silently. Errors carry MariaDB's numbers and texts (`ERROR 1054 (42S22): Unknown column 'x' in 'field list'`), so a client reacts to them as it would to MariaDB's.
 
-**What it does not know.** Where it understands what is asked it says so, `ERROR 1235 ... doesn't yet support`: `/` and decimal numbers (numbers are integers: write `DIV`), `AVG`, `DISTINCT`, `HAVING`, `LEFT JOIN`, more than two tables in a statement, keys of more than one column, `DEFAULT` with a value, the other `SHOW`s. The rest is a syntax error or an unknown function: subqueries, `ALTER TABLE`, `CREATE INDEX` (a key is checked by reading the table), dates and their functions, `CONCAT` and the other string functions. Transactions do not exist: `ROLLBACK` is accepted and rolls nothing back. Prepared statements are an unknown command.
+**What it does not know.** Where it understands what is asked it says so, `ERROR 1235 ... doesn't yet support`: `/` and decimal numbers (numbers are integers: write `DIV`), `AVG`, `DISTINCT`, `HAVING`, `LEFT JOIN`, more than two tables in a statement, keys of more than one column, `DEFAULT` with a value, the other `SHOW`s (`SHOW CREATE TABLE` among them). The rest is a syntax error or an unknown function: subqueries, `ALTER TABLE`, `CREATE INDEX` (a key is checked by reading the table), dates and their functions, `CONCAT` and the other string functions. Transactions do not exist: `ROLLBACK` is accepted and rolls nothing back. Prepared statements are an unknown command.
 
 **Limits**, which are those of the machine:
 
@@ -123,7 +128,7 @@ It is strict, as MariaDB is in its strict mode: a value that does not fit its co
 | a `SELECT` | 2 tables, 16 columns in the answer, 4 columns to sort or group by, 4 of `COUNT SUM MIN MAX` |
 | an expression | 64 parts in a statement, brackets 10 deep, 24 operators on top of each other |
 | sorting | 500 to 750 rows, fewer the longer a row is (`ERROR 1038: Out of sort memory`); without `ORDER BY` and `GROUP BY` any number |
-| clients | one at a time |
+| clients | two at a time |
 
 **How fast**: a statement on a small table takes 0.1 to 0.6 seconds over the network (Retro Virtual Machine, M4 add-on); the 36 statements of `SHOP.SQL` take 20 seconds at the keyboard, three of them for loading the program. There are no indexes: `WHERE` reads the whole table, a join reads the second table once for every row of the first.
 
@@ -145,12 +150,12 @@ The same source, with `sdk/hellendb/pf_linux.cpp` underneath instead of `pf_linc
 | `store.cpp` | tables as files: a 16-byte header, 20 bytes a column, then rows of one size (a byte "in use", two of NULL bits, the columns) |
 | `sql.cpp` | reads a statement into a small tree (no memory is allocated: 64 nodes, the text itself holds the names) |
 | `exec.cpp` | does it: scans, joins by nested loops, sorts row numbers and reads the rows again, groups after sorting |
-| `proto.cpp` | MariaDB's protocol: handshake, `mysql_native_password`, text result sets |
+| `proto.cpp` | MariaDB's protocol: handshake, `mysql_native_password`, text result sets; two clients by turns |
 | `sha1.cpp` | SHA-1, for the passwords |
 | `hellendb.cpp` | the terminal: boxes, tabs, the shell, `main` |
 | `pf_lincpc.cpp`, `pf_linux.cpp` | files, directories, the terminal, sockets |
 
-No `malloc`: a statement works in fixed buffers and a 1600-byte arena that is emptied for the next one. On LinCPC the program is five parts in five RAM banks, 65K in one file (69K in two, before the compiler learned to share repeated code), with 6.7K of data and 1.4K of stack in 32 pages of private memory. Getting it down to that from 48 pages is why `tools/lcc.py` now leaves strings in the code's banks where it can (see "Programs larger than a bank" in [SDK.md](SDK.md)). The stack is why expressions have limits: what calls itself checks `stackroom()` first and answers `ERROR 1436` instead of running out.
+No `malloc`: a statement works in fixed buffers and a 1600-byte arena that is emptied for the next one. On LinCPC the program is five parts in five RAM banks, 67K in two files (65K in one before it served two clients and answered MySQL Workbench; 69K in two before the compiler learned to share repeated code), with 6.7K of data and 1.4K of stack in 32 pages of private memory. Getting it down to that from 48 pages is why `tools/lcc.py` now leaves strings in the code's banks where it can (see "Programs larger than a bank" in [SDK.md](SDK.md)). The stack is why expressions have limits: what calls itself checks `stackroom()` first and answers `ERROR 1436` instead of running out.
 
 ## 8. Tests
 
@@ -159,10 +164,12 @@ make test-hdb          # on the PC
 make test-hdb-cpc      # inside LinCPC, in the emulator with the RAM expansion
 ```
 
-`test-hdb` builds the PC program with the address and undefined-behaviour checkers on and talks to it over the network with a MariaDB client written for the test: 75 `SELECT`s whose answers are compared with SQLite's for the same data (another engine, by other people), before and after `UPDATE`, `DELETE` and `INSERT`; 53 mistakes that must be refused with MariaDB's error numbers and change nothing; logins with and without passwords, users made and dropped; and the three scripts of `tests/hdb` through the terminal, against answers that were read through once (`*.out`).
+`test-hdb` builds the PC program with the address and undefined-behaviour checkers on and talks to it over the network with a MariaDB client written for the test: 75 `SELECT`s whose answers are compared with SQLite's for the same data (another engine, by other people), before and after `UPDATE`, `DELETE` and `INSERT`; 53 mistakes that must be refused with MariaDB's error numbers and change nothing; logins with and without passwords, users made and dropped; what MySQL Workbench asks over its two connections, in its order (read in its source: a connection is refused there when most of it is), and a third client that gets in when one of the two has gone; and the three scripts of `tests/hdb` through the terminal, against answers that were read through once (`*.out`).
 
 `test-hdb-cpc` installs the LinCPC program from its disc with the script on it and gives it the same three scripts: the answers must be those of the PC, character for character. It also tries `service`, which the script has installed, as far as an emulator without a network allows (`make test-service` is the test of `service` itself).
 
+Tried in 1984 (the 1985 fork, which has the M4's server sockets; its Linux build, headless), whose M4 uses the PC's sockets: LinCPC booted from a disc whose `/etc/rc` started `hellendb -s` from the SD card, and the questions of MySQL Workbench of `test-hdb` came from the PC over two connections at once, all answered as on the PC (some 35 statements in 10 s); a third client was refused while the two were in (the board listens on no socket then) and got in when one of them had gone.
+
 Tried by hand in Retro Virtual Machine with the M4 add-on, because nothing else here has a network: installed from the SD card; `service hellendb start`; the `mysql` client of MySQL 8.0 on Windows connecting, `SHOW`, `DESCRIBE`, `SELECT`s, an error; a password set and then a wrong one, none and the right one; a second user with a database named at login; a client that hangs up in the middle of a packet; stop and start; the line in `/etc/rc`, `sync`, a reset: the service up before anyone logs in, the data and the password still there; and a telnet session (`telnetd 2323`) open while a client asks the database, both answered, each still there after the other has gone. That last one failed at first: the kernel kept the socket a process waits for in one place for all processes, so two services waiting at once both woke for the client of one. It is fixed in the kernel (`sock_nap` in `src/k2/m4.asm`).
 
-**Not tested**: real hardware; the `mariadb` client (only `mysql` was at hand) and graphical clients (MySQL Workbench, HeidiSQL, DBeaver ask the server many things at connect that HellenDB may refuse); tables near 64K and what happens when the RAM file system is full in the middle of a statement; two machines exchanging table files.
+**Not tested**: real hardware; the `mariadb` client (only `mysql` was at hand); MySQL Workbench itself (its questions were read in its source, and the tests replay them), and other graphical clients (HeidiSQL, DBeaver ask the server many things at connect that HellenDB may refuse); two clients at once on a real M4 or in Retro Virtual Machine (if their board cannot listen again while a connection is open, the second client is refused and the first goes on as before); tables near 64K and what happens when the RAM file system is full in the middle of a statement; two machines exchanging table files.

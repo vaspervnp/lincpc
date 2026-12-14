@@ -84,7 +84,7 @@ PACKAGES = {
     "csc": ("1.0", "The C# compiler that runs on the CPC, and its runtime",
             "cc", "ram", lambda: prog(os.path.join(B, "csc", "CSC"), "/usr/bin/csc")
             + [(os.path.join(B, "csc", "csc.rt"), "/usr/lib/csc.rt", 0o644)], []),
-    "hellendb": ("1.0", "HellenDB, an SQL database that MySQL clients reach over the network, with an example",
+    "hellendb": ("1.1", "HellenDB, an SQL database that MySQL clients reach over the network, with an example",
                  "service", "ram", lambda: prog(os.path.join(B, "hdb", "HELLENDB"), "/usr/bin/hellendb")
                  + [(os.path.join(ROOT, "tests", "hdb", "shop.sql"), "/usr/share/hellendb/shop.sql", 0o644)], []),
     "service": ("1.0", "Starts, stops and lists services (/etc/svctab)",

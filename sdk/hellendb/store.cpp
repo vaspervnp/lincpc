@@ -16,7 +16,8 @@
 enum { HDR = 16, COLREC = 20, ROWHEAD = 3 };
 
 char g_data[PATHLEN];
-char g_db[NAMELEN + 1];
+static char g_dbbuf[NAMELEN + 1];
+char *g_db = g_dbbuf;                   // (a server points it at its client's)
 Table g_tab[MAXTABS];
 
 int name_ok(const char *p, int n, char *out)

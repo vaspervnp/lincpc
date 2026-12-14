@@ -10,6 +10,7 @@
 #include <sys/socket.h>
 #include <netinet/in.h>
 #include <netinet/tcp.h>
+#include <poll.h>
 #include "hdb.h"
 
 #define PF_DATA "hdbdata"               // where the databases are when nothing else is said
@@ -101,33 +102,51 @@ unsigned pf_random(void)
     return rand() & 0xFFFF;
 }
 
-static int pf_listener = -1;
-
-int pf_serve(int port)
+int pf_listen(int port, int patient)
 {
     struct sockaddr_in a;
     int one = 1;
-    int c;
-    if (pf_listener < 0) {
-        signal(SIGPIPE, SIG_IGN);
-        pf_listener = socket(AF_INET, SOCK_STREAM, 0);
-        setsockopt(pf_listener, SOL_SOCKET, SO_REUSEADDR, &one, sizeof(one));
-        memset(&a, 0, sizeof(a));
-        a.sin_family = AF_INET;
-        a.sin_addr.s_addr = htonl(INADDR_ANY);
-        a.sin_port = htons(port);
-        if (bind(pf_listener, (struct sockaddr *)&a, sizeof(a)) < 0 || listen(pf_listener, 4) < 0) {
-            close(pf_listener);
-            pf_listener = -1;
-            return -1;
-        }
+    int s;
+    signal(SIGPIPE, SIG_IGN);
+    s = socket(AF_INET, SOCK_STREAM, 0);
+    setsockopt(s, SOL_SOCKET, SO_REUSEADDR, &one, sizeof(one));
+    memset(&a, 0, sizeof(a));
+    a.sin_family = AF_INET;
+    a.sin_addr.s_addr = htonl(INADDR_ANY);
+    a.sin_port = htons(port);
+    if (bind(s, (struct sockaddr *)&a, sizeof(a)) < 0 || listen(s, 4) < 0) {
+        close(s);
+        return -1;
     }
+    return s;
+}
+
+int pf_accept(int l, int wait)          // here the socket that listens goes on listening
+{
+    struct pollfd p;
+    int one = 1;
+    int c;
     fflush(stdout);
-    c = accept(pf_listener, 0, 0);
-    if (c >= 0)
-        setsockopt(c, IPPROTO_TCP, TCP_NODELAY, &one, sizeof(one));
+    p.fd = l;
+    p.events = POLLIN;
+    if (poll(&p, 1, wait ? -1 : 0) <= 0)
+        return -1;
+    c = accept(l, 0, 0);
+    if (c < 0)
+        return -2;
+    setsockopt(c, IPPROTO_TCP, TCP_NODELAY, &one, sizeof(one));
     return c;
 }
+
+int pf_ready(int c)
+{
+    struct pollfd p;
+    p.fd = c;
+    p.events = POLLIN;
+    return poll(&p, 1, 0) > 0;
+}
+
+void pf_nap(int n) { usleep(20000 * n); }
 
 int pf_recv(int c, char *buf, int n) { return read(c, buf, n); }
 
