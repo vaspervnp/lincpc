@@ -104,17 +104,13 @@ partial class Game
     int rep;                                        // the cursor's repeat
     readonly byte[] keys = new byte[20];            // what is down, then what was pressed since the last look
 
-    bool anyKey;                                    // a key down now or at the last look
+    bool anyKey, anyLast;                           // a key down or pressed now or at the last look
 
     void Poll()
     {
-        int any = 0;
-        for (int i = 0; i < 10; i++)
-            any |= keys[i];
-        Keyboard.Read(keys);
-        for (int i = 0; i < 20; i++)
-            any |= keys[i];
-        anyKey = any != 0;
+        bool now = Keyboard.Read(keys);             // (it says whether any is: no loop over the bytes here)
+        anyKey = now || anyLast;
+        anyLast = now;
     }
 
     bool Down(Key k)
@@ -236,10 +232,17 @@ partial class Game
         }
     }
 
+    short rEn = MaxEn, rPr = MaxPr, rFx = MaxFx;    // the marks Render went up to the last time
+
     void Render()                                   // the sprites straight into the scene's table
     {
         byte[] sp = scene.Sprites;
-        for (int i = 0; i < MaxEn; i++)
+        int ne = (byte)(enTop > rEn ? enTop : rEn), np = (byte)(prTop > rPr ? prTop : rPr),
+            nf = (byte)(fxTop > rFx ? fxTop : rFx);    // (bytes: the places below are worked out in 16 bits)
+        rEn = enTop;                                // (up to the marks as they were too: what emptied there is
+        rPr = prTop;                                // hidden once)
+        rFx = fxTop;
+        for (int i = 0; i < ne; i++)
         {
             int at = (SlEnemy + i) * 8;
             if (eType[i] == 0)
@@ -253,7 +256,7 @@ partial class Game
             sp[at + 1] = eY[i];
             sp[at + 2] = res.EnemyFrames[((eType[i] - 1) * 3 + dir) * 2 + ((eAnim[i] >> 2) & 1)];
         }
-        for (int p = 0; p < MaxPr; p++)
+        for (int p = 0; p < np; p++)
         {
             int at = (SlProj + p) * 8;
             if (pType[p] == 0)
@@ -265,7 +268,7 @@ partial class Game
                 sp[at + 2] = (byte)((pFlag[p] & 1) != 0 ? Spr.PistolCrit : ProjImage[pType[p] - 1]);
             }
         }
-        for (int f = 0; f < MaxFx; f++)
+        for (int f = 0; f < nf; f++)
         {
             int at = (SlFx + f) * 8;
             if (fType[f] == 0)

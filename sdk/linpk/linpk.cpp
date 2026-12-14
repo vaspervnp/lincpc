@@ -4,8 +4,9 @@
 //      linpk install NAME ...          install them, and what they need
 //      linpk remove NAME ...           take their files away again (--purge: configuration too)
 //      linpk upgrade                   newer versions of everything installed
-//      linpk list [--installed]        what there is, or what is here
-//      linpk search WORD               packages whose name or description has the word
+//      linpk list [--installed] [WORD] what there is, or what is here; with WORD only the packages
+//                                      whose name or description has it (a page at a time on a terminal)
+//      linpk search WORD               the same as list WORD
 //      linpk show NAME                 everything about one package
 //      linpk clean                     empty the download cache
 //      linpk source [add URL | del N]  the sources (/etc/linpk/sources)
@@ -38,6 +39,11 @@
 #ifndef SI_MEM                          // (the small headers of cc do not have the kernel's numbers)
 #define SI_MEM 0
 #define SI_HW 6
+#endif
+#ifndef SI_TERM
+#define SI_TERM 2
+#define TIOCGTTY 7
+#define COOKED 7
 #endif
 
 const char *g_sources = "/etc/linpk/sources";
@@ -745,16 +751,64 @@ int cmd_update()
     return bad;
 }
 
+// A page at a time when both the output and the keys are a terminal: before lines that would push
+// the first ones off the screen, "-- more --" and a key. SPACE: a page more, RETURN: a line more,
+// q or ESC: no more (the list stops).
+int g_rows, g_cols = 80, g_used, g_page;
+
+void page_start()
+{
+    char info[64];
+    int tty;
+    g_rows = g_used = g_page = 0;
+    if (!isatty(0) || !isatty(1))
+        return;
+    tty = ioctl(1, TIOCGTTY, 0);
+    if (tty >= 0 && sysinfo(SI_TERM, tty, info) >= 0 && info[2] > 2)
+        g_rows = info[2] - 1;           // (the last row for the question)
+    if (g_rows && info[1] > 20)
+        g_cols = info[1];
+    g_page = g_rows;
+}
+
+int page_lines(int n)                   // room for n lines more: 0 when the reader has had enough
+{
+    char c = 0;
+    if (!g_rows || g_used + n <= g_page) {
+        g_used += n;
+        return 1;
+    }
+    printf("-- more: SPACE a page, RETURN a line, q stop --");
+    ttymode(0, 0);                      // a key as it is pressed, not shown
+    if (read(0, &c, 1) != 1)
+        c = 'q';
+    ttymode(0, COOKED);
+    printf("\r                                               \r");
+    if (c == 'q' || c == 'Q' || c == 27 || c == 3)
+        return 0;
+    g_page = g_used + (c == '\r' || c == '\n' ? n : g_rows);
+    g_used += n;
+    return 1;
+}
+
 int cmd_list(int argc, char **argv)
 {
     char path[80], v[12];
-    int n;
+    int n, len;
     Pkg p;
+    page_start();
     if (g_inst) {
         Lines f(g_status);
         while (f.next(g_line, 160)) {
             word(g_line, 0, p.name, 16);
             word(g_line, 1, v, 12);
+            if (argc && !has_word(p.name, argv[0])) {       // (the description is in the index)
+                Pkg q;
+                if (!find(p.name, &q) || !has_word(q.desc, argv[0]))
+                    continue;
+            }
+            if (!page_lines(1))
+                return 0;
             printf("%s %s\n", p.name, v);
         }
         return 0;
@@ -767,6 +821,9 @@ int cmd_list(int argc, char **argv)
         while (pkg_next(&f, &p)) {
             if (argc && !has_word(p.name, argv[0]) && !has_word(p.desc, argv[0]))
                 continue;
+            len = strlen(p.desc) + 2;       // (a description longer than a line takes two)
+            if (!page_lines(1 + (len + g_cols - 1) / g_cols))
+                return 0;
             printf("%s %s", p.name, p.ver);
             if (installed(p.name, v))
                 printf(strcmp(v, p.ver) ? " [installed: %s]" : " [installed]", v);
@@ -1220,7 +1277,7 @@ int cmd_source(int argc, char **argv)
 void usage()
 {
     printf("usage: linpk [-y] [-s SOURCE] update | install NAME... | remove [--purge] NAME...\n"
-           "             | upgrade | list [--installed] | search WORD | show NAME | clean\n"
+           "             | upgrade | list [--installed] [WORD] | search WORD | show NAME | clean\n"
            "             | source [add URL | del N]\n");
 }
 
@@ -1270,8 +1327,8 @@ int main(int argc, char **argv)
         return cmd_install(0, args, 1);
     if (!strcmp(cmd, "remove") && n > 1)
         return cmd_remove(n - 1, args + 1);
-    if (!strcmp(cmd, "list"))
-        return cmd_list(0, args);
+    if (!strcmp(cmd, "list") && n <= 2)
+        return cmd_list(n - 1, args + 1);
     if (!strcmp(cmd, "search") && n == 2)
         return cmd_list(1, args + 1);
     if (!strcmp(cmd, "show") && n == 2)

@@ -36,7 +36,7 @@ k2_init:
         ld (mouse_on),a                 ; the board's PS/2 mouse
         KMSG "sf2: SYMBiFACE II found (RTC #FD14/#FD15, PS/2 mouse #FD10)\n"
         jr .m4
-.nosf2  KMSG "sf2: SYMBiFACE II not found\n"
+.nosf2  KMSG "sf2: no SYMBiFACE II\n"
 .m4     call m4_probe
         ld a,(hw_m4)
         or a
@@ -51,7 +51,7 @@ k2_init:
         ld a,1
         ld (net_up),a
         ret
-.nom4   KMSG "m4: no M4 Board (no SD storage, no network)\n"
+.nom4   KMSG "m4: no M4 Board\n"
         ret
 
 ; rtc_reg - A = register -> A = value
@@ -446,11 +446,11 @@ boot_clock:
         call clock_load
         ld a,1
         ld (clk_src),a
-        KMSG "rtc: date and time read from the SYMBiFACE II RTC: "
+        KMSG "rtc: date and time from the SYMBiFACE II RTC: "
         jp clock_show
-.rtcbad KMSG "rtc: no usable date in the SYMBiFACE II RTC (before 11/12/2026)\n"
+.rtcbad KMSG "rtc: the SYMBiFACE II RTC has no date (before 11/12/2026)\n"
         jr .askd
-.ask    KMSG "rtc: no real-time clock - please set the date and time\n"
+.ask    KMSG "rtc: no clock - set the date and time\n"
 .askd   KMSG "Enter the current date (dd/MM/yyyy): "
         call kgetline
         call parse_date
@@ -459,9 +459,9 @@ boot_clock:
         jr c,.dfmt
         call date_min
         jp nc,.askt
-        KMSG "Date rejected: the earliest date LinCPC accepts is 11/12/2026.\n"
+        KMSG "Date rejected: the earliest is 11/12/2026.\n"
         jp .askd
-.dfmt   KMSG "Invalid date. Use dd/MM/yyyy, for example 11/12/2026.\n"
+.dfmt   KMSG "Invalid date: dd/MM/yyyy, as 11/12/2026.\n"
         jp .askd
 .askt   KMSG "Enter the current time (HH:MM or HH:MM:SS): "
         call kgetline
@@ -469,7 +469,7 @@ boot_clock:
         jr c,.tfmt
         call time_valid
         jr nc,.set
-.tfmt   KMSG "Invalid time. Use HH:MM or HH:MM:SS (24 hour clock).\n"
+.tfmt   KMSG "Invalid time: HH:MM or HH:MM:SS (24 hours).\n"
         jr .askt
 .set    call clock_load
         ld a,2

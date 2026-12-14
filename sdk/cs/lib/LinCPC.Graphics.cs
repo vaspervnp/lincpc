@@ -394,7 +394,7 @@ namespace LinCPC.Graphics
     public static class Keyboard
     {
         [DllImport("gfx.h")] static extern short gfx_keys(byte[] matrix);
-        [DllImport("gfxcs.h")] static extern void gfxcs_keys(byte[] keys);
+        [DllImport("gfxcs.h")] static extern short gfxcs_keys(byte[] keys, short n);
 
         static byte[] matrix = new byte[10];
 
@@ -406,14 +406,13 @@ namespace LinCPC.Graphics
         // counts). A game that asks about many keys every frame tests them there, without a call for
         // each. With 20 bytes, the second ten are the keys that went down since the last look: a
         // second press, not a key held down.
-        public static void Read(byte[] keys)
+        // into 10 bytes (what is down) or 20 (and what was pressed since the last look): true if any key is
+        // down or was pressed (a game need look no further when none is)
+        public static bool Read(byte[] keys)
         {
             if (keys.Length < 10)
                 throw new ArgumentException("Ten bytes for the keys, or twenty.", "keys");
-            if (keys.Length >= 20)
-                gfxcs_keys(keys);
-            else
-                gfx_keys(keys);
+            return gfxcs_keys(keys, (short)(keys.Length >= 20 ? 20 : 10)) != 0;
         }
 
         public static bool IsDown(Key key) => ((matrix[(int)key >> 3] >> ((int)key & 7)) & 1) != 0;

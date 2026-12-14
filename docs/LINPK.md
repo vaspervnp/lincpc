@@ -65,11 +65,14 @@ linpk remove NAME ...           take their files away again
 linpk remove --purge NAME ...   and their configuration files
 linpk upgrade                   newer versions of everything installed
 linpk list                      every package of every source, and which are installed
-linpk list --installed          only what is installed
-linpk search WORD               packages whose name or description has the word
+linpk list WORD                 only those whose name or description has WORD (in any case): list fm
+linpk list --installed [WORD]   only what is installed
+linpk search WORD               the same as list WORD
 linpk show NAME                 everything about one package
 linpk clean                     empty the download cache
 linpk source [add URL | del N]  the sources
+
+On a terminal `list` waits when the screen is full, as `more` does: SPACE a screen more, RETURN a line more, q no more. Into a file or a pipe it writes everything.
 
 -y           answer yes instead of asking
 -s SOURCE    only this source, for this command: a directory (/media/fd0, file:/mnt/repo/0.9.0) or an http:// address

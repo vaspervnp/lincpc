@@ -2090,12 +2090,14 @@ fs_save:
         ld a,SV_NEW
         call fs_dump
         ret c
-        ld a,SV_SAV
+        FARCALL sv_commit               ; .NEW renamed to .SAV: written once
+        jr nc,.done
+        ld a,SV_SAV                     ; (a disc: written twice)
         call fs_dump
         ret c
         ld a,SV_NEW
         FARCALL sv_erase
-        xor a
+.done   xor a
         ld (fs_dirty),a
         ret
 
@@ -2368,7 +2370,8 @@ fs_walk:
 
 ; sync(A) - write the root file system to the store if it changed since the
 ; last time. A = 1 is init's call every few seconds: that one writes to an
-; SD card only, because nobody wants a disc drive to start on its own.
+; SD card only, because nobody wants a disc drive to start on its own, and
+; not while STOP.SAV is on the card.
 sys_sync:
         ld c,a
         ld a,(fs_dirty)
@@ -2376,8 +2379,7 @@ sys_sync:
         ret z
         dec c
         jp nz,fs_save
-        FARCALL sv_avail
-        dec a
+        FARCALL sv_auto                 ; an SD card, and no STOP.SAV on it
         jp z,fs_save
         xor a
         ret

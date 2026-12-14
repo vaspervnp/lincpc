@@ -33,6 +33,7 @@ C_SEEK          equ #4305
 C_READDIR       equ #4306
 C_CD            equ #4308
 C_ERASEFILE     equ #430E
+C_RENAME        equ #430F
 C_MAKEDIR       equ #4310
 C_FSIZE         equ #4311
 C_FSTAT         equ #4316
@@ -147,10 +148,15 @@ m4_release:
 ; is in only inside m4_rom_copy, which touches no stack and lets no
 ; interrupt in.
 m4_cmd:
+        ld de,256                       ; the whole answer
+m4_cmdn:                                ; DE = how much of the answer is wanted
         add a,2
         ld (m4buf),a
         ld (m4buf+1),hl
-        call m4_acquire
+        push de
+        call m4_acquire                 ; (it may wait for another process: then set it)
+        pop de
+        ld (m4_alen),de
         ld hl,m4buf
         ld bc,#FE00
         ld d,(hl)
@@ -163,7 +169,7 @@ m4_cmd:
         out (c),c
         ld hl,(m4_resp)
         ld de,m4_ans
-        ld bc,256
+        ld bc,(m4_alen)
         call m4_rom_copy
         ld hl,m4_ans
         ret
@@ -206,7 +212,8 @@ m4d_close:
 ; m4_cmd1 - a command with a one byte answer. HL = code, A = payload length
 ; out: A = the answer byte
 m4_cmd1:
-        call m4_cmd
+        ld de,4                         ; [size][command][status]: no more is wanted
+        call m4_cmdn
         inc hl
         inc hl
         inc hl
@@ -644,10 +651,13 @@ m4f_write:
 .c2     ld b,0
         ld a,c
         ld (mr_n),a
+        ld a,h                          ; kernel memory below the window (the store's
+        cp #40                          ; kbuf): straight into the packet
+        jr c,.low
         ld de,kbuf
         call ufrom
         ld hl,kbuf
-        ld de,m4buf+4
+.low    ld de,m4buf+4
         ld a,(mr_n)
         ld c,a
         ld b,0

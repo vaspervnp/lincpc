@@ -44,6 +44,7 @@ mr_cnt:         ds 2
 mr_left:        ds 2
 mr_n:           ds 1
 m4d_busy:       ds 1
+m4_alen:        ds 2            ; bytes of the board's answer m4_cmd copies
 m4_left:        ds M4_NFD*4     ; unread bytes of each open SD file
 ns_sock:        ds 1
 ns_port:        ds 2

@@ -92,6 +92,8 @@ PACKAGES = {
            "", "", lambda: prog(os.path.join(B, "FM"), "/usr/bin/fm"), []),
     "neofetch": ("1.0", "Tells what the system and the machine are, beside a picture of the CPC",
                  "", "ram", lambda: prog(os.path.join(B, "NEOFETCH"), "/usr/bin/neofetch"), []),
+    "more": ("1.0", "A screen at a time: ps | more, more FILE",
+             "", "", lambda: prog(os.path.join(B, "MORE"), "/usr/bin/more"), []),
     "hello": ("1.0", "The smallest program of the SDK",
               "", "", lambda: prog(os.path.join(B, "HELLO"), "/usr/bin/hello"), []),
     "snake": ("1.1", "The snake game, in C++",

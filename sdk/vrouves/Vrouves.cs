@@ -401,11 +401,13 @@ class Res
 
     static int Feed(int ch, byte[] notes, int at)
     {
-        int total = notes.Length / Sound.NoteSize;
         int room = Sound.QueueLength - Sound.Busy(ch);
+        if (room <= 0)
+            return at;                              // (most turns: the queue is still full)
+        int total = (short)notes.Length / Sound.NoteSize;  // (16 bits: a 32-bit division is up to 3.5 ms)
         while (room > 0)
         {
-            int n = Math.Min(room, total - at);
+            int n = total - at < room ? total - at : room;
             int took = Sound.Play(ch, notes, at, n);
             if (took <= 0)
                 break;

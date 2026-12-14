@@ -39,7 +39,7 @@ PC_ONLY = ["__leave1", "__leave2", "__leave3", "__leave4", "__leaven", "__enter0
            "_snd_play", "_snd_stop", "_snd_busy", "_snd_close", "__sndc",
            "_fe_mula", "_fe_sqra", "__fep", "_fe_adda", "_fe_suba", "__fe3",  # (nor for the cryptography of an sshd)
            "_sha256_blka", "_sha512_blka",
-           "_gfx_scene", "_gfx_glyphs",  # (nor for LinCPC.Graphics' scenes and fonts)
+           "_gfx_scene", "_gfx_glyphs", "_gfx_unrle",  # (nor for LinCPC.Graphics' scenes, fonts, pictures)
            "__cse1", "__cse2", "__cse4", "__cse8", "__csch", "__cslat", "__csladd"]  # (nor for C#: they call its runtime)
 # what cc1 calls for cout and cin (sdk/cc/cc0.c: first[])
 STREAMS = ["__pstr", "__pint", "__puns", "__phex", "__putc", "__flush", "__cin_i", "__cin_s"]

@@ -589,19 +589,24 @@ namespace LinCPC.Graphics
 
         public static void Read() { Keys(matrix); }
 
-        public static void Read(byte[] keys)
+        public static bool Read(byte[] keys)
         {
             if (keys.Length < 10)
                 throw new ArgumentException("Ten bytes for the keys, or twenty.", "keys");
             Keys(keys);
+            int n = 10, any = 0;
             if (keys.Length >= 20)
             {
+                n = 20;
                 for (int i = 0; i < 10; i++)
                 {
                     keys[10 + i] = sincePress[i];
                     sincePress[i] = 0;
                 }
             }
+            for (int i = 0; i < n; i++)
+                any |= keys[i];
+            return any != 0;
         }
 
         public static bool IsDown(Key key) => ((matrix[(int)key >> 3] >> ((int)key & 7)) & 1) != 0;

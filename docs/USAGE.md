@@ -14,14 +14,14 @@ The loader prints `Loading LinCPC`, then the kernel takes the screen:
 LinCPC 0.9 (Z80) - preemptive multi-user kernel for the Amstrad CPC
 console: Mode 2, 80x25, tty1-tty6, 4 desktops
 memory: 128K RAM, 5 switchable 16K banks, 78 free 256-byte pages
-sf2: SYMBiFACE II not found
-m4: no M4 Board (no SD storage, no network)
+sf2: no SYMBiFACE II
+m4: no M4 Board
 vfs: root ramfs ready; devfs, procfs, binfs and tmpfs mounted
-rtc: no real-time clock - please set the date and time
+rtc: no clock - set the date and time
 Enter the current date (dd/MM/yyyy):
 ```
 
-With the two boards the same lines read `576K RAM, 33 switchable 16K banks`, `SYMBiFACE II found (RTC #FD14/#FD15, PS/2 mouse #FD10)`, `M4 Board ROM in slot 6, SD storage and TCP/IP sockets available`, `date and time read from the SYMBiFACE II RTC: ...` — and there is no prompt.
+With the two boards the same lines read `576K RAM, 33 switchable 16K banks`, `SYMBiFACE II found (RTC #FD14/#FD15, PS/2 mouse #FD10)`, `M4 Board ROM in slot 6, SD storage and TCP/IP sockets available`, `date and time from the SYMBiFACE II RTC: ...` — and there is no prompt.
 
 ## 2. The date prompt and its limit
 
@@ -29,10 +29,10 @@ With the two boards the same lines read `576K RAM, 33 switchable 16K banks`, `SY
 
 | Type | Answer |
 |---|---|
-| `10/12/2026` | `Date rejected: the earliest date LinCPC accepts is 11/12/2026.` and the prompt again |
-| `31/02/2027`, `garbage` | `Invalid date. Use dd/MM/yyyy ...` and the prompt again |
+| `10/12/2026` | `Date rejected: the earliest is 11/12/2026.` and the prompt again |
+| `31/02/2027`, `garbage` | `Invalid date: dd/MM/yyyy, as 11/12/2026.` and the prompt again |
 | `11/12/2026` | accepted; `Enter the current time (HH:MM or HH:MM:SS):` |
-| `25:00` | `Invalid time ...` and the prompt again |
+| `25:00` | `Invalid time: HH:MM or HH:MM:SS (24 hours).` and the prompt again |
 | `13:37:05` | `clock: set to 11/12/2026 13:37:05`, then the login prompt |
 
 Later, as root, `date 10/12/2026 10:00` is refused the same way and `date 12/12/2026 08:30:15` sets the clock; plain `date` prints it with its source (`software clock` or `SYMBiFACE II RTC`).
@@ -92,6 +92,8 @@ cpc@lincpc:/home/cpc$ echo $?
 ```
 
 `kill %2` signals a job, `kill -STOP 7` / `kill -CONT 7` a process, `nice -n 10 cmd` lowers a priority (only root may raise one), `watch -n 2 free` repeats a command, `top` shows CPU use per process. Cursor keys, DEL and CLR edit the line; up and down recall the last four lines.
+
+`more` shows what a command writes a screen at a time: `ps | more`, `ls -l /bin | more`, or files, `more /etc/rc /etc/fstab`. When the screen is full it waits: SPACE a screen more, RETURN a line more, q or ESC no more. The keys come from the terminal, so the input can be a pipe; when the output is not a terminal (`... | more > file`) everything goes through. `more` is a program of its own (`sdk/examples/more.cpp`, 1.8K), on the boot disc like `fm`: as root, once, `cp /media/fd0/more /usr/bin; chmod 755 /usr/bin/more`, or `linpk install more`.
 
 ```
 cpc@lincpc:/home/cpc$ touch a1 a2 b1; echo a? : *1 : "a*" : x*
@@ -283,7 +285,7 @@ Restarting the CPC...
 
 After the next boot `dmesg` has the line `vfs: root file system restored from LINCPC.SAV`, and `alice` can log in. Everything on the root file system is saved — `/etc`, `/home`, `/root`, `/var` — with owners, modes and times; `/tmp` is not.
 
-- **With an M4 Board** the file is on the SD card, and `init` writes it by itself about ten seconds after something changed. `sync` writes it at once.
+- **With an M4 Board** the file is on the SD card, and `init` writes it by itself about ten seconds after something changed. `sync` writes it at once. A file `STOP.SAV` in the card's top folder (`touch /mnt/STOP.SAV`, or made on the PC) stops the saving by itself: then the system is saved only by `sync`, `shutdown` and `reboot`. Remove it to go back. (The system stands still while it is saved, about 5 seconds for each 100K it holds: installed packages are part of it.)
 - **Without one** the file goes to the disc in drive A (the boot disc has room), and only when you ask: `sync`, `shutdown` or `reboot`.
 - `shutdown` (root) saves and stops; `shutdown -r` and `reboot` save and restart the CPC, which on an M4 with `AUTOEXEC.BAS` comes straight back into LinCPC.
 - The file is written twice, first as `LINCPC.NEW`, and carries a checksum: if a save is cut short the other copy is used, and a damaged file is ignored (`dmesg` says so) rather than half unpacked. Delete `LINCPC.SAV` on the PC to go back to the system as built.

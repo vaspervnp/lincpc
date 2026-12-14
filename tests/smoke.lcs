@@ -7,7 +7,7 @@
 # ---- boot: no RTC, so the date is asked for; nothing before 11/12/2026 ----
 ? Enter the current date
 > 10/12/2026
-? Date rejected: the earliest date LinCPC accepts is 11/12/2026
+? Date rejected: the earliest is 11/12/2026
 > 31/02/2027
 ? Invalid date
 > 11/12/2026

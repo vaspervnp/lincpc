@@ -55,11 +55,11 @@ partial class Game
         eAnim = new byte[MaxEn], eGen = new byte[MaxEn], eSeg = new byte[MaxEn], eRem = new byte[MaxEn],
         eSub = new byte[MaxEn], eRoad = new byte[MaxEn];
     readonly short[] eProg = new short[MaxEn];
-    int enCount, genCtr;
+    short enCount, genCtr;
     // ---- defenders ----
     readonly byte[] tType = new byte[MaxTw], tCol = new byte[MaxTw], tRow = new byte[MaxTw], tCd = new byte[MaxTw],
         tCx = new byte[MaxTw], tCy = new byte[MaxTw], tDis = new byte[MaxTw], tSyn = new byte[MaxTw];
-    int synCnt;
+    short synCnt;
     // ---- shots and effects ----
     readonly byte[] pType = new byte[MaxPr], pX = new byte[MaxPr], pY = new byte[MaxPr], pTgt = new byte[MaxPr],
         pDmg = new byte[MaxPr], pFlag = new byte[MaxPr], pTx = new byte[MaxPr], pTy = new byte[MaxPr], pGen = new byte[MaxPr];
@@ -68,14 +68,18 @@ partial class Game
     // ---- the state of play ----
     public int Funds, Hp, WaveNum, Score, GameOver;   // GameOver: 1 won, 2 lost
     public bool Quit;
-    int waveState, cdSec, cdSub, sacksGone;
-    int spType, spLeft, spIv, spTimer, spAt;          // the wave being sent: its group, and where the next group is
+    short waveState, cdSec, cdSub, sacksGone;
+    short spType, spLeft, spIv, spTimer, spAt;          // the wave being sent: its group, and where the next group is
     int curC = 7, curR = 3, selType = Cretan;
     bool paused, quitAsk;
-    int banTimer, msgTimer;
-    int budget;                                       // target searches left this tick
-    int trRange, trRange2, trCd, trDmg, trFlags, trProj; // the defender thinking
-    int best;                                         // find_target's answer
+    short banTimer, msgTimer;
+    short budget;                                     // target searches left this tick
+    short trRange, trRange2, trCd, trDmg, trFlags, trProj; // the defender thinking (16 bits: they fit)
+    short best;                                       // find_target's answer
+    // Slots are taken from the lowest free one: the loops over them stop at the last one in use. The
+    // marks go up when a slot is taken and down at the end of a tick (a step of a loop over an empty
+    // slot costs about a quarter of a millisecond: all 76 of them, half of a tick's 40 ms).
+    short enTop, twTop, prTop, fxTop;
 
     public Game(Res res, int stage, int score)
     {
@@ -127,18 +131,26 @@ partial class Game
     {
         budget = 4;
         WaveUpdate();
-        for (int i = 0; i < MaxEn; i++)
+        for (int i = 0; i < enTop; i++)
             if (eType[i] != 0)
                 EnemyMove(i);
-        for (int j = 0; j < MaxTw; j++)
+        for (int j = 0; j < twTop; j++)
             if (tType[j] != 0)
                 TowerThink(j);
-        for (int p = 0; p < MaxPr; p++)
+        for (int p = 0; p < prTop; p++)
             if (pType[p] != 0)
                 ProjStep(p);
-        for (int f = 0; f < MaxFx; f++)
+        for (int f = 0; f < fxTop; f++)
             if (fType[f] != 0 && --fT[f] == 0)
                 fType[f] = 0;
+        while (enTop > 0 && eType[enTop - 1] == 0)
+            enTop--;
+        while (twTop > 0 && tType[twTop - 1] == 0)
+            twTop--;
+        while (prTop > 0 && pType[prTop - 1] == 0)
+            prTop--;
+        while (fxTop > 0 && fType[fxTop - 1] == 0)
+            fxTop--;
         BannerTick();
     }
 
@@ -259,6 +271,8 @@ partial class Game
         if (i == MaxEn)
             return false;
         eType[i] = (byte)t;
+        if (i >= enTop)
+            enTop = (short)(i + 1);
         int k = (t - 1) * 6;
         int hp = ETab[k];
         for (int n = WaveNum + toughness; n > 0; n--)       // (it stops at 255 on the way)
@@ -271,7 +285,7 @@ partial class Game
         eSlow[i] = 0;
         eSeg[i] = 0;
         eAnim[i] = (byte)res.Rand();
-        genCtr = (genCtr + 1) & 255;
+        genCtr = (short)((genCtr + 1) & 255);
         eGen[i] = (byte)genCtr;
         eRoad[i] = (byte)(t == Drone ? 1 : (genCtr & 1) != 0 && ground2.Length > 0 ? 2 : 0);
         byte[] road = RoadOf(i);
@@ -413,12 +427,12 @@ partial class Game
             return;
         budget--;
         int t = tType[j];
-        trRange = TT(t, 1);
-        trRange2 = trRange * trRange;
-        trCd = TT(t, 2);
-        trDmg = SynDmg(j, TT(t, 3));
-        trFlags = TT(t, 4);
-        trProj = TT(t, 5);
+        trRange = (short)TT(t, 1);
+        trRange2 = (short)(trRange * trRange);
+        trCd = (short)TT(t, 2);
+        trDmg = (short)SynDmg(j, TT(t, 3));
+        trFlags = (short)TT(t, 4);
+        trProj = (short)TT(t, 5);
         if (!FindTarget(j))
         {
             tCd[j] = 4;                     // nobody in reach: look again later
@@ -447,7 +461,7 @@ partial class Game
     bool FindTarget(int j)                  // the one furthest along within reach -> best
     {
         int bp = 0;
-        for (int i = 0; i < MaxEn; i++)
+        for (int i = 0; i < enTop; i++)
         {
             if (eType[i] == 0 || eType[i] == Drone && trFlags == 0 || !InRange(i, j))
                 continue;
@@ -455,7 +469,7 @@ partial class Game
             if (p > bp)
             {
                 bp = p;
-                best = i;
+                best = (short)i;
             }
         }
         return bp != 0;
@@ -477,7 +491,7 @@ partial class Game
 
     void FireYiayia(int j)                  // slows every walker in reach, whacks the target
     {
-        for (int i = 0; i < MaxEn; i++)
+        for (int i = 0; i < enTop; i++)
             if (eType[i] > Drone && InRange(i, j))
                 eSlow[i] = 40;
         SpawnFx(FxBash, eX[best], eY[best]);
@@ -487,7 +501,7 @@ partial class Game
     void FireCauldron(int j)                // hurts every walker in reach, armour or not, and slows them
     {
         int clouds = 2;
-        for (int i = 0; i < MaxEn; i++)
+        for (int i = 0; i < enTop; i++)
         {
             if (eType[i] <= Drone || !InRange(i, j))
                 continue;
@@ -504,7 +518,7 @@ partial class Game
     void FireLyra(int j)                    // every invader in reach; the drones, charmed, slow down
     {
         int notes = 2;
-        for (int i = 0; i < MaxEn; i++)
+        for (int i = 0; i < enTop; i++)
         {
             if (eType[i] == 0 || !InRange(i, j))
                 continue;
@@ -521,7 +535,7 @@ partial class Game
 
     void FirePriest(int j)                  // the bell: drones and guards in reach stand still
     {
-        for (int i = 0; i < MaxEn; i++)
+        for (int i = 0; i < enTop; i++)
             if (eType[i] != 0 && eType[i] != Tank && InRange(i, j))
                 eSlow[i] = BellStun;
         SpawnFx(FxBash, tCx[j] - 2, tCy[j] - 16);
@@ -535,7 +549,7 @@ partial class Game
 
     bool Neighbour(int c, int r, int type)  // one of that type left, right, above or below
     {
-        for (int k = 0; k < MaxTw; k++)
+        for (int k = 0; k < twTop; k++)
         {
             if (tType[k] != type)
                 continue;
@@ -560,7 +574,7 @@ partial class Game
     {
         synCnt = 0;
         for (int pass = 0; pass < 2; pass++)
-            for (int j = 0; j < MaxTw; j++)
+            for (int j = 0; j < twTop; j++)
             {
                 if (tType[j] == 0 || (tSyn[j] >= 17) != (pass == 0))
                     continue;
@@ -585,6 +599,8 @@ partial class Game
         if (p == MaxPr)
             return;                         // lost (the wait and the sound still count)
         pType[p] = (byte)type;
+        if (p >= prTop)
+            prTop = (short)(p + 1);
         pX[p] = (byte)(tCx[j] * 2);
         pY[p] = (byte)(tCy[j] - 4);
         pTgt[p] = (byte)i;
@@ -637,7 +653,7 @@ partial class Game
         {
             int cx = pX[p] >> 1;
             SpawnFx(FxBash, cx - 2, pY[p] - 6);
-            for (int e = 0; e < MaxEn; e++)
+            for (int e = 0; e < enTop; e++)
             {
                 if (eType[e] == 0)
                     continue;
@@ -697,6 +713,8 @@ partial class Game
         if (y < 0 || y >= 200) y = 0;
         if (y > 156) y = 156;
         fType[f] = (byte)type;
+        if (f >= fxTop)
+            fxTop = (short)(f + 1);
         fX[f] = (byte)x;
         fY[f] = (byte)y;
         fT[f] = FxTab[(type - 1) * 3 + 2];
@@ -733,6 +751,8 @@ partial class Game
             return;
         }
         tType[j] = (byte)selType;
+        if (j >= twTop)
+            twTop = (short)(j + 1);
         tCol[j] = (byte)curC;
         tRow[j] = (byte)curR;
         tCx[j] = (byte)(curC * 4 + 2);

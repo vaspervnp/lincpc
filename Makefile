@@ -103,6 +103,11 @@ $(BUILD)/SERVICE: sdk/include/lincpc.inc $(SDKSRC)
 	@mkdir -p $(BUILD)
 	$(PYTHON) tools/lcc.py sdk/examples/service.cpp -o $(BUILD)/SERVICE
 
+# more, a screen at a time (ps | more): on the boot disc, and the package more
+$(BUILD)/MORE: sdk/include/lincpc.inc $(SDKSRC) sdk/examples/more.cpp
+	@mkdir -p $(BUILD)
+	$(PYTHON) tools/lcc.py sdk/examples/more.cpp -o $(BUILD)/MORE
+
 # ---- 1c. cc: the C compiler that runs on the CPC ---------------------------------
 # Its three stages (sdk/cc/cc0.c, cc1.c, cc2.c) are C that tools/lcc.py turns
 # into the LX programs CC, CC1 and CC2. CC1, the parser, is larger than a bank:
@@ -125,7 +130,7 @@ $(CCDISC)/CC: sdk/include/lincpc.inc $(SDKSRC) tools/mklib.py tools/cpmtext.py
 dsk: $(DSK)
 # LINCPC.BAS is a three line ASCII BASIC program (-t 0) that loads and calls
 # the machine code loader, so RUN"LINCPC" keeps the disc ROM initialised.
-$(DSK): $(BUILD)/LCLOW.BIN $(BUILD)/LCLOAD.BIN $(BUILD)/HELLO $(BUILD)/FM $(BUILD)/NEOFETCH $(BUILD)/SERVICE $(BUILD)/linpk/LINPK src/boot/LINCPC.BAS
+$(DSK): $(BUILD)/LCLOW.BIN $(BUILD)/LCLOAD.BIN $(BUILD)/HELLO $(BUILD)/FM $(BUILD)/NEOFETCH $(BUILD)/SERVICE $(BUILD)/MORE $(BUILD)/linpk/LINPK src/boot/LINCPC.BAS
 	@mkdir -p $(DIST)
 	rm -f $(DSK)
 	$(IDSK) $(DSK) -n
@@ -141,6 +146,7 @@ $(DSK): $(BUILD)/LCLOW.BIN $(BUILD)/LCLOAD.BIN $(BUILD)/HELLO $(BUILD)/FM $(BUIL
 	$(IDSK) $(DSK) -i $(BUILD)/FM         -t 2
 	$(IDSK) $(DSK) -i $(BUILD)/NEOFETCH   -t 2
 	$(IDSK) $(DSK) -i $(BUILD)/SERVICE    -t 2
+	$(IDSK) $(DSK) -i $(BUILD)/MORE       -t 2
 	$(IDSK) $(DSK) -i $(BUILD)/linpk/LINPK -t 2
 	$(IDSK) $(DSK) -l
 
@@ -344,7 +350,7 @@ pc-comet: sdk/examples/comet.cs $(PCLIB)
 REPO := $(DIST)/repo/0.9.0
 repo: $(REPO)/INDEX
 $(REPO)/INDEX: $(BUILD)/linpk/LINPK $(CCDISC)/CC $(CODEPRG) $(BUILD)/csc/CSC $(BUILD)/csc/csc.rt $(HDBPROG) \
-               $(BUILD)/SERVICE $(BUILD)/FM $(BUILD)/NEOFETCH $(BUILD)/HELLO $(GAMES) $(SRCFILES) $(HDBSQL) tools/mkrepo.py \
+               $(BUILD)/SERVICE $(BUILD)/MORE $(BUILD)/FM $(BUILD)/NEOFETCH $(BUILD)/HELLO $(GAMES) $(SRCFILES) $(HDBSQL) tools/mkrepo.py \
                $(BUILD)/games/VROUVES $(wildcard sdk/vrouves/data/*.DAT) \
                $(BUILD)/lang/LANG $(BUILD)/lang/kmod.bin $(LANGPK)
 	$(PYTHON) tools/mkrepo.py --repo $(REPO)

@@ -39,7 +39,7 @@ DIST=$ROOT/dist
 for f in OS_6128.ROM BASIC_1.1.ROM AMSDOS.ROM M4ROM.ROM; do
     [ -f "$EMU/roms/$f" ] || { echo "no roms/$f in $EMU" >&2; exit 1; }
 done
-[ -f "$DIST/lincpc.dsk" ] && [ -f "$ROOT/build/linpk/LINPK" ] || { echo "no dist/lincpc.dsk - run make dsk first" >&2; exit 1; }
+[ -f "$DIST/lincpc.dsk" ] && [ -f "$ROOT/build/linpk/LINPK" ] && [ -f "$ROOT/build/MORE" ] || { echo "no dist/lincpc.dsk - run make dsk first" >&2; exit 1; }
 for f in LINCPC LCK1 LCK2 LCU1 LCU2; do
     [ -f "$DIST/rom/$f.ROM" ] || { echo "no dist/rom/$f.ROM - run make rom first" >&2; exit 1; }
 done
@@ -57,6 +57,7 @@ for f in LINCPC LCK1 LCK2 LCU1 LCU2; do cp "$DIST/rom/$f.ROM" "$OUT/rom/"; done
 for f in "$DIST"/lincpc*.dsk; do cp "$f" "$OUT/disks/"; done
 [ -d "$DIST/repo" ] && cp -r "$DIST/repo" "$OUT/sd/repo"
 cp "$ROOT/build/linpk/LINPK" "$OUT/sd/linpk"     # for /usr/bin: the ROM boot has no disc
+cp "$ROOT/build/MORE" "$OUT/sd/more"             # (more, the same way)
 if [ -d "$DIST/sd" ]; then
     for d in "$DIST"/sd/*; do [ -e "$d" ] && cp -r "$d" "$OUT/sd/"; done
 fi
@@ -121,6 +122,13 @@ for a CPC without a RAM expansion). Once, as root (or with sudo as cpc):
   mount /mnt
   cp /mnt/linpk /usr/bin; chmod 755 /usr/bin/linpk
 LinCPC saves the root file system on the SD card (LINCPC.SAV), so it stays.
+more (a screen at a time: ps | more) comes the same way:
+  cp /mnt/more /usr/bin; chmod 755 /usr/bin/more
+
+Saving: about ten seconds after something changes LinCPC saves itself to
+sd\LINCPC.SAV, and stands still meanwhile (about 5 seconds for each 100K it
+holds; installed packages count). A file STOP.SAV in sd\ stops that: then
+only sync (or shutdown, reboot) saves.
 
 Packages without the network, from the SD card:
   linpk -s /mnt/repo/0.9.0 install <package>

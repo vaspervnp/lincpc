@@ -128,6 +128,12 @@ def main():
         ok = until(s, "linpk -s /media/fd0 search second", "l2")
         check("search: by a word of the description", ok and "ttwo 1.0" in screen() and "tone 1.0" not in screen(),
               screen)
+        ok = until(s, "linpk -s /media/fd0 list TB", "l4")
+        check("list WORD: the packages whose name has it, in any case", ok and "tbig 1.0" in screen()
+              and "tbad 1.0" in screen() and "tone 1.0" not in screen() and "ttwo 1.0" not in screen(), screen)
+        ok = until(s, "linpk -s /media/fd0 list damaged", "l5")
+        check("list WORD: or whose description has it", ok and "tbad 1.0" in screen()
+              and "tbig 1.0" not in screen(), screen)
         ok = until(s, "linpk -s /media/fd0 show ttwo", "l3")
         check("show: what it needs, its size, that it is not installed",
               ok and "Needs: tone" in screen() and "Installed: no" in screen(), screen)
@@ -183,6 +189,56 @@ def main():
               and " tone.conf " not in " " + screen().replace("\n", " ") + " ", screen)
         ok = until(s, "linpk list --installed; ls /usr/bin", "d5")
         check("nothing of them is left", ok and "tone" not in screen().replace("linpk", ""), screen)
+
+        # a page at a time: linpk list on a terminal, and more (plan items 56, 57)
+        many = {"tp%02d" % k: ("1.0", "A package of the pages test, number %d" % k, "", "",
+                               lambda: [(text("pg", "page\n"), "/usr/share/pg.txt", 0o644)], []) for k in range(16)}
+        c = os.path.join(BUILD, "c.dsk")
+        make_disc(c, many)
+        cctest.swap(s, c)
+
+        def waits(text, frames=3000):
+            for _ in range(frames // 25):
+                s.frames(25)
+                if text in screen():
+                    return True
+            return False
+
+        def key(k):
+            s.cpc.key_down(k)
+            s.frames(4)
+            s.cpc.key_up(k)
+            s.frames(20)
+
+        s.line("clear; linpk -s /media/fd0 list; echo m1=$?", settle=0)
+        ok = waits("-- more:")
+        check("linpk list: a screen, then it waits", ok and "tp00 1.0" in screen() and "tp15 1.0" not in screen()
+              and "m1=" not in screen(), screen)
+        key(" ")
+        ok = waits("m1=0")
+        check("SPACE: the rest of the list", ok and "tp15 1.0" in screen(), screen)
+        s.line("clear; linpk -s /media/fd0 list; echo m2=$?", settle=0)
+        waits("-- more:")
+        key("q")
+        ok = waits("m2=0")
+        check("q: the list stops there", ok and "tp15 1.0" not in screen(), screen)
+        cctest.swap(s, a)
+        ok = until(s, "cp /media/fd0/more /usr/bin/more; chmod 755 /usr/bin/more", "m5")
+        check("more comes from the boot disc", ok, screen)
+        cctest.swap(s, c)
+        until(s, "linpk -s /media/fd0 list > /tmp/all; cat /tmp/all | more > /tmp/b", "m3a")
+        ok = until(s, "wc -l /tmp/all /tmp/b", "m3")     # (a shell line holds 80 characters or so)
+        check("not on a terminal (a file, a pipe): no pages, everything", ok and "-- more" not in screen()
+              and screen().count(" 32 ") == 2, screen)
+        cctest.swap(s, a)
+        s.line("clear; ls -l /bin | more; echo m6=$?", settle=0)
+        ok = waits("-- more:")
+        check("ls -l /bin | more: a screen, then it waits", ok and "m6=" not in screen(), screen)
+        key(chr(13))
+        s.frames(50)
+        key("q")
+        ok = waits("m6=")
+        check("RETURN: a line more; q: no more, and back", ok, screen)
     finally:
         shutil.rmtree(work, ignore_errors=True)
     print("linpk: %s" % ("all ok" if not bad else "%d FAILED" % bad))

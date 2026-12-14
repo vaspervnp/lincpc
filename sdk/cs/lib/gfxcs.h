@@ -26,10 +26,18 @@ void gfxcs_scene(char *hdr, char *tiles, char *map, char *images, char *list, ch
     gfx_scene(hdr, tiles, map, images, list, dirty, buf);
 }
 
-void gfxcs_keys(char *keys)             /* Keyboard.Read into 20 bytes: what is down, what was pressed */
+/* Keyboard.Read into 10 bytes (what is down) or 20 (and what was pressed): 1 if any of them is set */
+int gfxcs_keys(char *keys, int n)
 {
+    char any = 0;
     gfx_keys(keys);
-    gfx_press(keys + 10);
+    if (n >= 20)
+        gfx_press(keys + 10);
+    else
+        n = 10;
+    while (n--)
+        any |= *keys++;
+    return any != 0;
 }
 
 void gfxcs_glyphs(int at, char *hdr, char *font, char *text, int from, int n, char *buf, int off, int stride)

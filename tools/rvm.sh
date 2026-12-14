@@ -26,6 +26,7 @@ prepare() {
     cp "$DSK" "$RIG/sd/LINCPC.DSK"
     # linpk, for root to copy to /usr/bin (as from the boot disc; /etc/motd says how)
     [ -f "$ROOT/build/linpk/LINPK" ] && cp "$ROOT/build/linpk/LINPK" "$RIG/sd/linpk"
+    [ -f "$ROOT/build/MORE" ] && cp "$ROOT/build/MORE" "$RIG/sd/more"
     # the packages (make repo), for linpk without the network: linpk -s /mnt/repo/0.9.0 install ...
     # (over the network: tools/linpkd.py on this PC, linpk -s http://127.0.0.1:8080/0.9.0 ...)
     if [ -d "$ROOT/dist/repo" ]; then

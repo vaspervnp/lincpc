@@ -49,6 +49,21 @@ sv_n_sav:
         db "LINCPC.SAV",0
 sv_n_new:
         db "LINCPC.NEW",0
+sv_n_stop:
+        db "STOP.SAV",0
+
+; sv_auto - Z when init may save by itself: an SD card without STOP.SAV on it (sync,
+; shutdown and reboot save all the same)
+sv_auto:
+        call sv_avail
+        dec a
+        ret nz
+        ld hl,sv_n_stop
+        call m4fs_stat                  ; CF=1: not there
+        ccf
+        sbc a,a
+        or a
+        ret
 
 ; sv_disc - the disc's directory must be current: unless a disc is mounted
 ; (then it is the user's business not to swap it), read it again.
@@ -152,17 +167,24 @@ sv_add:
         ld hl,(sv_ptr)
         ld bc,(sv_len)
         ld de,(sv_sum)
-.loop   ld a,b
+        ld a,b
         or c
         jr z,.done
-        ld a,(hl)
+        ld a,c                          ; B: the bytes of the first round (0: 256), C: the rounds
+        ld c,b
+        ld b,a
+        or a
+        jr z,.loop
+        inc c
+.loop   ld a,(hl)
         add a,e
         ld e,a
         add a,d
         ld d,a
         inc hl
-        dec bc
-        jr .loop
+        djnz .loop
+        dec c
+        jr nz,.loop
 .done   ld (sv_sum),de
         xor a
         ret
@@ -180,6 +202,37 @@ sv_close:
         call sv_undisc
         pop af
         ret
+
+; sv_commit - LINCPC.NEW, written whole, becomes LINCPC.SAV: the old one erased, the new
+; renamed (the boot takes a whole .NEW when there is no .SAV). Boards differ in the order of
+; C_RENAME's names (new, old: the RVM add-on; old, new: 1984) and in what they answer: with
+; .SAV gone the wrong order fails, so both are tried, and .SAV being there again is what
+; counts. CF=1 when neither did it, or on a disc: the caller writes .SAV again.
+sv_commit:
+        call sv_isdisc
+        scf
+        ret z
+        ld a,SV_SAV
+        call sv_erase
+        ld hl,sv_n_sav
+        ld de,sv_n_new
+        call .ren
+        ret nc
+        ld hl,sv_n_new
+        ld de,sv_n_sav
+.ren    push de                         ; C_RENAME HL, DE -> CF=0 when .SAV is there now
+        ld de,m4buf+3
+        call m4_path
+        ld a,c
+        pop hl
+        push af
+        call m4_path
+        pop af
+        add a,c
+        ld hl,C_RENAME
+        call m4_cmd1
+        ld hl,sv_n_sav
+        jp m4fs_stat
 
 ; sv_erase - A = file
 sv_erase:
