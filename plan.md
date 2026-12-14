@@ -76,6 +76,7 @@ Additions you ask for go under **Requested**, in the order they will be built. A
     - A slower start: the card is read 128 bytes per board command (`m4f_read`). Nothing to notice for `snake` (8K); about a few seconds for `vrouves`' 94K, to be measured in Retro Virtual Machine.
     - Whoever takes the card can change the programs, as with `LINCPC.SAV`.
 52. ~~Faster graphics for Let's Go for Vrouves (asked 2026-12-14: "ειναι πολύ αργή η ζωγραφική στο Vrouves, ειδικά στην οθόνη του μενού. Κάνε βελτιστοποιήσεις στα γραφικά", the drawing in Vrouves is very slow, especially the menu screen; optimise the graphics).~~ Done 2026-12-14, see below.
+53. ~~More graphics speed (asked 2026-12-14: "Δες αν μπορείς να κάνεις περισσότερες βελτιώσεις στα γραφικά", see if you can make more improvements to the graphics; after item 52).~~ Done 2026-12-14, see below.
 
 ### Done
 
@@ -319,6 +320,12 @@ Additions you ask for go under **Requested**, in the order they will be built. A
   - **The game**: the village unpacked by `Rle.UnpackLine` eight lines at a time into the end of `res.Tiles` and drawn with one `Blit`; `title.dat` kept open while the title is shown (it was opened again for every page); `Big` in 16 bits.
   - **Measured**: the whole title 2.1 s (it was 6-11.5 s), the village's page 1.4 s (about 10 s), the text pages 0.5-0.76 s (0.6-1.06 s), the big title 0.16 s (0.7 s).
   - **Tested**: `tests/cs/extras.cs` (every new overload, overlapping copies and the exceptions, against .NET), `tests/gfx.py` (Rle.UnpackLine: two lines, the end, a line too long; Font in Mode 0 as before), `tests/pccs.py` (two unpacked lines drawn, the same bytes on the CPC and the PC), `make test-vrouves`, `make test`, `make test-csc`, `make test-cs`, both halves of `make test-gfx`. The C# comet is faster too, and at the test's first look an asteroid beside the ship hid the tip and base the test finds it by: the test now looks again for up to 100 frames (the ship stays put without a key).
+- ~~More graphics speed (item 53)~~ — profiled again: the title is now flat (no part above 9%), so the start of a stage and the game were measured. From SPACE to the village of stage 1 drawn took 5.24 s, a fifth of it in the C# heap's search for a free block (`cs_fit_in`, `cs_bsize`): a heap of many blocks was searched whole, twice, for each of the stage's 40 arrays, before it took room at the top.
+  - **The C# runtime**: `cs_fit` remembers the smallest size a whole search did not find room for (`cs_nofit`), and takes room at the top for that size or more at once, until a collection or `cs_drop` frees something. Every C# program that fills a large heap gains.
+  - **LinCPC.Graphics**: `Scene.TouchAll` is one `Array.Fill` (a memset); `Font.SetPens` takes the pixel masks once instead of calling `Screen.PixelBits` for every bit of every pattern.
+  - **The game**: a stage's tiles that follow each other in `tiles.dat` are read in one go (stage 1: one read for 54 tiles; later stages about 23 reads instead of 55, each a seek and a read).
+  - **Measured**: SPACE to stage 1 drawn 1.94 s (5.24 s; 2.74 s with the heap alone). During a wave the drawing (`gfx_scene` and its helpers) is about a sixth of the time and the game's own C# the most; a faster tile lookup in `__screg` made no measurable difference and was left out.
+  - **Tested**: `make test-cs`, `test-gfx` (576K and 128K), `test-vrouves`, `test-pccs`, `test-csc`, `test-snake`, `test-areas`, `test-cdb`, `test-where`.
 
 ## Proposed
 

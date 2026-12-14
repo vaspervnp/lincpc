@@ -103,8 +103,14 @@ partial class Game
         tiles = res.Tiles;                  // its tiles, from the bank of all of them
         byte[] ti = d.Take(StageSection.Tiles);
         using (var bank = new Dat(res.Path("tiles.dat")))
-            for (int k = 0; k < ti.Length / 2; k++)
-                bank.ReadAt(0, (ti[2 * k] | (ti[2 * k + 1] << 8)) * 48, tiles, k * 48, 48);
+            for (int k = 0, n = ti.Length / 2; k < n;)     // tiles that follow each other there: one read
+            {
+                int first = ti[2 * k] | (ti[2 * k + 1] << 8), run = 1;
+                while (k + run < n && (ti[2 * (k + run)] | (ti[2 * (k + run) + 1] << 8)) == first + run)
+                    run++;
+                bank.ReadAt(0, first * 48, tiles, k * 48, run * 48);
+                k += run;
+            }
         Funds = StartFunds;
         Hp = 100;
         cdSec = FirstCountdown;

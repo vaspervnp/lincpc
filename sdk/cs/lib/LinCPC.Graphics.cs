@@ -279,8 +279,7 @@ namespace LinCPC.Graphics
         // All of it: when the screen was lost (Screen.Wait), or at the start.
         public void TouchAll()
         {
-            for (int i = 0; i < dirty.Length; i++)
-                dirty[i] = 1;
+            Array.Fill(dirty, (byte)1);             // (a memset on the CPC)
         }
 
         // Rows the program draws itself for a while (a message over the map): Flush leaves them alone,
@@ -325,6 +324,7 @@ namespace LinCPC.Graphics
         }
 
         int inkNow = -1, paperNow = -1;
+        readonly byte[] pixelBits = new byte[8];
 
         // The pens of the glyphs' pixels and of the rest.
         public void SetPens(int ink, int paper)
@@ -335,14 +335,14 @@ namespace LinCPC.Graphics
             paperNow = paper;
             int ppb = hdr[2] == 2 ? 2 : hdr[2] == 4 ? 4 : 8, patterns = 1 << ppb;
             int i = Screen.Pen(ink), p = Screen.Pen(paper);
+            byte[] bits = pixelBits;                // (the masks once: no call of the library a bit)
+            for (int n = 0; n < ppb; n++)
+                bits[n] = (byte)Screen.PixelBits(n);
             for (int pattern = 0; pattern < patterns; pattern++)
             {
                 int b = 0;
-                for (int n = 0; n < ppb; n++)
-                {
-                    int bits = Screen.PixelBits(n) & 255;
-                    b |= ((pattern >> (ppb - 1 - n)) & 1) != 0 ? i & bits : p & bits;
-                }
+                for (int n = 0, m = patterns >> 1; n < ppb; n++, m >>= 1)
+                    b |= (pattern & m) != 0 ? i & bits[n] : p & bits[n];
                 hdr[4 + pattern] = (byte)b;
             }
         }

@@ -297,8 +297,7 @@ namespace LinCPC.Graphics
 
         public void TouchAll()
         {
-            for (int i = 0; i < dirty.Length; i++)
-                dirty[i] = 1;
+            Array.Fill(dirty, (byte)1);             // (a memset on the CPC)
         }
 
         public void Cover(int row, int rows)

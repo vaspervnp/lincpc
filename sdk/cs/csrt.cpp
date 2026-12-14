@@ -97,6 +97,8 @@ enum { CS_MARK = 0x40, CS_GREY = 0x80 };
 char *cs_heap;                          // the first block
 char *cs_top;                           // behind the last one; from here to the stack nothing is used
 char *cs_rover;                         // where the search for a free block goes on
+unsigned cs_nofit;                      // a search of the whole heap found no free block for this many bytes:
+                                        // none for so many or more, until something is freed (cs_fit; 0: none)
 char *cs_stack;                         // where the stack was when the program started
 char *cs_wait[16];                      // the collector: blocks that are marked and not looked at yet,
 char cs_waits;                          // how many,
@@ -344,6 +346,7 @@ void cs_collect()
         setbrk(cs_top);
     }
     cs_rover = cs_heap;
+    cs_nofit = 0;
 }
 
 char *cs_fit_in(char *b, char *end, unsigned need);
@@ -354,9 +357,14 @@ char *cs_fit_in(char *b, char *end, unsigned need);
 // is always at the start of a block.
 char *cs_fit(unsigned need)
 {
-    char *b = cs_fit_in(cs_rover, cs_top, need);
+    char *b;
+    if (cs_nofit && need >= cs_nofit)   // (a heap of many blocks: a whole search is tenths of a second)
+        return 0;
+    b = cs_fit_in(cs_rover, cs_top, need);
     if (!b && cs_rover != cs_heap)
         b = cs_fit_in(cs_heap, cs_rover, need);
+    if (!b)
+        cs_nofit = need;
     return b;
 }
 
@@ -450,6 +458,7 @@ void cs_drop(char *p)
     }
     if ((unsigned)cs_rover > (unsigned)b)
         cs_rover = b;
+    cs_nofit = 0;
 }
 #endif
 
