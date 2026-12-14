@@ -76,7 +76,7 @@ DROP USER anna;
 
 Users are for logging in only: whoever is in may do everything. Passwords are kept as MariaDB keeps them for `mysql_native_password` (SHA-1 of SHA-1), in the file `hdb.users` of the data directory, and are checked without crossing the network; everything else does cross it as it is, statements and answers. Use it on a network you trust.
 
-**Memory beside the service.** The program takes 32 of the 127 pages of memory that all processes of LinCPC share on a CPC with a RAM expansion; `init` and a shell take 8, and some 87 are left: the editor (32), `cc` (44), a C# program or the small tools (`ls`, `ps`, `cat`, `service` ..., 2 or 3 pages each) run beside it. (Before the screen moved to base RAM page 1 there were 64 pages, and only the small tools fitted.)
+**Memory beside the service.** The program takes 32 of the 127 pages of memory that all processes of LinCPC share on a CPC with a RAM expansion; `init` and a shell take 8, and some 87 are left: the editor (32), `cc` (44), a C# program or the small tools (`ls`, `ps`, `cat`, `service` ..., 2 or 3 pages each) run beside it, and a program that needs more lies over the sleeping service's pages, which wait in the pool until it answers again. (Before the screen moved to base RAM page 1 there were 64 pages, and only the small tools fitted.)
 
 ## 4. Where the data is
 

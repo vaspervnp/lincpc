@@ -160,6 +160,20 @@ sw_hand:        ds 2            ; and the inode the search for a page starts at
 sw_buf:         ds 256          ; a page on its way to or from the file
 sw_i:           ds I_SIZEOF     ; an inode read without loading it (sw_iget)
 
+; ---- areas that lie over each other (k2/area.asm) -----------------------------
+as_tab:         ds NPROC*2      ; per slot: the pool page of its table, 0 none
+as_cnt:         ds NPROC        ; per slot: how many of its pages are out
+as_spare:       ds 2            ; the pool page a page leaving HIGH goes to
+as_w:           ds 2            ; a word of a table on its way (far_rd, far_wr)
+as_t:           ds 2            ; the table being worked through
+as_p:           ds 1            ; a HIGH page: where an area starts
+as_q:           ds 1            ; the page being worked on
+as_n:           ds 1            ; pages, or the best start found
+as_k:           ds 1            ; an owner tag, or the fewest pages found
+as_cur:         ds 1            ; the tag of the running process (0: none)
+as_bc:          ds 1            ; the fewest pages of others found
+as_occ:         ds HIGH_MAXPG   ; per HIGH page: 0 free, 1 another's area, #FF the running one's
+
 fd_de:          ds 32           ; cpmfs: one directory entry of the disc
 proctab:        ds NPROC*P_SIZE
         align 256

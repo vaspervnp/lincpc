@@ -8,6 +8,7 @@ K1_PAGES        equ floor((k1_end-WIN_BASE+255)/256)
 K2_PAGES        equ floor((k2_end-WIN_BASE+255)/256)
 U1_PAGES        equ floor((u1_end-WIN_BASE+255)/256)
 U2_PAGES        equ floor((u2_end-WIN_BASE+255)/256)
+U2_AREA         equ floor((area_start-WIN_BASE)/256)     ; without k2/area.asm
 ; the pages that stay after the boot: boot.asm, at the end of each kernel
 ; bank, is only needed until init starts
 K1_STAY         equ floor((k1_keep-WIN_BASE+255)/256)

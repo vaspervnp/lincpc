@@ -521,98 +521,34 @@ bank_init_hdr:
         jp pg_leave
 
 ;-----------------------------------------------------------------------------
-; Process areas: 256 byte pages of HIGH, first fit: #8000-#BFFF, or up to
-; #FEFF when the screen is in base page 1 (high_npg pages; the last page
-; stays out, so the top of an area is never #0000).
-; high_map holds the owner slot + 1 per page, 0 = free.
-; A small area (shells, commands: under AREA_BIG pages) is looked for from
-; the bottom, a large one (a service, a C# program, the editor, cc) from the
-; top. The many small processes that come and go then leave their holes at
-; the bottom, and what is free for a large program stays in one piece: with
-; HellenDB's 32 pages taken at boot by way of /etc/rc, service and their
-; shells, a C# program of 24 still finds the 24 that are left.
+; Process areas: 256 byte pages of HIGH: #8000-#BFFF, or up to #FEFF when
+; the screen is in base page 1 (high_npg pages; the last page stays out, so
+; the top of an area is never #0000). high_map holds, per page, the owner
+; slot + 1 of the area whose page is in HIGH, 0 = free. Where an area goes
+; is k2/place.asm (in user bank 1); with a RAM expansion, areas that do not
+; all fit take turns in HIGH (k2/area.asm, in user bank 2).
 ;-----------------------------------------------------------------------------
-AREA_BIG        equ 16
 ; area_probe - where would B pages for owner tag C go, once the pages C
 ; holds now are free again?  out: A = first page, CF=1 if there is no room.
-; Nothing changes. (HL = the map entry of the last of them.)
+; Nothing changes. Keeps BC, DE.
 area_probe:
-        ld a,b
-        cp AREA_BIG
-        jr nc,.top
-        ld hl,high_map
-        ld e,0                          ; page
-        ld d,0                          ; run
-.scan   ld a,(hl)
-        or a
-        jr z,.free
-        cp c
-        jr nz,.used
-.free   inc d
-        ld a,d
-        cp b
-        jr z,.found
-        jr .adv
-.used   ld d,0
-.adv    inc hl
-        inc e
-        ld a,(high_npg)
-        cp e
-        jr nz,.scan
-        scf
-        ret
-.found  ld a,e
-        sub b
-        inc a
-        or a
-        ret
-.top    ld a,(high_npg)                 ; (from the top: E the page, D the run)
-        dec a
-        ld e,a
-        ld d,0
-        ld hl,high_map
-        add hl,de
-.tscan  ld a,(hl)
-        or a
-        jr z,.tfree
-        cp c
-        jr nz,.tused
-.tfree  inc d
-        ld a,d
-        cp b
-        jr z,.tfound
-        jr .tadv
-.tused  ld d,0
-.tadv   dec hl
-        ld a,e
-        sub 1
-        ld e,a
-        jr nc,.tscan
-        ret                             ; (CF=1: page 0 was looked at)
-.tfound ld d,0                          ; the area is E .. E+B-1: HL at its last
-        ld hl,high_map-1
-        add hl,de
-        ld a,b
-        add a,l
-        ld l,a
-        jr nc,.tf1
-        inc h
-.tf1    ld a,e
-        or a
+        FARCALL pl_probe
         ret
 
-; area_alloc - B = pages, C = owner tag.  out: A = first page, CF=1 if full
+; area_alloc - B = pages, C = owner tag.  out: A = first page, CF=1 if there
+; is no room, in HIGH or in the pool for the pages it lies over. Keeps BC.
 area_alloc:
-        call area_probe
-        ret c
-.mark   ld (hl),c
-        dec hl
-        djnz .mark
+        FARCALL pl_alloc
         ret
 
-; area_free - release every HIGH page owned by tag C
+; area_free - release every HIGH page owned by tag C, and the copies of its
+; pages that wait in the pool
 area_free:
-        ld hl,high_map
+        ld a,(high_npg)                 ; (odd: a RAM expansion, k2/area.asm)
+        rra
+        jr nc,.free
+        FARCALL as_drop
+.free   ld hl,high_map
         ld a,(high_npg)
         ld b,a
 .loop   ld a,(hl)

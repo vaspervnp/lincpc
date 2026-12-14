@@ -118,8 +118,11 @@ The emulated hardware, what LinCPC finds at boot:
 
   @RAM@
   M4 Board           its SD card is the folder sd\ here, /mnt in LinCPC;
-                     TCP/IP goes through this PC's network
-  SYMBiFACE II       real-time clock (the date is the PC's) and PS/2 mouse
+                     TCP/IP goes through this PC's network; a service in
+                     LinCPC (telnetd, service hellendb start, nc -l) listens
+                     on that port of this PC (Windows may ask once whether
+                     1984.exe may be reached from the network)
+  SYMBiFACE II      real-time clock (the date is the PC's) and PS/2 mouse
   ROM board          LinCPC's five ROMs in slots 1-5 (rom\)
 
 Accounts:  root / lincpc     cpc / amstrad (may use sudo)     guest / guest

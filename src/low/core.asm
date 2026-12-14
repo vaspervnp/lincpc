@@ -613,7 +613,13 @@ sched:
         halt                            ; idle until the next interrupt
         di
         jr .again
-.run    ld a,(ix+P_SIG)                 ; fatal signal for a process that
+.run    ld a,(high_npg)                 ; with a RAM expansion (odd): pages of
+        rra                             ; its area that wait in the pool back
+        jr nc,.sig                      ; in HIGH (k2/area.asm)
+        ei
+        FARCALL as_in
+        di
+.sig    ld a,(ix+P_SIG)                 ; fatal signal for a process that
         or a                            ; resumes in user mode: make it
         jr z,.go                        ; resume in sig_die instead
         ld a,(ix+P_INK)

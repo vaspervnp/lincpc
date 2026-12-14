@@ -75,6 +75,7 @@ k2_end:
         include "u1/edit.asm"
         include "k2/gfx.asm"                    ; kernel code: bank 2 has no room
         include "k2/snd.asm"
+        include "k2/place.asm"                  ; kernel code: where process areas go
 u1_end:
         print "U1 bytes: ",u1_end-WIN_BASE
         assert u1_end <= CODE_LIMIT, "user bank 1 is full"
@@ -88,6 +89,9 @@ u1_end:
         include "u2/sys.asm"
         include "u2/net.asm"
         include "u2/telnetd.asm"
+        align 256                               ; kernel code, for a RAM expansion only:
+area_start:                                     ; a plain 6128 gives its pages to the pool
+        include "k2/area.asm"
 u2_end:
         print "U2 bytes: ",u2_end-WIN_BASE
         assert u2_end <= CODE_LIMIT, "user bank 2 is full"

@@ -48,7 +48,7 @@ tools/lcs.py app.csproj [-o PROG] [-p NAME=VALUE ...] [the same options]
 - `app.csproj`: a project file of .NET says which files the program is made of (below). A directory with one in it will do as well, and so will nothing at all, inside such a directory: `cd stock; lcs`.
 - `-p NAME=VALUE`: a property for the project file, as with `msbuild`. `-D NAME`: a symbol for `#if`.
 - `-L DIR`: a directory with libraries, for the `using` lines that name one (section 5). It may be given several times.
-- `--pages N`: the program's private memory in pages of 256 bytes: its constants, its heap and its stack. 24 (6K) if nothing is said, 96 at most. All programs that run share 127 pages (64 on a CPC without a RAM expansion), so ask for what the program needs, not more. A program with `HttpClient` needs 40 or more (section 5).
+- `--pages N`: the program's private memory in pages of 256 bytes: its constants, its heap and its stack. 24 (6K) if nothing is said, 96 at most. All programs that run share 127 pages (64 on a CPC without a RAM expansion); what does not fit waits in other RAM while its program does not run, and is copied back at each of its turns, so ask for what the program needs, not more. A program with `HttpClient` needs 40 or more (section 5).
 - `--stack N`: how many bytes of that the heap leaves to the stack (512).
 - `--unchecked` leaves out the tests for null references and division by zero (section 9), for a program that is known to be right and needs the room or the time.
 - `--fast` leaves the loops of the program as they were compiled. Without it, code that is repeated is shared everywhere, which makes the program a tenth or so smaller and its loops somewhat slower (section 8).

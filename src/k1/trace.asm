@@ -61,6 +61,12 @@ pt_again:
         jp z,ptr_wait
         bit PF_STOPPED,(ix+P_FLAGS)     ; the rest: only while it is stopped
         jr z,pt_busy
+        ld a,(high_npg)                 ; and with its area in HIGH (a RAM
+        rra                             ; expansion, k2/area.asm): EBUSY if
+        jr nc,.in                       ; it lies over the debugger's own
+        FARCALL as_in
+        jr c,pt_busy
+.in     ld a,(pt_req)
         cp PT_PEEK
         jp z,ptr_peek
         cp PT_POKE

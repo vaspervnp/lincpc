@@ -57,6 +57,10 @@ kinit:
         jr nz,.n4
         ld e,U2_PAGES
         ld d,2
+        ld a,(nbanks)                   ; without a RAM expansion the pages of
+        cp 6                            ; k2/area.asm, at its end, are pool
+        jr nc,.n4
+        ld e,U2_AREA
 .n4     ld h,0
         ld l,c
         push hl
