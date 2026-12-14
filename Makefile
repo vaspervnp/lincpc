@@ -30,6 +30,10 @@
 #    make test-snd   the sound (notes on the AY's three channels, the bell) and the joystick as cursor keys
 #    make test-linpk the package manager: install, remove, upgrade, refusals, from a disc and a damaged one
 #    make test-vrouves  Let's Go for Vrouves: installed from its disc, played through its keys, its high scores
+#    make test-lang     other languages: the packs from their disc, UTF-8 on the screen, the layouts, the editors
+#    make lang          the language packages on a disc of their own (dist/lincpc-lang.dsk)
+#    make test-pccs     C# on the PC: the same program draws the same 16K under .NET 10 as on the CPC
+#    make pc-vrouves    Let's Go for Vrouves on the PC (.NET 10, a window at twice the CPC's size)
 #    make hellendb   HellenDB for this machine (build/hellendb)
 #    make sdk        write sdk/include/lincpc.inc and lincpc.h from src/defs.asm
 #    make rvm        boot in Retro Virtual Machine with M4 + SYMBiFACE II
@@ -305,11 +309,44 @@ $(CSCDSK): $(BUILD)/csc/CSC $(BUILD)/csc/csc.rt tools/mkrepo.py
 # Every package, for a web server: what linpk fetches. Copy dist/repo to the
 # site (lincpc.revive8bit.com/repo/0.9.0), or serve it from this PC with
 # tools/linpkd.py.
+# ---- other languages in the console (plan item 48) -------------------------------
+# tools/mkfont.py makes a pack per language from WOFF2 fonts (fonts/, Press Start 2P), the
+# kernel's language module is src/lang/kmod.asm (tools/mklgmod.py: built twice, relocatable),
+# and lang (sdk/lang) loads them: the packages lang, lang-el, lang-we, lang-ce, on a disc too.
+LANGDSK := $(DIST)/lincpc-lang.dsk
+LANGPK  := $(BUILD)/lang/greek.lp $(BUILD)/lang/latin1.lp $(BUILD)/lang/latin2.lp
+$(BUILD)/lang/%.lp: tools/mkfont.py $(wildcard fonts/press-start-2p/*.woff2)
+	@mkdir -p $(BUILD)/lang
+	$(PYTHON) tools/mkfont.py $* -o $@
+$(BUILD)/lang/kmod.bin: $(BUILD)/LCLOW.BIN src/lang/kmod.asm tools/mklgmod.py
+	$(PYTHON) tools/mklgmod.py
+$(BUILD)/lang/LANG: sdk/include/lincpc.inc $(SDKSRC)
+	@mkdir -p $(BUILD)/lang
+	$(PYTHON) tools/lcc.py sdk/lang/lang.cpp -o $(BUILD)/lang/LANG --pages 40
+$(LANGDSK): $(BUILD)/lang/LANG $(BUILD)/lang/kmod.bin $(LANGPK) tools/mkrepo.py
+	$(PYTHON) tools/mkrepo.py --disc $(BUILD)/langdisc lang lang-el lang-we lang-ce
+	rm -f $(LANGDSK)
+	$(IDSK) $(LANGDSK) -n
+	for f in $(BUILD)/langdisc/*; do $(IDSK) $(LANGDSK) -i $$f -t 2 >/dev/null || exit 1; done
+	$(IDSK) $(LANGDSK) -l
+lang: $(LANGDSK)
+
+# ---- LinCPC's C# on the PC (plan item 49) ----------------------------------------
+# tools/pccs.py builds a C# program for LinCPC with .NET 10 instead, sdk/cs/pc in place of sdk/cs/lib:
+# the screen in a window at twice the CPC's size (Avalonia), the AY through PulseAudio, LinCPC's
+# paths under build/pc/NAME/cpcroot. make pc-vrouves (or pc-comet) builds and runs it.
+PCLIB := $(wildcard sdk/cs/pc/*.cs) tools/pccs.py
+pc-vrouves: $(VRSRC) $(PCLIB)
+	$(PYTHON) tools/pccs.py $(VRSRC) -o $(BUILD)/pc/vrouves --data sdk/vrouves/data=/usr/share/vrouves --run
+pc-comet: sdk/examples/comet.cs $(PCLIB)
+	$(PYTHON) tools/pccs.py sdk/examples/comet.cs sdk/examples/comet/Items.cs sdk/examples/comet/Ship.cs -o $(BUILD)/pc/cometcs --run
+
 REPO := $(DIST)/repo/0.9.0
 repo: $(REPO)/INDEX
 $(REPO)/INDEX: $(BUILD)/linpk/LINPK $(CCDISC)/CC $(CODEPRG) $(BUILD)/csc/CSC $(BUILD)/csc/csc.rt $(HDBPROG) \
                $(BUILD)/SERVICE $(BUILD)/FM $(BUILD)/NEOFETCH $(BUILD)/HELLO $(GAMES) $(SRCFILES) $(HDBSQL) tools/mkrepo.py \
-               $(BUILD)/games/VROUVES $(wildcard sdk/vrouves/data/*.DAT)
+               $(BUILD)/games/VROUVES $(wildcard sdk/vrouves/data/*.DAT) \
+               $(BUILD)/lang/LANG $(BUILD)/lang/kmod.bin $(LANGPK)
 	$(PYTHON) tools/mkrepo.py --repo $(REPO)
 
 # ---- 3. ROM images ---------------------------------------------------------------
@@ -440,6 +477,12 @@ test-linpk: $(DSK) $(BUILD)/cpcemu576/libcpcheadless.so
 test-vrouves: $(DSK) $(VRDSK) $(BUILD)/cpcemu576/libcpcheadless.so
 	CPCEMU_DIR=$(BUILD)/cpcemu576 $(PYTHON) tests/vrouves.py
 
+test-lang: $(DSK) $(LANGDSK) $(BUILD)/cpcemu576/libcpcheadless.so
+	CPCEMU_DIR=$(BUILD)/cpcemu576 $(PYTHON) tests/lang.py
+
+test-pccs: $(DSK) $(BUILD)/cpcemu576/libcpcheadless.so $(PCLIB)
+	CPCEMU_DIR=$(BUILD)/cpcemu576 $(PYTHON) tests/pccs.py
+
 test-gfx: $(DSK) $(GAMES) $(BUILD)/cpcemu576/libcpcheadless.so
 	CPCEMU_DIR=$(BUILD)/cpcemu576 $(PYTHON) tests/gfx.py 576K
 	$(PYTHON) tests/gfx.py 128K
@@ -474,4 +517,4 @@ clean:
 	rm -rf $(DIST)
 
 .PHONY: all dsk rom src hdb games sprites hellendb check test test-sh test-csspeed test-sdk test-parts test-cc test-cc-native test-fm \
-	test-hdb test-hdb-cpc test-neofetch test-service test-cs test-snake test-code test-csc test-where test-areas test-trace test-cdb test-gfx test-snd test-crypto test-vrouves code csc sdk clean rvm
+	test-hdb test-hdb-cpc test-neofetch test-service test-cs test-snake test-code test-csc test-where test-areas test-trace test-cdb test-gfx test-snd test-crypto test-vrouves test-lang test-pccs pc-vrouves pc-comet lang code csc sdk clean rvm

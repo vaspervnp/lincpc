@@ -245,23 +245,19 @@ grp_split:
 ; helpers on the LG_ work area
 ;-----------------------------------------------------------------------------
 lg_getpw:                               ; passwd line of LG_NAME -> LG_PW
-        ld hl,LG_PW
-        call ivar
+        call iv_lg_pw
         ex de,hl
-        ld hl,LG_NAME
-        call ivar
+        call iv_lg_name
         jp getpwnam
 
 lg_field:                               ; A = field number -> HL
         push af
-        ld hl,LG_PW
-        call ivar
+        call iv_lg_pw
         pop af
         jp field_n
 
 lg_wipe:                                ; forget the typed password
-        ld hl,LG_PASS
-        call ivar
+        call iv_lg_pass
         ld b,64
 .loop   ld (hl),0
         inc hl
@@ -269,8 +265,7 @@ lg_wipe:                                ; forget the typed password
         ret
 
 lg_log: push hl                         ; authlog(HL, LG_NAME)
-        ld hl,LG_NAME
-        call ivar
+        call iv_lg_name
         ex de,hl
         pop hl
         jp authlog
@@ -280,11 +275,9 @@ lg_log: push hl                         ; authlog(HL, LG_NAME)
 lg_auth:
         call lg_getpw
         jr c,.bad
-        ld hl,LG_SH
-        call ivar
+        call iv_lg_sh
         ex de,hl
-        ld hl,LG_NAME
-        call ivar
+        call iv_lg_name
         ld b,h
         ld c,l
         ld hl,lg_p_shadow
@@ -298,8 +291,7 @@ lg_auth:
         call ivar
         push hl
         pop ix
-        ld hl,LG_PASS
-        call ivar
+        call iv_lg_pass
         pop de
         call pw_check
         push af
@@ -314,8 +306,7 @@ lg_auth:
 ; user LG_NAME, with their work area placed above ours. Its flags come back.
 lg_tools:
         push hl
-        ld hl,LG_NAME
-        call ivar
+        call iv_lg_name
         ex de,hl
         pop hl
         push iy
@@ -343,15 +334,13 @@ lg_ids: ld a,2
         ld b,O_RDONLY
         SYS NR_OPEN
         ret c
-        ld hl,LG_SH
-        call ivar
+        call iv_lg_sh
         push hl
         pop ix
         ld (ix+0),a
         ld (ix+1),0
         ld (iy+LG_TRIES),0              ; groups found
-.line   ld hl,LG_PASS
-        call ivar
+.line   call iv_lg_pass
         push hl
         ld b,64
         call rd_line
@@ -361,8 +350,7 @@ lg_ids: ld a,2
         jr c,.line
         push de
         push hl
-        ld hl,LG_NAME
-        call ivar
+        call iv_lg_name
         ex de,hl
         pop hl
         call in_list
@@ -375,8 +363,7 @@ lg_ids: ld a,2
         add a,a
         ld c,a
         ld b,0
-        ld hl,LG_GRP
-        call ivar
+        call iv_lg_grp
         add hl,bc
         ld (hl),e
         inc hl
@@ -388,8 +375,7 @@ lg_ids: ld a,2
         ret
 
 lg_nogroups:
-        ld hl,LG_GRP
-        call ivar
+        call iv_lg_grp
         ld b,8
 .loop   ld (hl),#FF
         inc hl
@@ -400,8 +386,7 @@ lg_nogroups:
 ; named in LG_PW. A = 1: start in the home directory.
 lg_become:
         push af
-        ld hl,LG_GRP
-        call ivar
+        call iv_lg_grp
         SYS NR_SETGROUPS
         ld l,(iy+LG_GID)
         ld h,(iy+LG_GID+1)
@@ -455,23 +440,20 @@ cmd_login:
         ex de,hl
         call atoi
         push de
-        ld hl,LG_PW
-        call ivar
+        call iv_lg_pw
         ex de,hl
         pop hl
         call getpwuid
         jp nc,.session
 .ask    ld (iy+LG_FLAG),1
         ld (iy+LG_TRIES),3
-.again  ld hl,LG_PASS
-        call ivar
+.again  call iv_lg_pass
         push hl
         ex de,hl
         call get_hostname
         pop hl
         call puts
-        ld hl,LG_NAME
-        call ivar
+        call iv_lg_name
         ex de,hl
         ld hl,lg_s_login
         ld bc,#2000
@@ -479,8 +461,7 @@ cmd_login:
         jr c,.quit
         or a
         jr z,.again
-        ld hl,LG_PASS
-        call ivar
+        call iv_lg_pass
         ex de,hl
         ld hl,lg_s_pass
         ld bc,#4001
@@ -508,8 +489,7 @@ cmd_login:
         jr z,.session
         ld hl,lg_s_expired              ; the password is too old: a new one
         call puts                       ; first, or no session
-        ld hl,LG_NAME
-        call ivar
+        call iv_lg_name
         ex de,hl
         ld hl,lg_p_passwd
         ld bc,0
@@ -524,8 +504,7 @@ cmd_login:
         xor a
         call lg_field
         push hl
-        ld hl,LG_NAME
-        call ivar
+        call iv_lg_name
         ex de,hl
         pop hl
         ld b,31
@@ -562,8 +541,7 @@ cmd_su: ld (iy+LG_FLAG),0
         call arg_next
         jr nz,.named
 .root   ld de,lg_s_rootname
-.named  ld hl,LG_NAME
-        call ivar
+.named  call iv_lg_name
         ex de,hl
         ld b,31
         call ap_strn
@@ -577,8 +555,7 @@ cmd_su: ld (iy+LG_FLAG),0
         ld a,h
         or l
         jr z,.ok                        ; root asks nobody
-        ld hl,LG_PASS
-        call ivar
+        call iv_lg_pass
         ex de,hl
         ld hl,lg_s_pass
         ld bc,#4001
@@ -619,15 +596,13 @@ cmd_sudo:
         or l
         jr z,.run
         push hl
-        ld hl,LG_PW
-        call ivar
+        call iv_lg_pw
         ex de,hl
         pop hl
         call getpwuid
         jr c,.deny
         push hl
-        ld hl,LG_NAME
-        call ivar
+        call iv_lg_name
         ex de,hl
         pop hl
         ld b,31
@@ -636,11 +611,9 @@ cmd_sudo:
         jr nz,.deny
         ld hl,lg_s_sudopw
         call puts
-        ld hl,LG_NAME
-        call ivar
+        call iv_lg_name
         call puts
-        ld hl,LG_PASS
-        call ivar
+        call iv_lg_pass
         ex de,hl
         ld hl,lg_s_colon
         ld bc,#4001
@@ -657,8 +630,7 @@ cmd_sudo:
         ret
 .deny   ld hl,lg_s_sudono
         call lg_log
-        ld hl,LG_NAME
-        call ivar
+        call iv_lg_name
         call eputs
         ld hl,lg_s_notsudoer
         call eputs
@@ -674,8 +646,7 @@ cmd_sudo:
         ld hl,0
         SYS NR_SETGID
         call lg_nogroups
-        ld hl,LG_GRP
-        call ivar
+        call iv_lg_grp
         SYS NR_SETGROUPS
         ld l,(iy+LG_ARGS)
         ld h,(iy+LG_ARGS+1)
@@ -691,15 +662,13 @@ sd_allowed:
         ld b,O_RDONLY
         SYS NR_OPEN
         jr c,.no
-        ld hl,LG_SH
-        call ivar
+        call iv_lg_sh
         push hl
         pop ix
         ld (ix+0),a
         ld (ix+1),0
         ld (iy+LG_TRIES),1
-.line   ld hl,LG_PASS
-        call ivar
+.line   call iv_lg_pass
         push hl
         ld b,64
         call rd_line
@@ -721,8 +690,7 @@ sd_allowed:
         cp '%'
         jr z,.group
         ex de,hl
-        ld hl,LG_NAME
-        call ivar
+        call iv_lg_name
         call strcmp
         jr nz,.line
 .yes    ld (iy+LG_TRIES),0
@@ -742,8 +710,7 @@ sd_allowed:
 ; supplementary groups (as the kernel knows them) is that group
 sd_ingroup:
         push hl
-        ld hl,LG_PW
-        call ivar
+        call iv_lg_pw
         ex de,hl
         pop hl
         call getgrnam
@@ -758,8 +725,7 @@ sd_ingroup:
         sbc hl,de
         ret z
         push de
-        ld hl,LG_GRP
-        call ivar
+        call iv_lg_grp
         push hl
         SYS NR_GETGROUPS
         pop hl

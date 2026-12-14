@@ -135,6 +135,7 @@ NR_SWAP         equ 56
 NR_PTRACE       equ 57    
 NR_GFX          equ 58    
 NR_SND          equ 59    
+NR_LANG         equ 60    
 GFX_OPEN        equ 0       ; C = mode: the screen is the caller's, blank
 GFX_CLOSE       equ 1       ; back to the console, in Mode 2
 GFX_INKS        equ 2       ; HL = 17 bytes: pens 0-15 and border, colours 0-26

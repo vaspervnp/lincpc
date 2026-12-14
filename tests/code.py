@@ -126,6 +126,27 @@ def pc():
         p.keys(ctrl("Q"))
         check("CTRL+Q leaves when nothing is changed", p.ended() == 0)
         p.close()
+        # characters of several bytes (UTF-8): a column each
+        open(os.path.join(work, "u.txt"), "w", encoding="utf-8").write("\u03b1\u03b2\u03b3\nabcdef\n")
+        p = start("u.txt")
+        scr = p.screen
+        p.keys(ctrl("E"))
+        check("UTF-8: a Greek line shows a character a column, the cursor behind it",
+              scr.line(1) == "\u03b1\u03b2\u03b3" and "Ln 1 Col 4" in scr.line(0) and (scr.r, scr.c) == (1, 3), scr.text)
+        p.type("\u03b4")
+        p.keys(LEFT * 2)
+        check("typed, and the cursor keys go by characters", scr.line(1) == "\u03b1\u03b2\u03b3\u03b4"
+              and "Col 3" in scr.line(0), scr.text)
+        p.keys(DEL + "\x7f")
+        p.type("\u03c9")
+        check("DEL and BACKSPACE take whole characters, one goes in between",
+              scr.line(1) == "\u03b1\u03c9\u03b4" and "Col 3" in scr.line(0), scr.text)
+        p.keys(DOWN)
+        check("down keeps the column", "Ln 2 Col 3" in scr.line(0) and (scr.r, scr.c) == (2, 2), scr.text)
+        p.keys(ctrl("S") + ctrl("Q"))
+        check("and it is saved as UTF-8", open(os.path.join(work, "u.txt"), encoding="utf-8").read()
+              == "\u03b1\u03c9\u03b4\nabcdef\n" and p.ended() == 0, scr.text)
+        p.close()
         # a long text: the screen moves with the cursor
         open(os.path.join(work, "long.txt"), "w").write("".join("line %d\n" % i for i in range(1, 301)))
         p = start("long.txt")

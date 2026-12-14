@@ -439,6 +439,24 @@ Missing still:
 - Of a project file what MSBuild itself works out: `Directory.Build.props`, targets, its functions (`$([...])`), item lists (`@(...)`), conditions that compare numbers or versions. A project that another one refers to is not a unit of its own here: its `internal` types are in reach of the program. NuGet packages and assemblies cannot be (section 1).
 - `lcs` itself on the CPC. It is 7900 lines of Python that hand 10 to 80K of C++ to another compiler, and it stays on the PC. For a C# compiler that runs in LinCPC there is `csc` ([CSC.md](CSC.md)): a smaller C# (16-bit `int`, no `long` or `double`, no exceptions to catch, no generics of your own or lambdas), which it translates into the C++ of `cc` there.
 
+## 9a. The same program on the PC: .NET 10
+
+A program for LinCPC also builds and runs on the PC, compiled by .NET 10 itself, with the LinCPC libraries written again for it (`sdk/cs/pc`, plan item 49):
+
+```bash
+tools/pccs.py sdk/vrouves/*.cs -o build/pc/vrouves --data sdk/vrouves/data=/usr/share/vrouves --run
+make pc-vrouves                 (the same)
+make pc-comet
+```
+
+- **`LinCPC.Graphics`**: the screen is a window at twice the CPC's size (Avalonia 11; `LINCPC_SCALE=1` to `4` for another size), its border in the border's colour. The 16K of the screen are kept in the CRTC's order and every routine writes them as the CPC's do (`ulib.asm`'s blits, `libc.asm`'s `gfx_scene` and `gfx_glyphs`, `gfx.h`'s plot and pens), so a program draws the same bytes: `make test-pccs` runs one program on both and compares them. The difference: `Screen.Text`'s font is the ASCII of Press Start 2P (`fonts/`), since the CPC's is in its ROM. The window's keys are the CPC's: the arrows, RETURN, SPACE, ESC, TAB, BACKSPACE (DEL), DELETE (CLR), SHIFT, CTRL, ALT (COPY), the letters and digits, the numeric keypad's 8 2 4 6 and 0 5 for the joystick. On the PC the screen is never lost: `Wait` and `Check` say false. Closing the window ends the program.
+- **`LinCPC.Audio`**: the same queues of eight notes and the kernel's tick (the slide, the fade), 50 times a second, played by a small AY of square waves and noise through the system's own sound, with no package (`sdk/cs/pc/AudioOut.cs`): PulseAudio on Linux (WSLg too), winmm's `waveOut` on Windows, AudioToolbox's AudioQueue on macOS. `LINCPC_AUDIO=wav:FILE` writes the samples to a WAV file instead, `none` keeps quiet. Where the sound cannot be opened the notes are timed all the same, in silence.
+- **Windows and macOS**: `tools/pccs.py ... --rid win-x64` (or `osx-arm64`, `osx-x64`, `linux-x64`) publishes the program with .NET inside, and its `cpcroot` beside it, into `OUT/RID`: copy that folder to the other machine and start `vrouves.exe` (or `./vrouves`; a copy from elsewhere may need `chmod +x` and, on macOS, `xattr -dr com.apple.quarantine` on the folder, as it is not signed). The program finds the `cpcroot` beside it when the current folder has none. macOS lets only the first thread of a process have windows, so there the program runs on a second thread and the window takes the first (`Boot.cs`, the entry point `pccs` gives every project); on Windows the window's thread is STA, as Win32 wants.
+- **`LinCPC`**: the PC's answers (`Machine.Name` is "LinCPC", the memory and processes the PC's own, no M4 Board, no consoles to switch).
+- **Files**: an absolute path is under a folder that stands for the CPC's root, `OUT/cpcroot` (`./cpcroot`, else the one beside the program) or `$LINCPC_ROOT`, so `/usr/share/vrouves/stage01.dat` and `$HOME/.vrouves` work as they are; `$HOME` is `/home/<you>` there. The project's `global using` aliases send `File`, `Directory`, `FileStream`, `StreamReader`, `StreamWriter` and `Environment` through `LinCPC.Pc` for that; `System.IO.File` written in full is the PC's own. `--data DIR=/path` copies a program's data into the root, in small letters as `linpk` installs them.
+- The rest is .NET's own, as `dotnet run` has it: implicit usings, and everything section 9 says LinCPC leaves out. `LINCPC_PC` is defined, for the odd `#if`.
+- For tests: `LINCPC_HEADLESS=1` (no window, the frames as fast as they come), `LINCPC_KEYS="200:47+ 205:47-"` (key 47, SPACE, down at frame 200 and up at 205), `LINCPC_FRAMES=600` (the end, at that frame), `LINCPC_DUMP=file` (the screen's 16K, the mode, the offset and the pens when it ends), `LINCPC_SHOT=file.png:120` (the window as a picture at frame 120).
+
 ## 10. Tests
 
 ```bash

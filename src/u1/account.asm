@@ -49,8 +49,7 @@ db_update:
         ld (iy+AC_PATH+1),h
         ld (iy+AC_FOUND),0
         push hl
-        ld hl,AC_STAT
-        call ivar
+        call iv_ac_stat
         ex de,hl
         pop hl
         push hl
@@ -58,8 +57,7 @@ db_update:
         pop hl
         jp c,.fail
         push hl
-        ld hl,AC_NEW
-        call ivar
+        call iv_ac_new
         ex de,hl
         pop hl
         push hl
@@ -72,14 +70,12 @@ db_update:
         ld b,O_RDONLY
         SYS NR_OPEN
         jp c,.fail
-        ld hl,AC_RD
-        call ivar
+        call iv_ac_rd
         push hl
         pop ix
         ld (ix+0),a
         ld (ix+1),0
-        ld hl,AC_NEW
-        call ivar
+        call iv_ac_new
         ld e,(iy+AC_STAT)
         ld a,(iy+AC_STAT+1)
         and #0F
@@ -93,8 +89,7 @@ db_update:
         pop af
         jp .fail
 .opened ld (iy+AC_FD),a
-        ld hl,AC_NEW
-        call ivar
+        call iv_ac_new
         push hl
         ld e,(iy+AC_STAT)               ; the umask must not narrow the mode
         ld a,(iy+AC_STAT+1)
@@ -107,8 +102,7 @@ db_update:
         ld c,(iy+AC_STAT+ST_GID)
         ld b,(iy+AC_STAT+ST_GID+1)
         SYS NR_CHOWN
-.line   ld hl,AC_LINE
-        call ivar
+.line   call iv_ac_line
         push hl
         ld b,128
         call rd_line
@@ -153,8 +147,7 @@ db_update:
         SYS NR_CLOSE
         ld a,(iy+AC_FD)
         SYS NR_CLOSE
-        ld hl,AC_NEW
-        call ivar
+        call iv_ac_new
         ld e,(iy+AC_PATH)
         ld d,(iy+AC_PATH+1)
         SYS NR_RENAME
@@ -196,8 +189,7 @@ db_setfield:
         scf
         ret
 .have   ex de,hl                        ; DE = the old fields
-        ld hl,AC_OUT
-        call ivar
+        call iv_ac_out
         ld c,0
 .field  ld a,c
         cp (iy+AC_FI)
@@ -221,8 +213,7 @@ db_setfield:
         inc hl
         jr .field
 .done   ld (hl),0
-        ld hl,AC_OUT
-        call ivar
+        call iv_ac_out
         ld b,h
         ld c,l
         pop de
@@ -286,8 +277,7 @@ ac_idfree:
 ; ac_fmt - HL = format -> HL = AC_OUT.  %n operand, %u AC_UID, %g AC_GID,
 ; %a AC_ARG
 ac_fmt: push hl
-        ld hl,AC_OUT
-        call ivar
+        call iv_ac_out
         ex de,hl
         pop hl
 .loop   ld a,(hl)
@@ -513,14 +503,12 @@ ac_purge:
         ld b,O_RDONLY
         SYS NR_OPEN
         ret c
-        ld hl,AC_RD
-        call ivar
+        call iv_ac_rd
         push hl
         pop ix
         ld (ix+0),a
         ld (ix+1),0
-.line   ld hl,AC_LINE
-        call ivar
+.line   call iv_ac_line
         push hl
         ld b,128
         call rd_line
@@ -537,8 +525,7 @@ ac_purge:
         pop hl
         jr nz,.line
         push hl
-        ld hl,AC_X
-        call ivar
+        call iv_ac_x
         ex de,hl
         pop hl
 .name   ld a,(hl)
@@ -552,8 +539,7 @@ ac_purge:
         ld (de),a
         ld a,(ix+0)
         SYS NR_CLOSE
-        ld hl,AC_X
-        call ivar
+        call iv_ac_x
         ld a,1
         call ac_member
         ret c
@@ -622,8 +608,7 @@ cmd_passwd:
         sbc hl,de
         ld hl,pwd_s_other
         jp nz,ac_fail
-        ld hl,PWD_P1
-        call ivar
+        call iv_pwd_p1
         ex de,hl
         ld hl,pwd_s_cur
         ld bc,#4001
@@ -640,8 +625,7 @@ cmd_passwd:
         call field_n
         push hl
         call .work
-        ld hl,PWD_P1
-        call ivar
+        call iv_pwd_p1
         pop de
         call pw_check
         jr z,.new
@@ -651,8 +635,7 @@ cmd_passwd:
         SYS NR_SLEEP
         ld hl,pwd_s_denied
         jp ac_fail
-.new    ld hl,PWD_P1
-        call ivar
+.new    call iv_pwd_p1
         ex de,hl
         ld hl,pwd_s_new
         ld bc,#4001
@@ -668,31 +651,26 @@ cmd_passwd:
         pop af
         cp l
         jp c,.short
-        ld hl,PWD_P2
-        call ivar
+        call iv_pwd_p2
         ex de,hl
         ld hl,pwd_s_again
         ld bc,#4001
         call ask
         jr c,.abort
-        ld hl,PWD_P1
-        call ivar
+        call iv_pwd_p1
         push hl
-        ld hl,PWD_P2
-        call ivar
+        call iv_pwd_p2
         ex de,hl
         pop hl
         call strcmp
         ld hl,pwd_s_mismatch
         jp nz,ac_fail
         call .work
-        ld hl,PWD_P2
-        call ivar
+        call iv_pwd_p2
         ld (iy+AC_ARG),l
         ld (iy+AC_ARG+1),h
         ex de,hl
-        ld hl,PWD_P1
-        call ivar
+        call iv_pwd_p1
         call pw_make
         call ac_name
         ex de,hl
@@ -724,8 +702,7 @@ cmd_passwd:
 .short  push hl                         ; L = the least it may have
         ld hl,pwd_s_short
         call eputs
-        ld hl,PWD_P2
-        call ivar
+        call iv_pwd_p2
         pop bc
         push hl
         ex de,hl
@@ -872,8 +849,7 @@ ua_own: ld e,(iy+AC_UID)
 ; it gets that directory's mode - 0700 as shipped, chmod it to choose
 ; another - and a copy of every file in it. Without /etc/skel: 0700, empty.
 ua_skel:
-        ld hl,AC_STAT
-        call ivar
+        call iv_ac_stat
         ex de,hl
         ld hl,ua_p_skel
         SYS NR_STAT
@@ -882,16 +858,14 @@ ua_skel:
         ld a,(iy+AC_STAT+ST_MODE+1)
         and 1
         ld d,a
-        ld hl,AC_OUT
-        call ivar
+        call iv_ac_out
         SYS NR_CHMOD
         ld hl,ua_p_skel
         ld b,O_RDONLY
         SYS NR_OPEN
         ret c
         ld (iy+AC_FD),a
-.next   ld hl,AC_NEW                    ; a name
-        call ivar
+.next   call iv_ac_new                  ; a name
         ld a,(iy+AC_FD)
         SYS NR_READDIR
         jp c,.done
@@ -904,8 +878,7 @@ ua_skel:
         ld hl,ua_p_skel
         call strcpy
         call .name
-        ld hl,AC_STAT
-        call ivar
+        call iv_ac_stat
         ex de,hl
         pop hl
         push hl
@@ -920,12 +893,10 @@ ua_skel:
         SYS NR_OPEN
         jr c,.next
         ld (iy+AC_FI),a
-        ld hl,AC_LINE                   ; "/home/user/name"
-        call ivar
+        call iv_ac_line                  ; "/home/user/name"
         push hl
         ex de,hl
-        ld hl,AC_OUT
-        call ivar
+        call iv_ac_out
         call strcpy
         call .name
         pop hl
@@ -937,8 +908,7 @@ ua_skel:
         jr c,.close
         ld (iy+AC_NF),a
         push hl
-.copy   ld hl,AC_X
-        call ivar
+.copy   call iv_ac_x
         ld bc,128
         ld a,(iy+AC_FI)
         SYS NR_READ
@@ -946,8 +916,7 @@ ua_skel:
         ld a,b
         or c
         jr z,.copied
-        ld hl,AC_X
-        call ivar
+        call iv_ac_x
         ld a,(iy+AC_NF)
         SYS NR_WRITE
         jr nc,.copy
@@ -971,8 +940,7 @@ ua_skel:
 .name   ld a,'/'                        ; DE -> the NUL of a path: add /name
         ld (de),a
         inc de
-        ld hl,AC_NEW
-        call ivar
+        call iv_ac_new
         jp strcpy
 
 ;-----------------------------------------------------------------------------
@@ -1131,14 +1099,12 @@ pol_def:
         ld b,O_RDONLY
         SYS NR_OPEN
         jr c,.dflt
-        ld hl,AC_RD
-        call ivar
+        call iv_ac_rd
         push hl
         pop ix
         ld (ix+0),a
         ld (ix+1),0
-.line   ld hl,AC_LINE
-        call ivar
+.line   call iv_ac_line
         push hl
         ld b,128
         call rd_line
@@ -1178,8 +1144,7 @@ pol_def:
 
 ; pol_today - HL = today in days since 1/1/2000
 pol_today:
-        ld hl,AC_LINE
-        call ivar
+        call iv_ac_line
         push hl
         SYS NR_TIME                     ; year (2), month, day ...
         pop hl
@@ -1440,8 +1405,7 @@ cmd_groupdel:
         ld a,2                          ; somebody's primary group?
         call field_n
         push hl
-        ld hl,AC_OUT
-        call ivar
+        call iv_ac_out
         ex de,hl
         pop bc
         ld hl,path_passwd
@@ -1511,8 +1475,7 @@ cmd_id: SYS NR_GETUID
         SYS NR_GETGID
         ld a,1
         call id_put
-        ld hl,ID_GRP
-        call ivar
+        call iv_id_grp
         push hl
         SYS NR_GETGROUPS
         pop hl
@@ -1544,8 +1507,7 @@ cmd_groups:
         ld a,1
         call id_getname
         call puts
-        ld hl,ID_GRP
-        call ivar
+        call iv_id_grp
         push hl
         SYS NR_GETGROUPS
         pop hl
@@ -1586,8 +1548,7 @@ cmd_whoami:
 cmd_who:
         ld c,0
 .loop   push bc
-        ld hl,ID_GRP
-        call ivar
+        call iv_id_grp
         push hl
         ld a,SI_TERM
         SYS NR_SYSINFO

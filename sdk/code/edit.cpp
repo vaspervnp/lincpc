@@ -70,6 +70,56 @@ static void title()
     shown = changed;
 }
 
+// ---- characters of several bytes (UTF-8): cx is a byte of the line, the screen counts characters ----
+static int cont(const char *p, int i)   // byte i continues a character
+{
+    return (p[i] & 0xC0) == 0x80;
+}
+
+static int col_of(const char *p, int len, int x)    // the column of byte x: the characters in front of it
+{
+    int c = 0;
+    for (int i = 0; i < x && i < len; i++)
+        if (!cont(p, i))
+            c++;
+    return c;
+}
+
+static int byte_of(const char *p, int len, int col) // the byte where column col is (or the end)
+{
+    int i = 0;
+    while (i < len && col > 0) {
+        i++;
+        while (i < len && cont(p, i))
+            i++;
+        col--;
+    }
+    return i;
+}
+
+static int next_ch(const char *p, int len, int x)
+{
+    x++;
+    while (x < len && cont(p, x))
+        x++;
+    return x;
+}
+
+static int prev_ch(const char *p, int x)
+{
+    x--;
+    while (x > 0 && cont(p, x))
+        x--;
+    return x;
+}
+
+static int curcol()                     // the cursor's column on the line
+{
+    int len;
+    char *p = text.line(cy, &len);
+    return col_of(p, len, cx);
+}
+
 static void position()                  // where the cursor is, at the right of the top line
 {
     char t[24], *p;
@@ -78,11 +128,11 @@ static void position()                  // where the cursor is, at the right of 
         strcpy(t, "Ln ");
         p = utoa(cy + 1, t + 3);
         strcpy(p, " Col ");
-        utoa(cx + 1, p + 5);
+        utoa(curcol() + 1, p + 5);
     } else {
         p = utoa(cy + 1, t);
         *p++ = ':';
-        utoa(cx + 1, p);
+        utoa(curcol() + 1, p);
     }
     at(0, cols - (wide ? 18 : 10));
     inverse(1);
@@ -107,24 +157,31 @@ static void status()
     statdirty = 0;
 }
 
-static void draw_line(int row, unsigned n, int from)    // line n on that row, from column `from` on
+static void draw_line(int row, unsigned n, int from)    // line n on that row, from its byte `from` on
 {
-    int len = 0;
-    char *p;
-    if (from < left)
-        from = left;
-    at(row, from - left);
+    int len = 0, col = 0, w, e;
+    char *p = 0;
     if (n < text.lines) {
         p = text.line(n, &len);
-        len -= from;
-        if (len > cols - (from - left))
-            len = cols - (from - left);
-        if (len > 0)
-            outn(p + from, len);
-        else
-            len = 0;
+        col = col_of(p, len, from);
     }
-    if (len < cols - (from - left))
+    if (col < left) {
+        col = left;
+        if (p)
+            from = byte_of(p, len, left);
+    }
+    at(row, col - left);
+    w = cols - (col - left);            // the columns there are room for
+    if (p) {
+        e = from;
+        while (e < len && w > 0) {
+            e = next_ch(p, len, e);
+            w--;
+        }
+        if (e > from)
+            outn(p + from, e - from);
+    }
+    if (w > 0)
         eol();
 }
 
@@ -132,17 +189,21 @@ static void draw_line(int row, unsigned n, int from)    // line n on that row, f
 // to its place.
 static void show()
 {
-    int len, r, step = cols >= 60 ? 20 : 10;
+    int len, r, dcx, step = cols >= 60 ? 20 : 10;
+    char *p;
     if (cy >= text.lines)
         cy = text.lines - 1;
-    text.line(cy, &len);
+    p = text.line(cy, &len);
     if (cx > len)
         cx = len;
+    while (cx > 0 && cx < len && cont(p, cx))  // (the first byte of a character)
+        cx--;
+    dcx = col_of(p, len, cx);
     if (cy < top) {                     // above the screen: half a screen up
         top = cy > H / 2 ? cy - H / 2 : 0;
         redraw = R_ALL;
     } else if (cy - top >= H) {
-        if (cy - top == H && redraw <= R_LINE && cx >= left && cx < left + cols) {
+        if (cy - top == H && redraw <= R_LINE && dcx >= left && dcx < left + cols) {
             // a line below the screen: the terminal moves up, and three lines are drawn
             cursor(0);
             at(rows - 1, 0);
@@ -159,11 +220,11 @@ static void show()
             redraw = R_ALL;
         }
     }
-    while (cx < left) {
+    while (dcx < left) {
         left -= step;
         redraw = R_ALL;
     }
-    while (cx >= left + cols) {
+    while (dcx >= left + cols) {
         left += step;
         redraw = R_ALL;
     }
@@ -183,7 +244,7 @@ static void show()
     position();
     if (redraw == R_FULL || statdirty || msg[0])
         status();
-    at(1 + cy - top, cx - left);
+    at(1 + cy - top, dcx - left);
     cursor(1);
     redraw = R_NONE;
     fromcol = 0;
@@ -265,10 +326,20 @@ static int blank(const char *p, int n)  // nothing but blanks in front of column
 
 static void type(int c)
 {
-    int len;
-    char ch = c;
+    int len, n = 1;
+    char ch[4];
     char *p = text.line(cy, &len);
-    if (len >= LINEMAX) {
+    ch[0] = c;
+    if (c >= 0x80) {                    // UTF-8: the bytes of the character come together
+        if (c < 0xC0)
+            return;
+        while (n < 4 && c << n & 0x80) {
+            if (read(0, ch + n, 1) <= 0)
+                return;
+            n++;
+        }
+    }
+    if (len + n > LINEMAX) {
         report(E_TOOBIG);
         return;
     }
@@ -277,10 +348,10 @@ static void type(int c)
             return;
         cx -= 4;
     }
-    if (text.insert(cy, cx, &ch, 1) < 0)
+    if (text.insert(cy, cx, ch, n) < 0)
         return;
     fromcol = cx;
-    cx++;
+    cx += n;
     changed = 1;
     wrong(R_LINE);
 }
@@ -353,6 +424,8 @@ static void backspace()
     }
     if (cx >= 4 && (cx & 3) == 0 && blank(p, cx))      // in front of the text: back a step of four
         n = 4;
+    else
+        n = cx - prev_ch(p, cx);
     if (text.erase(cy, cx - n, n) < 0)
         return;
     cx -= n;
@@ -364,9 +437,9 @@ static void backspace()
 static void del()
 {
     int len;
-    text.line(cy, &len);
+    char *p = text.line(cy, &len);
     if (cx < len) {
-        if (text.erase(cy, cx, 1) < 0)
+        if (text.erase(cy, cx, next_ch(p, len, cx) - cx) < 0)
             return;
         fromcol = cx;
         changed = 1;
@@ -501,6 +574,7 @@ static void go_line()
 void edit()
 {
     int k, len, more, vertical;
+    char *p;
     for (;;) {
         show();
         k = key();
@@ -515,7 +589,7 @@ void edit()
         more = cutting;
         cutting = 0;
         vertical = 0;
-        text.line(cy, &len);
+        p = text.line(cy, &len);
         if (k < 0)
             return;                     // the terminal is gone
         if (k == 17) {                  // CTRL+Q
@@ -526,18 +600,17 @@ void edit()
                 cy--;
             if (k == K_DOWN && cy + 1 < text.lines)
                 cy++;
-            cx = want;
             vertical = 1;
         } else if (k == K_LEFT) {
             if (cx > 0)
-                cx--;
+                cx = prev_ch(p, cx);
             else if (cy > 0) {
                 cy--;
                 cx = LINEMAX;
             }
         } else if (k == K_RIGHT) {
             if (cx < len)
-                cx++;
+                cx = next_ch(p, len, cx);
             else if (cy + 1 < text.lines) {
                 cy++;
                 cx = 0;
@@ -549,7 +622,6 @@ void edit()
         else if (k == 21 || k == K_PGUP) {      // CTRL+U: a screen up
             top = top > H - 1 ? top - (H - 1) : 0;
             cy = cy > H - 1 ? cy - (H - 1) : 0;
-            cx = want;
             vertical = 1;
             wrong(R_ALL);
         } else if (k == 4 || k == K_PGDN) {     // CTRL+D: a screen down
@@ -559,7 +631,6 @@ void edit()
                 wrong(R_ALL);
             } else
                 cy = text.lines - 1;
-            cx = want;
             vertical = 1;
         } else if (k == 20) {                   // CTRL+T: the top
             cy = 0;
@@ -629,10 +700,11 @@ void edit()
             next_error(1);
         else if (k >= 32 && k < 256 && k != 127)
             type(k);
-        if (!vertical) {
-            text.line(cy, &len);
-            want = cx < len ? cx : len;
-        }
+        p = text.line(cy, &len);
+        if (vertical)                   // (the column it had, or the end of a shorter line)
+            cx = byte_of(p, len, want);
+        else
+            want = col_of(p, len, cx);
         if (text.err) {
             report(text.err);
             text.err = 0;

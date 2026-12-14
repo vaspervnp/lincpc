@@ -691,6 +691,30 @@ __fedone:
         ret
 __fmr:  dw 0
 endif
+ifused _lang_sys                        ; int lang_sys(int op, const void *p, int de, int bc)
+_lang_sys:                              ;   system call 60, the language module (unistd.h): HL, or -1
+        ld hl,2
+        add hl,sp
+        ld a,(hl)
+        inc hl
+        inc hl
+        ld e,(hl)
+        inc hl
+        ld d,(hl)
+        inc hl
+        push de
+        ld e,(hl)
+        inc hl
+        ld d,(hl)
+        inc hl
+        ld c,(hl)
+        inc hl
+        ld b,(hl)
+        pop hl
+        SYS NR_LANG
+        jp c,__err
+        ret
+endif
 ifused _snd_play                        ; int snd_play(int channel, const char *notes, int count)   queued
 _snd_play:                              ;   (6 bytes a note, snd.h): how many went in
         ld hl,2

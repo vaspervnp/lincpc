@@ -104,6 +104,18 @@ PACKAGES = {
                 "", "ram", lambda: prog(os.path.join(B, "games", "COMETCS"), "/usr/bin/cometcs"), []),
     "vrouves": ("1.0", "Let's Go for Vrouves: a tower defence in the village of Zoniana, Crete, in C#",
                 "", "ram", vrouves, []),
+    "lang": ("1.0", "Other languages in the console: UTF-8, and the module the language packs need (lang)",
+             "", "ram", lambda: prog(os.path.join(B, "lang", "LANG"), "/usr/bin/lang")
+             + [(os.path.join(B, "lang", "kmod.bin"), "/usr/lib/lang/kmod.bin", 0o644)], []),
+    "lang-el": ("1.0", "Greek in the console: its letters, and the Greek keyboard on CTRL+SPACE",
+                "lang", "ram", lambda: [(os.path.join(B, "lang", "greek.lp"), "/usr/share/lang/greek.lp", 0o644)],
+                ["X lang"]),
+    "lang-we": ("1.0", "Western European languages in the console (Latin-1), and their dead keys on CTRL+SPACE",
+                "lang", "ram", lambda: [(os.path.join(B, "lang", "latin1.lp"), "/usr/share/lang/latin1.lp", 0o644)],
+                ["X lang"]),
+    "lang-ce": ("1.0", "Central European languages in the console (Latin Extended-A), and their dead keys on CTRL+SPACE",
+                "lang", "ram", lambda: [(os.path.join(B, "lang", "latin2.lp"), "/usr/share/lang/latin2.lp", 0o644)],
+                ["X lang"]),
     "src": ("1.0", "The sample sources of the SDK, for cc, in /usr/src",
             "", "", srcs, []),
 }

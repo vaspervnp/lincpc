@@ -3,3 +3,5 @@
 #swapon
 #telnetd
 #service hellendb start
+# languages (lang)
+[ -f /usr/bin/lang ] && lang

@@ -43,8 +43,7 @@ cmd_edit:
         call eputs
         ld a,2
         ret
-.name   ld hl,ED_NAME
-        call ivar
+.name   call iv_ed_name
         ex de,hl
         ld b,47
 .copy   ld a,(hl)
@@ -56,23 +55,20 @@ cmd_edit:
         djnz .copy
         xor a
         ld (de),a
-.named  ld hl,ED_NAME                   ; a file we may not read, or a
-        call ivar                       ; directory: say so now
+.named  call iv_ed_name                  ; a file we may not read, or a
         ld b,O_RDONLY
         SYS NR_OPEN
         jr nc,.close
         cp ENOENT
         jr z,.tmp                       ; a new file
 .fail   push af
-        ld hl,ED_NAME
-        call ivar
+        call iv_ed_name
         pop af
         call perror
         ld a,1
         ret
 .close  ld c,a
-        ld hl,ED_LBUF
-        call ivar
+        call iv_ed_lbuf
         push bc
         ld a,c
         ld bc,1
@@ -83,8 +79,7 @@ cmd_edit:
         SYS NR_CLOSE
         pop af
         jr c,.fail
-.tmp    ld hl,ED_TMP
-        call ivar
+.tmp    call iv_ed_tmp
         ex de,hl
         ld hl,ed_s_tmp
         call strcpy
@@ -215,11 +210,9 @@ cmd_edit:
         jr nz,.msg
         call ed_currow
         call ed_at
-        ld hl,SH_LINE
-        call ivar
+        call iv_sh_line
         call puts
-        ld hl,SH_LINE
-        call ivar
+        call iv_sh_line
         call strlen
         ld (iy+SH_LEN),c
         ld (iy+SH_POS),c
@@ -338,8 +331,7 @@ ed_mark:
 ed_head:
         ld hl,ed_s_head
         call puts
-        ld hl,ED_NAME
-        call ivar
+        call iv_ed_name
         call puts
         ld hl,ed_s_line
         call puts
@@ -357,8 +349,7 @@ ed_head:
 ; ed_open - open the file for reading and start the reader on it.
 ; CF=1 if it cannot be opened (a new file has no lines)
 ed_open:
-        ld hl,ED_NAME
-        call ivar
+        call iv_ed_name
 ed_open_hl:
         ld b,O_RDONLY
         SYS NR_OPEN
@@ -475,8 +466,7 @@ ed_draw:
         ld b,(iy+ED_ROWS)
 .row    push bc
         push hl
-        ld hl,ED_LBUF
-        call ivar
+        call iv_ed_lbuf
         ld a,(iy+ED_COLS)
         sub 6
         cp 99
@@ -501,8 +491,7 @@ ed_draw:
         call put_dec_w
         ld a,' '
         call putc
-        ld hl,ED_LBUF
-        call ivar
+        call iv_ed_lbuf
         call puts
         call newline
         pop hl
@@ -537,8 +526,7 @@ ed_fetch:
         push ix
         xor a
         ld (iy+ED_LONG),a
-        ld hl,SH_LINE
-        call ivar
+        call iv_sh_line
         ld (hl),a
         call ed_open
         jr c,.done
@@ -547,8 +535,7 @@ ed_fetch:
         ld h,(iy+ED_CUR+1)
         call ed_skip
         jr c,.close
-        ld hl,SH_LINE
-        call ivar
+        call iv_sh_line
         ld b,LMAX
 .char   call rd_getc
         jr c,.end
@@ -575,8 +562,7 @@ ed_fetch:
 ;-----------------------------------------------------------------------------
 ed_apply:
         push ix
-        ld hl,ED_TMP
-        call ivar
+        call iv_ed_tmp
         ld b,O_WRONLY|O_CREAT|O_TRUNC
         ld de,#180
         SYS NR_OPEN
@@ -639,8 +625,7 @@ ed_apply:
 .flush  call ed_flush
         ld a,(iy+ED_FO)
         SYS NR_CLOSE
-        ld hl,ED_NAME                   ; and back into the file itself
-        call ivar
+        call iv_ed_name                  ; and back into the file itself
         ld b,O_WRONLY|O_CREAT|O_TRUNC
         ld de,#1B6
         SYS NR_OPEN
@@ -648,8 +633,7 @@ ed_apply:
         ld (iy+ED_FO),a
         xor a
         ld (iy+ED_OLEN),a
-        ld hl,ED_TMP
-        call ivar
+        call iv_ed_tmp
         call ed_open_hl
         jr c,.back
         call ed_rdix
@@ -678,8 +662,7 @@ ed_apply:
 .fail   pop ix
         scf
         ret
-.rm     ld hl,ED_TMP
-        call ivar
+.rm     call iv_ed_tmp
         SYS NR_UNLINK
         ret
 ; Z if the line about to be read is the current one
@@ -697,8 +680,7 @@ ed_apply:
         ret nz
 ; the new line
 .new    ld (iy+ED_PUT),1
-        ld hl,SH_LINE
-        call ivar
+        call iv_sh_line
 .nc     ld a,(hl)
         or a
         jr z,.nl
@@ -759,3 +741,49 @@ ed_s_keys:      db "arrows move  RETURN edit  I A new line  D delete  SPACE B pa
 ed_s_keys2:     db "RET edit I A new D del Q quit",0
 ed_s_long:      db "This line is too long to edit here.",0
 ed_s_nowrite:   db "The file cannot be written.",0
+
+; HL = the address of a variable of the private memory (ld hl,X / call ivar, shared)
+iv_ac_line: ld hl,AC_LINE
+        jp ivar
+iv_ac_new: ld hl,AC_NEW
+        jp ivar
+iv_ac_out: ld hl,AC_OUT
+        jp ivar
+iv_ac_rd: ld hl,AC_RD
+        jp ivar
+iv_ac_stat: ld hl,AC_STAT
+        jp ivar
+iv_ac_x: ld hl,AC_X
+        jp ivar
+iv_ed_lbuf: ld hl,ED_LBUF
+        jp ivar
+iv_ed_name: ld hl,ED_NAME
+        jp ivar
+iv_ed_tmp: ld hl,ED_TMP
+        jp ivar
+iv_id_grp: ld hl,ID_GRP
+        jp ivar
+iv_lg_grp: ld hl,LG_GRP
+        jp ivar
+iv_lg_name: ld hl,LG_NAME
+        jp ivar
+iv_lg_pass: ld hl,LG_PASS
+        jp ivar
+iv_lg_pw: ld hl,LG_PW
+        jp ivar
+iv_lg_sh: ld hl,LG_SH
+        jp ivar
+iv_pwd_p1: ld hl,PWD_P1
+        jp ivar
+iv_pwd_p2: ld hl,PWD_P2
+        jp ivar
+iv_sh_cmd: ld hl,SH_CMD
+        jp ivar
+iv_sh_gdir: ld hl,SH_GDIR
+        jp ivar
+iv_sh_gent: ld hl,SH_GENT
+        jp ivar
+iv_sh_line: ld hl,SH_LINE
+        jp ivar
+iv_sh_vars: ld hl,SH_VARS
+        jp ivar

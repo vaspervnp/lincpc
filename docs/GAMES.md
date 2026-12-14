@@ -203,6 +203,8 @@ tools/lcs.py comet.cs comet/Items.cs comet/Ship.cs -o COMETCS
 
 `gfx.h`, `snd.h`, `LinCPC.Graphics` and `LinCPC.Audio` are for the compilers on the PC. `cc`, the compiler on the CPC, does not have them: its C library has no room left. A C# game needs a RAM expansion, as C# programs generally do.
 
+A C# game also runs on the PC, under .NET 10, in a window at twice the CPC's size, drawing the same bytes as on the CPC: `tools/pccs.py`, `make pc-vrouves`, `make pc-comet` ([CSHARP.md](CSHARP.md), section 9a).
+
 ## 9. How it works
 
 The kernel keeps the gate array's mode in a variable, `ga_mode`, where it used to write Mode 2 as a constant (the M4 driver, the console switch). `gfx_open` is system call 58 (`gfx`, `src/k2/gfx.asm`). It checks that the caller is in the foreground of the console on the screen, takes the console off the screen (it stops being `TF_VISIBLE`, so output goes into its cells only), and sets the mode, the pens and a blank screen. A console switch (`disp_switch`) puts Mode 2 and the consoles' colours back first, and coming back to the program's console shows its picture again, blank, with `gfx_lost` set for `gfx_wait`. `do_exit` and `exec` give the screen back. The drawing routines are in `src/low/ulib.asm`. With a RAM expansion the screen is base RAM page 1, which they map into the window around each line. A program of one part keeps its data in the window too, so for such a program the lines go through a buffer on its stack, which is in HIGH. More is in [ARCHITECTURE.md](ARCHITECTURE.md), section 3.

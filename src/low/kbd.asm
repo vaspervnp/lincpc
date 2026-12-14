@@ -263,6 +263,8 @@ key_event:
         FARCALL wm_key
         ret
 .ctrl   ld a,c
+        cp ' '
+        jp z,lg_next                    ; CTRL+SPACE: the keyboard's next language
         cp '@'
         jr c,.plain
         cp 'z'+1
@@ -287,6 +289,8 @@ key_event:
         ld a,c
         cp #80
         jr nc,.special
+        cp 32
+        jp nc,lg_input                  ; (a language's layout: low/lang.asm)
         jp term_input
 .special
         cp K_F0                         ; keypad f0-f9 and '.' type digits

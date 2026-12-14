@@ -6,6 +6,7 @@
 ;       +0   64 byte raw input ring
 ;       +64  64 byte canonical line buffer
 ;       +128 w*h character cells (bit 7 = inverse video)
+;       +128+w*h  w*h second bytes, once a language is on (lang.asm)
 ; Output always updates the cells; it also draws when the terminal may paint
 ; the screen (TF_VISIBLE). Background consoles therefore keep running and
 ; buffering, and a switch repaints from the cells.
@@ -15,24 +16,21 @@
 ; the critical section that keeps concurrent writers from tearing the screen.
 ;=============================================================================
 
-row80:
-repeat 26,r
-        dw (r-1)*80
-rend
-
 ; scr_addr - D = row, E = column -> HL = address of the top scanline byte.
 ; Honours the hardware scroll offset. Preserves BC, DE.
 scr_addr:
         push de
         ld l,d
         ld h,0
+        ld e,l
+        ld d,h
         add hl,hl
-        ld de,row80
-        add hl,de
-        ld a,(hl)
-        inc hl
-        ld h,(hl)
-        ld l,a
+        add hl,hl
+        add hl,de                       ; row * 5
+        add hl,hl
+        add hl,hl
+        add hl,hl
+        add hl,hl                       ; * 16
         pop de
         push de
         ld d,0
@@ -86,15 +84,17 @@ scr_move:
         ldir
         ret
 
+; draw_lg - the glyph in lg_glyph (a language's: lang.asm) at screen HL, A bit 7 = inverse
+draw_lg:
+        ex de,hl
+        ld hl,lg_glyph
+        jr dg_draw
 ; draw_glyph - A = character (bit 7 = inverse), HL = screen address
 draw_glyph:
         ex de,hl
-        ld c,0
-        or a
-        jp p,.pos
-        dec c
+        push af
         and #7F
-.pos    ld l,a
+        ld l,a
         ld h,0
         add hl,hl
         add hl,hl
@@ -102,12 +102,18 @@ draw_glyph:
         ld a,h
         add a,FONT_BASE >> 8
         ld h,a
-        call scr_map
+        pop af
+dg_draw:
+        ld c,0
+        or a
+        jp p,.pos
+        dec c
+.pos    call scr_map
         ld b,8
 .row    ld a,(hl)
         xor c
         ld (de),a
-        inc l
+        inc hl
         ld a,d
         add a,8
         ld d,a
@@ -172,6 +178,8 @@ crtc_set_hl:
 
 ; status_draw - paint the 80 column status bar (row 0, inverse)
 status_draw:
+        ld hl,(lg_tag)                  ; the keyboard's language, if not English
+        ld (status_line+58),hl
         ld hl,status_line
         ld de,0
         ld b,80
@@ -350,6 +358,8 @@ t_run:  ld a,(ix+T_W)
 .cnt    ld a,(hl)
         cp 32
         jr c,.cend
+        cp #80                          ; (UTF-8 goes through tputc)
+        jr nc,.cend
         inc hl
         inc d
         ld a,d
@@ -366,9 +376,11 @@ t_run:  ld a,(ix+T_W)
         ld d,(ix+T_CP+1)
         ld c,(ix+T_ATTR)
         push hl
+        ex de,hl
+        call t_ext0
+        ex de,hl
 .cell   ld a,(hl)
         inc hl
-        and #7F
         or c
         ld (de),a
         inc de
@@ -556,21 +568,39 @@ tputc:
         ld a,e
         cp 32
         jr c,tp_ctrl
-        and #7F
+        cp #80
+        jp nc,tp_utf                    ; UTF-8 (lang.asm)
         or (ix+T_ATTR)
+        ld d,0
+; tp_put - A = the cell (bit 7 inverse), D = its second byte (0: the console's own font; else
+; the glyph of a language, in lg_glyph: lang.asm)
+tp_put: ld e,a
         ld l,(ix+T_CP)
         ld h,(ix+T_CP+1)
         ld (hl),a
-        inc hl
+        ld a,(lg_ext)
+        or a
+        jr z,.one
+        push hl
+        call t_ext
+        ld (hl),d
+        pop hl
+.one    inc hl
         ld (ix+T_CP),l
         ld (ix+T_CP+1),h
         bit TF_VISIBLE,(ix+T_FLAGS)
         jr z,.adv
-        push af
+        push de
         call t_scrpos
         call scr_addr
-        pop af
-        call draw_glyph
+        pop bc                          ; B = the second byte, C = the cell
+        ld a,c
+        inc b
+        dec b
+        jr z,.font
+        call draw_lg
+        jr .adv
+.font   call draw_glyph
 .adv    ld a,(ix+T_X)
         inc a
         cp (ix+T_W)
@@ -634,6 +664,8 @@ tp_down:
 ; T_ESC: 1 = ESC seen, 2 = CSI first parameter, 3 = CSI second parameter,
 ;        bit 7 = private marker '?'
 tp_esc:
+        bit 6,a
+        jp nz,tp_utfc                   ; inside a UTF-8 sequence (lang.asm)
         and #7F
         cp 1
         jr nz,.csi
@@ -881,6 +913,7 @@ t_clear_span:
         pop de
         pop bc
         push bc
+        call t_ext0
 .fill   ld (hl),32
         inc hl
         djnz .fill
@@ -909,7 +942,17 @@ term_clear:
         djnz .cell
         dec c
         jr nz,.row
-        xor a
+        ld a,(lg_ext)                   ; the second bytes follow the cells
+        or a
+        jr z,.home
+        ld c,(ix+T_H)
+.row2   ld b,(ix+T_W)
+.zero   ld (hl),0
+        inc hl
+        djnz .zero
+        dec c
+        jr nz,.row2
+.home   xor a
         ld (ix+T_X),a
         ld (ix+T_Y),a
         call t_setcp
@@ -955,7 +998,8 @@ vt_create:
         ld a,(ix+T_FLAGS)
         and 1<<TF_USED
         ret nz                          ; exists already (CF = 0)
-        ld b,8
+vt_npg  equ $                           ; (lang patches this ld)
+        ld b,8                          ; (16 once a language is on: lang.asm)
         call pg_alloc_run
         ret c
         ld (ix+T_W),80
@@ -1049,32 +1093,16 @@ ptr_xor:
 ; term_scroll - scroll terminal IX up by one line
 term_scroll:
         call t_cells                    ; ---- cells
-        push hl
-        ld e,(ix+T_W)
-        ld d,0
-        ld a,(ix+T_H)
-        dec a
-        ld hl,0
-        jr z,.cnt0
-.cnt    add hl,de
-        dec a
-        jr nz,.cnt
-.cnt0   ld b,h
-        ld c,l                          ; BC = (h-1)*w
-        pop de                          ; DE = first cell
-        ld a,b
-        or c
-        jr z,.last
-        ld h,0
-        ld l,(ix+T_W)
-        add hl,de                       ; HL = second row
-        ldir
-.last   ld b,(ix+T_W)                   ; DE = last row
-.blank  ld a,32
-        ld (de),a
-        inc de
-        djnz .blank
-        bit TF_VISIBLE,(ix+T_FLAGS)     ; ---- screen
+        ld a,32
+        call ts_move
+        ld a,(lg_ext)                   ; and their second bytes
+        or a
+        jr z,.screen
+        call t_cells
+        call t_ext
+        xor a
+        call ts_move
+.screen bit TF_VISIBLE,(ix+T_FLAGS)     ; ---- screen
         ret z
         ld a,(ix+T_DESK)
         or a
@@ -1144,6 +1172,36 @@ term_scroll:
         ld c,0
         jp scr_fill_cells
 
+; ts_move - the rows from HL up by one, A into the last one
+ts_move:
+        push af
+        push hl
+        ld e,(ix+T_W)
+        ld d,0
+        ld a,(ix+T_H)
+        dec a
+        ld hl,0
+        jr z,.cnt0
+.cnt    add hl,de
+        dec a
+        jr nz,.cnt
+.cnt0   ld b,h
+        ld c,l                          ; BC = (h-1)*w
+        pop de                          ; DE = first cell
+        ld a,b
+        or c
+        jr z,.last
+        ld h,0
+        ld l,(ix+T_W)
+        add hl,de                       ; HL = second row
+        ldir
+.last   pop af
+        ld b,(ix+T_W)                   ; DE = last row
+.blank  ld (de),a
+        inc de
+        djnz .blank
+        ret
+
 ; term_repaint - draw every cell of terminal IX. C = 0 skips blanks (the
 ; screen was cleared), C <> 0 paints them too (windows over other windows).
 ; The far block must NOT be mapped by the caller.
@@ -1151,12 +1209,27 @@ term_repaint:
         call tmap
         res TF_CURDRAWN,(ix+T_FLAGS)
         call t_cells
+        push hl
+        call t_ext
+        ld (rp_ext),hl                  ; the second bytes, if a language is on
+        pop hl
         ld d,(ix+T_SY)
         ld b,(ix+T_H)
 .row    push bc
         ld e,(ix+T_SX)
         ld b,(ix+T_W)
-.cell   ld a,(hl)
+.cell   ld a,(lg_ext)
+        or a
+        jr z,.one
+        push hl
+        ld hl,(rp_ext)
+        ld a,(hl)
+        inc hl
+        ld (rp_ext),hl
+        pop hl
+        or a
+        jr nz,.lang
+.one    ld a,(hl)
         inc hl
         cp 32
         jr nz,.draw
@@ -1180,6 +1253,30 @@ term_repaint:
         djnz .row
         call cur_show
         jp tunmap
+.lang   push de                         ; a language's glyph: (second byte - 1) << 7 | cell
+        push bc
+        ld c,(hl)
+        inc hl
+        push hl
+        push bc
+        dec a
+        ld h,a
+        ld a,c
+        add a,a
+        ld l,a
+        srl h
+        rr l
+        ld a,LM_FETCH
+        call lg_call
+        call scr_addr
+        pop bc
+        ld a,c
+        call draw_lg
+        pop hl
+        pop bc
+        pop de
+        jr .skip
+rp_ext: dw 0
 
 ;-----------------------------------------------------------------------------
 ; tty_write - IX = terminal, HL = user buffer, BC = length -> BC = written
@@ -1498,6 +1595,9 @@ canon_char:
         ld a,c
         bit TL_MASK,(ix+T_LFLAGS)
         jr z,.e1
+        and #C0
+        cp #80
+        ret z                           ; (one * for a character of several bytes)
         ld a,'*'
 .e1     ld hl,echo_buf
         ld (hl),a
@@ -1533,7 +1633,21 @@ canon_char:
 .del    ld a,(ix+T_LLEN)
         or a
         ret z
-.rub    dec (ix+T_LLEN)
+.rub    call tmap                       ; the last character, all its bytes (UTF-8)
+        ld l,(ix+T_BUF)
+        ld h,(ix+T_BUF+1)
+        ld de,TB_LINE
+        add hl,de
+        ld e,(ix+T_LLEN)
+        add hl,de
+.back   dec hl
+        dec (ix+T_LLEN)
+        jr z,.gone
+        ld a,(hl)
+        and #C0
+        cp #80
+        jr z,.back
+.gone   call tunmap
         bit TL_ECHO,(ix+T_LFLAGS)
         ret z
         ld hl,echo_rub

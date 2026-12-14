@@ -364,7 +364,9 @@ wm_open:
         ld (wo_z),a
         ld a,c
         ld (wo_cnt),a
-        ld b,2                          ; 38x10 cells + rings = 2 pages
+wm_npg  equ $                           ; (lang patches this ld)
+        ld b,2                          ; 38x10 cells + rings = 2 pages (4 once a language is on:
+                                        ; the second bytes, low/lang.asm)
         call pg_alloc_run
         jp c,.nomem
         push hl
@@ -455,11 +457,11 @@ wm_close:
         ld a,(ix+T_BUF+1)
         sub WIN_BASE >> 8
         ld l,a
-        push hl
-        call pg_free
-        pop hl
+wm_fpg  equ $                           ; (2 pages, 4 once a language is on: lang patches
+        ld b,2                          ; this ld as it does wm_npg)
+.free   call pg_free
         inc l
-        call pg_free
+        djnz .free
         ld (ix+T_FLAGS),0
         ld (ix+T_DESK),0
         jr wm_repaint_if

@@ -12,6 +12,7 @@
         include "low/core.asm"
         include "low/page.asm"
         include "low/term.asm"
+        include "low/lang.asm"
         include "low/kbd.asm"
         include "low/snd.asm"
         include "low/lib.asm"

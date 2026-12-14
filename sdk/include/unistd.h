@@ -52,6 +52,9 @@ int spawnfd(const char *path, const char *args, const char *fds);
                                         /* the same with other descriptors: fds is 4 bytes, the descriptors of this
                                            process that become 0, 1 and 2 of the program (255: closed), then 1 for a
                                            process group of its own, else 0 */
+int lang_sys(int op, const void *p, int de, int bc);   /* the console's language module (root; lang uses it):
+                                           0 bc pages for it (their address), 1 bc bytes (128 at most) from p to
+                                           offset de, 2 on, 3 off */
 int vtctl(int operation, int argument); /* the consoles: 0 which one the screen shows, 1 switch to `argument` (0-9),
                                            4 this process lets go of its terminal (what it starts then has none: a
                                            service), 6 the first console that nobody uses */

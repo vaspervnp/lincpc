@@ -347,7 +347,8 @@ NR_SWAP        equ 56
 NR_PTRACE      equ 57
 NR_GFX         equ 58
 NR_SND         equ 59
-NSYS            equ 60
+NR_LANG        equ 60
+NSYS            equ 61
 
 ; ---- gfx: a program takes the screen in Mode 0, 1 or 2 (k2/gfx.asm) ----------
 GFX_OPEN        equ 0           ; C = mode: the screen is the caller's, blank

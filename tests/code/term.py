@@ -57,7 +57,17 @@ class Screen:
             elif b == 8:
                 self.c = max(0, self.c - 1)
             elif b >= 32:
-                self.cell[self.r][self.c] = chr(b)
+                ch = chr(b)
+                if b >= 0xC0:                   # UTF-8: a character of several bytes, one cell
+                    n = 2 if b < 0xE0 else 3 if b < 0xF0 else 4
+                    if len(data) - (i - 1) < n:
+                        self.pending = data[i - 1:]
+                        return
+                    ch = data[i - 1:i - 1 + n].decode("utf-8", "replace")
+                    i += n - 1
+                elif b >= 0x80:
+                    ch = "?"
+                self.cell[self.r][self.c] = ch
                 self.inv[self.r][self.c] = self.inverse
                 self.c += 1
                 if self.c == self.cols:

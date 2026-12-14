@@ -580,6 +580,33 @@ root@lincpc:/root# linpk remove csc
 
 [LINPK.md](LINPK.md) has every command, the discs and what is on them, and how to serve the packages from your PC (`make repo`, `tools/linpkd.py`).
 
+## 21. Other languages
+
+The console shows UTF-8: Greek, and the letters of the Western and Central European languages, come as packages, a pack of glyphs and a keyboard layout each. The system's own messages stay in English. The packs need a RAM expansion; the lang disc is `dist/lincpc-lang.dsk`. Install the ones you want, as root:
+
+```
+root@lincpc:/root# linpk -s /media/fd0 install lang-el lang-we   (the lang disc in the drive; lang-ce: Central European)
+lang: greek latin1 (176 characters, 12 pages; CTRL+SPACE: the keyboard)
+root@lincpc:/root# lang -l                  (the packs installed)
+root@lincpc:/root# lang greek               (only these, in this order; lang alone: all of them)
+root@lincpc:/root# lang off
+```
+
+Installing a pack loads it at once, and `/etc/rc` loads all that are installed at every boot. **CTRL+SPACE** changes the keyboard: English, then each pack's layout in turn, then English again. The status bar says which (`EL`, `WE`, `CE`) at column 59.
+
+| | |
+|---|---|
+| `EL` Greek | the Greek keyboard: each letter where its Latin one is (`a` α, `b` β, `g` γ, `d` δ, `u` θ, `j` ξ, `c` ψ, `v` ω, `w` ς ...); `;` and a vowel: the tonos (ά έ ή ί ό ύ ώ, Ά ...), `:` and ι or υ: the dialytika (ϊ ϋ), `W` and ι or υ: both (ΐ ΰ); `q` and `Q` type `;` and `:` |
+| `WE` Western European | dead keys, as on the US International layout: `'` acute (é), `` ` `` grave (è), `^` circumflex (ê), `"` diaeresis (ë), `~` tilde (ñ ã õ); `@` and a key for the rest: `@c` ç, `@s` ß, `@a` å, `@e` æ, `@o` ø, `@d` ð, `@t` þ, `@!` ¡, `@?` ¿, `@<` «, `@>` », `@$` €, `@0` °, `@-` –, `@=` — |
+| `CE` Central European | `'` acute (á ć é ĺ ń ó ŕ ś ú ý ź), `"` diaeresis (ä ë ö ü), `^` circumflex (â î ô), `~` caron (č ď ě ľ ň ř š ť ž), `` ` `` breve and ring (ă ğ ů); `@a` ą, `@e` ę, `@l` ł, `@z` ż, `@o` ő, `@u` ű, `@s` ş, `@t` ț, `@d` đ, `@i` ı, `@I` İ, `@c` ç |
+
+A dead key followed by a space, or typed twice, types itself; followed by a key it has nothing for, both.
+
+- It works in the consoles and the windows, in the shell's line editor (DEL and the cursor keys go a character at a time, however many bytes it has), in `edit`, whose lines are edited by the same editor, in `code`, and in a line that a program reads in the kernel's line editor (`cat`, `read`): DEL there takes the whole character away.
+- A character no pack has shows as `?`; so does all of UTF-8 when no pack is loaded. The bytes #80-#9F alone still draw the CPC's graphics, as `neofetch`'s picture does.
+- What it costs: the glyphs and the code that draws them, 18 pages with all three packs; and every terminal keeps a second byte beside each character, so a console's buffer is 16 pages instead of 8 and a window's 4 instead of 2. A plain 6128 does not have 16 pages in one piece to spare, so the packs need a RAM expansion.
+- The packs are made on the PC by `tools/mkfont.py` from a WOFF2 font (`fonts/press-start-2p`, Press Start 2P, SIL Open Font License): each glyph is cut to 8x8 pixels. `tools/mkfont.py greek -o greek.lp --font your.woff2` makes one from another font; a font drawn on a grid of eight gives exact glyphs, others what their outlines give at that size.
+
 ## Running in Retro Virtual Machine
 
 `tools/rvm.sh run` (or `make rvm`) writes an SD card folder with the disc image and an `AUTOEXEC.BAS`, a machine file with the M4 and SYMBiFACE II devices (mouse and 512K on), and starts RVM with a private configuration. Install the two add-ons into the rig first, as the script's header describes. In RVM press **Alt+M** to give the mouse to the CPC.

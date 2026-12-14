@@ -121,8 +121,7 @@ cmd_sh: push hl
         inc hl
         djnz .zero
         ld (iy+SH_SRC),#FF
-        ld hl,SH_VARS
-        call ivar
+        call iv_sh_vars
         ld (hl),0
         ld (iy+SH_JOB),#FF
         SYS NR_GETPID
@@ -178,8 +177,7 @@ cmd_sh: push hl
         call sh_readline
         jr c,.eof
         call sh_addhist
-        ld hl,SH_LINE
-        call ivar
+        call iv_sh_line
         call sh_run_line
         jr .loop
 .eof    ld hl,sh_s_exit
@@ -196,8 +194,7 @@ sh_profile:
         ld de,5
         add hl,de                       ; the value of HOME
         push hl
-        ld hl,SH_GDIR
-        call ivar
+        call iv_sh_gdir
         ex de,hl
         pop hl
         push de
@@ -648,8 +645,7 @@ kw_for: ld a,K_FOR
         cp ' '
         jr nz,.bad
 .words  call sh_expand
-        ld hl,SH_CMD
-        call ivar
+        call iv_sh_cmd
 .w      call arg_next
         jr z,.last
         push hl
@@ -842,8 +838,7 @@ sh_env: SYS NR_GETUID
         ld (iy+SH_UID),e
         ld (iy+SH_UID+1),d
         push de
-        ld hl,SH_CMD
-        call ivar
+        call iv_sh_cmd
         ex de,hl
         pop hl
         call getpwuid
@@ -882,8 +877,7 @@ sh_env: SYS NR_GETUID
         SYS NR_IOCTL
         jr c,.notty
         push af
-        ld hl,SH_CMD
-        call ivar
+        call iv_sh_cmd
         push hl
         ex de,hl
         ld hl,sh_v_tty
@@ -916,8 +910,7 @@ sh_env: SYS NR_GETUID
         call sh_setz
         pop af
         ld c,a                          ; desktop of the terminal (0: console)
-        ld hl,SH_CMD
-        call ivar
+        call iv_sh_cmd
         push hl
         ld a,SI_TERM
         SYS NR_SYSINFO
@@ -957,8 +950,7 @@ sh_setvar:
         ld (iy+SH_VV),l
         ld (iy+SH_VV+1),h
         call sh_unset
-        ld hl,SH_VARS                   ; the end of the list
-        call ivar
+        call iv_sh_vars                  ; the end of the list
 .e1     ld a,(hl)
         or a
         jr z,.add
@@ -1031,8 +1023,7 @@ sh_unset:
 
 ; sh_find - DE = name, B = its length -> HL = "NAME=value". CF=1 if unset.
 sh_find:
-        ld hl,SH_VARS
-        call ivar
+        call iv_sh_vars
 .next   ld a,(hl)
         or a
         scf
@@ -1115,8 +1106,7 @@ sh_prompt:
 ; sh_tail - HL = address of the character under the cursor, BC = number of
 ; characters from there to the end of the line
 sh_tail:
-        ld hl,SH_LINE
-        call ivar
+        call iv_sh_line
         ld c,(iy+SH_POS)
         ld b,0
         add hl,bc
@@ -1139,18 +1129,56 @@ sh_bs_n:                                ; A backspaces
         djnz .loop
         ret
 
+; sh_nch - A = the characters (UTF-8) in the C bytes at HL
+sh_nch: ld b,c
+        ld c,0
+        inc b
+.l      dec b
+        jr z,.d
+        ld a,(hl)
+        inc hl
+        and #C0
+        cp #80
+        jr z,.l
+        inc c
+        jr .l
+.d      ld a,c
+        ret
+
+; sh_cprev - A = the bytes of the character left of the cursor
+sh_cprev:
+        call sh_tail
+        ld b,0
+.l      dec hl
+        inc b
+        ld a,b
+        cp (iy+SH_POS)
+        jr z,.d
+        ld a,(hl)
+        and #C0
+        cp #80
+        jr z,.l
+.d      ld a,b
+        ret
+
 ; sh_erase - take the edited line off the screen and empty it
 sh_erase:
-        ld a,(iy+SH_POS)
+        call iv_sh_line
+        push hl
+        ld c,(iy+SH_POS)
+        call sh_nch
         call sh_bs_n
-        ld a,(iy+SH_LEN)
+        pop hl
+        ld c,(iy+SH_LEN)
+        call sh_nch
         or a
         ret z
         ld b,a
+        push af
 .sp     ld a,' '
         call putc
         djnz .sp
-        ld a,(iy+SH_LEN)
+        pop af
         call sh_bs_n
         xor a
         ld (iy+SH_LEN),a
@@ -1191,9 +1219,9 @@ sh_editline:
         cp 10
         jp z,.enter
         cp 127
-        jr z,.bs
+        jp z,.bs
         cp 8
-        jr z,.bs
+        jp z,.bs
         cp 3
         jp z,.ctrlc
         cp 4
@@ -1201,7 +1229,7 @@ sh_editline:
         cp 21
         jp z,.kill
         cp K_CLR
-        jr z,.del
+        jp z,.del
         cp K_LEFT
         jp z,.left
         cp K_RIGHT
@@ -1212,11 +1240,26 @@ sh_editline:
         jp z,.down
         cp 32
         jr c,.key
+        ld c,0
         cp 127
-        jr nc,.key
-        ld a,(iy+SH_LEN)                ; insert at the cursor
+        jr c,.ins
+        jr z,.key
+        cp #C0                          ; UTF-8: the bytes of a character come together
+        jr c,.key
+        inc c
+        cp #E0
+        jr c,.ins
+        inc c
+        cp #F0
+        jr c,.ins
+        inc c
+.ins    ld a,(iy+SH_POS)                ; insert at the cursor: the key, and C bytes more
+        push af
+        inc c
+.byte   push bc
+        ld a,(iy+SH_LEN)
         cp LMAX
-        jr nc,.key
+        jr nc,.full
         call sh_tail
         push hl
         ld a,c
@@ -1232,64 +1275,113 @@ sh_editline:
         ld a,(iy+SH_KEY)
         ld (hl),a
         inc (iy+SH_LEN)
-        call sh_tail
-        push bc
-        call sh_write
-        pop bc
         inc (iy+SH_POS)
-        ld a,c
-        dec a
+.full   pop bc
+        dec c
+        jr z,.echo
+        push bc
+        call sh_getkey
+        pop bc
+        jr nc,.byte
+        pop af
+        scf                             ; (the end of input)
+        ret
+.echo   pop af                          ; from where the character starts to the end,
+        ld e,(iy+SH_POS)                ; then back to behind it
+        ld (iy+SH_POS),a
+        push de
+        call sh_tail
+        call sh_write
+        pop de
+        ld (iy+SH_POS),e
+        call sh_tail
+        call sh_nch
         call sh_bs_n
         jp .key
 .del    ld a,(iy+SH_POS)                ; CLR: delete under the cursor
         cp (iy+SH_LEN)
         jp nc,.key
-        call sh_tail
-        ld a,(hl)
-        call putc
-        inc (iy+SH_POS)
+        call .rt
 .bs     ld a,(iy+SH_POS)                ; DEL: delete left of the cursor
         or a
         jp z,.key
+        call sh_cprev                   ; (all the bytes of the character)
+        push af
         call sh_tail
-        ld d,h
-        ld e,l
-        dec de
+        pop af
+        push af
+        ld e,a
+        ld d,0
+        push hl
+        or a
+        sbc hl,de
+        ex de,hl
+        pop hl
         ld a,c
         or a
         jr z,.nomove
         ldir
-.nomove dec (iy+SH_POS)
-        dec (iy+SH_LEN)
+.nomove pop af
+        ld b,a
+        ld a,(iy+SH_POS)
+        sub b
+        ld (iy+SH_POS),a
+        ld a,(iy+SH_LEN)
+        sub b
+        ld (iy+SH_LEN),a
         ld a,8
         call putc
         call sh_tail
-        push bc
         ld a,c
         or a
         call nz,sh_write
         ld a,' '
         call putc
-        pop bc
-        ld a,c
+        call sh_tail
+        call sh_nch
         inc a
         call sh_bs_n
         jp .key
 .left   ld a,(iy+SH_POS)
         or a
         jp z,.key
-        dec (iy+SH_POS)
+        call sh_cprev
+        ld b,a
+        ld a,(iy+SH_POS)
+        sub b
+        ld (iy+SH_POS),a
         ld a,8
         call putc
         jp .key
 .right  ld a,(iy+SH_POS)
         cp (iy+SH_LEN)
-        jp nc,.key
-        call sh_tail
-        ld a,(hl)
-        call putc
-        inc (iy+SH_POS)
+        call c,.rt
         jp .key
+.rt     call sh_tail                    ; the character under the cursor, all its bytes,
+        ld b,1                          ; and the cursor behind it
+.rl     ld a,b
+        cp c
+        jr nc,.rw
+        push hl
+        ld e,b
+        ld d,0
+        add hl,de
+        ld a,(hl)
+        pop hl
+        and #C0
+        cp #80
+        jr nz,.rw
+        inc b
+        jr .rl
+.rw     ld c,b
+        ld b,0
+        push bc
+        call sh_write
+        pop bc
+        ld a,(iy+SH_POS)
+        add a,c
+        ld (iy+SH_POS),a
+        ret
 .kill   call sh_erase
         jp .key
 .up     ld a,(iy+SH_HI)
@@ -1307,13 +1399,11 @@ sh_editline:
         jp nc,.key                      ; below the newest: an empty line
         call sh_hist_ptr
         push hl
-        ld hl,SH_LINE
-        call ivar
+        call iv_sh_line
         ex de,hl
         pop hl
         call strcpy
-        ld hl,SH_LINE
-        call ivar
+        call iv_sh_line
         call strlen
         ld (iy+SH_LEN),c
         ld (iy+SH_POS),c
@@ -1337,8 +1427,7 @@ sh_editline:
         or a
         call nz,sh_write
         call newline
-.done   ld hl,SH_LINE
-        call ivar
+.done   call iv_sh_line
         ld c,(iy+SH_LEN)
         ld b,0
         add hl,bc
@@ -1415,8 +1504,7 @@ sh_addhist:
 .room   ld a,(iy+SH_HN)
         call sh_hist_ptr
         ex de,hl
-        ld hl,SH_LINE
-        call ivar
+        call iv_sh_line
         call strcpy
         inc (iy+SH_HN)
         ret
@@ -1570,8 +1658,7 @@ sh_emits:                               ; append string DE
 ; ~ replaced. Nothing is replaced between single quotes.
 sh_expand:
         push hl
-        ld hl,SH_CMD
-        call ivar
+        call iv_sh_cmd
         ld (iy+SH_DP),l
         ld (iy+SH_DP+1),h
         ld (iy+SH_ROOM),CMDMAX
@@ -1754,8 +1841,7 @@ sh_glob:
         ld (iy+SH_GE+1),h
         ld (iy+SH_GP),e
         ld (iy+SH_GP+1),d
-        ld hl,SH_GDIR                   ; the directory to search
-        call ivar
+        call iv_sh_gdir                  ; the directory to search
         push hl
         ex de,hl                        ; DE = buffer, HL = pattern start
         ld c,l
@@ -1803,15 +1889,13 @@ sh_glob:
         jp c,.no
         ld (iy+SH_GFD),a
         ld (iy+SH_GN),0
-.next   ld hl,SH_GENT
-        call ivar
+.next   call iv_sh_gent
         ld a,(iy+SH_GFD)
         SYS NR_READDIR
         jr c,.done
         or a
         jr z,.done
-        ld hl,SH_GENT
-        call ivar
+        call iv_sh_gent
         ex de,hl
         ld l,(iy+SH_GP)
         ld h,(iy+SH_GP+1)
@@ -1839,8 +1923,7 @@ sh_glob:
         call sh_emit
         inc hl
         jr .pre
-.nm     ld hl,SH_GENT
-        call ivar
+.nm     call iv_sh_gent
         ex de,hl
         call sh_emits
         jr .next
@@ -1919,8 +2002,7 @@ sh_match:
 sh_redir:
         ld (iy+SH_RIN),#FF
         ld (iy+SH_ROUT),#FF
-        ld hl,SH_CMD
-        call ivar
+        call iv_sh_cmd
         push hl
         ld c,'<'
         call sh_scan
@@ -2052,8 +2134,7 @@ sh_pipeline:
         ld l,(iy+SH_CUR)                ; one command: perhaps a builtin
         ld h,(iy+SH_CUR+1)
         call sh_expand
-        ld hl,SH_CMD
-        call ivar
+        call iv_sh_cmd
         call sh_builtin
         ret nc
 .job    call sh_newjob
@@ -2129,8 +2210,7 @@ sh_pipeline:
         call ivar
         ld b,h
         ld c,l
-        ld hl,SH_CMD
-        call ivar
+        call iv_sh_cmd
         xor a
         call run_cmd
         jr c,.error
@@ -2198,8 +2278,7 @@ sh_cmderr:
         push af
         ld hl,sh_s_sh
         call eputs
-        ld hl,SH_CMD
-        call ivar
+        call iv_sh_cmd
         call arg_next
         jr nz,.word
         ld de,sh_s_sh+4
@@ -2589,8 +2668,7 @@ sh_test:
         jr z,.n
         push bc
         push de
-        ld hl,SH_GDIR
-        call ivar
+        call iv_sh_gdir
         ex de,hl
         ld a,b
         inc a
@@ -2879,8 +2957,7 @@ sh_b_unset:
         ret
 
 sh_b_env:
-        ld hl,SH_VARS
-        call ivar
+        call iv_sh_vars
 .loop   ld a,(hl)
         or a
         ret z
