@@ -77,6 +77,14 @@ kbd_scan:
         cpl
         and b                           ; newly pressed
         jr z,.same
+        ld b,a
+        push hl                         ; (for GFX_KEYS: a key that was down for less
+        ld hl,kbd_hit-kbd_old           ; than a game's turn still counts)
+        add hl,de
+        or (hl)
+        ld (hl),a
+        pop hl
+        ld a,b
         push hl
         push de
         ld e,a

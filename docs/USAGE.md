@@ -109,7 +109,29 @@ hello cpc
 
 - `*` stands for any run of characters and `?` for one, in the last part of a path (`/etc/p*`, not `/e*/passwd`). The names that fit replace the word, in the order the directory holds them; a word that fits nothing stays as typed. Names that begin with a dot are only matched by a pattern that begins with one. Quotes switch it off.
 - `a && b` runs `b` only if `a` succeeded, `a || b` only if it failed. A program that reported an error leaves with a status other than 0; `true` and `false` do nothing but set it.
-- `sh file` runs the lines of a file in a shell of its own, `. file` in the current one, so that variables it sets stay. A line that starts with `#` is a comment. There is no `if` and no loop.
+- `sh file` runs the lines of a file in a shell of its own, `. file` in the current one, so that variables it sets stay. A `#` that starts a word begins a comment.
+
+**Scripts** have `if`, `while`, `until` and `for`, as in other shells:
+
+```
+# /home/cpc/tidy: what is in ~/tmp goes to ~/old, but not the notes
+test -d old || mkdir old
+for f in tmp/*; do
+  if [ $f = tmp/notes ]; then
+    continue
+  elif test -d $f; then
+    echo "$f is a directory: left there"
+  else
+    mv $f old
+  fi
+done
+while test -f /tmp/busy; do sleep 5; done
+```
+
+- `if LIST; then ... elif LIST; then ... else ... fi`; `while LIST; do ... done` repeats while the commands succeed, `until` while they fail; `for NAME in WORDS; do ... done` gives NAME each word in turn, after `$`, `~` and `*` have done their work (once, at the start). `break` and `continue` act on the innermost loop. A condition is any commands; its status decides, as `$?` shows it.
+- A keyword starts a line or follows a `;`, so `if test -f x; then echo yes; fi` works on one line too. Blocks nest eight deep.
+- They work in scripts only, not at the prompt. A loop goes back in its file, which a file on a floppy disc does not allow (`sh: no loops on floppy`): copy such a script to your home or `/tmp` first. A block that is wrong (a `fi` without `if`, more than eight deep, a `for` without `in`) ends the script with `sh: if or loop wrong`. The blocks borrow the memory of the line history: after `. file` with blocks, the up arrow finds nothing.
+- `test` (or `[ ... ]`) checks one thing: `-e`, `-f`, `-d` FILE (there, a file, a directory), `-z` and `-n` TEXT (empty, not empty), `A = B` and `A != B` for text, `-eq -ne -lt -le -gt -ge` for whole numbers from -32768 to 32767; `!` in front turns it round. It sets `$?` to 0 if it holds, 1 if not, 2 if it makes no sense. There is no arithmetic: count with files, or with the words of a `for`.
 
 **The editor.** `edit file` shows the file a screen at a time with a bar on the current line; a file that does not exist starts empty and is created by the first line you add.
 
@@ -509,6 +531,19 @@ cpc@lincpc:/home/cpc$ comet
 ![comet](img/comet.png)
 
 Stars and rocks fall; the ship at the bottom catches the stars (10 points each) and must dodge the rocks, which cost one of its three lives. The cursor keys, Z and X, or the joystick move it; ESC ends the game, and SPACE starts another after the last life. The more points, the faster things fall and the more of them there are. A star chirps, a rock crashes, and a game begins and ends with a few notes. It runs on a console only, not in a window or with `&`. CTRL+F2 meanwhile shows another console in Mode 2 and CTRL+F1 comes back to the game. When it ends, the console is back as it was. `comet` is written in C++ (5K), `cometcs` in C# (25K). The sources are on the disc (`comet.cpp`, `comet.cs`, and the sprites made from PNGs by `tools/mksprite.py`).
+
+**Let's Go for Vrouves** (Πάμε για βρούβες), the package `vrouves` on its own disc, `dist/lincpc-vrouves.dsk` (and on the network), is VrouvesCPC, a tower defence for the CPC written in Z80 assembly, ported to C# ([sdk/vrouves](../sdk/vrouves)):
+
+```
+root@lincpc:/root# linpk -s /media/fd0 install vrouves       (the vrouves disc in the drive)
+cpc@lincpc:/home/cpc$ vrouves
+```
+
+![vrouves](img/vrouves.png)
+
+Frankenstein & Moreau Co. send drones, guards and tanks down the roads of Zoniana to destroy the wild greens of Crete, and the villagers defend the sacks at the kafenio: twenty stages, nine defenders (the Cretan with his hunting rifle, the yiayia, the bride, Psssst the defected drone, the cauldron, the baker, the lyra player, the shepherd, the priest), each with its own weapon, and a bonus for good neighbours. The title pages tell the story and show the cast and the high scores; D changes the difficulty (lives 3, 2, 0 or 4), L the language (English, Greek), M the music, SPACE or fire starts. In a stage the cursor keys, Q A O P or the joystick move the cursor, 1-9 choose a defender, SPACE / RETURN / COPY / fire build, S or DEL sell, N calls the next wave at once (its seconds are vrouves and points), H pauses, ESC asks and a second ESC goes back to the title, where ESC ends the game. The best scores are kept in `~/.vrouves`; after the last stage comes the wedding feast at the school. The rules, the numbers, the pictures, the texts, the sounds and the music are the CPC game's, made into data files by `tools/vrouves.py` from VrouvesCPC's own generator.
+
+It takes the whole screen in Mode 0 and needs a RAM expansion; the program is 94K in two files and its data 87K in `/usr/share/vrouves`. Without invaders it keeps the CPC game's pace, 25 turns a second and a picture every other one; with many on the screen it is slower than the original, which is written in assembly: C# here costs about 0.15 ms a statement.
 
 ## 19. code, an editor for projects
 

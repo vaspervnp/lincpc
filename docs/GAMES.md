@@ -63,6 +63,7 @@ Screen.Close();
 - **Giving it back.** `gfx_close()` (`Screen.Close()`), or the program's end, whatever the cause. It is also given back at an `exec`.
 - **Another console.** CTRL+F2 shows tty2 in Mode 2. The program goes on but draws nothing (the drawing routines return at once), and `gfx_wait` sleeps until the user comes back. Then the screen is blank, in the program's mode and pens, and `gfx_wait` answers 1: draw it all again. `gfx_state()` (`Screen.Shown`) tells which it is.
 - **The frame.** `gfx_wait()` sleeps until the next 50th of a second, so a loop that calls it once runs at most 50 times a second. Draw what changed after it. There is one screen, no second one to draw on unseen: [gamemodes.md](../gamemodes.md), section 8.
+- **A loop slower than a frame.** A game in C# with many sprites takes longer than a 50th of a second for a turn, and waiting for the next frame then only loses time. `Screen.Check()` is `Wait` without the frame: true when the screen was lost and is back, a sleep while the user is elsewhere, and otherwise nothing (every 16th call it is a `Wait`, so that a switch away and back between two calls is not missed). Count time with `Environment.TickCount` (an `int`): a `Stopwatch`'s `long` is worked out in 64 bits, slowly.
 
 ## 2. Drawing
 
@@ -94,6 +95,17 @@ The routines are in LOW, the part of memory every program sees, and are called d
 ## 4. The keyboard
 
 `gfx_keys(keys)` (`Keyboard.Read()`) copies what the keyboard scan saw at its last look (50 times a second): ten bytes, a bit for each key that is down. `gfx_key(keys, KEY_...)` (`Keyboard.IsDown(Key....)`) asks about one key. Several keys can be down at once. The joystick is part of the matrix: `KEY_JOY_UP`, `KEY_JOY_DOWN`, `KEY_JOY_LEFT`, `KEY_JOY_RIGHT`, `KEY_FIRE1`, `KEY_FIRE2`. The key numbers are the CPC's (line × 8 + bit of the matrix); `gfx.h` has them all.
+
+**Presses.** A key that is down for less than a turn of a slow game's loop is never seen down. `gfx_press(keys)` gives ten bytes in the same order, a bit for each key that went down since the last call, however short the press and whether it is still down or not; `gfx_open` forgets what the console's typing left. A game takes its "pressed now" from there instead of comparing two looks of `gfx_keys`, and so tells a second press from a key held down, even when both fall between two looks. In C#, `Keyboard.Read(keys)` with an array of 20 bytes gives both: what is down in the first ten, the presses in the second ten. It is also the way to ask about many keys a frame: a call into the library costs about a millisecond in C#, the test of a bit in a program's own array very little.
+
+```
+byte[] keys = new byte[20];
+Keyboard.Read(keys);                                        // once a frame
+bool held = (keys[(int)Key.Up >> 3] & (1 << ((int)Key.Up & 7))) != 0;
+bool fire = (keys[10 + ((int)Key.Space >> 3)] & (1 << ((int)Key.Space & 7))) != 0;
+```
+
+The kernel keeps the presses in `kbd_hit` (`src/low/kbd.asm`, in the 50 Hz scan); `GFX_PRESS` reads and clears them (`src/k1/proc.asm`: bank 2, where the other requests are, had no room left).
 
 CTRL+F1 to F6 still switch consoles (section 1), and CTRL+C still ends the program, as on any console.
 
@@ -166,6 +178,22 @@ tools/mksprite.py title.png --mode 0 --no-mask --raw --screen -o TITLE.SCR # a w
 
 Every pixel takes the nearest of the pens (`--pens`: their colours, the firmware's numbers, pen 0 first; without it, the colours `gfx_open` sets). A transparent pixel (alpha under 128, or the colour `--key` names) leaves the screen as it is: the result is pairs of mask and picture bytes for `gfx_blitm`. With `--no-mask` it is the picture alone, for `gfx_blit`, and transparent pixels are pen 0. The C++ header has the array and `NAME_W` (bytes), `NAME_H` (lines), `NAME_FRAMES` and `NAME_SIZE` (bytes of a frame); the C# class has `Data`, `W`, `H`, `Frames` and `Size`. `comet`'s pictures are [sdk/examples/comet/items.png](../sdk/examples/comet/items.png) and [ship.png](../sdk/examples/comet/ship.png); `make sprites` makes them into `items.h`, `ship.h`, `Items.cs` and `Ship.cs`.
 
+## 7a. Many sprites over a background: Scene and Font (C#)
+
+A tower defence or a shooter in C# has dozens of things moving over a map of tiles, and drawing each with `Blit`, `Save` and `BlitMasked` would take a C# statement per byte. `LinCPC.Graphics.Scene` does it in the C library (`gfx_scene` in `sdk/lib/libc.asm`):
+
+```
+var scene = new Scene(0, 16, 20, 14, 4, 12, tiles, map, images, 78);  // at x 0, y 16: 20 x 14 tiles of 4 x 12
+scene.Put(0, x, y, image);          // sprite 0 shows that image at x (bytes), y (lines) of the map
+scene.Hide(1);                      // sprite 1 shows nothing
+map[r * 20 + c] = 5; scene.Touch(c, r);   // a tile changed
+scene.Flush();                      // what changed, on the screen
+```
+
+`tiles` holds the tiles one after the other (w × h bytes each); `map` a tile number for each cell. `images` starts with 4 bytes for each image: its place in `images` (2 bytes), its width in bytes and height in lines, then the pictures; pen 0 is transparent (`mksprite.py --no-mask`). `Flush` draws again every cell under a sprite that moved, changed its image or appeared or went, and every cell that was touched: a row of such cells is put together off the screen, the tiles and then the sprites over them in the order of their numbers (the last on top), and written in one go, so nothing is seen half drawn. `TouchAll()` after the screen was lost. `Cover(row, rows)` keeps `Flush` off rows the program draws itself for a while (a message over the map); `Cover(0, 0)` gives them back, and what was touched there is drawn again. `Sprites` is the table itself, 8 bytes a sprite (x, y, image, 255 for none, and five of the scene's): a game with many sprites sets them there, without a call each.
+
+`LinCPC.Graphics.Font` writes text in a font of the program's own: glyphs of one byte a row (the leftmost pixel in bit 7), `height` rows each, `width` pixels wide on the screen. `SetPens(ink, paper)`, then `Write(x, y, text, from, count)` on the screen or `Render(array, offset, stride, text, from, count)` into memory (into tiles, say); text is glyph numbers. `sdk/vrouves` uses both: the village is a Scene of 78 sprites, the bars and the banner are written in the game's own font.
+
 ## 8. Building
 
 ```
@@ -181,4 +209,4 @@ The kernel keeps the gate array's mode in a variable, `ga_mode`, where it used t
 
 The sound is system call 59 (`snd`, `src/k2/snd.asm`), and it only puts notes into queues in LOW. The AY sits behind the PPI, which the 50 Hz keyboard scan drives, so the chip is touched in one place only: `snd_tick` (`src/low/snd.asm`), in the interrupt right after the scan. It takes the next note of a channel that has finished, writes the periods, the volumes and the mixer (leaving the AY's port A an input, for the keyboard), and moves every note a frame on. When nothing plays any more it writes the silence once and rests.
 
-`make test-gfx` (`tests/gfx.py`) tests all of it in the emulator, with a RAM expansion and without one: a program in C++ and one in C# draw, lose the screen and get it back, end in each way, are refused in the background, and the two `comet`s are played. `make test-snd` (`tests/snd.py`) reads the AY's registers frame by frame while a C++ program and a C# one play (the periods, the volumes as they fade, the slide, the noise, the mixer), checks a full queue, stop, `EBUSY`, the end without `snd_close` and the bell, and moves the joystick at a raw reader.
+`make test-gfx` (`tests/gfx.py`) tests all of it in the emulator, with a RAM expansion and without one: a program in C++ and one in C# draw, lose the screen and get it back, end in each way, are refused in the background, a third (C#) puts a Scene and a Font on the screen, moves a sprite, covers a row, notices a short press and the screen's return through `Check`, and the two `comet`s are played. `make test-vrouves` plays Let's Go for Vrouves (USAGE.md). `make test-snd` (`tests/snd.py`) reads the AY's registers frame by frame while a C++ program and a C# one play (the periods, the volumes as they fade, the slide, the noise, the mixer), checks a full queue, stop, `EBUSY`, the end without `snd_close` and the bell, and moves the joystick at a raw reader.

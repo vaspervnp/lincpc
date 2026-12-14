@@ -46,6 +46,13 @@ def prog(path, dest):
     return out
 
 
+def vrouves():
+    """The game and its data: /usr/bin/vrouves, /usr/share/vrouves/*.dat"""
+    data = os.path.join(ROOT, "sdk", "vrouves", "data")
+    return prog(os.path.join(B, "games", "VROUVES"), "/usr/bin/vrouves") + [
+        (os.path.join(data, f), "/usr/share/vrouves/" + f.lower(), 0o644) for f in sorted(os.listdir(data))]
+
+
 def srcs():
     files = sorted(f for f in os.listdir(os.path.join(ROOT, "sdk", "examples")) if f.endswith((".cpp", ".c")))
     out = [(os.path.join(ROOT, "sdk", "examples", f), "/usr/src/" + f, 0o644) for f in files]
@@ -95,6 +102,8 @@ PACKAGES = {
               "", "", lambda: prog(os.path.join(B, "games", "COMET"), "/usr/bin/comet"), []),
     "cometcs": ("1.1", "Catch the stars, dodge the rocks: a game in Mode 0, in C#",
                 "", "ram", lambda: prog(os.path.join(B, "games", "COMETCS"), "/usr/bin/cometcs"), []),
+    "vrouves": ("1.0", "Let's Go for Vrouves: a tower defence in the village of Zoniana, Crete, in C#",
+                "", "ram", vrouves, []),
     "src": ("1.0", "The sample sources of the SDK, for cc, in /usr/src",
             "", "", srcs, []),
 }
@@ -113,6 +122,8 @@ def control(name):
 def build(name):
     """The bytes of the package, and what its files take once installed."""
     files = PACKAGES[name][4]()
+    if len(files) > 40:
+        sys.exit("mkrepo: %s: %d files, linpk takes 40 at most" % (name, len(files)))
     ctl = control(name).encode()
     out = bytearray(b"LPK\x01") + len(ctl).to_bytes(2, "little") + ctl
     total = 0

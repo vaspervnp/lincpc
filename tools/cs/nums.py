@@ -7,6 +7,7 @@ their arithmetic is a call of csnum.cpp with the addresses of the operands
 and of a place for the result.
 """
 import math, struct
+from . import ranges
 
 from .types import (T, Val, BOOL, BYTE, CHAR, SHORT, USHORT, INT, UINT, SBYTE, LONG, ULONG, FLOAT, DOUBLE, STRING,
                     WIDENS, DECIMAL)
@@ -160,7 +161,14 @@ class Nums:
                 return Val("%s(%s)" % (self.rt("cs_utof"), v.code), t, pure=v.pure, simple=False)
             if s is FLOAT and t is UINT:
                 return Val("%s(%s)" % (self.rt("cs_ftou"), v.code), t, pure=v.pure, simple=False)
-            return Val("((%s)%s)" % (t.ctype(), v.code), t, **keep)
+            out = Val("((%s)%s)" % (t.ctype(), v.code), t, **keep)
+            r = None if s.real or t.real else self.rng_of(v)
+            if r is not None and t in (INT, SHORT, USHORT, BYTE, SBYTE, CHAR) and \
+                    t.wrap(r[0]) == r[0] and t.wrap(r[1]) == r[1]:
+                out.rng = r                     # (int)e of an enum, a byte, a short: what is known of the
+                if t is INT:                    # value stays known, and so does its form in 16 bits
+                    out.code16 = self.as16(v)
+            return out
         if t in (LONG, ULONG):
             if s in (LONG, ULONG):
                 return Val(v.code, t, **keep)
@@ -309,7 +317,24 @@ class Nums:
         t = a.t if a.t in (UINT, LONG, ULONG) else INT
         if a.const is not None and b.const is not None:
             return self.const(self.fold(op, a.const, b.const, t, node), t)
+        if t is INT and b.const is not None and 0 <= (b.const & 31) < 16:
+            k, ra = b.const & 31, self.rng_of(a)
+            if ra is not None:
+                r = (ra[0] << k, ra[1] << k) if op == "<<" else (ra[0] >> k, ra[1] >> k)
+                if ranges.fits(r) and (op == "<<" or ranges.fits(ra)):
+                    return self.int16("(%s %s %d)" % (self.as16(a), op, k), r, a.pure and b.pure, a.simple and b.simple)
+        if t is INT and b.const is None:        # a count known to be 0 to 15, a number of 16 bits
+            ra, rb = self.rng_of(a), self.rng_of(b)
+            if ra is not None and rb is not None and 0 <= rb[0] and rb[1] < 16 and ranges.fits(ra):
+                ends = [x << k if op == "<<" else x >> k for x in ra for k in rb]
+                r = (min(ends), max(ends))
+                if ranges.fits(r):
+                    pre, (x, y) = self.ordered([Val(self.as16(a), SHORT, pure=a.pure, simple=a.simple),
+                                                Val(self.as16(b), SHORT, pure=b.pure, simple=b.simple)])
+                    return self.int16(self.seq(pre, "(%s %s %s)" % (x, op, y)), r, a.pure and b.pure, False)
         a = self.num_conv(a, t)
+        if a.const is not None and not t.big:   # (a literal is a C++ int, of 16 bits: 1 << 15 would be
+            a = Val("((%s)%s)" % (t.ctype(), a.code), t, pure=True, simple=True)     # negative)
         mask = t.bits - 1
         count = str(b.const & mask) if b.const is not None else "((int)%s & %d)" % (b.code, mask)
         pure, simple = a.pure and b.pure, a.simple and b.simple
@@ -331,6 +356,10 @@ class Nums:
                 return v
             return Val("%s(%s, %s)" % (self.rt("cs_mneg"), self.place_for(DECIMAL), v.code), DECIMAL, pure=v.pure, simple=False)
         t = v.t if v.t in (UINT, LONG, ULONG, FLOAT, DOUBLE) else INT
+        rv = self.rng_of(v) if t is INT and v.const is None else None
+        if rv is not None and ranges.fits(rv) and op in ("-", "~") and (op == "~" or rv[0] > ranges.LO):
+            r = (-rv[1], -rv[0]) if op == "-" else (-rv[1] - 1, -rv[0] - 1)
+            return self.int16("(%s%s)" % (op, self.as16(v)), r, v.pure, v.simple)
         if op == "-" and t is UINT:
             t = LONG                    # -(uint) is a long
         if op == "-" and t is ULONG:

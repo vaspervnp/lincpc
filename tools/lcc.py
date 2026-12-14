@@ -246,6 +246,9 @@ class Source:
         self.everypart = set()          # #pragma everypart: functions every part gets a copy of
         self.newfn = None               # #pragma new: the function "new Class" gets its memory from
         self.checks = {}                # #pragma nonzero: functions that are a test for zero, done in line
+        self.elems = {}                 # #pragma element: functions f(p, long) done by a routine that takes p in BC
+                                        # and the long in DEHL, or f(p) by one that takes p in HL: [the routine,
+                                        # the function it calls (or none)]
         self.speed = set()              # #pragma speed, #pragma loops: functions (name, or start*) that stay as they are
                                         # compiled, or whose loops do: ("speed" or "loops", name)
         self.linedirs = {}              # #line: path -> [(the line it is on, the file and line of the next one)]
@@ -318,6 +321,8 @@ class Source:
                         self.newfn = rest.split()[1]
                     elif rest.split()[:1] == ["nonzero"] and len(rest.split()) == 3:
                         self.checks[rest.split()[1]] = rest.split()[2]
+                    elif rest.split()[:1] == ["element"] and len(rest.split()) in (3, 4):
+                        self.elems[rest.split()[1]] = rest.split()[2:]
                     elif rest.split()[:1] in (["speed"], ["loops"]):
                         self.speed.update((rest.split()[0], x) for x in rest.split()[1:])
                 else:
@@ -451,6 +456,7 @@ class Compiler:
         self.everypart = source.everypart
         self.newfn = source.newfn
         self.checks = source.checks
+        self.elems = source.elems
         self.speed = source.speed
         self.cleans = set()             # labels of the functions that take their arguments off the stack themselves
         self.share = 1                  # see compile_file
@@ -2908,6 +2914,41 @@ class Compiler:
                 self.emit("or e")
             self.emit("call z,_" + self.checks[f.name])
             return
+        if obj is None and f.name in self.elems and len(f.params) == 1 and len(args) == 1 \
+                and not f.params[0][1].wide():
+            # #pragma element NAME ROUTINE [FUNCTION] of a function of one argument: it is in HL
+            self.gen_as(args[0], f.params[0][1])
+            routine = self.elems[f.name]
+            self.emit("call " + routine[0])
+            if len(routine) > 1 and self.fn:
+                need = "%s__n%s equ _%s" % (self.fn.label, routine[0], routine[1])
+                if need not in self.fnstrs:
+                    self.fnstrs.append(need)
+            return
+        if obj is None and f.name in self.elems and len(f.params) == 2 and len(args) == 2 \
+                and f.params[1][1].wide() and not f.params[0][1].wide():
+            # #pragma element NAME ROUTINE [FUNCTION]: NAME(p, i) is ROUTINE, with p in BC and the long i in DEHL
+            # (and the routine calls FUNCTION)
+            p = args[0]
+            while p[0] == "cast" and self.etype(p).kind == "ptr":
+                p = p[2]
+            simple = p[0] == "lvar" and self.near(p[1]) and self.etype(p).kind == "ptr"
+            if not simple:
+                self.gen_as(args[0], f.params[0][1])
+                self.emit("push hl")
+            self.gen_as(args[1], f.params[1][1])
+            if simple:
+                self.emit("ld c,(ix%+d)" % p[1].off)
+                self.emit("ld b,(ix%+d)" % (p[1].off + 1))
+            else:
+                self.emit("pop bc")
+            routine = self.elems[f.name]
+            self.emit("call " + routine[0])
+            if len(routine) > 1 and self.fn:    # (for the linker: a part that has this function has what the routine calls)
+                need = "%s__n%s equ _%s" % (self.fn.label, routine[0], routine[1])
+                if need not in self.fnstrs:
+                    self.fnstrs.append(need)
+            return
         if obj is None and self.stays(f):
             for a in args:
                 self.keep_local(a)
@@ -3109,6 +3150,8 @@ class Compiler:
             ct = ta if op in ("<<", ">>") else self.arith_type(ta, tb)
             self.gen_as(a, ct)
             return self.wide_op(op, b, ct)
+        if op == "*" and a[0] == "num" and b[0] != "num" and not ta.ptrlike() and not tb.ptrlike():
+            a, b, ta, tb = b, a, tb, ta     # (a constant on the left: the same product)
         self.gen(a)
         if b[0] == "num":
             n = b[1]
@@ -3118,11 +3161,32 @@ class Compiler:
                 return self.add_const(n)
             if op == "-" and not tb.ptrlike():
                 return self.add_const(-n)
+            if op == "*" and not ta.ptrlike() and self.mul_const(n & 0xFFFF):
+                return
             self.emit("ld de,%d" % (n & 0xFFFF))
             return self.operate(op, ta, tb, False, True)
         self.emit("push hl")
         self.gen(b)
         self.operate(op, ta, tb, True)
+
+    def mul_const(self, n):
+        """HL *= n (16 bits) by doubling and adding, where that is shorter than __mul: True if done."""
+        if n == 0:
+            self.emit("ld hl,0")
+            return True
+        if n == 1:
+            return True
+        bits = bin(n)[3:]               # the bits after the highest
+        if len(bits) + bits.count("1") > 12:
+            return False
+        if "1" in bits:
+            self.emit("ld d,h")
+            self.emit("ld e,l")
+        for bit in bits:
+            self.emit("add hl,hl")
+            if bit == "1":
+                self.emit("add hl,de")
+        return True
 
     def operate(self, op, ta, tb, stacked, scaled=False):
         """stacked: left is on the stack and right in HL; else HL = left, DE = right.
@@ -3263,6 +3327,48 @@ class Compiler:
 
     INV = {"z": "nz", "nz": "z", "c": "nc", "nc": "c"}
 
+    def signed_compare(self, op, a, b):
+        """a op b for two signed 16-bit numbers (< > <= >=), in line: the condition under which it is
+        true. With the sign bits turned round, signed order is unsigned order (as __lt does it)."""
+        if a[0] == "num" and b[0] != "num":
+            a, b, op = b, a, {"<": ">", ">": "<", "<=": ">=", ">=": "<="}[op]
+        if b[0] == "num":
+            n = b[1] & 0xFFFF
+            n = n - 0x10000 if n >= 0x8000 else n
+            if op in (">", "<="):       # a > n is a >= n+1
+                if n == 32767:
+                    self.gen(a)
+                    self.emit("or a" if op == ">" else "scf")
+                    return "c"          # (never, always)
+                n, op = n + 1, {">": ">=", "<=": "<"}[op]
+            self.gen(a)
+            if n == 0:
+                self.emit("bit 7,h")
+                return "nz" if op == "<" else "z"
+            self.emit("ld a,h")
+            self.emit("xor #80")
+            self.emit("ld h,a")
+            self.emit("ld de,%d" % ((n ^ 0x8000) & 0xFFFF))
+            self.emit("or a")
+            self.emit("sbc hl,de")
+            return "c" if op == "<" else "nc"
+        if op in (">", "<="):           # a > b is b < a
+            a, b, op = b, a, {">": "<", "<=": ">="}[op]
+        self.gen(a)
+        self.emit("ld a,h")
+        self.emit("xor #80")
+        self.emit("ld h,a")
+        self.emit("push hl")
+        self.gen(b)
+        self.emit("ld a,h")
+        self.emit("xor #80")
+        self.emit("ld d,a")
+        self.emit("ld e,l")
+        self.emit("pop hl")
+        self.emit("or a")
+        self.emit("sbc hl,de")
+        return "c" if op == "<" else "nc"
+
     def is_unsigned(self, ta, tb):
         return ta.ptrlike() or tb.ptrlike() or (ta.unsigned and ta.kind == "int") \
             or (tb.unsigned and tb.kind == "int")
@@ -3315,8 +3421,7 @@ class Compiler:
                 self.emit("or a")
                 self.emit("sbc hl,de")
                 return "c" if op == "<" else "nc"
-            self.gen(e)                     # the library's comparisons set Z with a 0
-            return "nz"
+            return self.signed_compare(op, a, b)
         t = self.etype(e)
         self.gen(e)
         if t.wide():

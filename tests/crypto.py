@@ -1,8 +1,9 @@
 #!/usr/bin/env python3
-"""Test and time the cryptography an sshd needs (sdk/crypto: x25519.h, sha256.h, chacha.h; ssh.md).
+"""Test and time the cryptography an sshd needs (sdk/crypto: x25519.h, sha256.h, sha512.h, chacha.h; ssh.md).
 
     python3 tests/crypto.py             (or: make test-crypto)
-    python3 tests/crypto.py --asm       with the field in assembly (the library's _fe_mula, _fe_sqra, ...)
+    python3 tests/crypto.py --asm       with the field and the hashes in assembly (the library's _fe_mula,
+                                        _fe_sqra, ..., _sha256_blka, _sha512_blka)
 
 A C++ program computes what the reference implementation (Python's `cryptography`) computes, and
 times each piece on the CPC with jiffies() (50ths of a second):
@@ -10,7 +11,7 @@ times each piece on the CPC with jiffies() (50ths of a second):
   - X25519: the test vector of RFC 7748, section 5.2, and a public key from a secret (6.1);
   - fe_mul, fe_mul by a24 (a short number first) and fe_sqr, 200 times each: what a scalar
     multiplication spends its time in;
-  - SHA-256 over 6400 bytes (100 blocks);
+  - SHA-256 over 6400 bytes (100 blocks), SHA-512 over the same (50 blocks of 128);
   - ChaCha20 (OpenSSH's form: 64-bit nonce and counter), 20 blocks of 64 bytes;
   - Poly1305 over 320 bytes (20 blocks of 16);
   - AES-128, 20 blocks, and GHASH (GCM's multiplication), 20 times: the other way to encrypt.
@@ -34,6 +35,7 @@ PROG = r"""#include <stdio.h>
 #include <unistd.h>
 #include "x25519.h"
 #include "sha256.h"
+#include "sha512.h"
 #include "chacha.h"
 #include "aes.h"
 
@@ -121,6 +123,17 @@ int main()
     sha256_done(&s, out);
     took("sha256", 101);
     hex("sha256", out, 32);
+    {
+        struct sha512 q;
+        clock_on();
+        sha512_init(&q);
+        for (i = 0; i < 20; i++)
+            sha512_add(&q, buf, 320);
+        sha512_done(&q, out);
+        took("sha512", 51);
+        hex("sha512a", out, 32);                /* (two lines: a screen row is 80 characters) */
+        hex("sha512b", out + 32, 32);
+    }
 
     clock_on();
     for (i = 0; i < 20; i++)
@@ -198,6 +211,9 @@ def reference():
     h = hashes.Hash(hashes.SHA256())
     h.update(buf * 20)
     want["sha256"] = h.finalize().hex()
+    import hashlib
+    h5 = hashlib.sha512(buf * 20).hexdigest()
+    want["sha512a"], want["sha512b"] = h5[:64], h5[64:]
     stream = bytearray()
     for i in range(20):         # the 16 byte "nonce" of cryptography: counter (8, little endian), nonce (8)
         c = Cipher(algorithms.ChaCha20(KEY, i.to_bytes(8, "little") + NONCE), None).encryptor()
@@ -246,7 +262,7 @@ def run(asm):
     try:
         src = PROG.replace("%SCALAR%", SCALAR).replace("%POINT%", POINT).replace("%ALICE%", ALICE)
         if asm:
-            src = "#define FE_MUL_ASM\n" + src
+            src = "#define FE_MUL_ASM\n#define SHA_ASM\n" + src
         open(os.path.join(work, "crypt.cpp"), "w").write(src)
         r = subprocess.run([sys.executable, os.path.join(ROOT, "tools", "lcc.py"), "crypt.cpp", "-o", "CRYPT",
                             "--pages", "40", "--no-map", "-I", os.path.join(ROOT, "sdk", "crypto")],
@@ -264,24 +280,28 @@ def run(asm):
         cctest.until(s, "cp /media/fd0/crypt /usr/bin/crypt; chmod 755 /usr/bin/crypt", "cp")
         s.line("clear; crypt > /tmp/c.out; echo mark_a=$?", settle=0)
         ok = s.wait_for("mark_a=0", frames=200000, step=500)    # (not "mark_a=": the command line has it)
-        s.line("clear; cat /tmp/c.out", settle=0)
-        s.frames(300)
+        text = ""
+        for cmd in ("head -n 17 /tmp/c.out", "tail -n 9 /tmp/c.out"):  # (more than a screen; tail reads 512 bytes)
+            s.line("clear; " + cmd, settle=0)
+            s.frames(300)
+            text += s.text() + "\n"
         got, times = {}, {}
-        for l in s.text().splitlines():
+        for l in text.splitlines():
             w = l.split()
             if len(w) == 2:
                 got[w[0]] = w[1]
             elif len(w) == 5 and w[0] == "time":
                 times[w[1]] = (int(w[2]) * 65536 + int(w[3]), int(w[4]))
-        check("the program ran to its end", ok and "x25519" in got, s.text)
+        check("the program ran to its end", ok and "x25519" in got, text)
         want = reference()
         for k, what in (("femul", "fe_mul: 200 products mod 2^255-19"), ("femul24", "fe_mul: 200 products by a24"),
                         ("fesqr", "fe_sqr: 200 squares"), ("sha256", "SHA-256 of 6400 bytes"),
+                        ("sha512a", "SHA-512 of the same"), ("sha512b", "and the rest of it"),
                         ("chacha", "ChaCha20 (OpenSSH's 64-bit nonce and counter)"), ("chacha2", "and the rest of the block"), ("poly1305", "Poly1305"), ("aes128", "AES-128, 20 blocks one after the other"),
                         ("ghash", "GHASH: 20 products in GF(2^128)"),
                         ("x25519", "X25519: RFC 7748, 5.2"), ("public", "X25519 of the base point: RFC 7748, 6.1")):
             check(what, got.get(k) == want[k], lambda k=k: "got  %s\nwant %s" % (got.get(k), want[k]))
-        print("times on the CPC (4 MHz, %s):" % ("fe_mul in assembly" if asm else "all C++"))
+        print("times on the CPC (4 MHz, %s):" % ("fe_mul and SHA in assembly" if asm else "all C++"))
         for k, (j, n) in times.items():
             print("  %-11s %7.2f s for %3d: %8.1f ms each" % (k, j / 50, n, j * 20 / n))
     finally:

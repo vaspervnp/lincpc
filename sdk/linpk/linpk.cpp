@@ -834,10 +834,12 @@ int plan(const char *name, int asked, int depth)       // 0, or 1: it cannot be
     return 0;
 }
 
+#define NFILE 40                        // the files a package may hold
+
 int unpack(Pkg *p, Reader *r)           // the files of the package into place: 0, or says why not and 1
 {
     char ctl[400], path[64], tmp[66], lst[48], crc[10];
-    char names[24][40];
+    char names[NFILE][40];
     char buf[128];
     int nfile = 0, c, i, k, out, bad = 0, conf;
     unsigned mode, size, n;
@@ -892,11 +894,14 @@ int unpack(Pkg *p, Reader *r)           // the files of the package into place: 
         }
         if (out >= 0)
             close(out);
-        if (nfile < 24 && strlen(path) < 40) {
+        if (nfile < NFILE && strlen(path) < 40) {
             strcpy(names[nfile++], path);
             chmod(tmp, mode & 07777);
-        } else
+        } else {
+            printf("linpk: %s: more than %d files, or a path of 40 characters\n", p->name, NFILE);
+            unlink(tmp);
             bad = 1;
+        }
         if (bad)
             break;
     }

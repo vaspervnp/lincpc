@@ -3,7 +3,7 @@
 ;=============================================================================
 k1_bss:
 ino_n:          ds 2
-itab_page:      ds 2
+itab_pgs:       ds NINODE/8       ; the pages of the inode table, 16 inodes each (0: not taken)
 ia_mode:        ds 2
 dl_name:        ds 2
 dl_left:        ds 2

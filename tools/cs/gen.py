@@ -25,6 +25,7 @@ from .lib import Lib
 from .nums import Nums
 from .funcs import Funcs, Generic, LocalFn, ENUMERABLE, walk
 from .more import More
+from . import ranges
 from .names import Names, BUILTIN_SPACES, BUILTIN_NS
 
 # names a C# program may use that mean something else in the C++ it becomes
@@ -43,6 +44,7 @@ KIND_NAMES = ["X_INDEX", "X_CAST", "X_FORMAT", "X_OVERFLOW", "X_MEMORY", "X_NULL
 class Local:
     def __init__(self, name, t, cname, const=None):
         self.name, self.t, self.cname, self.const = name, t, cname, const
+        self.rng = None                 # an int proven to stay in 16 bits (ranges.py): its range; a C++ int
         self.boxed = False              # a lambda uses it too: cname is a pointer to its box, the value is ->v
         self.func = None                # not a variable: a function declared inside the method (a LocalFn)
         self.param = False              # a parameter of the method
@@ -73,6 +75,8 @@ class Gen(Exprs, Lib, Nums, Funcs, More, Names):
         self.tasks = {}
         self.nfn = 0
         self.virtual_eq = True          # x.Equals(y) and x.GetHashCode() ask the object (its class may have its own)
+        self.narrowing = True           # int variables proven to stay in 16 bits are kept in 16 (ranges.py)
+        self.narrow = {}
         self.nullables = {}
         self.tuples = {}
         self.includes = []              # headers that extern methods ask for: [DllImport("name.h")]
@@ -387,6 +391,8 @@ class Gen(Exprs, Lib, Nums, Funcs, More, Names):
             cname = name + "_"
         loc = Local(name, t, cname, const)
         loc.boxed = const is None and name in self.boxed
+        if t is INT and const is None and not loc.boxed and (name, id(node)) in (self.narrow or {}):
+            loc.rng = self.narrow[(name, id(node))]
         self.scopes[-1][name] = loc
         return loc
 
@@ -483,7 +489,9 @@ class Gen(Exprs, Lib, Nums, Funcs, More, Names):
             old = self.classes.get(name)
             if old is not None and node.kind == "class" and old.lib == lib and old.node is not None \
                     and "partial" in node.mods and "partial" in old.node.mods and old.lazy == lazy:
-                old.node.members += node.members        # partial class: its parts are one class
+                for mem in node.members:                # partial class: its parts are one class, each
+                    mem.srcpath = path                  # member read with its own file's using lines
+                old.node.members += node.members
                 old.node.bases += node.bases
                 old.node.mods |= node.mods
                 self.note_extensions(old, node)
@@ -567,13 +575,55 @@ class Gen(Exprs, Lib, Nums, Funcs, More, Names):
                     if f.is_const:
                         self.const_value(f)
 
+    # ---- what ranges.py asks: the types it cannot find in the method itself ----
+    OTHER = object()                    # a declared type that is no number: not var, never an int
+
+    def prim_type(self, tn):
+        """The type a local is declared with, as far as ranges.py needs it: a number type, an array of
+        them, OTHER, or None for var. Only names that mean the same everywhere are looked at."""
+        if tn is None:
+            return None
+        if getattr(tn, "args", None) or getattr(tn, "qual", None) or tn.name not in PRIMS:
+            return self.OTHER
+        if tn.name in self.binds_now() or self.alias(tn.name) is not None:
+            return self.OTHER
+        t = PRIMS[tn.name]
+        for _ in range(getattr(tn, "rank", 0) or 0):
+            t = array_of(t)
+        return t
+
+    def ext_type(self, n):
+        """(type, constant) of a name or member that is not a variable of the method: fields of this
+        class (and constants of any), a cast; None when not known."""
+        if n.kind == "cast":
+            t = self.prim_type(n.type)
+            return (t, None) if t is not self.OTHER else None
+        f = None
+        if n.kind == "name" and self.cls is not None:
+            if self.lookup(n.name) is not None:
+                return None             # (a parameter: the method's own)
+            f = self.cls.field(n.name)
+        elif n.kind == "member" and n.obj.kind == "this" and self.cls is not None:
+            f = self.cls.field(n.name)
+        elif n.kind == "member" and n.obj.kind == "name" and self.lookup(n.obj.name) is None \
+                and (self.cls is None or self.cls.field(n.obj.name) is None):
+            c = self.classes.get(n.obj.name)
+            if c is not None and not getattr(c, "generic", False):
+                f = c.field(n.name)
+        if f is None or not isinstance(f.t, T):
+            return None
+        if getattr(f, "is_const", False):
+            return (f.t, self.const_value(f) if f.t is not DECIMAL else None)
+        return (f.t, None)
+
     def const_value(self, f):
         if f.const is None:
             if getattr(f, "busy", False):
                 self.err("the constant %s is defined by itself" % f.name, f.init)
             f.busy = True
             saved = self.cls, self.fn, self.scopes, self.path
-            self.cls, self.fn, self.scopes, self.path = f.cls, Method("const", f.cls, [], VOID, static=True), [{}], f.cls.path
+            self.cls, self.fn, self.scopes, self.path = f.cls, Method("const", f.cls, [], VOID, static=True), [{}], \
+                getattr(f, "srcpath", None) or f.cls.path
             v = self.conv(self.value(f.init, f.t), f.t, f.init, what="the value of %s" % f.name)
             self.cls, self.fn, self.scopes, self.path = saved
             if v.const is None:
@@ -623,6 +673,7 @@ class Gen(Exprs, Lib, Nums, Funcs, More, Names):
         self.synthesize(c)
         inits = False
         for n in c.node.members:
+            self.path = getattr(n, "srcpath", None) or c.path
             static = "static" in n.mods or c.static
             virtual = bool(n.mods & {"virtual", "override", "abstract"})
             if c.iface:                 # what an interface holds: methods and properties without a body
@@ -642,6 +693,7 @@ class Gen(Exprs, Lib, Nums, Funcs, More, Names):
                 if t is VOID or t.kind == "task":
                     self.err("a field of type %s" % t, n)
                 f = Field(n.name, t, c, static, init=n.init, line=n.line)
+                f.srcpath = self.path
                 f.is_const = n.kind == "field" and n.const and t is not DECIMAL     # (a const decimal: a static field)
                 if f.is_const and not (t.kind in ("prim", "enum") or t is STRING):
                     self.err("a constant is a number, a character, a bool or a string", n)
@@ -657,6 +709,7 @@ class Gen(Exprs, Lib, Nums, Funcs, More, Names):
                     self.err("an indexer needs get and set written out", n)
                 if n.auto and "abstract" not in n.mods:         # virtual and automatic: a field behind two methods
                     backing = Field("cs_" + n.name, t, c, static, init=n.init, line=n.line)
+                    backing.srcpath = self.path
                     backing.cname = "cs_f_" + n.name
                     c.fields[backing.name] = backing
                     inits = inits or n.init is not None
@@ -711,6 +764,7 @@ class Gen(Exprs, Lib, Nums, Funcs, More, Names):
                 m.body, m.chain = n.body, n.chain
                 m.cname = "cs_ctor_%s%s" % (c.cname, "_%d" % (len(c.ctors) + 1) if c.ctors else "")
                 c.ctors.append(m)
+        self.path = c.path
         for name, group in c.methods.items():
             for m in group:
                 self.name_method(c, m)
@@ -1332,6 +1386,8 @@ class Gen(Exprs, Lib, Nums, Funcs, More, Names):
                 if getattr(m, "chain", None):
                     body.append([e for mode, e in m.chain[1]])
             self.boxed = self.find_boxed(body)
+            if self.narrowing:
+                self.narrow = ranges.analyze(body, m.params, self.prim_type, self.ext_type)
             copies = []
             for p in m.params:
                 loc = self.declare(p.name, p.t, m.node)
@@ -1432,7 +1488,9 @@ class Gen(Exprs, Lib, Nums, Funcs, More, Names):
         for f in c.fields.values():
             if f.init is not None and not f.static and not f.is_const:
                 self.free, self.pre = dict((k, list(v)) for k, v in self.temps.items()), []
+                saved, self.path = self.path, getattr(f, "srcpath", None) or c.path
                 v = self.conv(self.value(f.init, f.t), f.t, f.init, what="the value of %s" % f.name)
+                self.path = saved
                 out += self.take_pre(ind) + ["%s%s;" % (ind, self.put("this->" + f.cname, v))]
             elif f.t.is_struct() and not f.static:      # a struct in a field is there from the start
                 out.append("%s%s;" % (ind, self.put("this->" + f.cname, self.zero(f.t))))
@@ -1484,7 +1542,7 @@ class Gen(Exprs, Lib, Nums, Funcs, More, Names):
                     if m in c.ginst and not m.needed:
                         continue
                     m.compiled = again = True
-                    self.path = c.path
+                    self.path = getattr(m.node, "srcpath", None) or c.path
                     self.bodies += self.function(m, self.header(m), lambda ind, m=m: self.method_lines(m, ind))
         self.path = self.user_path
 
@@ -1605,6 +1663,7 @@ class Gen(Exprs, Lib, Nums, Funcs, More, Names):
             for f in c.fields.values():
                 if f.static and not f.is_const and f.init is not None:
                     self.free, self.pre = dict((k, list(v)) for k, v in self.temps.items()), []
+                    self.path = getattr(f, "srcpath", None) or c.path
                     v = self.conv(self.value(f.init, f.t), f.t, f.init, what="the value of %s" % f.name)
                     out += self.take_pre(ind) + ["%s%s;" % (ind, self.put(f.cname, v))]
                 elif f.static and f.t.is_struct():

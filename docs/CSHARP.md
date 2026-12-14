@@ -374,7 +374,7 @@ The compilers work for size, because a program lives in banks of 16K and on disc
 | a multiplication | 0.3 ms |
 | a division or `%` | 0.4 ms when both numbers fit in 16 bits, up to 3.5 ms when they do not |
 | calling a method; a lambda or a delegate | 0.15 ms; 0.2 ms |
-| `a[i] = ...` (the index is checked) | 0.4 ms |
+| `a[i] = ...` (the index is checked) | 0.1 ms |
 | `new` of a small object | 2.5 ms |
 | copying a struct, a number into an `object` and back, making a tuple | about 4 ms each (each is a `new`) |
 | putting a string together (`"n" + i`) | 4 to 7 ms |
@@ -383,20 +383,25 @@ The compilers work for size, because a program lives in banks of 16K and on disc
 | `double`: a multiplication, a division, `Math.Sin` | 8 ms, 20 ms, 0.1 to 0.3 s |
 | `decimal`: an addition, a multiplication | 15 ms, 13 to 20 ms |
 | `decimal`: a division | 40 ms when it comes out even, 0.3 s when it runs to 28 digits, 1.7 s when the divisor has more than four digits |
-| `List<int>`: `Add`, `list[i]`, a step of `foreach` | 1 ms, 0.5 ms, 0.4 ms |
-| `Dictionary<int, int>`: an entry added, one looked up | 14 ms (a new one filled with 100 entries: 1.4 s), 3 ms |
-| `Dictionary<string, int>`: the same | 20 ms, 6 ms |
-| `HashSet<int>.Add` | 13 ms |
+| `List<int>`: `Add`, `list[i]`, a step of `foreach` (a loop step each) | 0.6 ms, 0.5 ms, 0.3 ms |
+| `Dictionary<int, int>`: an entry added, one looked up | 10 ms (a new one filled with 100 entries: 1 s), 2.5 ms |
+| `Dictionary<string, int>`: the same | 12 ms, 5 ms |
+| `HashSet<int>.Add` | 9 ms |
 | `Random.Next(n)` | 6 ms (14 ms for n above 65535) |
-| `list.Sort()` of 200 numbers | 4.5 s |
-| `Where`, `Select` and `Sum` over a list of 200 | 0.7 s |
-| `OrderBy` over a list of 100 | 4.7 s |
+| `list.Sort()`, `Array.Sort` of 200 numbers | 0.6 s, 0.5 s |
+| `Array.Sort` of 100 numbers with a comparison; of 60 strings | 1.2 s; 0.9 s |
+| `Where`, `Select` and `Sum` over a list of 200 | 0.5 s |
+| `OrderBy` over a list of 100 | 1.5 s |
 
 With `--fast` a loop step is 0.26 ms; the rest is within a tenth of the above.
 
 These are the times of a method whose variables fit in 128 bytes, which is as far as the Z80 reaches with one instruction. Variables declared after that (behind eight `decimal`s, say, or a few structs) cost about 0.04 ms more each time they are used: with its counter and its sum out there the loop step above takes 0.5 ms, and a call from it 0.15 ms as before. Declare first what the loops use, or give a loop that matters a method of its own.
 
-The collections are C# themselves, compiled like the program, and pay 0.4 ms for every array element they touch: a sort of 200 numbers touches some thousands. A game sorts ten scores without anybody noticing; two hundred records are a matter of seconds. Where it counts, an array and a loop of one's own are several times faster than a dictionary.
+Most of the collections are C# themselves, compiled like the program, with the help of the runtime where it counts. An element of an array or a `List` is found by a routine of the C library that takes the array in registers and checks the index with 16-bit arithmetic (lcc's `#pragma element`: `__cse4`, `__cslat` and `__csladd` in `libc.asm`), and `List.Add` adds there without a call while the list has room. `Array.Sort` and `List.Sort` of numbers (`int`, `uint`, `short`, `ushort`, `byte`, `char`) are a quicksort of the runtime: numbers that compare equal are the same number, so where they end up among each other does not show. Anything else sorts as .NET does, step for step, so that equal elements end up where .NET puts them. `OrderBy` and `ThenBy` by such numbers merge in C, keeping the order of equal keys as .NET does; the chains of `Dictionary` and `HashSet` with `int` and `string` keys are followed in C with 16-bit numbers. The compiler picks the runtime's way by the type of the elements, so a program pays for only one of the two. `tests/csspeed.py` (`make test-csspeed`) times these against what .NET computes. Before this, sorting 200 numbers took 4.4 s, and an `OrderBy` of 100 5.2 s. What is left in a `Where` or a `Select` is mostly the lambda itself: a `%` and a `/` are 0.4 ms each. A game sorts ten scores without anybody noticing; two hundred records are a matter of a second or two. Where it counts, an array and a loop of one's own are still faster than a dictionary.
+
+**Ints that stay small.** `lcs` follows the `int` variables of every method from their values (`tools/cs/ranges.py`): a counter from 0 below 40, an index from a `byte`, a value of an enum (16 bits here), a remainder `% 12`, a position moved by small steps and kept within a field. Where it proves that a variable never leaves −32768 to 32767, it keeps it in 16 bits, and an expression of such numbers (and of `byte`, `short`, `char`, enums and constants) is worked out in 16 bits too when its result is sure to fit: `+ - *`, `& | ^`, shifts (also by a count in a variable that stays below 16), `/` and `%` of numbers that are not negative, comparisons, conversions. What may not fit is worked out in 32 bits, as before: the numbers are always C#'s. Fields and parameters are not followed (anything may be put in them), so a method that works on a field many times can take it into a variable first, or make it a `short` or a `byte`: `int at = (byte)x;` is a promise the compiler can keep in 16 bits. A loop step whose counter is proven costs 0.12 ms instead of 0.3, and a game's turn (sdk/vrouves) takes about half the time it took. `tests/cs/ranges.cs` is the test, against .NET: numbers that leave 16 bits on the way, loops that grow past 32767, shifts, `/` and `%` near the ends.
+
+**The heap, when it is nearly full.** A new block is looked for from where the last one was found to the end of the heap, and then from its start: before, only the first, so in a heap with little room left nearly every block made started a collection, a tenth of a second each.
 
 Finding the 303 primes below 2000 by trial division takes 16 seconds; the same loop as a C++ program, with its 16-bit `int`, takes about 13. `Fib(20)` the slow way, 21891 calls, takes 8 seconds. Programs that mostly move text and call the system will not notice; programs that calculate will, as they do in C++ on this machine. Use `short` where the numbers are small and it matters, and `float` rather than `double` where seven digits do.
 

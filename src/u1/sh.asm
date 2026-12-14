@@ -7,11 +7,16 @@
 ;                    'single' and "double" quotes, $NAME $? $$ and ~
 ;                    * and ? in the last part of a path: the names that fit
 ;   scripts          sh file, and ". file" for the shell itself; a login
-;                    shell (sh -l) runs /etc/profile and ~/.profile first
+;                    shell (sh -l) runs /etc/profile and ~/.profile first.
+;                    In scripts: if LIST; then ... elif LIST; then ... else
+;                    ... fi, while LIST; do ... done (until too), for NAME
+;                    in WORDS; do ... done, break, continue. A keyword
+;                    starts a line or follows a ";". Loops go back in the
+;                    file, which must allow it (not a floppy disc's)
 ;   job control      every pipeline is a process group; Ctrl+C and Ctrl+Z act
 ;                    on the foreground group; jobs, fg, bg
 ;   builtins         cd exit logout umask export unset env set jobs fg bg
-;                    history . true false and NAME=value
+;                    history . true false test [ and NAME=value
 ;
 ; Programs get their arguments as one string, so the variables live in the
 ; shell: every shell builds HOME USER UID GID SHELL PATH TTY DESKTOP from the
@@ -23,8 +28,8 @@ JB_PGID         equ 1
 JB_NLIVE        equ 2
 JB_STAT         equ 3
 JB_PIDS         equ 4                   ; 4 process ids
-JB_NAME         equ 8                   ; 11 characters and a NUL
-JB_SIZE         equ 20
+JB_NAME         equ 8                   ; 8 characters and a NUL
+JB_SIZE         equ 17
 
 HIST_N          equ 4
 LMAX            equ 98
@@ -59,6 +64,15 @@ SH_VN           equ 30                  ; 2
 SH_VV           equ 32                  ; 2
 SH_NEXT         equ 34                  ; 2
 SH_JOBS         equ 36                  ; NJOB * JB_SIZE
+SH_CD           equ 104                 ; blocks open in a script (if, while, until, for)
+SH_SKIP         equ 105                 ; segments of the line to pass over (after going back)
+SH_FOFF         equ 106                 ; 2: where in the script the next byte is
+SH_LOFF         equ 108                 ; 2: where the line being run starts
+SH_SEG          equ 110                 ; the segment being run (parts of a line between ;)
+SH_JUMP         equ 111                 ; 1: go back to SH_JOFF, segment SH_JSEG; #FF: stop the script
+SH_JOFF         equ 112                 ; 2
+SH_JSEG         equ 114
+SH_LTOP         equ 115                 ; the free end of SH_LIST
 SH_GW           equ 116                 ; the next character starts a word
 SH_GS           equ 117                 ; 2: a word with wildcards: its start,
 SH_GE           equ 119                 ; 2: its end,
@@ -76,7 +90,28 @@ SH_SLINE        equ 886                 ; 100: a line of it
 SH_GDIR         equ 986                 ; 48: directory searched for names
 SH_GENT         equ 1034                ; 16: a name from it
 SH_HOST         equ 1050                ; 17
-SH_SIZE         equ 818
+SH_CTL          equ SH_HIST             ; CMAX blocks of CF_SIZE, where the history is: a script that has
+SH_LIST         equ SH_HIST+64          ; blocks clears it. LISTMAX: the words of the for loops running
+
+CMAX            equ 8
+CF_SIZE         equ 8
+CF_KIND         equ 0                   ; K_IF, K_WHILE, K_UNTIL, K_FOR
+CF_ST           equ 1                   ; S_RUN ...
+CF_OFF          equ 2                   ; 2: the line of while, until or for
+CF_SEG          equ 4                   ; its segment
+CF_IDX          equ 5                   ; for: the word it is at
+CF_LIST         equ 6                   ; where in SH_LIST its words are (for), SH_LTOP before
+LISTMAX         equ 160
+K_IF            equ 1
+K_WHILE         equ 2
+K_UNTIL         equ 3
+K_FOR           equ 4
+S_RUN           equ 0                   ; what is inside runs
+S_SEEK          equ 1                   ; if: no branch yet
+S_DONE          equ 2                   ; if: a branch has run
+S_DEAD          equ 3                   ; inside something that does not run
+S_BREAK         equ 4                   ; a loop that ends at its done
+S_CONT          equ 5                   ; a loop that goes round again at its done
 
 cmd_sh: push hl
         ld hl,0
@@ -201,19 +236,56 @@ sh_source:
         push de
         ld a,(iy+SH_OP)
         push af
+        ld hl,SH_CD
+        call ivar
+        ld b,SH_LTOP+1-SH_CD
+.zero   ld (hl),0
+        inc hl
+        djnz .zero
 .line   ld hl,SH_RD
         call ivar
         push hl
         pop ix
+        ld l,(iy+SH_FOFF)               ; where this line starts
+        ld h,(iy+SH_FOFF+1)
+        ld (iy+SH_LOFF),l
+        ld (iy+SH_LOFF+1),h
         ld hl,SH_SLINE
         call ivar
         push hl
-        ld b,LMAX+1
-        call rd_line
+        call sh_rdl
         pop hl
-        jr c,.eof
-        call sh_run_line
-        jr .line
+        jr c,.end
+        call sh_ctl_line
+        ld a,(iy+SH_JUMP)
+        or a
+        jr z,.line
+        inc a
+        jr z,.eof                       ; (#FF: an error ended it)
+        ld (iy+SH_JUMP),0               ; back to a loop's start
+        ld a,(iy+SH_JSEG)
+        ld (iy+SH_SKIP),a
+        ld l,(iy+SH_JOFF)
+        ld h,(iy+SH_JOFF+1)
+        ld (iy+SH_FOFF),l
+        ld (iy+SH_FOFF+1),h
+        ld de,SH_RD+1                   ; (the reader reads again from there)
+        push hl
+        ex de,hl
+        call ivar
+        ld (hl),0
+        pop hl
+        ld a,(iy+SH_SRC)
+        ld de,0
+        SYS NR_SEEK
+        jr nc,.line
+        ld hl,sh_s_seek
+        call eputs
+        jr .eof
+.end    ld a,(iy+SH_CD)
+        or a
+        ld hl,sh_s_block
+        call nz,eputs
 .eof    ld a,(iy+SH_SRC)
         SYS NR_CLOSE
         ld (iy+SH_SRC),#FF
@@ -225,6 +297,504 @@ sh_source:
         pop ix
         or a
         ret
+
+; sh_rdl - one line of the script (IX = its reader) into HL, as rd_line does
+; it, counting the bytes it takes in SH_FOFF. CF=1 at the end of the file.
+sh_rdl: ld b,LMAX+1
+        ld c,0
+.loop   call rd_getc
+        jr c,.eof
+        inc (iy+SH_FOFF)
+        jr nz,.n
+        inc (iy+SH_FOFF+1)
+.n      cp 10
+        jr z,.done
+        cp 13
+        jr z,.loop
+        ld e,a
+        ld a,c
+        inc a
+        cp b
+        jr nc,.loop                     ; too long: the rest is dropped
+        ld (hl),e
+        inc hl
+        inc c
+        jr .loop
+.eof    ld a,c
+        or a
+        scf
+        ret z
+.done   ld (hl),0
+        or a
+        ret
+
+; sh_ctl_line - HL = a line of a script: its segments (what ; separates), each
+; a keyword of if, while, until and for, or a command that runs if the blocks
+; around it let it. A keyword may ask to go back (SH_JUMP), which ends the line.
+sh_ctl_line:
+        ld (iy+SH_SEG),0
+.seg    push hl
+        call sh_cut
+        ex (sp),hl                      ; HL = the segment, (SP) = what follows
+        ld a,(iy+SH_SEG)
+        cp (iy+SH_SKIP)
+        jr c,.next                      ; (it ran before the loop went back)
+        call sh_ctl_seg
+        ld a,(iy+SH_JUMP)
+        or a
+        jr nz,.stop
+.next   inc (iy+SH_SEG)
+        pop hl
+        ld a,h
+        or l
+        jr nz,.seg
+        push hl
+.stop   pop hl
+        ld (iy+SH_SKIP),0
+        ret
+
+; sh_cut - HL = text: cut at the first ; outside quotes, or at a # that starts
+; a word (a comment). HL -> what follows the ;, or 0 if nothing does.
+sh_cut: ld bc,' '                       ; B = the quote that is open, C = the character before
+.loop   ld a,(hl)
+        or a
+        jr z,.end
+        ld e,a
+        ld a,b
+        or a
+        jr z,.plain
+        cp e
+        jr nz,.next
+        ld b,0
+        jr .next
+.plain  ld a,e
+        cp '"'
+        jr z,.open
+        cp 39
+        jr z,.open
+        cp ';'
+        jr z,.semi
+        cp '#'
+        jr nz,.next
+        ld a,c
+        cp ' '
+        jr nz,.next
+        ld (hl),0
+.end    ld hl,0
+        ret
+.semi   ld (hl),0
+        inc hl
+        ret
+.open   ld b,a
+.next   ld c,e
+        inc hl
+        jr .loop
+
+; sh_ctl_seg - HL = one segment of a script line
+sh_ctl_seg:
+        call sh_skipsp
+        ld de,sh_kw
+        call sh_lookup
+        jr c,.cmd
+        push de
+        ret                             ; the keyword's handler: HL = what follows it
+.cmd    push hl
+        call sh_active
+        pop hl
+        ret nz
+        jp sh_run_line
+
+; sh_lookup - HL = a word, DE = a table (name, 0, handler; a 0 at the end).
+; out: NC, DE = the handler, HL behind the word; or CF, HL as it was.
+sh_lookup:
+.entry  ld a,(de)
+        or a
+        scf
+        ret z
+        push hl
+.cmp    ld a,(de)
+        or a
+        jr z,.end
+        cp (hl)
+        jr nz,.no
+        inc hl
+        inc de
+        jr .cmp
+.end    ld a,(hl)
+        or a
+        jr z,.hit
+        cp ' '
+        jr z,.hit
+.no     pop hl
+.skip   ld a,(de)
+        inc de
+        or a
+        jr nz,.skip
+        inc de
+        inc de
+        jr .entry
+.hit    pop af
+        inc de
+        ex de,hl
+        ld a,(hl)
+        inc hl
+        ld h,(hl)
+        ld l,a
+        ex de,hl
+        or a
+        ret
+
+; sh_top - IX = the innermost block; Z if there is none
+sh_top: ld a,(iy+SH_CD)
+        or a
+        ret z
+        push hl
+        push de
+        ld l,a
+        ld h,0
+        add hl,hl
+        add hl,hl
+        add hl,hl
+        ld de,SH_CTL-CF_SIZE
+        add hl,de
+        call ivar
+        push hl
+        pop ix
+        pop de
+        pop hl
+        or 1
+        ret
+
+; sh_active - Z if commands run here: no block, or the innermost one runs
+sh_active:
+        call sh_top
+        ret z
+        ld a,(ix+CF_ST)
+        or a
+        ret
+
+; sh_push - a new block: A = its kind, C = its state. IX = the block.
+sh_push:
+        ld b,a
+        ld a,(iy+SH_CD)
+        cp CMAX
+        jr nc,sh_stop
+        inc (iy+SH_CD)
+        ld (iy+SH_HN),0                 ; (the blocks are where the history was)
+        call sh_top
+        ld (ix+CF_KIND),b
+        ld (ix+CF_ST),c
+        ld a,(iy+SH_LOFF)
+        ld (ix+CF_OFF),a
+        ld a,(iy+SH_LOFF+1)
+        ld (ix+CF_OFF+1),a
+        ld a,(iy+SH_SEG)
+        ld (ix+CF_SEG),a
+        ld a,(iy+SH_LTOP)
+        ld (ix+CF_LIST),a
+        or a
+        ret
+
+; sh_pop - the innermost block ends (IX stays at it)
+sh_pop: call sh_top
+        ld a,(ix+CF_LIST)
+        ld (iy+SH_LTOP),a
+        dec (iy+SH_CD)
+        ret
+
+; sh_stop - an if or a loop that is wrong: say so, and end the script. CF=1.
+sh_stop:
+        ld hl,sh_s_block
+        call eputs
+        ld (iy+SH_JUMP),#FF
+        scf
+        ret
+
+; sh_ifblk - IX = the innermost block, which must be an if (else the script stops)
+sh_ifblk:
+        call sh_top
+        jr z,.bad
+        ld a,(ix+CF_KIND)
+        cp K_IF
+        ret z
+.bad    call sh_stop
+        pop hl                          ; (not back to the keyword)
+        ret
+
+; sh_cond - HL = the commands of a condition: run them. Z if they succeeded.
+sh_cond:
+        call sh_run_line
+        ld a,(iy+SH_STAT)
+        or a
+        ret
+
+; sh_open - A = the kind of a new block, C = its state if it runs: the block, IX at it, HL kept.
+; Where it does not run, or there is no room, it is opened dead (or the script stops) and
+; sh_open returns to the keyword's caller: the keyword has nothing more to do.
+sh_open:
+        push hl
+        push af
+        call sh_active
+        jr z,.run
+        ld c,S_DEAD
+.run    pop af
+        call sh_push
+        pop hl
+        jr c,.out
+        ld a,(ix+CF_ST)
+        cp S_DEAD
+        ret nz
+.out    pop de
+        ret
+
+kw_if:  ld a,K_IF
+        ld c,S_SEEK
+        call sh_open
+        call sh_cond
+        ret nz
+.run    call sh_top
+        ld (ix+CF_ST),S_RUN
+        ret
+
+kw_elif:
+        call sh_ifblk
+        ld a,(ix+CF_ST)
+        or a
+        jr z,kw_done_if
+        cp S_SEEK
+        ret nz
+        call sh_cond
+        ret nz
+        jr kw_if.run
+
+kw_else:
+        call sh_ifblk
+        ld a,(ix+CF_ST)
+        or a
+        jr nz,.n
+        ld (ix+CF_ST),S_DONE
+        jr kw_do
+.n      cp S_SEEK
+        jr nz,kw_do
+        ld (ix+CF_ST),S_RUN
+kw_then:                                ; then, do: what follows is a segment
+kw_do:  jp sh_ctl_seg
+
+kw_done_if:
+        ld (ix+CF_ST),S_DONE
+        ret
+
+kw_fi:  call sh_ifblk
+        jp sh_pop
+
+kw_while:
+        ld a,K_WHILE
+        jr kw_loop
+kw_until:
+        ld a,K_UNTIL
+kw_loop:
+        ld c,S_RUN
+        call sh_open
+        call sh_cond
+        call sh_top
+        ld a,(iy+SH_STAT)
+        or a
+        ld a,K_WHILE                    ; it succeeded: a while goes on
+        jr z,.k
+        ld a,K_UNTIL                    ; it failed: an until goes on
+.k      cp (ix+CF_KIND)
+        ret z
+        ld (ix+CF_ST),S_BREAK
+        ret
+
+kw_for: ld a,K_FOR
+        ld c,S_RUN
+        call sh_open
+        call sh_skipsp
+        ld d,h
+        ld e,l
+        ld b,0
+.name   ld a,(hl)
+        call sh_isname
+        jr c,.ne
+        inc hl
+        inc b
+        jr .name
+.ne     ld a,b
+        or a
+        jr z,.bad
+        ld a,(hl)
+        cp ' '
+        jr nz,.bad
+        ld (hl),0
+        inc hl
+        push hl
+        ex de,hl
+        call sh_lput                    ; the list: the name, the words, an empty word
+        pop hl
+        jr c,.full
+        call sh_skipsp
+        ld a,(hl)
+        cp 'i'
+        jr nz,.bad
+        inc hl
+        ld a,(hl)
+        cp 'n'
+        jr nz,.bad
+        inc hl
+        ld a,(hl)
+        or a
+        jr z,.words
+        cp ' '
+        jr nz,.bad
+.words  call sh_expand
+        ld hl,SH_CMD
+        call ivar
+.w      call arg_next
+        jr z,.last
+        push hl
+        ex de,hl
+        call sh_lput
+        pop hl
+        jr c,.full
+        jr .w
+.last   ld hl,sh_s_nul
+        call sh_lput
+        jr c,.full
+        call sh_top
+        ld (ix+CF_IDX),0
+        call sh_fnext
+        ret z
+        ld (ix+CF_ST),S_BREAK           ; no words: the loop does not run
+        ret
+.bad
+.full   jp sh_stop
+
+; sh_lput - HL = a string: onto SH_LIST, with its NUL. CF=1 if there is no room.
+sh_lput:
+        push hl
+        ld l,(iy+SH_LTOP)
+        ld h,0
+        ld de,SH_LIST
+        add hl,de
+        call ivar
+        ex de,hl
+        pop hl
+.c      ld a,(iy+SH_LTOP)
+        cp LISTMAX
+        ccf
+        ret c
+        inc (iy+SH_LTOP)
+        ld a,(hl)
+        ld (de),a
+        inc hl
+        inc de
+        or a
+        jr nz,.c
+        ret
+
+; sh_fnext - IX = a for block: its variable takes the next word. NZ if none is left.
+sh_fnext:
+        inc (ix+CF_IDX)
+        ld l,(ix+CF_LIST)
+        ld h,0
+        ld de,SH_LIST
+        add hl,de
+        call ivar
+        push hl                         ; the name
+        ld a,(ix+CF_IDX)
+        call field_n
+        pop de
+        ld a,(hl)
+        or a
+        jr z,.none
+        push ix
+        call sh_setz
+        pop ix
+        xor a
+        ret
+.none   or 1
+        ret
+
+kw_done:
+        call sh_top
+        jr z,.bad
+        ld a,(ix+CF_KIND)
+        cp K_WHILE
+        jr c,.bad
+        ld a,(ix+CF_ST)
+        or a
+        jr z,.again
+        cp S_CONT
+        jp nz,sh_pop                    ; the loop is over
+.again  ld a,(ix+CF_KIND)
+        cp K_FOR
+        jr z,.for
+        call sh_pop                     ; while, until: to the condition again
+        ld a,(ix+CF_SEG)
+        jr .jump
+.for    ld (ix+CF_ST),S_RUN
+        call sh_fnext
+        jp nz,sh_pop
+        ld a,(ix+CF_SEG)                ; for: to what follows it
+        inc a
+.jump   ld (iy+SH_JSEG),a
+        ld a,(ix+CF_OFF)
+        ld (iy+SH_JOFF),a
+        ld a,(ix+CF_OFF+1)
+        ld (iy+SH_JOFF+1),a
+        ld (iy+SH_JUMP),1
+        ret
+.bad    jp sh_stop
+
+kw_break:
+        ld c,S_BREAK
+        jr kw_brk
+kw_continue:
+        ld c,S_CONT
+kw_brk: push bc
+        call sh_active
+        pop bc
+        ret nz
+        call sh_top
+        ld b,(iy+SH_CD)
+        ld de,-CF_SIZE
+        jr z,.none
+.find   ld a,(ix+CF_KIND)
+        cp K_WHILE
+        jr nc,.found
+        ld (ix+CF_ST),S_DEAD            ; the ifs inside the loop end without running more
+        add ix,de
+        djnz .find
+.none   jp sh_stop
+.found  ld (ix+CF_ST),c
+        ret
+
+sh_kw:  db "if",0
+        dw kw_if
+        db "then",0
+        dw kw_then
+        db "elif",0
+        dw kw_elif
+        db "else",0
+        dw kw_else
+        db "fi",0
+        dw kw_fi
+        db "while",0
+        dw kw_while
+        db "until",0
+        dw kw_until
+        db "for",0
+        dw kw_for
+        db "do",0
+        dw kw_do
+        db "done",0
+        dw kw_done
+        db "break",0
+        dw kw_break
+        db "continue",0
+        dw kw_continue
+        db 0
 
 ; sh_exit - hang up on the jobs that are left and leave with $?
 sh_exit:
@@ -1694,7 +2264,7 @@ sh_newjob:
         ex de,hl
         ld l,(iy+SH_CUR)
         ld h,(iy+SH_CUR+1)
-        ld b,11
+        ld b,JB_SIZE-JB_NAME-1
         call ap_strn
         or a
         ret
@@ -1869,42 +2439,8 @@ sh_builtin:
         jp sh_assign
 .table  ex de,hl
         ld de,sh_bt
-.entry  ld a,(de)
-        or a
-        scf
-        ret z
-        push hl
-.cmp    ld a,(de)
-        or a
-        jr z,.endname
-        cp (hl)
-        jr nz,.nomatch
-        inc hl
-        inc de
-        jr .cmp
-.endname
-        ld a,(hl)
-        or a
-        jr z,.hit
-        cp ' '
-        jr z,.hit
-.nomatch
-        pop hl
-.skipn  ld a,(de)
-        inc de
-        or a
-        jr nz,.skipn
-        inc de
-        inc de
-        jr .entry
-.hit    pop bc
-        inc de
-        ex de,hl
-        ld a,(hl)
-        inc hl
-        ld h,(hl)
-        ld l,a
-        ex de,hl                        ; HL = arguments, DE = handler
+        call sh_lookup                  ; DE = the handler, HL = the arguments
+        ret c
         push de
         ret
 
@@ -1938,6 +2474,10 @@ sh_bt:  db "cd",0
         dw sh_b_true
         db "false",0
         dw sh_b_false
+        db "test",0
+        dw sh_b_test
+        db "[",0
+        dw sh_b_lbr
         db 0
 
 sh_b_true:
@@ -1948,6 +2488,251 @@ sh_b_false:
         ld (iy+SH_STAT),1
         or a
         ret
+
+; test EXPR, [ EXPR ]: $? = 0 if EXPR holds, 1 if not, 2 if it makes no sense.
+;   ! EXPR   -e -f -d FILE (is there, a file, a directory)   -z -n TEXT
+;   A = B   A != B   A -eq -ne -lt -le -gt -ge B (whole numbers, -32768 to 32767)
+sh_b_lbr:
+        ld a,1                          ; the last word must be ]
+        jr sh_test
+sh_b_test:
+        xor a
+sh_test:
+        ld (iy+SH_GN),a
+        ld (iy+SH_GW),0                 ; the words, at most 8, their addresses in SH_GENT
+.word   call arg_next
+        jr z,.got
+        push hl
+        ld a,(iy+SH_GW)
+        cp 8
+        jr nc,.many
+        inc (iy+SH_GW)
+        add a,a
+        ld l,a
+        ld h,0
+        push de
+        ld de,SH_GENT
+        add hl,de
+        call ivar
+        pop de
+        ld (hl),e
+        inc hl
+        ld (hl),d
+        pop hl
+        jr .word
+.many   pop hl
+        jr .bad
+.got    ld a,(iy+SH_GN)                 ; [ ... ]: the ] goes
+        or a
+        jr z,.none
+        ld a,(iy+SH_GW)
+        or a
+        jr z,.bad
+        dec a
+        call .arg
+        ld a,(hl)
+        cp ']'
+        jr nz,.bad
+        inc hl
+        ld a,(hl)
+        or a
+        jr nz,.bad
+        dec (iy+SH_GW)
+.none   ld (iy+SH_GN),0                 ; 1: not
+        ld b,0                          ; B = the first word
+        xor a
+        call .arg
+        ld a,(hl)
+        cp '!'
+        jr nz,.n1
+        inc hl
+        ld a,(hl)
+        or a
+        jr nz,.n1
+        inc (iy+SH_GN)
+        inc b
+.n1     ld a,(iy+SH_GW)
+        sub b                           ; A = words left
+        jr z,.false
+        dec a
+        jr z,.one
+        dec a
+        jr z,.unary
+        dec a
+        jr z,.binary
+.bad    ld (iy+SH_STAT),2
+        or a
+        ret
+.one    ld a,b                          ; TEXT: not empty
+        call .arg
+        jr .n
+.false  or 1
+        jr .res
+.unary  ld a,b                          ; -X ARG
+        call .arg
+        ld a,(hl)
+        cp '-'
+        jr nz,.bad
+        inc hl
+        ld e,(hl)
+        inc hl
+        ld a,(hl)
+        or a
+        jr nz,.bad
+        ld a,b
+        inc a
+        call .arg                       ; HL = ARG
+        ld a,e
+        cp 'z'
+        jr z,.z
+        cp 'n'
+        jr z,.n
+        push bc
+        push de
+        ld hl,SH_GDIR
+        call ivar
+        ex de,hl
+        ld a,b
+        inc a
+        call .arg
+        push de
+        SYS NR_STAT
+        pop hl
+        pop de
+        pop bc
+        jr c,.false
+        inc hl
+        ld a,(hl)                       ; the high byte of the mode
+        and S_IFMT >> 8
+        ld d,a
+        ld a,e
+        cp 'e'
+        jr z,.true
+        cp 'd'
+        ld a,d
+        jr z,.dir
+        cp S_IFREG >> 8
+        jr .res
+.dir    cp S_IFDIR >> 8
+        jr .res
+.n      ld a,(hl)
+        or a
+        jr z,.false
+.true   xor a
+        jr .res
+.z      ld a,(hl)
+        or a
+.res    ld a,0                          ; Z: it holds
+        jr z,.r1
+        inc a
+.r1     xor (iy+SH_GN)              ; (!)
+        ld (iy+SH_STAT),a
+        or a
+        ret
+.binary ld a,b                          ; A OP B
+        inc a
+        call .arg
+        ld de,sh_ops
+        call sh_lookup                  ; DE = what holds: 4 less, 2 equal, 1 more; D = 1: text
+        jr c,.bad
+        push de
+        ld a,b
+        add a,2
+        call .arg
+        push hl                         ; B
+        ld a,b
+        call .arg
+        ex de,hl                        ; DE = A
+        pop hl
+        pop bc                          ; C = what holds, B = text
+        djnz .num
+        call strcmp
+        ld a,2
+        jr z,.cmp
+        dec a
+        jr .cmp
+.num    call op_nums
+        ld a,2
+        jr z,.cmp
+        ld a,4
+        jr c,.cmp
+        ld a,1
+.cmp    and c
+        jp z,.false
+        jr .true
+.arg    push de                         ; A = a word's number -> HL = it
+        add a,a
+        ld l,a
+        ld h,0
+        ld de,SH_GENT
+        add hl,de
+        call ivar
+        ld a,(hl)
+        inc hl
+        ld h,(hl)
+        ld l,a
+        pop de
+        ret
+
+; op_nums - DE, HL = two numbers as text: compared (Z equal, CF the first is less);
+; the test is 2 if one is not a number (op_num leaves sh_test then)
+op_nums:
+        push hl
+        ex de,hl
+        call op_num
+        pop hl
+        push de
+        call op_num
+        pop hl                          ; HL = A, DE = B
+        ld a,h
+        xor #80
+        ld h,a
+        ld a,d
+        xor #80
+        ld d,a
+        or a
+        sbc hl,de
+        ret
+op_num: ld a,(hl)                       ; HL = text -> DE = its value
+        cp '-'
+        push af
+        jr nz,.p
+        inc hl
+.p      call atoi
+        jr c,.no
+        ld a,(hl)
+        or a
+        jr nz,.no
+        pop af
+        ret nz
+        ld hl,0
+        or a
+        sbc hl,de
+        ex de,hl
+        ret
+.no     pop af
+        pop af                          ; (out of op_nums too)
+        pop af
+        pop af
+        jp sh_test.bad
+
+sh_ops: db "=",0
+        dw #0102
+        db "!=",0
+        dw #0105
+        db "-eq",0
+        dw 2
+        db "-ne",0
+        dw 5
+        db "-lt",0
+        dw 4
+        db "-le",0
+        dw 6
+        db "-gt",0
+        dw 1
+        db "-ge",0
+        dw 3
+        db 0
 
 ; . file - run the file's lines in this shell
 sh_b_dot:
@@ -2228,6 +3013,9 @@ sh_s_syntax:    db "sh: syntax error: file name expected",10,0
 sh_s_stages:    db "sh: at most four commands in a pipeline",10,0
 sh_s_jobs:      db "sh: too many jobs",10,0
 sh_s_envfull:   db "sh: no room for more variables",10,0
+sh_s_seek:      db "sh: no loops on floppy",10,0
+sh_s_block:     db "sh: if or loop wrong",10
+sh_s_nul:       db 0
 sh_s_nojob:     db "sh: no such job",10,0
 sh_s_done:      db " Done     ",0
 sh_s_running:   db " Running  ",0

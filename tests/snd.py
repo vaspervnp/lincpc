@@ -155,6 +155,7 @@ def run(label):
 
         s.line("clear; sndt; echo mark_a=$?", settle=0)
         s.wait_for("tune 3", frames=1500, step=1)
+        s.cpc.run_us(8000)              # (sampled in the middle of a frame: at its start a tick may be half done)
         seen = []
         for _ in range(45):             # 45 frames: the tune, the slide, the noise
             seen.append(regs())

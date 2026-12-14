@@ -23,7 +23,7 @@ from .types import (T, Val, Field, Method, Param, Prop, ClassInfo, BOOL, INT, ST
                     array_of, list_of)
 
 STATE = ("fn", "scopes", "temps", "free", "ntemp", "pre", "assigned", "regions", "catching", "loop_depth",
-         "brk_depth", "lam", "boxed", "as_stmt")
+         "brk_depth", "lam", "boxed", "as_stmt", "narrow")
 ENUMERABLE = ("IEnumerable", "ICollection", "IList", "IReadOnlyList", "IReadOnlyCollection")
 
 
@@ -140,6 +140,7 @@ class Funcs:
         self.assigned = set()
         self.regions, self.catching, self.loop_depth, self.brk_depth = [], [], 0, 0
         self.boxed = set()
+        self.narrow = {}                # the int variables kept in 16 bits (ranges.py): name -> (lo, hi)
 
     def pop_frame(self):
         for k, v in self.frames.pop().items():
@@ -211,11 +212,12 @@ class Funcs:
                 out.append("%s%s;" % (ind, self.put("%s->v" % loc.cname, v)))
             return out
         star = "" if t.ctype().endswith("*") else " "
+        ctype = "int" if getattr(loc, "rng", None) is not None else t.ctype()
         if v is None:
-            return ["%s%s%s%s;" % (ind, t.ctype(), star, loc.cname)]
+            return ["%s%s%s%s;" % (ind, ctype, star, loc.cname)]
         if t.big:
             return ["%s%s %s;" % (ind, t.ctype(), loc.cname), "%s%s;" % (ind, self.put(loc.cname, v))]
-        return ["%s%s%s%s = %s;" % (ind, t.ctype(), star, loc.cname, self.own(v).code)]
+        return ["%s%s%s%s = %s;" % (ind, ctype, star, loc.cname, self.own(v).code)]
 
     # ---- generic classes, interfaces and delegates ----
     def binds_now(self):

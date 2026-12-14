@@ -335,8 +335,11 @@ is_owner:
 ;-----------------------------------------------------------------------------
 ; inodes
 ;-----------------------------------------------------------------------------
-; ino_loc - HL = inode number -> HL = page id, A = offset
-ino_loc:
+; The inode table is a page for each 16 inodes (itab_pgs), taken when the first inode of the 16 is
+; (ialloc): until then they are free, and read as 0. A plain 6128 needs only 3 of the 6 pages.
+; ifree gives a page back when the last of its 16 inodes is freed.
+; ino_slot - HL = inode number -> HL -> its page's word in itab_pgs, C = its offset in the page
+ino_slot:
         ld a,l
         and 15
         rlca
@@ -348,23 +351,77 @@ ino_loc:
         rrca
         rrca
         rrca
-        rrca
-        and 15
-        ld hl,(itab_page)
-        add a,l
+        and #1E                         ; (n >> 4) * 2
+        ld l,a
+        ld h,0
+        push de
+        ld de,itab_pgs
+        add hl,de
+        pop de
+        ret
+; ino_loc - HL = inode number -> HL = page id (0: not taken yet), A = offset
+ino_loc:
+        call ino_slot
+        ld a,(hl)
+        inc hl
+        ld h,(hl)
         ld l,a
         ld a,c
+        ret
+; ino_page - HL = inode number: its page, taken and cleared if it is not there. CF=1 A=ENOSPC
+ino_page:
+        call ino_slot
+        ld a,(hl)
+        inc hl
+        or (hl)
+        ret nz
+        push hl
+        ld b,1                          ; a run of one: from the bottom, as the table of 6 pages was,
+        call pg_alloc_run               ; not from the top of the last bank, where a page of it would
+        jr c,.full                      ; keep a bank from ever being wholly free (csc's parts need them)
+        push hl
+        call pg_zero
+        pop de
+        pop hl
+        ld (hl),d
+        dec hl
+        ld (hl),e
+        or a
+        ret
+.full   pop hl
+        ld a,ENOSPC
+        ret
+; ino_rd - as far_rd (BC bytes from page HL at A to DE), but an inode in a page not
+; taken yet reads as 0
+ino_rd: inc h
+        dec h
+        jr nz,.rd
+        inc l
+        dec l
+        jr z,.zero
+.rd     jp far_rd
+.zero   xor a
+.z      ld (de),a
+        inc de
+        dec c
+        jr nz,.z
         ret
 iget:   ld (ino_n),hl
         call ino_loc
         ld de,ino
         ld bc,I_SIZEOF
-        jp far_rd
+        jr ino_rd
 iput:   ld a,1
         ld (fs_dirty),a                 ; something to save (see fs_save)
         ld hl,(ino_n)
         call ino_loc
-        ld de,ino
+        inc h                           ; (no page: the inode is free and stays free)
+        dec h
+        jr nz,.wr
+        inc l
+        dec l
+        ret z
+.wr     ld de,ino
         ld bc,I_SIZEOF
         jp far_wr
 
@@ -388,7 +445,10 @@ ialloc:
         ld a,ENOSPC
         scf
         ret
-.got    ld hl,ino
+.got    ld hl,(ino_n)
+        call ino_page
+        ret c
+        ld hl,ino
         ld b,I_SIZEOF
 .zero   ld (hl),0
         inc hl
@@ -422,7 +482,44 @@ ifree:
 .zero   ld (hl),0
         inc hl
         djnz .zero
-        jp iput
+        call iput
+; The page goes back to the pool when none of its 16 inodes is used any more. Pages taken while
+; the pool was full lie in the middle of it, and kept there for good they split the runs that
+; large programs need (csc's code: 105K).
+        ld hl,(ino_n)
+        call ino_loc                    ; HL = the page (0: none)
+        ld a,h
+        or l
+        ret z
+        ld b,16
+        xor a                           ; the offset of each inode's mode
+.chk    push hl
+        push bc
+        push af
+        ld de,ino                       ; (far_rd writes to LOW/HIGH only; ino is zeros now)
+        ld bc,2
+        call far_rd
+        pop af
+        pop bc
+        ld hl,(ino+I_MODE)
+        ld d,a
+        ld a,h
+        or l
+        ld hl,0
+        ld (ino+I_MODE),hl
+        ld a,d
+        pop hl
+        ret nz                          ; an inode in use: the page stays
+        add a,I_SIZEOF
+        djnz .chk
+        call pg_free
+        ld hl,(ino_n)
+        call ino_slot
+        xor a
+        ld (hl),a
+        inc hl
+        ld (hl),a
+        ret
 
 ; fs_restamp - give every inode that has no time yet the current one.
 ; Called once, when the clock has been set: the root file system was
@@ -1622,19 +1719,14 @@ kmount:
 fs_init:
         ld a,1
         ld (fs_nostamp),a
-        ld b,NINODE/16
-        call pg_alloc_run
-        ld (itab_page),hl
-        ld b,NINODE/16
-.zt     push bc
-        push hl
-        call pg_zero
-        pop hl
-        inc l
-        pop bc
+        ld hl,itab_pgs
+        ld b,NINODE/8
+.zt     ld (hl),0
+        inc hl
         djnz .zt
         ld hl,1                         ; inode 1 = "/"
         ld (ino_n),hl
+        call ino_page
         ld hl,S_IFDIR | #1ED            ; drwxr-xr-x
         ld (ino+I_MODE),hl
         ld a,2

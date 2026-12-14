@@ -661,10 +661,12 @@ static void Datagrams(UdpClient u)
       '10060 10061 HostNotFound TimedOut ConnectionRefused ProtocolNotSupported SocketError',
       'UdpClient: There is no network: no M4 Board (NetworkDown)',
       '3'], 0),
-    # a program of three files: a class in two parts, a namespace, a global using in another file
+    # a program of three files: a class in two parts, a namespace, a global using in another file; the
+    # second part of the class sees the usings of its own file (Helpers), not those of the first part's
     ("xfiles", """using Parts;
 var sb = new StringBuilder("three files: ");
 sb.Append(Counter.Next()).Append(' ').Append(Counter.Next()).Append(' ').Append(new Note("b").Text);
+sb.Append(' ').Append(Counter.Double());
 Console.WriteLine(sb);
 //// file: xfiles2.cs
 global using System.Text;
@@ -676,11 +678,13 @@ namespace Parts
     }
 }
 //// file: xfiles3.cs
+using Helpers;
 namespace Parts
 {
     public static partial class Counter
     {
-        static int n = 10;
+        static int n = Twice.Of(5);
+        public static int Double() => Twice.Of(n);
     }
 
     public class Note
@@ -689,7 +693,14 @@ namespace Parts
         public Note(string text) { Text = new StringBuilder(text).Append('!').ToString(); }
     }
 }
-""", ["three files: 11 12 b!"], 0),
+namespace Helpers
+{
+    public static class Twice
+    {
+        public static int Of(int x) => 2 * x;
+    }
+}
+""", ["three files: 11 12 b! 24"], 0),
 ]
 
 # the keys pressed one at a time while a program of ENDINGS runs (Console.ReadKey)

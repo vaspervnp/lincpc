@@ -281,7 +281,7 @@ term_out:
         or c
         ret z
         bit 7,(ix+T_DESK)
-        jr nz,rt_out
+        jp nz,rt_out
         call tmap
         push hl
         push bc
@@ -289,7 +289,23 @@ term_out:
         call cur_hide
         pop bc
         pop hl
-.loop   ld a,(hl)
+.loop   ld a,(ix+T_ESC)               ; printable bytes, outside an escape sequence: a run at once
+        or a
+        jr nz,.one
+        ld a,(hl)
+        cp 32
+        jr c,.one
+        ld a,h                          ; (not bytes in the window, where the screen may go)
+        and #C0
+        cp #40
+        jr z,.one
+        call t_run
+        jr c,.one
+        ld a,b
+        or c
+        jr nz,.loop
+        jr .end
+.one    ld a,(hl)
         inc hl
         push hl
         push bc
@@ -300,7 +316,7 @@ term_out:
         ld a,b
         or c
         jr nz,.loop
-        bit TF_VISIBLE,(ix+T_FLAGS)
+.end    bit TF_VISIBLE,(ix+T_FLAGS)
         jr nz,.vis
         set TF_DIRTY,(ix+T_FLAGS)       ; hidden window: repaint later
         ld a,(ix+T_DESK)
@@ -311,6 +327,123 @@ term_out:
 .vis    call cur_show
         call ptr_show
         jp tunmap
+
+; t_run - the printable bytes at HL (BC of them; block mapped) that go on the row before its
+; last column: into the cells, and drawn with the screen mapped once, the screen address worked
+; out once. What tputc does for each of them, but some four times faster. Out: HL and BC past
+; them, or CF: there are none (the byte at HL goes through tputc).
+t_run:  ld a,(ix+T_W)
+        dec a
+        sub (ix+T_X)                    ; room: up to the last column
+        jp z,.none
+        jp c,.none
+        ld e,a
+        ld a,b
+        or a
+        jr nz,.lim
+        ld a,c
+        cp e
+        jr nc,.lim
+        ld e,a                          ; E = at most this many
+.lim    ld d,0
+        push hl
+.cnt    ld a,(hl)
+        cp 32
+        jr c,.cend
+        inc hl
+        inc d
+        ld a,d
+        cp e
+        jr nz,.cnt
+.cend   pop hl
+        ld a,d
+        or a
+        jp z,.none
+        push bc                         ; what is left
+        ld b,d                          ; B = the run
+        push bc
+        ld e,(ix+T_CP)                  ; the cells
+        ld d,(ix+T_CP+1)
+        ld c,(ix+T_ATTR)
+        push hl
+.cell   ld a,(hl)
+        inc hl
+        and #7F
+        or c
+        ld (de),a
+        inc de
+        djnz .cell
+        ld (ix+T_CP),e
+        ld (ix+T_CP+1),d
+        pop hl
+        pop bc
+        bit TF_VISIBLE,(ix+T_FLAGS)
+        jr z,.adv
+        push hl
+        push bc
+        call t_scrpos
+        call scr_addr
+        ex de,hl                        ; DE = the screen
+        pop bc
+        pop hl
+        push hl
+        push bc
+        ld c,0
+        ld a,(ix+T_ATTR)
+        or a
+        jr z,.p
+        dec c                           ; inverse
+.p      call scr_map
+.glyph  ld a,(hl)
+        inc hl
+        push hl
+        and #7F
+        ld l,a
+        ld h,0
+        add hl,hl
+        add hl,hl
+        add hl,hl
+        ld a,h
+        add a,FONT_BASE >> 8
+        ld h,a
+repeat 7
+        ld a,(hl)
+        xor c
+        ld (de),a
+        inc l
+        ld a,d
+        add a,8
+        ld d,a
+rend
+        ld a,(hl)
+        xor c
+        ld (de),a
+        ld a,d
+        sub 7*8
+        ld d,a
+        inc de                          ; the next cell, across the seam of the hardware scroll
+        res 3,d
+        pop hl
+        djnz .glyph
+        call scr_unmap
+        pop bc
+        pop hl
+.adv    ld a,(ix+T_X)
+        add a,b
+        ld (ix+T_X),a
+        ld e,b
+        ld d,0
+        add hl,de                       ; past the run
+        ex (sp),hl
+        or a
+        sbc hl,de
+        ld b,h
+        ld c,l                          ; what is left after it
+        pop hl
+        or a
+        ret
+.none   scf
+        ret
 
 ; rt_out - the same for a remote terminal (see wm_call 8): the bytes go on
 ; its output ring as they are, for the process that serves the line. What

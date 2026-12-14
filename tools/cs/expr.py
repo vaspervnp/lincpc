@@ -9,6 +9,7 @@ from .parse import Node
 from .types import (T, Val, BOOL, BYTE, CHAR, SHORT, USHORT, INT, UINT, SBYTE, LONG, ULONG, FLOAT, DOUBLE, DECIMAL, STRING,
                     OBJECT, VOID, NULL, SB, NEVER, TYPEOBJ, GROUP, WIDENS, array_of, list_of)
 from .nums import single
+from . import ranges
 from .funcs import Arg
 
 INT_MIN = -2147483648
@@ -426,6 +427,10 @@ class Exprs:
                 v.place = "(*%s)" % loc.cname
             else:
                 v = self.at(self.var_place(loc), loc.t)
+                if getattr(loc, "rng", None) is not None:   # a C++ int: read as a long, as every int is
+                    v.rng = loc.rng
+                    v.code16 = v.code
+                    v.code = "((long)%s)" % v.code
             if not loc.boxed:                   # (a variable a lambda shares can change behind the statement's back)
                 v.local = loc.cname
                 v.is_param = getattr(loc, "param", False)
@@ -870,6 +875,37 @@ class Exprs:
         args = [Arg("in", None, n, v) for v in vals]
         return self.call_method(self.pick(cands, args, "operator " + op, n), None, args, n)
 
+    # ---- ints kept in 16 bits where their range allows it (ranges.py) ----
+    RANGES = {"byte": (0, 255), "char": (0, 255), "sbyte": (-128, 127), "short": (-32768, 32767), "ushort": (0, 65535)}
+
+    def rng_of(self, v):
+        """The range a whole number v is known to be in, or None."""
+        if v.const is not None and type(v.const) is int and v.t.is_num() and not v.t.real and not v.t.big:
+            return (v.const, v.const)
+        if getattr(v, "rng", None) is not None:
+            return v.rng
+        if v.t.kind == "prim":
+            return self.RANGES.get(v.t.name)
+        return None
+
+    def int16(self, code16, r, pure, simple):
+        """An int worked out in 16 bits: to everything else a long, as every int is (code16 for what
+        works in 16 bits too)."""
+        v = Val("((long)%s)" % code16, INT, pure=pure, simple=simple)
+        v.rng, v.code16 = r, code16
+        return v
+
+    def as16(self, v):
+        """v as a C++ int of 16 bits (its value modulo 65536)."""
+        if v.const is not None and type(v.const) is int:
+            c = v.const & 0xFFFF
+            return str(c - 0x10000 if c >= 0x8000 else c)
+        if getattr(v, "code16", None) is not None:
+            return v.code16
+        if v.t is SHORT or v.t is SBYTE:
+            return v.code
+        return "((int)%s)" % v.code
+
     def binop(self, op, a, b, n):
         ta, tb = a.t, b.t
         pure, simple = a.pure and b.pure, a.simple and b.simple
@@ -905,6 +941,16 @@ class Exprs:
             return self.const(self.fold(op, a.const, b.const, t, n), t)
         if op in ("/", "%") and b.const == 0 and not t.real:
             self.err("division by the constant zero", n)
+        if t is INT and op in ("+", "-", "*", "&", "|", "^"):
+            r = ranges.binop(op, self.rng_of(a), self.rng_of(b))
+            if ranges.fits(r):          # the result fits: worked out modulo 65536 it is the same number
+                return self.int16("(%s %s %s)" % (self.as16(a), op, self.as16(b)), r, pure, simple)
+        if t is INT and op in ("/", "%"):   # of two numbers of 16 bits, not negative, the divisor not 0:
+            ra, rb = self.rng_of(a), self.rng_of(b)     # the C++ division of 16 bits gives the same
+            if ra is not None and rb is not None and ra[0] >= 0 and rb[0] >= 1 and ranges.fits(ra) \
+                    and ranges.fits(rb):
+                r = (ra[0] // rb[1], ra[1] // rb[0]) if op == "/" else (0, min(ra[1], rb[1] - 1))
+                return self.int16("(%s %s %s)" % (self.as16(a), op, self.as16(b)), r, pure, simple)
         return self.arith(op, self.as_num(a, t), self.as_num(b, t), t, n)
 
     def small(self, v):
@@ -925,6 +971,8 @@ class Exprs:
             return self.const({"<": x < y, ">": x > y, "<=": x <= y, ">=": x >= y, "==": x == y, "!=": x != y}[op], BOOL)
         if t.big or t.real:
             return self.compare_big(op, self.as_num(a, t), self.as_num(b, t), t)
+        if ranges.fits(self.rng_of(a)) and ranges.fits(self.rng_of(b)):
+            return Val("(%s %s %s)" % (self.as16(a), op, self.as16(b)), BOOL, pure=pure, simple=simple)
         sa, sb = self.small(a), self.small(b)
         if sa and sb and (sa == sb or (a.const is not None and a.const >= 0) or (b.const is not None and b.const >= 0)
                           or (a.t in (BYTE, CHAR) or b.t in (BYTE, CHAR))):

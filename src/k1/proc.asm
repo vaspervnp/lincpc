@@ -1202,3 +1202,29 @@ sys_umask:
         ret
 
 ; proc_ret (in LOW, see user.asm) is where a program's final RET lands.
+
+; gx_press - GFX_PRESS (k2/gfx.asm calls it here: bank 2 has no room). HL =
+; the caller's 10 bytes: a bit for each key that went down since the last
+; time (low/kbd.asm keeps them in kbd_hit), and none kept. A game whose turn
+; is longer than a frame tells a press, even a short one or a second one,
+; from a key held down. The holder of the screen only (checked there).
+gx_press:
+        ex de,hl                        ; DE = the caller's buffer
+        ld hl,kbd_hit
+        ld bc,kbuf
+        di
+.key    ld a,(hl)
+        ld (bc),a
+        ld (hl),0
+        inc hl
+        inc bc
+        ld a,l
+        cp (kbd_hit + 10) & #FF
+        jr nz,.key
+        ei
+        ld hl,kbuf
+        ld bc,10
+        call uto
+        ld bc,0
+        xor a
+        ret

@@ -242,6 +242,16 @@ _gfx_open:
         ld c,(hl)
         ld a,GFX_OPEN
         SYS NR_GFX
+        jp c,__r0
+        ld hl,-10                       ; the presses of the console's typing: not
+        add hl,sp                       ; the program's (gfx_press)
+        ld sp,hl
+        ld a,GFX_PRESS
+        SYS NR_GFX
+        ld hl,10
+        add hl,sp
+        ld sp,hl
+        xor a
         jp __r0
 endif
 ifused _gfx_close                       ; int gfx_close(void)   back to the console
@@ -258,6 +268,11 @@ endif
 ifused _gfx_keys                        ; int gfx_keys(char *matrix)   10 bytes, a bit for each key that is down
 _gfx_keys:
         ld a,GFX_KEYS
+        jr __gfxp
+endif
+ifused _gfx_press                       ; int gfx_press(char *keys)   10 bytes: the keys that went down since
+_gfx_press:                             ;   the last call
+        ld a,GFX_PRESS
         jr __gfxp
 endif
 ifused _gfx_scroll                      ; int gfx_scroll(int offset)   where the picture starts (hardware scroll)
@@ -2343,4 +2358,2391 @@ __div:  ld a,d
         ld h,b
         ld l,c
         ret
+endif
+
+; ---- the elements of C# arrays (sdk/cs/csrt.cpp, lcc.py: #pragma element) ----
+; BC = the array (the word in front of it is its Length), DEHL = the index, a long.
+; HL = the address of the element; AF, BC and DE are lost. An index that is not in
+; the array, or no array at all: cs_range(array), which does not come back.
+; __csch gives the character itself in HL (s[i] of a string).
+__csneed = 0
+ifused __cse1
+__csneed = 1
+__cse1: call __csei
+        add hl,bc
+        ret
+endif
+ifused __cse2
+__csneed = 1
+__cse2: call __csei
+        add hl,hl
+        add hl,bc
+        ret
+endif
+ifused __cse4
+__csneed = 1
+__cse4: call __csei
+        add hl,hl
+        add hl,hl
+        add hl,bc
+        ret
+endif
+ifused __cse8
+__csneed = 1
+__cse8: call __csei
+        add hl,hl
+        add hl,hl
+        add hl,hl
+        add hl,bc
+        ret
+endif
+ifused __csch
+__csneed = 1
+__csch: call __csei
+        add hl,bc
+        ld l,(hl)
+        ld h,0
+        ret
+endif
+if __csneed
+__csei: ld a,d                          ; 0 <= index < 65536
+        or e
+        jr nz,__csex
+        ld a,b                          ; an array
+        or c
+        jr z,__csex
+        dec bc
+        ld a,(bc)                       ; index < Length: the high bytes
+        dec bc
+        cp h
+        jr c,__csex2
+        jr nz,__cseok
+        ld a,(bc)                       ; the low bytes
+        cp l
+        jr c,__csex2
+        jr z,__csex2
+__cseok:
+        inc bc
+        inc bc
+        ret
+__csex2:
+        inc bc
+        inc bc
+__csex: push bc
+        call _cs_range
+endif
+ifused __csladd                         ; list.Add of a C# List (csrt.cpp: cs_ladd): HL = the list ->
+__csladd:                               ; HL = the address of its new last element. Where there is room,
+        ld e,l                          ; here; else cs_ladd makes some.
+        ld d,h                          ; DE = the list
+        inc hl                          ; (behind the table of virtual functions)
+        inc hl
+        ld c,(hl)
+        inc hl
+        ld b,(hl)                       ; BC = items
+        inc hl
+        ld a,b
+        or c
+        jr z,.slow
+        push hl                         ; -> count
+        ld a,(hl)
+        inc hl
+        ld h,(hl)
+        ld l,a                          ; HL = count
+        dec bc
+        ld a,(bc)                       ; the room there is: the word in front of items
+        cp h
+        jr nz,.room
+        dec bc
+        ld a,(bc)
+        cp l
+        jr z,.full
+        inc bc
+.room   inc bc                          ; BC = items
+        ex (sp),hl                      ; HL -> count, the count on the stack
+        inc (hl)
+        jr nz,.c
+        inc hl
+        inc (hl)
+        dec hl
+.c      inc hl
+        inc hl
+        ld a,(hl)                       ; shift: elements of 1 << shift bytes
+        pop hl
+        or a
+        jr z,.s0
+.s1     add hl,hl
+        dec a
+        jr nz,.s1
+.s0     add hl,bc
+        ret
+.full   pop hl
+.slow   push de
+        call _cs_ladd                   ; (it takes its argument off the stack itself)
+        ret
+endif
+ifused __cslat                          ; list[i] of a C# List (csrt.cpp: cs_List): BC = the list,
+__cslat: ld a,d                         ; DEHL = i; HL = the address of the element
+        or e
+        jr nz,__cslx
+        push hl
+        ld h,b
+        ld l,c
+        inc hl                          ; (behind the table of virtual functions)
+        inc hl
+        ld e,(hl)
+        inc hl
+        ld d,(hl)                       ; DE = items
+        inc hl
+        ld c,(hl)
+        inc hl
+        ld b,(hl)                       ; BC = count
+        inc hl
+        ld a,(hl)                       ; A = shift: elements of 1 << shift bytes
+        pop hl
+        push af
+        ld a,l
+        sub c
+        ld a,h
+        sbc a,b
+        jr nc,__cslx1                   ; i < count
+        pop af
+        or a
+        jr z,__csl0
+__csl1: add hl,hl
+        dec a
+        jr nz,__csl1
+__csl0: add hl,de
+        ret
+__cslx1:
+        pop af
+__cslx: jp _cs_argrange
+endif
+
+; ---- SHA-256 (sdk/crypto/sha256.h, with SHA_ASM) ---------------------------
+; BCDE is a 32-bit word, E its low byte: ROR1Q and ROL1Q turn it by one bit. A turn
+; by 8, 16 or 24 costs nothing: the bytes are taken in another order.
+macro ROR1Q
+        ld a,e
+        rrca
+        rr b
+        rr c
+        rr d
+        rr e
+mend
+macro ROL1Q
+        ld a,b
+        rlca
+        rl e
+        rl d
+        rl c
+        rl b
+mend
+
+ifused _sha256_blka                     ; void sha256_blka(unsigned long *h, unsigned char *p, unsigned char *work)
+_sha256_blka:                           ;   one block (64 bytes at p) into the state h; work: 544 bytes, the
+        push ix                         ;   schedule W[0..63], then V[72]: the working variables, a at V[k],
+        push iy                         ;   b at V[k+1] ... h at V[k+7], k from 64 down to 0, one less each
+        ld hl,6                         ;   round: a round writes the new a and adds to d, and the others
+        add hl,sp                       ;   move by themselves
+        ld e,(hl)
+        inc hl
+        ld d,(hl)
+        inc hl
+        ld (__s2h),de
+        ld e,(hl)
+        inc hl
+        ld d,(hl)
+        inc hl
+        push de                         ; p
+        ld e,(hl)
+        inc hl
+        ld d,(hl)
+        ld (__s2w),de
+        pop hl
+        ld b,16                         ; W[0..15]: the block's words, big endian
+.load   inc hl
+        inc hl
+        inc hl
+        ld a,(hl)
+        ld (de),a
+        inc de
+        dec hl
+        ld a,(hl)
+        ld (de),a
+        inc de
+        dec hl
+        ld a,(hl)
+        ld (de),a
+        inc de
+        dec hl
+        ld a,(hl)
+        ld (de),a
+        inc de
+        inc hl
+        inc hl
+        inc hl
+        inc hl
+        djnz .load
+        push de
+        pop ix                          ; IX = W[i], i = 16..63
+        ld a,48
+.sched  ld (__s2n),a
+        ld e,(ix-8)
+        ld d,(ix-7)
+        ld c,(ix-6)
+        ld b,(ix-5)
+        ROR1Q                       ; s1(W[i-2]): ror 17, ror 19, shr 10
+        ld a,c
+        ld (__s2t+0),a
+        ld a,b
+        ld (__s2t+1),a
+        ld a,e
+        ld (__s2t+2),a
+        ld a,d
+        ld (__s2t+3),a
+        ROR1Q
+        ROR1Q
+        ld hl,__s2t
+        ld a,(hl)
+        xor c
+        ld (hl),a
+        inc hl
+        ld a,(hl)
+        xor b
+        ld (hl),a
+        inc hl
+        ld a,(hl)
+        xor e
+        ld (hl),a
+        inc hl
+        ld a,(hl)
+        xor d
+        ld (hl),a
+        ROL1Q
+        ld hl,__s2t
+        ld a,(hl)
+        xor d
+        ld (hl),a
+        inc hl
+        ld a,(hl)
+        xor c
+        ld (hl),a
+        inc hl
+        ld a,b
+        and #3F
+        xor (hl)
+        ld (hl),a
+        inc hl
+        ld e,(ix-60)
+        ld d,(ix-59)
+        ld c,(ix-58)
+        ld b,(ix-57)
+        ROL1Q                       ; s0(W[i-15]): ror 7, ror 18, shr 3
+        ld a,d
+        ld (__s2u+0),a
+        ld a,c
+        ld (__s2u+1),a
+        ld a,b
+        ld (__s2u+2),a
+        ld a,e
+        ld (__s2u+3),a
+        ROR1Q
+        ROR1Q
+        ROR1Q
+        ld hl,__s2u
+        ld a,(hl)
+        xor c
+        ld (hl),a
+        inc hl
+        ld a,(hl)
+        xor b
+        ld (hl),a
+        inc hl
+        ld a,(hl)
+        xor e
+        ld (hl),a
+        inc hl
+        ld a,(hl)
+        xor d
+        ld (hl),a
+        ROR1Q
+        ld hl,__s2u
+        ld a,(hl)
+        xor e
+        ld (hl),a
+        inc hl
+        ld a,(hl)
+        xor d
+        ld (hl),a
+        inc hl
+        ld a,(hl)
+        xor c
+        ld (hl),a
+        inc hl
+        ld a,b
+        and #1F
+        xor (hl)
+        ld (hl),a
+        ld hl,__s2t                     ; W[i] = s1 + W[i-7] + s0 + W[i-16]
+        ld a,(hl)
+        add a,(ix-28)
+        ld e,a
+        inc hl
+        ld a,(hl)
+        adc a,(ix-27)
+        ld d,a
+        inc hl
+        ld a,(hl)
+        adc a,(ix-26)
+        ld c,a
+        inc hl
+        ld a,(hl)
+        adc a,(ix-25)
+        ld b,a
+        ld hl,__s2u
+        ld a,e
+        add a,(hl)
+        ld e,a
+        inc hl
+        ld a,d
+        adc a,(hl)
+        ld d,a
+        inc hl
+        ld a,c
+        adc a,(hl)
+        ld c,a
+        inc hl
+        ld a,b
+        adc a,(hl)
+        ld b,a
+        inc hl
+        ld a,e
+        add a,(ix-64)
+        ld (ix+0),a
+        ld a,d
+        adc a,(ix-63)
+        ld (ix+1),a
+        ld a,c
+        adc a,(ix-62)
+        ld (ix+2),a
+        ld a,b
+        adc a,(ix-61)
+        ld (ix+3),a
+        ld de,4
+        add ix,de
+        ld a,(__s2n)
+        dec a
+        jp nz,.sched
+        ld hl,(__s2w)                   ; V[64..71] = h
+        inc h
+        inc h
+        ex de,hl
+        ld hl,(__s2h)
+        ld bc,32
+        push de
+        ldir
+        pop iy                          ; IY = a, b = IY+4, ... h = IY+28
+        ld hl,(__s2w)
+        ld (__s2wp),hl
+        ld hl,__s2k
+        ld (__s2kp),hl
+        ld a,64
+.round  ld (__s2n),a
+        ld e,(iy+16)
+        ld d,(iy+17)
+        ld c,(iy+18)
+        ld b,(iy+19)
+        ROR1Q                       ; S1(e): ror 6, ror 11, ror 25
+        ld a,b
+        ld (__s2t+0),a
+        ld a,e
+        ld (__s2t+1),a
+        ld a,d
+        ld (__s2t+2),a
+        ld a,c
+        ld (__s2t+3),a
+        ROR1Q
+        ROR1Q
+        ld hl,__s2t
+        ld a,(hl)
+        xor d
+        ld (hl),a
+        inc hl
+        ld a,(hl)
+        xor c
+        ld (hl),a
+        inc hl
+        ld a,(hl)
+        xor b
+        ld (hl),a
+        inc hl
+        ld a,(hl)
+        xor e
+        ld (hl),a
+        ROR1Q
+        ROR1Q
+        ROR1Q
+        ld hl,__s2t
+        ld a,(hl)
+        xor e
+        ld e,a
+        inc hl
+        ld a,(hl)
+        xor d
+        ld d,a
+        inc hl
+        ld a,(hl)
+        xor c
+        ld c,a
+        inc hl
+        ld a,(hl)
+        xor b
+        ld b,a
+        ld a,e
+        add a,(iy+28)
+        ld e,a
+        ld a,d
+        adc a,(iy+29)
+        ld d,a
+        ld a,c
+        adc a,(iy+30)
+        ld c,a
+        ld a,b
+        adc a,(iy+31)
+        ld b,a                     ; T1 = S1 + h + Ch + K[i] + W[i]
+        or a                            ; Ch(e, f, g) = g ^ (e & (f ^ g)), the carry in F'
+        ex af,af'
+        ld a,(iy+20)
+        xor (iy+24)
+        and (iy+16)
+        xor (iy+24)
+        ld l,a
+        ex af,af'
+        ld a,e
+        adc a,l
+        ld e,a
+        ex af,af'
+        ld a,(iy+21)
+        xor (iy+25)
+        and (iy+17)
+        xor (iy+25)
+        ld l,a
+        ex af,af'
+        ld a,d
+        adc a,l
+        ld d,a
+        ex af,af'
+        ld a,(iy+22)
+        xor (iy+26)
+        and (iy+18)
+        xor (iy+26)
+        ld l,a
+        ex af,af'
+        ld a,c
+        adc a,l
+        ld c,a
+        ex af,af'
+        ld a,(iy+23)
+        xor (iy+27)
+        and (iy+19)
+        xor (iy+27)
+        ld l,a
+        ex af,af'
+        ld a,b
+        adc a,l
+        ld b,a
+        ex af,af'
+        ld hl,(__s2kp)
+        ld a,e
+        add a,(hl)
+        ld e,a
+        inc hl
+        ld a,d
+        adc a,(hl)
+        ld d,a
+        inc hl
+        ld a,c
+        adc a,(hl)
+        ld c,a
+        inc hl
+        ld a,b
+        adc a,(hl)
+        ld b,a
+        inc hl
+        ld (__s2kp),hl
+        ld hl,(__s2wp)
+        ld a,e
+        add a,(hl)
+        ld e,a
+        inc hl
+        ld a,d
+        adc a,(hl)
+        ld d,a
+        inc hl
+        ld a,c
+        adc a,(hl)
+        ld c,a
+        inc hl
+        ld a,b
+        adc a,(hl)
+        ld b,a
+        inc hl
+        ld (__s2wp),hl
+        ld a,(iy+12)                    ; d += T1
+        add a,e
+        ld (iy+12),a
+        ld a,(iy+13)
+        adc a,d
+        ld (iy+13),a
+        ld a,(iy+14)
+        adc a,c
+        ld (iy+14),a
+        ld a,(iy+15)
+        adc a,b
+        ld (iy+15),a
+        push bc
+        push de
+        ld e,(iy+0)
+        ld d,(iy+1)
+        ld c,(iy+2)
+        ld b,(iy+3)
+        ROR1Q
+        ROR1Q                       ; S0(a): ror 2, ror 13, ror 22
+        ld a,e
+        ld (__s2t+0),a
+        ld a,d
+        ld (__s2t+1),a
+        ld a,c
+        ld (__s2t+2),a
+        ld a,b
+        ld (__s2t+3),a
+        ROR1Q
+        ROR1Q
+        ROR1Q
+        ld hl,__s2t
+        ld a,(hl)
+        xor d
+        ld (hl),a
+        inc hl
+        ld a,(hl)
+        xor c
+        ld (hl),a
+        inc hl
+        ld a,(hl)
+        xor b
+        ld (hl),a
+        inc hl
+        ld a,(hl)
+        xor e
+        ld (hl),a
+        ROR1Q
+        ld hl,__s2t
+        ld a,(hl)
+        xor c
+        ld (hl),a
+        inc hl
+        ld a,(hl)
+        xor b
+        ld (hl),a
+        inc hl
+        ld a,(hl)
+        xor e
+        ld (hl),a
+        inc hl
+        ld a,(hl)
+        xor d
+        ld (hl),a
+        pop de                          ; the new a = T1 + S0 + Maj
+        pop bc
+        ld hl,__s2t
+        ld a,e
+        add a,(hl)
+        ld e,a
+        inc hl
+        ld a,d
+        adc a,(hl)
+        ld d,a
+        inc hl
+        ld a,c
+        adc a,(hl)
+        ld c,a
+        inc hl
+        ld a,b
+        adc a,(hl)
+        ld b,a
+        inc hl
+        or a                            ; Maj(a, b, c) = (a & b) | (c & (a | b))
+        ex af,af'
+        ld a,(iy+0)
+        or (iy+4)
+        and (iy+8)
+        ld l,a
+        ld a,(iy+0)
+        and (iy+4)
+        or l
+        ld l,a
+        ex af,af'
+        ld a,e
+        adc a,l
+        ld e,a
+        ex af,af'
+        ld a,(iy+1)
+        or (iy+5)
+        and (iy+9)
+        ld l,a
+        ld a,(iy+1)
+        and (iy+5)
+        or l
+        ld l,a
+        ex af,af'
+        ld a,d
+        adc a,l
+        ld d,a
+        ex af,af'
+        ld a,(iy+2)
+        or (iy+6)
+        and (iy+10)
+        ld l,a
+        ld a,(iy+2)
+        and (iy+6)
+        or l
+        ld l,a
+        ex af,af'
+        ld a,c
+        adc a,l
+        ld c,a
+        ex af,af'
+        ld a,(iy+3)
+        or (iy+7)
+        and (iy+11)
+        ld l,a
+        ld a,(iy+3)
+        and (iy+7)
+        or l
+        ld l,a
+        ex af,af'
+        ld a,b
+        adc a,l
+        ld b,a
+        ex af,af'
+        ld (iy-4),e
+        ld (iy-3),d
+        ld (iy-2),c
+        ld (iy-1),b
+        ld de,-4
+        add iy,de
+        ld a,(__s2n)
+        dec a
+        jp nz,.round
+        push iy                         ; h += a ... h
+        pop de
+        ld hl,(__s2h)
+        ld b,8
+.sum    ld a,(de)
+        add a,(hl)
+        ld (hl),a
+        inc hl
+        inc de
+        ld a,(de)
+        adc a,(hl)
+        ld (hl),a
+        inc hl
+        inc de
+        ld a,(de)
+        adc a,(hl)
+        ld (hl),a
+        inc hl
+        inc de
+        ld a,(de)
+        adc a,(hl)
+        ld (hl),a
+        inc hl
+        inc de
+        djnz .sum
+        pop iy
+        pop ix
+        ret
+__s2h:  dw 0
+__s2w:  dw 0
+__s2wp: dw 0
+__s2kp: dw 0
+__s2n:  db 0
+__s2t:  ds 4
+__s2u:  ds 4
+__s2k:
+        dw #2F98,#428A,#4491,#7137,#FBCF,#B5C0,#DBA5,#E9B5
+        dw #C25B,#3956,#11F1,#59F1,#82A4,#923F,#5ED5,#AB1C
+        dw #AA98,#D807,#5B01,#1283,#85BE,#2431,#7DC3,#550C
+        dw #5D74,#72BE,#B1FE,#80DE,#06A7,#9BDC,#F174,#C19B
+        dw #69C1,#E49B,#4786,#EFBE,#9DC6,#0FC1,#A1CC,#240C
+        dw #2C6F,#2DE9,#84AA,#4A74,#A9DC,#5CB0,#88DA,#76F9
+        dw #5152,#983E,#C66D,#A831,#27C8,#B003,#7FC7,#BF59
+        dw #0BF3,#C6E0,#9147,#D5A7,#6351,#06CA,#2967,#1429
+        dw #0A85,#27B7,#2138,#2E1B,#6DFC,#4D2C,#0D13,#5338
+        dw #7354,#650A,#0ABB,#766A,#C92E,#81C2,#2C85,#9272
+        dw #E8A1,#A2BF,#664B,#A81A,#8B70,#C24B,#51A3,#C76C
+        dw #E819,#D192,#0624,#D699,#3585,#F40E,#A070,#106A
+        dw #C116,#19A4,#6C08,#1E37,#774C,#2748,#BCB5,#34B0
+        dw #0CB3,#391C,#AA4A,#4ED8,#CA4F,#5B9C,#6FF3,#682E
+        dw #82EE,#748F,#636F,#78A5,#7814,#84C8,#0208,#8CC7
+        dw #FFFA,#90BE,#6CEB,#A450,#A3F7,#BEF9,#78F2,#C671
+endif
+
+; ---- SHA-512 (sdk/crypto/sha512.h, with SHA_ASM) ---------------------------
+; A 64-bit word in BCDE (the low half, E its low byte) and the alternate BCDE (the high
+; half): ROR1W and ROL1W turn it by one bit; turns by whole bytes cost nothing.
+macro ROR1W
+        ld a,e
+        rrca
+        exx
+        rr b
+        rr c
+        rr d
+        rr e
+        exx
+        rr b
+        rr c
+        rr d
+        rr e
+mend
+macro ROL1W
+        exx
+        ld a,b
+        rlca
+        exx
+        rl e
+        rl d
+        rl c
+        rl b
+        exx
+        rl e
+        rl d
+        rl c
+        rl b
+        exx
+mend
+
+ifused _sha512_blka                     ; void sha512_blka(unsigned long *h, unsigned char *p, unsigned char *work)
+_sha512_blka:                           ;   one block (128 bytes at p) into the state h (8 words of 64 bits,
+        push ix                         ;   little endian); work: 1344 bytes, the schedule W[0..79] (K[i] is
+        push iy                         ;   added to W[i] once it is made), then V[88]: the working variables
+        ld hl,6                         ;   as in _sha256_blka
+        add hl,sp
+        ld e,(hl)
+        inc hl
+        ld d,(hl)
+        inc hl
+        ld (__s5h),de
+        ld e,(hl)
+        inc hl
+        ld d,(hl)
+        inc hl
+        push de
+        ld e,(hl)
+        inc hl
+        ld d,(hl)
+        ld (__s5w),de
+        pop hl
+        ld b,16                         ; W[0..15]: the block's words, big endian
+.load   push bc
+        ld bc,7
+        add hl,bc
+        ld b,8
+.byte   ld a,(hl)
+        ld (de),a
+        inc de
+        dec hl
+        djnz .byte
+        ld bc,9
+        add hl,bc
+        pop bc
+        djnz .load
+        push de
+        pop iy                          ; IY = W[i], i = 16..79
+        ld a,64
+.sched  ld (__s5n),a
+        ld e,(iy-16)
+        ld d,(iy-15)
+        ld c,(iy-14)
+        ld b,(iy-13)
+        exx
+        ld e,(iy-12)
+        ld d,(iy-11)
+        ld c,(iy-10)
+        ld b,(iy-9)
+        exx
+        ROL1W
+        ROL1W
+        ld a,d
+        ld (__s5t+0),a
+        ld a,c
+        ld (__s5t+1),a
+        ld a,b
+        ld (__s5t+2),a
+        ld a,e
+        ld (__s5t+7),a
+        exx
+        ld a,e
+        ld (__s5t+3),a
+        ld a,d
+        ld (__s5t+4),a
+        ld a,c
+        ld (__s5t+5),a
+        ld a,b
+        ld (__s5t+6),a
+        exx
+        ld a,e
+        and 3
+        ld (__s5t+7),a
+        ROL1W
+        ld a,(__s5t+0)
+        xor e
+        ld (__s5t+0),a
+        ld a,(__s5t+1)
+        xor d
+        ld (__s5t+1),a
+        ld a,(__s5t+2)
+        xor c
+        ld (__s5t+2),a
+        ld a,(__s5t+3)
+        xor b
+        ld (__s5t+3),a
+        exx
+        ld a,(__s5t+4)
+        xor e
+        ld (__s5t+4),a
+        ld a,(__s5t+5)
+        xor d
+        ld (__s5t+5),a
+        ld a,(__s5t+6)
+        xor c
+        ld (__s5t+6),a
+        ld a,(__s5t+7)
+        xor b
+        ld (__s5t+7),a
+        exx
+        ld e,(iy-16)
+        ld d,(iy-15)
+        ld c,(iy-14)
+        ld b,(iy-13)
+        exx
+        ld e,(iy-12)
+        ld d,(iy-11)
+        ld c,(iy-10)
+        ld b,(iy-9)
+        exx
+        ROR1W
+        ROR1W
+        ROR1W
+        ld a,(__s5t+0)
+        xor c
+        ld (__s5t+0),a
+        ld a,(__s5t+1)
+        xor b
+        ld (__s5t+1),a
+        ld a,(__s5t+6)
+        xor e
+        ld (__s5t+6),a
+        ld a,(__s5t+7)
+        xor d
+        ld (__s5t+7),a
+        exx
+        ld a,(__s5t+2)
+        xor e
+        ld (__s5t+2),a
+        ld a,(__s5t+3)
+        xor d
+        ld (__s5t+3),a
+        ld a,(__s5t+4)
+        xor c
+        ld (__s5t+4),a
+        ld a,(__s5t+5)
+        xor b
+        ld (__s5t+5),a
+        exx
+        ld e,(iy-120)
+        ld d,(iy-119)
+        ld c,(iy-118)
+        ld b,(iy-117)
+        exx
+        ld e,(iy-116)
+        ld d,(iy-115)
+        ld c,(iy-114)
+        ld b,(iy-113)
+        exx
+        ld a,d
+        ld (__s5u+0),a
+        ld a,c
+        ld (__s5u+1),a
+        ld a,b
+        ld (__s5u+2),a
+        ld a,e
+        ld (__s5u+7),a
+        exx
+        ld a,e
+        ld (__s5u+3),a
+        ld a,d
+        ld (__s5u+4),a
+        ld a,c
+        ld (__s5u+5),a
+        ld a,b
+        ld (__s5u+6),a
+        exx
+        ROR1W
+        ld a,(__s5u+0)
+        xor e
+        ld (__s5u+0),a
+        ld a,(__s5u+1)
+        xor d
+        ld (__s5u+1),a
+        ld a,(__s5u+2)
+        xor c
+        ld (__s5u+2),a
+        ld a,(__s5u+3)
+        xor b
+        ld (__s5u+3),a
+        exx
+        ld a,(__s5u+4)
+        xor e
+        ld (__s5u+4),a
+        ld a,(__s5u+5)
+        xor d
+        ld (__s5u+5),a
+        ld a,(__s5u+6)
+        xor c
+        ld (__s5u+6),a
+        ld a,(__s5u+7)
+        xor b
+        ld (__s5u+7),a
+        exx
+        ld e,(iy-120)
+        ld d,(iy-119)
+        ld c,(iy-118)
+        ld b,(iy-117)
+        exx
+        ld e,(iy-116)
+        ld d,(iy-115)
+        ld c,(iy-114)
+        ld b,(iy-113)
+        exx
+        ROL1W
+        ld a,(__s5u+0)
+        xor d
+        ld (__s5u+0),a
+        ld a,(__s5u+1)
+        xor c
+        ld (__s5u+1),a
+        ld a,(__s5u+2)
+        xor b
+        ld (__s5u+2),a
+        ld a,e
+        and 1
+        ld l,a
+        ld a,(__s5u+7)
+        xor l
+        ld (__s5u+7),a
+        exx
+        ld a,(__s5u+3)
+        xor e
+        ld (__s5u+3),a
+        ld a,(__s5u+4)
+        xor d
+        ld (__s5u+4),a
+        ld a,(__s5u+5)
+        xor c
+        ld (__s5u+5),a
+        ld a,(__s5u+6)
+        xor b
+        ld (__s5u+6),a
+        exx
+        ld de,(__s5t)
+        ld bc,(__s5t+2)
+        exx
+        ld de,(__s5t+4)
+        ld bc,(__s5t+6)
+        exx
+        ld a,e
+        add a,(iy-56)
+        ld e,a
+        ld a,d
+        adc a,(iy-55)
+        ld d,a
+        ld a,c
+        adc a,(iy-54)
+        ld c,a
+        ld a,b
+        adc a,(iy-53)
+        ld b,a
+        exx
+        ld a,e
+        adc a,(iy-52)
+        ld e,a
+        ld a,d
+        adc a,(iy-51)
+        ld d,a
+        ld a,c
+        adc a,(iy-50)
+        ld c,a
+        ld a,b
+        adc a,(iy-49)
+        ld b,a
+        exx
+        ld hl,__s5u
+        ld a,e
+        add a,(hl)
+        ld e,a
+        inc hl
+        ld a,d
+        adc a,(hl)
+        ld d,a
+        inc hl
+        ld a,c
+        adc a,(hl)
+        ld c,a
+        inc hl
+        ld a,b
+        adc a,(hl)
+        ld b,a
+        exx
+        ld hl,__s5u+4
+        ld a,e
+        adc a,(hl)
+        ld e,a
+        inc hl
+        ld a,d
+        adc a,(hl)
+        ld d,a
+        inc hl
+        ld a,c
+        adc a,(hl)
+        ld c,a
+        inc hl
+        ld a,b
+        adc a,(hl)
+        ld b,a
+        exx
+        ld a,e
+        add a,(iy-128)
+        ld (iy+0),a
+        ld a,d
+        adc a,(iy-127)
+        ld (iy+1),a
+        ld a,c
+        adc a,(iy-126)
+        ld (iy+2),a
+        ld a,b
+        adc a,(iy-125)
+        ld (iy+3),a
+        exx
+        ld a,e
+        adc a,(iy-124)
+        ld (iy+4),a
+        ld a,d
+        adc a,(iy-123)
+        ld (iy+5),a
+        ld a,c
+        adc a,(iy-122)
+        ld (iy+6),a
+        ld a,b
+        adc a,(iy-121)
+        ld (iy+7),a
+        exx
+        ld de,8
+        add iy,de
+        ld a,(__s5n)
+        dec a
+        jp nz,.sched
+        ld hl,(__s5w)                   ; W[i] += K[i]: the schedule is made
+        ex de,hl
+        ld hl,__s5k
+        ld c,80
+.wk     ld b,8
+        or a
+.wk8    ld a,(de)
+        adc a,(hl)
+        ld (de),a
+        inc de
+        inc hl
+        djnz .wk8
+        dec c
+        jr nz,.wk
+        ld hl,640                       ; V[80..87] = h: DE is V + 0 now
+        add hl,de
+        ex de,hl
+        ld hl,(__s5h)
+        ld bc,64
+        push de
+        ldir
+        pop iy                          ; IY = a, b = IY+8, ... h = IY+56
+        ld ix,(__s5w)                   ; IX = W[i] + K[i]
+        ld a,80
+.round  ld (__s5n),a
+        ld e,(iy+32)
+        ld d,(iy+33)
+        ld c,(iy+34)
+        ld b,(iy+35)
+        exx
+        ld e,(iy+36)
+        ld d,(iy+37)
+        ld c,(iy+38)
+        ld b,(iy+39)
+        exx
+        ROR1W
+        ld a,e
+        ld (__s5t+3),a
+        ld a,d
+        ld (__s5t+4),a
+        ld a,c
+        ld (__s5t+5),a
+        ld a,b
+        ld (__s5t+6),a
+        exx
+        ld a,d
+        ld (__s5t+0),a
+        ld a,c
+        ld (__s5t+1),a
+        ld a,b
+        ld (__s5t+2),a
+        ld a,e
+        ld (__s5t+7),a
+        exx
+        ROR1W
+        ld a,(__s5t+0)
+        xor c
+        ld (__s5t+0),a
+        ld a,(__s5t+1)
+        xor b
+        ld (__s5t+1),a
+        ld a,(__s5t+6)
+        xor e
+        ld (__s5t+6),a
+        ld a,(__s5t+7)
+        xor d
+        ld (__s5t+7),a
+        exx
+        ld a,(__s5t+2)
+        xor e
+        ld (__s5t+2),a
+        ld a,(__s5t+3)
+        xor d
+        ld (__s5t+3),a
+        ld a,(__s5t+4)
+        xor c
+        ld (__s5t+4),a
+        ld a,(__s5t+5)
+        xor b
+        ld (__s5t+5),a
+        exx
+        ld e,(iy+32)
+        ld d,(iy+33)
+        ld c,(iy+34)
+        ld b,(iy+35)
+        exx
+        ld e,(iy+36)
+        ld d,(iy+37)
+        ld c,(iy+38)
+        ld b,(iy+39)
+        exx
+        ROL1W
+        ROL1W
+        ld a,(__s5t+0)
+        xor c
+        ld (__s5t+0),a
+        ld a,(__s5t+1)
+        xor b
+        ld (__s5t+1),a
+        ld a,(__s5t+6)
+        xor e
+        ld (__s5t+6),a
+        ld a,(__s5t+7)
+        xor d
+        ld (__s5t+7),a
+        exx
+        ld a,(__s5t+2)
+        xor e
+        ld (__s5t+2),a
+        ld a,(__s5t+3)
+        xor d
+        ld (__s5t+3),a
+        ld a,(__s5t+4)
+        xor c
+        ld (__s5t+4),a
+        ld a,(__s5t+5)
+        xor b
+        ld (__s5t+5),a
+        exx
+        ld de,(__s5t)
+        ld bc,(__s5t+2)
+        exx
+        ld de,(__s5t+4)
+        ld bc,(__s5t+6)
+        exx
+        ld a,e
+        add a,(iy+56)
+        ld e,a
+        ld a,d
+        adc a,(iy+57)
+        ld d,a
+        ld a,c
+        adc a,(iy+58)
+        ld c,a
+        ld a,b
+        adc a,(iy+59)
+        ld b,a
+        exx
+        ld a,e
+        adc a,(iy+60)
+        ld e,a
+        ld a,d
+        adc a,(iy+61)
+        ld d,a
+        ld a,c
+        adc a,(iy+62)
+        ld c,a
+        ld a,b
+        adc a,(iy+63)
+        ld b,a
+        exx
+        or a
+        ex af,af'
+        ld a,(iy+40)
+        xor (iy+48)
+        and (iy+32)
+        xor (iy+48)
+        ld l,a
+        ex af,af'
+        ld a,e
+        adc a,l
+        ld e,a
+        ex af,af'
+        ld a,(iy+41)
+        xor (iy+49)
+        and (iy+33)
+        xor (iy+49)
+        ld l,a
+        ex af,af'
+        ld a,d
+        adc a,l
+        ld d,a
+        ex af,af'
+        ld a,(iy+42)
+        xor (iy+50)
+        and (iy+34)
+        xor (iy+50)
+        ld l,a
+        ex af,af'
+        ld a,c
+        adc a,l
+        ld c,a
+        ex af,af'
+        ld a,(iy+43)
+        xor (iy+51)
+        and (iy+35)
+        xor (iy+51)
+        ld l,a
+        ex af,af'
+        ld a,b
+        adc a,l
+        ld b,a
+        ex af,af'
+        exx
+        ld a,(iy+44)
+        xor (iy+52)
+        and (iy+36)
+        xor (iy+52)
+        ld l,a
+        ex af,af'
+        ld a,e
+        adc a,l
+        ld e,a
+        ex af,af'
+        ld a,(iy+45)
+        xor (iy+53)
+        and (iy+37)
+        xor (iy+53)
+        ld l,a
+        ex af,af'
+        ld a,d
+        adc a,l
+        ld d,a
+        ex af,af'
+        ld a,(iy+46)
+        xor (iy+54)
+        and (iy+38)
+        xor (iy+54)
+        ld l,a
+        ex af,af'
+        ld a,c
+        adc a,l
+        ld c,a
+        ex af,af'
+        ld a,(iy+47)
+        xor (iy+55)
+        and (iy+39)
+        xor (iy+55)
+        ld l,a
+        ex af,af'
+        ld a,b
+        adc a,l
+        ld b,a
+        ex af,af'
+        exx
+        ld a,e
+        add a,(ix+0)
+        ld e,a
+        ld a,d
+        adc a,(ix+1)
+        ld d,a
+        ld a,c
+        adc a,(ix+2)
+        ld c,a
+        ld a,b
+        adc a,(ix+3)
+        ld b,a
+        exx
+        ld a,e
+        adc a,(ix+4)
+        ld e,a
+        ld a,d
+        adc a,(ix+5)
+        ld d,a
+        ld a,c
+        adc a,(ix+6)
+        ld c,a
+        ld a,b
+        adc a,(ix+7)
+        ld b,a
+        exx
+        ld a,(iy+24)
+        add a,e
+        ld (iy+24),a
+        ld a,(iy+25)
+        adc a,d
+        ld (iy+25),a
+        ld a,(iy+26)
+        adc a,c
+        ld (iy+26),a
+        ld a,(iy+27)
+        adc a,b
+        ld (iy+27),a
+        exx
+        ld a,(iy+28)
+        adc a,e
+        ld (iy+28),a
+        ld a,(iy+29)
+        adc a,d
+        ld (iy+29),a
+        ld a,(iy+30)
+        adc a,c
+        ld (iy+30),a
+        ld a,(iy+31)
+        adc a,b
+        ld (iy+31),a
+        exx
+        ld (__s5v),de
+        ld (__s5v+2),bc
+        exx
+        ld (__s5v+4),de
+        ld (__s5v+6),bc
+        exx
+        ld de,8                         ; the next W[i] + K[i]
+        add ix,de
+        ld e,(iy+0)
+        ld d,(iy+1)
+        ld c,(iy+2)
+        ld b,(iy+3)
+        exx
+        ld e,(iy+4)
+        ld d,(iy+5)
+        ld c,(iy+6)
+        ld b,(iy+7)
+        exx
+        ROL1W
+        ld a,e
+        ld (__s5t+3),a
+        ld a,d
+        ld (__s5t+4),a
+        ld a,c
+        ld (__s5t+5),a
+        ld a,b
+        ld (__s5t+6),a
+        exx
+        ld a,d
+        ld (__s5t+0),a
+        ld a,c
+        ld (__s5t+1),a
+        ld a,b
+        ld (__s5t+2),a
+        ld a,e
+        ld (__s5t+7),a
+        exx
+        ROL1W
+        ROL1W
+        ROL1W
+        ld a,(__s5t+4)
+        xor e
+        ld (__s5t+4),a
+        ld a,(__s5t+5)
+        xor d
+        ld (__s5t+5),a
+        ld a,(__s5t+6)
+        xor c
+        ld (__s5t+6),a
+        ld a,(__s5t+7)
+        xor b
+        ld (__s5t+7),a
+        exx
+        ld a,(__s5t+0)
+        xor e
+        ld (__s5t+0),a
+        ld a,(__s5t+1)
+        xor d
+        ld (__s5t+1),a
+        ld a,(__s5t+2)
+        xor c
+        ld (__s5t+2),a
+        ld a,(__s5t+3)
+        xor b
+        ld (__s5t+3),a
+        exx
+        ld e,(iy+0)
+        ld d,(iy+1)
+        ld c,(iy+2)
+        ld b,(iy+3)
+        exx
+        ld e,(iy+4)
+        ld d,(iy+5)
+        ld c,(iy+6)
+        ld b,(iy+7)
+        exx
+        ROR1W
+        ROR1W
+        ld a,(__s5t+4)
+        xor e
+        ld (__s5t+4),a
+        ld a,(__s5t+5)
+        xor d
+        ld (__s5t+5),a
+        ld a,(__s5t+6)
+        xor c
+        ld (__s5t+6),a
+        ld a,(__s5t+7)
+        xor b
+        ld (__s5t+7),a
+        exx
+        ld a,(__s5t+0)
+        xor e
+        ld (__s5t+0),a
+        ld a,(__s5t+1)
+        xor d
+        ld (__s5t+1),a
+        ld a,(__s5t+2)
+        xor c
+        ld (__s5t+2),a
+        ld a,(__s5t+3)
+        xor b
+        ld (__s5t+3),a
+        exx
+        ld de,(__s5t)
+        ld bc,(__s5t+2)
+        exx
+        ld de,(__s5t+4)
+        ld bc,(__s5t+6)
+        exx
+        or a
+        ex af,af'
+        ld a,(iy+0)
+        or (iy+8)
+        and (iy+16)
+        ld l,a
+        ld a,(iy+0)
+        and (iy+8)
+        or l
+        ld l,a
+        ex af,af'
+        ld a,e
+        adc a,l
+        ld e,a
+        ex af,af'
+        ld a,(iy+1)
+        or (iy+9)
+        and (iy+17)
+        ld l,a
+        ld a,(iy+1)
+        and (iy+9)
+        or l
+        ld l,a
+        ex af,af'
+        ld a,d
+        adc a,l
+        ld d,a
+        ex af,af'
+        ld a,(iy+2)
+        or (iy+10)
+        and (iy+18)
+        ld l,a
+        ld a,(iy+2)
+        and (iy+10)
+        or l
+        ld l,a
+        ex af,af'
+        ld a,c
+        adc a,l
+        ld c,a
+        ex af,af'
+        ld a,(iy+3)
+        or (iy+11)
+        and (iy+19)
+        ld l,a
+        ld a,(iy+3)
+        and (iy+11)
+        or l
+        ld l,a
+        ex af,af'
+        ld a,b
+        adc a,l
+        ld b,a
+        ex af,af'
+        exx
+        ld a,(iy+4)
+        or (iy+12)
+        and (iy+20)
+        ld l,a
+        ld a,(iy+4)
+        and (iy+12)
+        or l
+        ld l,a
+        ex af,af'
+        ld a,e
+        adc a,l
+        ld e,a
+        ex af,af'
+        ld a,(iy+5)
+        or (iy+13)
+        and (iy+21)
+        ld l,a
+        ld a,(iy+5)
+        and (iy+13)
+        or l
+        ld l,a
+        ex af,af'
+        ld a,d
+        adc a,l
+        ld d,a
+        ex af,af'
+        ld a,(iy+6)
+        or (iy+14)
+        and (iy+22)
+        ld l,a
+        ld a,(iy+6)
+        and (iy+14)
+        or l
+        ld l,a
+        ex af,af'
+        ld a,c
+        adc a,l
+        ld c,a
+        ex af,af'
+        ld a,(iy+7)
+        or (iy+15)
+        and (iy+23)
+        ld l,a
+        ld a,(iy+7)
+        and (iy+15)
+        or l
+        ld l,a
+        ex af,af'
+        ld a,b
+        adc a,l
+        ld b,a
+        ex af,af'
+        exx
+        ld hl,__s5v
+        ld a,e
+        add a,(hl)
+        ld e,a
+        inc hl
+        ld a,d
+        adc a,(hl)
+        ld d,a
+        inc hl
+        ld a,c
+        adc a,(hl)
+        ld c,a
+        inc hl
+        ld a,b
+        adc a,(hl)
+        ld b,a
+        exx
+        ld hl,__s5v+4
+        ld a,e
+        adc a,(hl)
+        ld e,a
+        inc hl
+        ld a,d
+        adc a,(hl)
+        ld d,a
+        inc hl
+        ld a,c
+        adc a,(hl)
+        ld c,a
+        inc hl
+        ld a,b
+        adc a,(hl)
+        ld b,a
+        exx
+        ld (iy-8),e
+        ld (iy-7),d
+        ld (iy-6),c
+        ld (iy-5),b
+        exx
+        ld (iy-4),e
+        ld (iy-3),d
+        ld (iy-2),c
+        ld (iy-1),b
+        exx
+        ld de,-8
+        add iy,de
+        ld a,(__s5n)
+        dec a
+        jp nz,.round
+        push iy                         ; h += a ... h
+        pop de
+        ld hl,(__s5h)
+        ld c,8
+.sum    ld b,8
+        or a
+.sum8   ld a,(de)
+        adc a,(hl)
+        ld (hl),a
+        inc hl
+        inc de
+        djnz .sum8
+        dec c
+        jr nz,.sum
+        pop iy
+        pop ix
+        ret
+__s5h:  dw 0
+__s5w:  dw 0
+__s5n:  db 0
+__s5t:  ds 8
+__s5u:  ds 8
+__s5v:  ds 8
+__s5k:
+        dw #AE22,#D728,#2F98,#428A,#65CD,#23EF,#4491,#7137
+        dw #3B2F,#EC4D,#FBCF,#B5C0,#DBBC,#8189,#DBA5,#E9B5
+        dw #B538,#F348,#C25B,#3956,#D019,#B605,#11F1,#59F1
+        dw #4F9B,#AF19,#82A4,#923F,#8118,#DA6D,#5ED5,#AB1C
+        dw #0242,#A303,#AA98,#D807,#6FBE,#4570,#5B01,#1283
+        dw #B28C,#4EE4,#85BE,#2431,#B4E2,#D5FF,#7DC3,#550C
+        dw #896F,#F27B,#5D74,#72BE,#96B1,#3B16,#B1FE,#80DE
+        dw #1235,#25C7,#06A7,#9BDC,#2694,#CF69,#F174,#C19B
+        dw #4AD2,#9EF1,#69C1,#E49B,#25E3,#384F,#4786,#EFBE
+        dw #D5B5,#8B8C,#9DC6,#0FC1,#9C65,#77AC,#A1CC,#240C
+        dw #0275,#592B,#2C6F,#2DE9,#E483,#6EA6,#84AA,#4A74
+        dw #FBD4,#BD41,#A9DC,#5CB0,#53B5,#8311,#88DA,#76F9
+        dw #DFAB,#EE66,#5152,#983E,#3210,#2DB4,#C66D,#A831
+        dw #213F,#98FB,#27C8,#B003,#0EE4,#BEEF,#7FC7,#BF59
+        dw #8FC2,#3DA8,#0BF3,#C6E0,#A725,#930A,#9147,#D5A7
+        dw #826F,#E003,#6351,#06CA,#6E70,#0A0E,#2967,#1429
+        dw #2FFC,#46D2,#0A85,#27B7,#C926,#5C26,#2138,#2E1B
+        dw #2AED,#5AC4,#6DFC,#4D2C,#B3DF,#9D95,#0D13,#5338
+        dw #63DE,#8BAF,#7354,#650A,#B2A8,#3C77,#0ABB,#766A
+        dw #AEE6,#47ED,#C92E,#81C2,#353B,#1482,#2C85,#9272
+        dw #0364,#4CF1,#E8A1,#A2BF,#3001,#BC42,#664B,#A81A
+        dw #9791,#D0F8,#8B70,#C24B,#BE30,#0654,#51A3,#C76C
+        dw #5218,#D6EF,#E819,#D192,#A910,#5565,#0624,#D699
+        dw #202A,#5771,#3585,#F40E,#D1B8,#32BB,#A070,#106A
+        dw #D0C8,#B8D2,#C116,#19A4,#AB53,#5141,#6C08,#1E37
+        dw #EB99,#DF8E,#774C,#2748,#48A8,#E19B,#BCB5,#34B0
+        dw #5A63,#C5C9,#0CB3,#391C,#8ACB,#E341,#AA4A,#4ED8
+        dw #E373,#7763,#CA4F,#5B9C,#B8A3,#D6B2,#6FF3,#682E
+        dw #B2FC,#5DEF,#82EE,#748F,#2F60,#4317,#636F,#78A5
+        dw #AB72,#A1F0,#7814,#84C8,#39EC,#1A64,#0208,#8CC7
+        dw #1E28,#2363,#FFFA,#90BE,#BDE9,#DE82,#6CEB,#A450
+        dw #7915,#B2C6,#A3F7,#BEF9,#532B,#E372,#78F2,#C671
+        dw #619C,#EA26,#3ECE,#CA27,#C207,#21C0,#B8C7,#D186
+        dw #EB1E,#CDE0,#7DD6,#EADA,#D178,#EE6E,#4F7F,#F57D
+        dw #6FBA,#7217,#67AA,#06F0,#98A6,#A2C8,#7DC5,#0A63
+        dw #0DAE,#BEF9,#9804,#113F,#471B,#131C,#0B35,#1B71
+        dw #7D84,#2304,#77F5,#28DB,#2493,#40C7,#AB7B,#32CA
+        dw #BEBC,#15C9,#BE0A,#3C9E,#0D4C,#9C10,#67C4,#431D
+        dw #42B6,#CB3E,#D4BE,#4CC5,#7E2A,#FC65,#299C,#597F
+        dw #FAEC,#3AD6,#6FAB,#5FCB,#5817,#4A47,#198C,#6C44
+endif
+ifused _gfx_scene                     ; void gfx_scene(char *hdr, char *tiles, char *map, char *images,
+_gfx_scene:                           ;   char *list, char *dirty, char *buf)   LinCPC.Graphics.Scene.Flush
+        push ix                         ; hdr: x0, y0 (the map's place: screen bytes, lines), cols, rows,
+        push iy                         ;   tile w (bytes), tile h (lines), sprites, the first row the program
+                                        ;   covers and how many (they are not drawn, and stay dirty), 7 bytes
+                                        ;   unused, then from hdr + 16 256 bytes: the mask
+        ld hl,6                         ;   of each byte of a picture (1: the screen's bit stays; pen 0 shows
+        add hl,sp                       ;   nothing). images: per image its offset (2 bytes, from `images`
+        ld de,__scn                     ;   itself), w, h; the pictures after that table.
+        ld bc,14                        ; list: 8 bytes a sprite: x, y, image (255: none), -, and as it was
+        ldir                            ;   drawn: x, y, image, -. dirty: a byte a cell, 1: draw it again.
+        ld ix,(__scn)                   ; buf: a row of cells, cols * w * h bytes
+        ld hl,(__scn)
+        ld de,16
+        add hl,de
+        ld (__smk),hl                   ; the masks
+        ; ---- what moved: the cells under where it was and where it is ----
+        ld a,(ix+6)
+        or a
+        jr z,.draw
+        ld b,a
+        ld iy,(__scn+8)                 ; list
+.mv     ld a,(iy+0)
+        cp (iy+4)
+        jr nz,.moved
+        ld a,(iy+1)
+        cp (iy+5)
+        jr nz,.moved
+        ld a,(iy+2)
+        cp (iy+6)
+        jr z,.same
+.moved  push bc
+        ld a,(iy+6)                     ; where it was
+        ld e,(iy+4)
+        ld d,(iy+5)
+        call __scmark
+        ld a,(iy+2)                     ; where it is
+        ld e,(iy+0)
+        ld d,(iy+1)
+        call __scmark
+        ld a,(iy+0)
+        ld (iy+4),a
+        ld a,(iy+1)
+        ld (iy+5),a
+        ld a,(iy+2)
+        ld (iy+6),a
+        pop bc
+.same   ld de,8
+        add iy,de
+        djnz .mv
+        ; ---- every run of dirty cells in a row: composed in buf, then on the screen ----
+.draw   ld hl,(__scn+10)                ; dirty
+        ld (__scd),hl
+        xor a
+        ld (__scr),a                    ; row
+.row    ld a,(__scr)                    ; a row the program covers: not now
+        sub (ix+7)
+        jr c,.open
+        cp (ix+8)
+        jr c,.rowend
+.open   ld hl,(__scd)                   ; HL: the cell, (__scc) its column
+        xor a
+        ld (__scc),a
+.col    ld a,(__scc)
+        ld b,a
+        ld a,(ix+2)
+        sub b
+        jr z,.rowend
+        ld b,a                          ; B: the cells left in the row
+        xor a
+.skip   cp (hl)                         ; the clean ones, quickly
+        jr nz,.found
+        inc hl
+        djnz .skip
+        jr .rowend
+.found  ld a,(ix+2)                     ; a run: from here while dirty
+        sub b
+        ld (__sc0),a
+        ld c,0
+.run    ld a,(hl)
+        or a
+        jr z,.rend
+        ld (hl),0
+        inc hl
+        inc c
+        djnz .run
+.rend   ld a,c
+        ld (__scn+16),a                 ; cells in the run
+        ld a,(__sc0)
+        add a,c
+        ld (__scc),a
+        push hl
+        call __screg
+        pop hl
+        jr .col
+.rowend ld hl,(__scd)
+        ld e,(ix+2)
+        ld d,0
+        add hl,de
+        ld (__scd),hl
+        ld a,(__scr)
+        inc a
+        ld (__scr),a
+        cp (ix+3)
+        jr c,.row
+        pop iy
+        pop ix
+        ret
+
+; __scmark: the cells under image A at E = x, D = y are dirty (A = 255: nothing)
+__scmark:
+        cp 255
+        ret z
+        ld l,a                          ; the image's w and h
+        ld h,0
+        add hl,hl
+        add hl,hl
+        ld bc,(__scn+6)                 ; images
+        add hl,bc
+        inc hl
+        inc hl
+        ld a,(hl)                       ; w
+        or a
+        ret z
+        add a,e
+        dec a
+        ld c,a                          ; x1
+        inc hl
+        ld a,(hl)                       ; h
+        or a
+        ret z
+        add a,d
+        dec a
+        ld b,a                          ; y1
+        ld a,e
+        call __scdivw                   ; col0
+        ld e,a
+        ld a,c
+        call __scdivw                   ; col1
+        cp (ix+2)
+        jr c,.c1
+        ld a,(ix+2)
+        dec a
+.c1     ld c,a
+        ld a,e
+        cp (ix+2)
+        ret nc
+        ld a,d
+        call __scdivh                   ; row0
+        ld d,a
+        ld a,b
+        call __scdivh                   ; row1
+        cp (ix+3)
+        jr c,.r1
+        ld a,(ix+3)
+        dec a
+.r1     ld b,a
+        ld a,d
+        cp (ix+3)
+        ret nc
+.rows   push de                         ; row D, cols E..C
+        ld h,0                          ; dirty + D * cols + E
+        ld l,d
+        push bc
+        ld c,(ix+2)
+        call __scmul
+        pop bc
+        push de
+        ld d,0
+        add hl,de
+        pop de
+        ld de,(__scn+10)
+        add hl,de
+        pop de
+        push de
+        ld a,c
+        sub e
+        inc a
+.cols   ld (hl),1
+        inc hl
+        dec a
+        jr nz,.cols
+        pop de
+        ld a,d
+        inc d
+        cp b
+        jr c,.rows
+        ret
+
+__scdivw:                               ; A = A / tile w
+        push bc
+        ld c,(ix+4)
+        jr __scdiv
+__scdivh:                               ; A = A / tile h
+        push bc
+        ld c,(ix+5)
+__scdiv ld b,255
+.d      inc b
+        sub c
+        jr nc,.d
+        ld a,b
+        pop bc
+        ret
+__scmul:                                ; HL = L * C (8 x 8)
+        push de
+        ld e,l
+        ld d,0
+        ld hl,0
+        ld b,8
+.m      add hl,hl
+        sla c
+        jr nc,.n
+        add hl,de
+.n      djnz .m
+        pop de
+        ret
+
+; __screg: compose the run of (__scn+16) cells from col (__sc0) of row (__scr) in buf and put it on the screen
+__screg:
+        ld a,(__scn+16)                 ; W = cells * tile w
+        ld c,(ix+4)
+        ld l,a
+        call __scmul
+        ld (__scw),hl
+        ; the tiles
+        ld a,(__scr)
+        ld l,a
+        ld c,(ix+2)
+        call __scmul
+        ld a,(__sc0)
+        ld e,a
+        ld d,0
+        add hl,de
+        ld de,(__scn+4)                 ; map
+        add hl,de
+        ld (__scm),hl
+        ld hl,(__scn+12)                ; buf: the first tile's place
+        ld (__scb),hl
+        ld a,(__scn+16)
+.tile   push af
+        ld hl,(__scm)
+        ld l,(hl)                       ; tile number * w * h: its bytes
+        ld h,0
+        ld c,(ix+4)
+        call __scmul
+        ld c,(ix+5)
+        ld e,l                          ; (n * w) * h
+        ld d,h
+        ld hl,0
+        ld b,c
+.tm     add hl,de
+        djnz .tm
+        ld de,(__scn+2)                 ; tiles
+        add hl,de
+        ld de,(__scb)
+        ld b,(ix+5)
+.tl     push bc
+        push de
+        ld c,(ix+4)
+        ld b,0
+        ldir
+        pop de
+        ex de,hl
+        ld bc,(__scw)
+        add hl,bc
+        ex de,hl
+        pop bc
+        djnz .tl
+        ld hl,(__scm)
+        inc hl
+        ld (__scm),hl
+        ld hl,(__scb)
+        ld e,(ix+4)
+        ld d,0
+        add hl,de
+        ld (__scb),hl
+        pop af
+        dec a
+        jr nz,.tile
+        ; the sprites over it, in the list's order
+        ld a,(__sc0)                    ; the region: x0 .. x0 + W - 1, y0 .. y0 + h - 1
+        ld l,a
+        ld c,(ix+4)
+        call __scmul
+        ld a,l
+        ld (__srx),a
+        ld a,(__scr)
+        ld l,a
+        ld c,(ix+5)
+        call __scmul
+        ld a,l
+        ld (__sry),a
+        ld a,(ix+6)
+        or a
+        jr z,.blit
+        ld b,a
+        ld hl,(__scn+8)
+        inc hl
+        inc hl                          ; HL: the image of the sprite (255: none, the most)
+        ld de,8
+.spr    ld a,(hl)
+        inc a
+        jr z,.nx
+        push hl
+        push bc
+        push de
+        dec hl
+        dec hl
+        push hl
+        pop iy
+        call __scspr
+        pop de
+        pop bc
+        pop hl
+.nx     add hl,de
+        djnz .spr
+.blit   ld a,(__sc0)                    ; on the screen: x = x0 + col * w, y = y0 + row * h
+        ld l,a
+        ld c,(ix+4)
+        call __scmul
+        ld a,(ix+0)
+        add a,l
+        ld e,a                          ; screen x
+        ld a,(__sry)
+        add a,(ix+1)
+        ld d,a                          ; screen y: ((y & 7) << 11) + (y >> 3) * 80 + x
+        and 7
+        rlca
+        rlca
+        rlca
+        ld h,a
+        ld l,0                          ; (y & 7) << 11
+        push hl
+        ld a,d
+        rrca
+        rrca
+        rrca
+        and 31
+        ld l,a
+        ld h,0
+        add hl,hl
+        add hl,hl
+        add hl,hl
+        add hl,hl                       ; * 16
+        ld b,h
+        ld c,l
+        add hl,hl
+        add hl,hl                       ; * 64
+        add hl,bc                       ; * 80
+        ld d,0
+        add hl,de
+        pop de
+        add hl,de
+        ex de,hl                        ; DE = at
+        ld hl,(__scn+12)                ; HL = buf
+        ld a,(__scw)
+        ld b,a                          ; B = w
+        ld c,(ix+5)                     ; C = h
+        push ix
+        call GFX_BLIT
+        pop ix
+        ret
+
+; __scspr: sprite IY over the region, clipped, pen 0 not drawn
+__scspr:
+        ld l,(iy+2)
+        ld h,0
+        add hl,hl
+        add hl,hl
+        ld de,(__scn+6)
+        add hl,de
+        inc hl                          ; first the lines: most sprites are in other rows
+        inc hl
+        inc hl
+        ld a,(__sry)
+        ld c,a                          ; C = ry
+        add a,(ix+5)
+        ld b,a                          ; B = ry + h
+        ld a,(iy+1)
+        cp b
+        ret nc                          ; below the region
+        add a,(hl)
+        cp c
+        ret c                           ; above it
+        ret z
+        dec hl
+        dec hl
+        dec hl
+        ld e,(hl)
+        inc hl
+        ld d,(hl)
+        inc hl
+        push de                         ; the picture's offset
+        ld a,(hl)
+        ld (__ssw),a                    ; w
+        inc hl
+        ld a,(hl)
+        ld (__ssh),a                    ; h
+        ; x: from max(x, rx) to min(x + w, rx + W)
+        ld a,(__scw)
+        ld b,a
+        ld a,(__srx)
+        ld c,a                          ; C = rx
+        add a,b
+        ld b,a                          ; B = rx + W
+        ld a,(iy+0)
+        ld e,a                          ; E = x
+        ld a,(__ssw)
+        add a,e
+        ld d,a                          ; D = x + w
+        cp c
+        jp c,.out
+        jp z,.out                       ; right of it before the region
+        ld a,e
+        cp b
+        jp nc,.out                      ; starts after it
+        ld a,e                          ; x0 = max(x, rx)
+        cp c
+        jr nc,.x0
+        ld a,c
+.x0     ld (__sx0),a
+        ld a,d                          ; x1 = min(x + w, rx + W)
+        cp b
+        jr c,.x1
+        ld a,b
+.x1     ld hl,__sx0
+        sub (hl)
+        ld (__sxn),a                    ; bytes a line
+        ; y the same, with the region's h
+        ld a,(__sry)
+        ld c,a
+        add a,(ix+5)
+        ld b,a
+        ld a,(iy+1)
+        ld e,a
+        ld a,(__ssh)
+        add a,e
+        ld d,a
+        cp c
+        jp c,.out
+        jp z,.out
+        ld a,e
+        cp b
+        jp nc,.out
+        ld a,e
+        cp c
+        jr nc,.y0
+        ld a,c
+.y0     ld (__sy0),a
+        ld a,d
+        cp b
+        jr c,.y1
+        ld a,b
+.y1     ld hl,__sy0
+        sub (hl)
+        ld (__syn),a                    ; lines
+        ; source: images + offset + (y0 - y) * w + (x0 - x)
+        ld a,(__sy0)
+        sub (iy+1)
+        ld l,a
+        ld a,(__ssw)
+        ld c,a
+        call __scmul
+        ld a,(__sx0)
+        sub (iy+0)
+        ld e,a
+        ld d,0
+        add hl,de
+        pop de
+        add hl,de
+        ld de,(__scn+6)
+        add hl,de
+        push hl                         ; src
+        ; destination: buf + (y0 - ry) * W + (x0 - rx)
+        ld a,(__sy0)
+        ld hl,__sry
+        sub (hl)
+        ld l,a
+        ld a,(__scw)
+        ld c,a
+        call __scmul
+        ld a,(__sx0)
+        ld de,__srx
+        ex de,hl
+        sub (hl)
+        ex de,hl
+        ld e,a
+        ld d,0
+        add hl,de
+        ld de,(__scn+12)
+        add hl,de
+        ex de,hl                        ; DE = dst
+        pop hl                          ; HL = src
+        ld a,(__syn)
+        ld b,a
+.line   push bc
+        push hl
+        push de
+        ld a,(__sxn)
+        ld b,a
+.byte   ld a,(hl)                       ; the screen's bits stay where the picture has pen 0
+        inc hl
+        or a
+        jr z,.skip
+        push hl
+        ld c,a
+        ld hl,(__smk)                   ; hdr + 16 + byte: its mask
+        add a,l
+        ld l,a
+        adc a,h
+        sub l
+        ld h,a
+        ld a,(de)
+        and (hl)
+        or c
+        ld (de),a
+        pop hl
+.skip   inc de
+        djnz .byte
+        pop de
+        ex de,hl
+        ld a,(__scw)
+        ld c,a
+        ld b,0
+        add hl,bc
+        ex de,hl
+        pop hl
+        ld a,(__ssw)
+        ld c,a
+        ld b,0
+        add hl,bc
+        pop bc
+        djnz .line
+        ret
+.out    pop de
+        ret
+__scn:  ds 18                           ; the arguments, then the run's length
+__scd:  ds 2
+__scr:  ds 1
+__scc:  ds 1
+__sc0:  ds 1
+__scw:  ds 2
+__scm:  ds 2
+__scb:  ds 2
+__srx:  ds 1
+__sry:  ds 1
+__ssw:  ds 1
+__ssh:  ds 1
+__sx0:  ds 1
+__sxn:  ds 1
+__sy0:  ds 1
+__syn:  ds 1
+__smk:  ds 2
+endif
+
+ifused _gfx_glyphs                      ; void gfx_glyphs(int at, char *hdr, char *font, char *text, int n, char *buf,
+_gfx_glyphs:                            ;   int stride)   LinCPC.Graphics.Font: n glyphs of text (their numbers)
+        push ix                         ; on the screen at `at`, by way of buf (n * w * h bytes); at = -1: only
+        ld hl,4                         ; into buf, a line every `stride` bytes. hdr: h (lines a glyph), w
+        add hl,sp                       ; (bytes a glyph), pixels a byte (2, 4, 8), -, then the byte for each
+        ld de,__gfa                     ; pattern of that many pixels (ink, paper). font: h bytes a glyph, a
+        ld bc,14                        ; row each, the leftmost pixel in bit 7.
+        ldir
+        ld ix,(__gfa+2)                 ; hdr
+        ld hl,(__gfa+2)
+        ld de,4
+        add hl,de
+        ld (__gfp),hl                   ; the bytes for the patterns
+        ld hl,(__gfa+0)
+        inc hl
+        ld a,h
+        or l
+        ld hl,(__gfa+12)
+        jr z,.str                       ; (into memory: its stride)
+        ld a,(__gfa+8)                  ; the line: n * w bytes
+        ld l,a
+        ld c,(ix+1)
+        call __gfmul
+.str    ld (__gfs),hl
+        ld hl,(__gfa+10)
+        ld (__gfb),hl                   ; where the glyph goes in buf
+        ld hl,(__gfa+6)
+        ld (__gft),hl
+        ld a,(__gfa+8)
+        or a
+        jr z,.done
+        ld b,a
+.glyph  push bc
+        ld hl,(__gft)                   ; its rows: font + glyph * h
+        ld l,(hl)
+        ld c,(ix+0)
+        call __gfmul
+        ld de,(__gfa+4)
+        add hl,de
+        ex de,hl                        ; DE = its rows
+        ld hl,(__gfb)
+        ld b,(ix+0)
+.row    push bc                         ; B: the rows left
+        push hl                         ; where the row goes
+        ld a,(de)                       ; the row's bits
+        inc de
+        push de
+        ld c,a
+        ld a,(ix+1)
+        ld (__gfk),a                    ; bytes a glyph
+.byte   ld b,(ix+2)                     ; the next pixels a byte holds: the pattern
+        xor a
+.bit    sla c
+        rla
+        djnz .bit
+        ld de,(__gfp)                   ; its byte: hdr + 4 + pattern
+        add a,e
+        ld e,a
+        adc a,d
+        sub e
+        ld d,a
+        ld a,(de)
+        ld (hl),a
+        inc hl
+        ld a,(__gfk)
+        dec a
+        ld (__gfk),a
+        jr nz,.byte
+        pop de
+        pop hl
+        ld bc,(__gfs)
+        add hl,bc
+        pop bc
+        djnz .row
+        ld hl,(__gfb)
+        ld e,(ix+1)
+        ld d,0
+        add hl,de
+        ld (__gfb),hl
+        ld hl,(__gft)
+        inc hl
+        ld (__gft),hl
+        pop bc
+        djnz .glyph
+        ld hl,(__gfa+0)                 ; on the screen, unless -1
+        inc hl
+        ld a,h
+        or l
+        jr z,.done
+        ld de,(__gfa+0)
+        ld hl,(__gfa+10)
+        ld a,(__gfs)
+        ld b,a
+        ld c,(ix+0)
+        call GFX_BLIT
+.done   pop ix
+        ret
+__gfmul:                                ; HL = L * C
+        push de
+        push bc
+        ld e,l
+        ld d,0
+        ld hl,0
+        ld b,8
+.m      add hl,hl
+        sla c
+        jr nc,.n
+        add hl,de
+.n      djnz .m
+        pop bc
+        pop de
+        ret
+__gfa:  ds 14
+__gfs:  ds 2
+__gfb:  ds 2
+__gft:  ds 2
+__gfk:  ds 1
+__gfp:  ds 2
 endif

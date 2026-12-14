@@ -16,6 +16,8 @@
 //     Screen.Close();
 //
 //     Screen      taking and giving back the screen, the pens, waiting for a frame, drawing
+//     Scene       a map of tiles with sprites over it, drawn where it changed, without flicker
+//     Font        text in a font of the program's own, on the screen or into memory
 //     Keyboard    the keys that are down, as a game wants them
 //     Colour      the CPC's 27 colours
 //     Key         the keys, by the CPC's numbers
@@ -112,13 +114,30 @@ namespace LinCPC.Graphics
         // draw all of it.
         public static bool Wait() => gfx_wait() == 1;
 
+        static int checks;
+
+        // Wait without the sleep for the next frame, for a loop that takes longer than a frame anyway:
+        // true when the screen was lost and is back (draw all of it); while the user is on another
+        // console it sleeps until they come back, as Wait does. (Every 16th time it is Wait: so a
+        // switch away and back between two calls is not missed, at the cost of a frame now and then.)
+        public static bool Check()
+        {
+            if (gfx_state() != 0 || (++checks & 15) == 0)
+                return gfx_wait() == 1;
+            return false;
+        }
+
         // true while the picture is on the screen (false while the user is on another console)
         public static bool Shown => gfx_state() == 0;
 
         // where the picture starts, 0-2047, even: hardware scrolling, by 2 bytes
         public static void Scroll(int offset) { gfx_scroll((short)offset); }
 
-        public static int At(int x, int y) => ((y & 7) << 11) + (y >> 3) * 80 + x;
+        public static int At(int x, int y)
+        {
+            int col = (byte)x, line = (byte)y;      // (0-79 and 0-199: as bytes it is worked out in 16 bits)
+            return ((line & 7) << 11) + (line >> 3) * 80 + col;
+        }
 
         // a byte all of whose pixels are that pen, for Fill
         public static byte Pen(int pen) => (byte)gfx_pen((short)Mode, (short)pen);
@@ -163,16 +182,219 @@ namespace LinCPC.Graphics
         {
             gfx_plot((short)Mode, (short)x, (short)y, (short)pen);
         }
+
+        // the bits of a byte that pixel n of it (0: the leftmost) has in the mode the screen is in
+        public static int PixelBits(int n) => Mode == 0 ? (n == 0 ? 0xAA : 0x55) : Mode == 1 ? 0x88 >> n : 0x80 >> n;
+    }
+
+    // A map of tiles with sprites over it, drawn without flicker (docs/GAMES.md, section 7). The
+    // program moves its sprites with Put and changes tiles in Map; Flush then puts on the screen only
+    // the cells where something changed: the cells under where each sprite was and where it is now,
+    // and those given to Touch. Each row of such cells is composed off the screen first, the tiles
+    // and then every sprite over them, in the order of their numbers (the last on top), and written
+    // in one go, so nothing is seen half drawn. Sprites are the bytes of the screen's mode with pen 0
+    // not drawn (tools/mksprite.py --no-mask). The work is done by the C library (scene_flush).
+    public class Scene
+    {
+        [DllImport("gfxcs.h")] static extern void gfxcs_scene(byte[] hdr, byte[] tiles, byte[] map, byte[] images, byte[] list, byte[] dirty, byte[] buf);
+
+        readonly byte[] hdr = new byte[16 + 256];
+        readonly byte[] list, dirty, buf;
+
+        // The sprites themselves, 8 bytes each: x, y, image (255: none); the other five are the scene's.
+        // What Put and Hide change; a game with many sprites sets them here, without a call for each.
+        public byte[] Sprites => list;
+        readonly byte[] tiles, images;
+
+        // The tile number of each cell, a row after the other: change one, then Touch it.
+        public readonly byte[] Map;
+        public readonly int Columns, Rows, TileWidth, TileHeight;
+
+        // x, y: where the map is on the screen (bytes, lines); columns x rows tiles of tileWidth bytes
+        // by tileHeight lines, each tileWidth * tileHeight bytes of `tiles`; map: a tile number for each
+        // cell. images: the sprites' pictures: for each, its place in `images` (2 bytes), its width in
+        // bytes and its height in lines, then the pictures themselves. sprites: how many there may be.
+        // Open the screen first: the scene takes the mode it is in.
+        public Scene(int x, int y, int columns, int rows, int tileWidth, int tileHeight, byte[] tiles, byte[] map,
+                     byte[] images, int sprites)
+        {
+            if (Screen.Mode < 0)
+                throw new InvalidOperationException("Open the screen first.");
+            if (columns < 1 || rows < 1 || x + columns * tileWidth > 80 || y + rows * tileHeight > 200
+                || sprites < 0 || sprites > 255 || map.Length < columns * rows)
+                throw new ArgumentOutOfRangeException("columns", "The map does not fit on the screen.");
+            Columns = columns;
+            Rows = rows;
+            TileWidth = tileWidth;
+            TileHeight = tileHeight;
+            this.tiles = tiles;
+            this.images = images;
+            Map = map;
+            hdr[0] = (byte)x;
+            hdr[1] = (byte)y;
+            hdr[2] = (byte)columns;
+            hdr[3] = (byte)rows;
+            hdr[4] = (byte)tileWidth;
+            hdr[5] = (byte)tileHeight;
+            hdr[6] = (byte)sprites;
+            int ppb = Screen.Mode == 0 ? 2 : Screen.Mode == 1 ? 4 : 8;
+            for (int b = 0; b < 256; b++)           // a pixel of pen 0 leaves the screen's pixel
+            {
+                int keep = 0;
+                for (int n = 0; n < ppb; n++)
+                {
+                    int bits = Screen.PixelBits(n);
+                    if ((b & bits) == 0)
+                        keep |= bits;
+                }
+                hdr[16 + b] = (byte)keep;
+            }
+            list = new byte[sprites * 8];
+            for (int i = 0; i < sprites; i++)
+            {
+                list[i * 8 + 2] = 255;
+                list[i * 8 + 6] = 255;
+            }
+            dirty = new byte[columns * rows];
+            buf = new byte[columns * tileWidth * tileHeight];
+            TouchAll();
+        }
+
+        // Sprite n shows image `image` at x (bytes), y (lines) of the map.
+        public void Put(int n, int x, int y, int image)
+        {
+            int at = n * 8;
+            list[at] = (byte)x;
+            list[at + 1] = (byte)y;
+            list[at + 2] = (byte)image;
+        }
+
+        // Sprite n shows nothing.
+        public void Hide(int n) { list[n * 8 + 2] = 255; }
+
+        // The cell is drawn again at the next Flush (its tile changed, say).
+        public void Touch(int column, int row) { dirty[row * Columns + column] = 1; }
+
+        // All of it: when the screen was lost (Screen.Wait), or at the start.
+        public void TouchAll()
+        {
+            for (int i = 0; i < dirty.Length; i++)
+                dirty[i] = 1;
+        }
+
+        // Rows the program draws itself for a while (a message over the map): Flush leaves them alone,
+        // and draws what changed there when they are uncovered (Cover(0, 0)).
+        public void Cover(int row, int rows)
+        {
+            hdr[7] = (byte)row;
+            hdr[8] = (byte)rows;
+        }
+
+        // What changed since the last Flush, on the screen.
+        public void Flush() { gfxcs_scene(hdr, tiles, Map, images, list, dirty, buf); }
+    }
+
+    // A font of glyphs one byte wide at most (a row a byte, the leftmost pixel in bit 7), written in
+    // two pens of the screen's mode (docs/GAMES.md, section 7). Text is glyph numbers.
+    public class Font
+    {
+        [DllImport("gfxcs.h")] static extern void gfxcs_glyphs(short at, byte[] hdr, byte[] glyphs, byte[] text, short from, short n, byte[] buf, short off, short stride);
+
+        readonly byte[] hdr = new byte[4 + 256];
+        readonly byte[] glyphs, buf;
+        public readonly int Height, Width;
+
+        // glyphs: height bytes each; width: the pixels of a glyph on the screen (a whole number of bytes
+        // of the mode: 2, 4, 6 or 8 in Mode 0). Open the screen first.
+        public Font(byte[] glyphs, int height, int width)
+        {
+            if (Screen.Mode < 0)
+                throw new InvalidOperationException("Open the screen first.");
+            int ppb = Screen.Mode == 0 ? 2 : Screen.Mode == 1 ? 4 : 8;
+            if (width < ppb || width > 8 || width % ppb != 0 || height < 1)
+                throw new ArgumentOutOfRangeException("width", "A glyph is whole bytes of the screen wide.");
+            this.glyphs = glyphs;
+            Height = height;
+            Width = width / ppb;
+            hdr[0] = (byte)height;
+            hdr[1] = (byte)Width;
+            hdr[2] = (byte)ppb;
+            buf = new byte[80 * height];
+            SetPens(1, 0);
+        }
+
+        int inkNow = -1, paperNow = -1;
+
+        // The pens of the glyphs' pixels and of the rest.
+        public void SetPens(int ink, int paper)
+        {
+            if (ink == inkNow && paper == paperNow)
+                return;                             // (a game sets them before every text)
+            inkNow = ink;
+            paperNow = paper;
+            int ppb = hdr[2] == 2 ? 2 : hdr[2] == 4 ? 4 : 8, patterns = 1 << ppb;
+            int i = Screen.Pen(ink), p = Screen.Pen(paper);
+            for (int pattern = 0; pattern < patterns; pattern++)
+            {
+                int b = 0;
+                for (int n = 0; n < ppb; n++)
+                {
+                    int bits = Screen.PixelBits(n) & 255;
+                    b |= ((pattern >> (ppb - 1 - n)) & 1) != 0 ? i & bits : p & bits;
+                }
+                hdr[4 + pattern] = (byte)b;
+            }
+        }
+
+        // count glyphs of text, from text[from], at x (bytes), y (lines): count * Width bytes wide.
+        public void Write(int x, int y, byte[] text, int from, int count)
+        {
+            if (count <= 0)
+                return;
+            if (count > 80)
+                count = 80;
+            int n = (byte)count, w = (byte)Width, at = (byte)x;     // (worked out in 16 bits)
+            if (n * w + at > 80)
+                count = (80 - at) / w;
+            gfxcs_glyphs((short)Screen.At(x, y), hdr, glyphs, text, (short)from, (short)count, buf, 0, 0);
+        }
+
+        // The same into memory: the glyphs' lines into `into` from `offset`, a line every `stride` bytes
+        // (a picture of a program's own: tiles, a sprite).
+        public void Render(byte[] into, int offset, int stride, byte[] text, int from, int count)
+        {
+            if (count <= 0)
+                return;
+            if (offset < 0 || stride < count * Width || offset + (Height - 1) * stride + count * Width > into.Length)
+                throw new ArgumentOutOfRangeException("offset", "The text does not fit there.");
+            gfxcs_glyphs(-1, hdr, glyphs, text, (short)from, (short)count, into, (short)offset, (short)stride);
+        }
     }
 
     public static class Keyboard
     {
         [DllImport("gfx.h")] static extern short gfx_keys(byte[] matrix);
+        [DllImport("gfxcs.h")] static extern void gfxcs_keys(byte[] keys);
 
         static byte[] matrix = new byte[10];
 
         // what is down now (the 50 Hz scan's last look); IsDown then asks about one key
         public static void Read() { gfx_keys(matrix); }
+
+        // The same into the program's own bytes, a bit a key: key k is down when bit k & 7 of
+        // keys[k >> 3] is 1 (or it went down since the last look: a short press between two looks
+        // counts). A game that asks about many keys every frame tests them there, without a call for
+        // each. With 20 bytes, the second ten are the keys that went down since the last look: a
+        // second press, not a key held down.
+        public static void Read(byte[] keys)
+        {
+            if (keys.Length < 10)
+                throw new ArgumentException("Ten bytes for the keys, or twenty.", "keys");
+            if (keys.Length >= 20)
+                gfxcs_keys(keys);
+            else
+                gfx_keys(keys);
+        }
 
         public static bool IsDown(Key key) => ((matrix[(int)key >> 3] >> ((int)key & 7)) & 1) != 0;
     }

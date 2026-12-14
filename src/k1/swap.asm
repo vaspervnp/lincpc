@@ -28,7 +28,7 @@ sw_iget:
         ld (sw_ioff),a
         ld de,sw_i
         ld bc,I_SIZEOF
-        jp far_rd
+        jp ino_rd
 
 ; sw_first - HL = the new first element of the chain of inode sw_n: into
 ; the inode table, and into the loaded inode if it is that one

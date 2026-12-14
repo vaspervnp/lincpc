@@ -44,6 +44,7 @@
 // every new, are left alone altogether; and of those that are called the most, every part of a large
 // program gets a copy of its own, so that such a call never goes from bank to bank (0.2 ms each).
 #pragma loops cs_*
+#pragma speed cs_sortq cs_mergeq
 #pragma speed cs_e1 cs_e2 cs_e4 cs_e8 cs_chr cs_lat cs_ladd cs_new cs_newstr cs_get cs_fit cs_bsize cs_mark
 #pragma speed cs_qmov cs_qfi cs_qfu cs_qadd cs_qsub cs_qcmp cs_qcmpu cs_qeq
 #pragma speed cs_qmul cs_qdm cs_qdiv cs_fmtq cs_fmtqu cs_fmtl cs_fmtu
@@ -154,7 +155,7 @@ unsigned cs_bsize(char *b)              // the bytes a block takes, its three in
         return w + 3;
     if (k == CS_STR)
         return w + 4;
-    return (w << ((b[0] >> 3) & 3)) + 3;
+    return (w << ((b[0] >> 3) & 7)) + 3;     // (the shift is bits 3-5: a decimal is 16 bytes, shift 4)
 }
 
 void cs_fatal(char *kind, char *text)   // what .NET says when nobody catches an exception
@@ -345,12 +346,25 @@ void cs_collect()
     cs_rover = cs_heap;
 }
 
-char *cs_fit(unsigned need)             // a free block for need bytes, from the rover on: the block, or 0
+char *cs_fit_in(char *b, char *end, unsigned need);
+
+// A free block for need bytes, from the rover on, and then from the start of the heap up to the
+// rover: the block, or 0. (Only from the rover on, a heap that is nearly full would be collected at
+// almost every block, for the free ones behind the rover: a tenth of a second each time.) The rover
+// is always at the start of a block.
+char *cs_fit(unsigned need)
 {
-    char *b = cs_rover;
+    char *b = cs_fit_in(cs_rover, cs_top, need);
+    if (!b && cs_rover != cs_heap)
+        b = cs_fit_in(cs_heap, cs_rover, need);
+    return b;
+}
+
+char *cs_fit_in(char *b, char *end, unsigned need)
+{
     char *r;
     unsigned size;
-    while ((unsigned)b < (unsigned)cs_top) {
+    while ((unsigned)b < (unsigned)end) {
         size = cs_bsize(b);
         if ((b[0] & 7) == CS_FREE && (size == need || size >= need + 3)) {
             if (size != need) {         // what is left of it stays a free block
@@ -554,54 +568,222 @@ void cs_range(char *a)                  // an index that is not in the array a (
 }
 #endif
 
+// &a[i] of an array of elements of 1, 2, 4 or 8 bytes, the index looked at; s[i] of a string. They are
+// routines of the C library (sdk/lib/libc.asm: __cse1 ...), which take the array in BC and the index in DEHL:
+// a call of one is a few instructions where it stands, and the routine some 40 more.
 //@ cs_e1: cs_range
 #ifdef CS_cs_e1
-char *cs_e1(char *a, long i)            // &a[i] of an array of bytes, the index looked at
-{
-    if (!a || i < 0 || i >= (long)((unsigned *)a)[-1])
-        cs_range(a);
-    return a + (unsigned)i;
-}
+char *cs_e1(char *a, long i);
+#pragma element cs_e1 __cse1 cs_range
 #endif
 
 //@ cs_e2: cs_range
 #ifdef CS_cs_e2
-char *cs_e2(char *a, long i)
-{
-    if (!a || i < 0 || i >= (long)((unsigned *)a)[-1])
-        cs_range(a);
-    return a + ((unsigned)i << 1);
-}
+char *cs_e2(char *a, long i);
+#pragma element cs_e2 __cse2 cs_range
 #endif
 
 //@ cs_e4: cs_range
 #ifdef CS_cs_e4
-char *cs_e4(char *a, long i)
-{
-    if (!a || i < 0 || i >= (long)((unsigned *)a)[-1])
-        cs_range(a);
-    return a + ((unsigned)i << 2);
-}
+char *cs_e4(char *a, long i);
+#pragma element cs_e4 __cse4 cs_range
 #endif
 
 //@ cs_e8: cs_range
 #ifdef CS_cs_e8
-char *cs_e8(char *a, long i)
-{
-    if (!a || i < 0 || i >= (long)((unsigned *)a)[-1])
-        cs_range(a);
-    return a + ((unsigned)i << 3);
-}
+char *cs_e8(char *a, long i);
+#pragma element cs_e8 __cse8 cs_range
 #endif
 
 //@ cs_chr: cs_range
 #ifdef CS_cs_chr
-char cs_chr(char *s, long i)            // s[i]
+char cs_chr(char *s, long i);
+#pragma element cs_chr __csch cs_range
+#endif
+
+// Array.Sort of an array of numbers (prelude.cs: Array.cs_sortn). Numbers that compare equal are the same
+// number, so it does not matter where among each other they end up, and a sort of its own can be quicker
+// than .NET's, which prelude.cs follows step by step for everything else: quicksort with the median of three,
+// the smaller side first (the stack stays short), insertion sort for 12 and fewer.
+//@ cs_sortq:
+#ifdef CS_cs_sortq
+template <class T> void cs_sortq(T *a, int n)
 {
-    if (!s || i < 0 || i >= (long)((unsigned *)s)[-1])
-        cs_range(s);
-    return s[(unsigned)i];
+    T *l, *r, *m, p, t;
+    int k;
+    while (n > 12) {
+        l = a;
+        r = a + (n - 1);
+        m = a + (n >> 1);
+        if (*m < *l) { t = *m; *m = *l; *l = t; }
+        if (*r < *m) {
+            t = *r; *r = *m; *m = t;
+            if (*m < *l) { t = *m; *m = *l; *l = t; }
+        }
+        p = *m;                         // a[0] <= p <= a[n - 1]: each search stops at one of them
+        for (;;) {
+            do l++; while (*l < p);
+            do r--; while (p < *r);
+            if (l >= r)
+                break;
+            t = *l; *l = *r; *r = t;
+        }
+        k = (int)(r - a) + 1;           // a[0 .. k - 1] <= p <= a[k .. n - 1]
+        if (k < n - k) {
+            cs_sortq(a, k);
+            a += k;
+            n -= k;
+        } else {
+            cs_sortq(a + k, n - k);
+            n = k;
+        }
+    }
+    for (m = a + 1; m < a + n; m++) {
+        t = *m;
+        for (l = m; l > a && t < l[-1]; l--)
+            *l = l[-1];
+        *l = t;
+    }
 }
+#endif
+
+//@ cs_sorti: cs_sortq
+#ifdef CS_cs_sorti
+void cs_sorti(long *a, int n) { cs_sortq(a, n); }               // int[]
+#endif
+//@ cs_sortu: cs_sortq
+#ifdef CS_cs_sortu
+void cs_sortu(unsigned long *a, int n) { cs_sortq(a, n); }      // uint[]
+#endif
+//@ cs_sorts: cs_sortq
+#ifdef CS_cs_sorts
+void cs_sorts(int *a, int n) { cs_sortq(a, n); }                // short[]
+#endif
+//@ cs_sortw: cs_sortq
+#ifdef CS_cs_sortw
+void cs_sortw(unsigned *a, int n) { cs_sortq(a, n); }           // ushort[]
+#endif
+//@ cs_sortb: cs_sortq
+#ifdef CS_cs_sortb
+void cs_sortb(unsigned char *a, int n) { cs_sortq(a, n); }      // byte[], char[]
+#endif
+
+// The chains of Dictionary and HashSet (prelude.cs: cs_Hash). buckets[h & (Length - 1)] is the first
+// entry of hash h + 1 (0: none), nexts[i] the entry after i (-1: none), hashes[i] the hash of entry i.
+//@ cs_hfindi:
+#ifdef CS_cs_hfindi
+long cs_hfindi(int *buckets, int *hashes, int *nexts, long *keys, long key)    // an int key: where it is, or -1
+{
+    int h = (int)key, i;
+    i = buckets[h & (((unsigned *)buckets)[-1] - 1)] - 1;
+    while (i >= 0) {
+        if (hashes[i] == h && keys[i] == key)
+            return i;
+        i = nexts[i];
+    }
+    return -1;
+}
+#endif
+
+//@ cs_hfinds: cs_streq
+#ifdef CS_cs_hfinds
+char cs_streq(char *a, char *b);
+long cs_hfinds(int *buckets, int *hashes, int *nexts, char **keys, char *key, int h)   // a string, of hash h
+{
+    int i = buckets[h & (((unsigned *)buckets)[-1] - 1)] - 1;
+    while (i >= 0) {
+        if (hashes[i] == h && cs_streq(keys[i], key))
+            return i;
+        i = nexts[i];
+    }
+    return -1;
+}
+#endif
+
+//@ cs_hlink:
+#ifdef CS_cs_hlink
+void cs_hlink(int *buckets, int *hashes, int *nexts, int i, int h)      // entry i, of hash h, into its chain
+{
+    int *b = buckets + (h & (((unsigned *)buckets)[-1] - 1));
+    hashes[i] = h;
+    nexts[i] = *b - 1;
+    *b = i + 1;
+}
+#endif
+
+//@ cs_hrehash:
+#ifdef CS_cs_hrehash
+void cs_hrehash(int *buckets, int *hashes, int *nexts, int count)       // entries 0 .. count - 1 into new buckets
+{
+    unsigned mask = ((unsigned *)buckets)[-1] - 1;
+    int i, *b;
+    for (i = 0; i < count; i++) {
+        b = buckets + (hashes[i] & mask);
+        nexts[i] = *b - 1;
+        *b = i + 1;
+    }
+}
+#endif
+
+// OrderBy and ThenBy by keys that are numbers (prelude.cs: Enumerable.cs_then): the same merges, in C.
+// p is the order so far (indexes into keys and grp), q as long; elements of different groups (grp) keep
+// their order, those of the same group are merged by key, the earlier first where the keys are equal.
+//@ cs_mergeq:
+#ifdef CS_cs_mergeq
+template <class K> void cs_mergeq(K *keys, long *grp, long *p, long *q, int n, char desc)
+{
+    long *p0 = p, *t;
+    int width, lo, mid, hi, a, b, k, pa, pb;
+    char less;
+    for (width = 1; width < n; width *= 2) {
+        for (lo = 0; lo < n; lo += 2 * width) {
+            mid = n - lo > width ? lo + width : n;
+            hi = n - mid > width ? mid + width : n;
+            a = lo;
+            b = mid;
+            k = lo;
+            while (a < mid && b < hi) {
+                pa = (int)p[a];
+                pb = (int)p[b];
+                if (grp[pb] != grp[pa])
+                    less = grp[pb] < grp[pa];
+                else
+                    less = desc ? keys[pa] < keys[pb] : keys[pb] < keys[pa];
+                q[k++] = less ? p[b++] : p[a++];
+            }
+            while (a < mid)
+                q[k++] = p[a++];
+            while (b < hi)
+                q[k++] = p[b++];
+        }
+        t = p;
+        p = q;
+        q = t;
+    }
+    if (p != p0)
+        memcpy(p0, p, (unsigned)n << 2);
+}
+#endif
+
+//@ cs_mergei: cs_mergeq
+#ifdef CS_cs_mergei
+void cs_mergei(long *keys, long *grp, long *p, long *q, int n, char desc) { cs_mergeq(keys, grp, p, q, n, desc); }
+#endif
+//@ cs_mergeu: cs_mergeq
+#ifdef CS_cs_mergeu
+void cs_mergeu(unsigned long *keys, long *grp, long *p, long *q, int n, char desc) { cs_mergeq(keys, grp, p, q, n, desc); }
+#endif
+//@ cs_merges: cs_mergeq
+#ifdef CS_cs_merges
+void cs_merges(int *keys, long *grp, long *p, long *q, int n, char desc) { cs_mergeq(keys, grp, p, q, n, desc); }
+#endif
+//@ cs_mergew: cs_mergeq
+#ifdef CS_cs_mergew
+void cs_mergew(unsigned *keys, long *grp, long *p, long *q, int n, char desc) { cs_mergeq(keys, grp, p, q, n, desc); }
+#endif
+//@ cs_mergeb: cs_mergeq
+#ifdef CS_cs_mergeb
+void cs_mergeb(unsigned char *keys, long *grp, long *p, long *q, int n, char desc) { cs_mergeq(keys, grp, p, q, n, desc); }
 #endif
 
 //@ cs_cast: X_CAST
@@ -2086,13 +2268,10 @@ char *cs_ladd(cs_List *l)               // Add: the address of the new, last ele
     cs_lroom(l);
     return l->items + (l->count++ << l->shift);
 }
+#pragma element cs_ladd __csladd cs_ladd        // (libc.asm: where there is room, without a call of this)
 
-char *cs_lat(cs_List *l, long i)        // list[i]: the address of element i
-{
-    if (i < 0 || i >= (long)l->count)
-        cs_argrange();
-    return l->items + ((unsigned)i << l->shift);
-}
+char *cs_lat(cs_List *l, long i);       // list[i]: the address of element i (libc.asm: __cslat, which
+#pragma element cs_lat __cslat cs_argrange      // knows where items, count and shift are in a cs_List)
 
 char *cs_linsert(cs_List *l, long i)    // Insert(i, ...): room is made at i, its address
 {

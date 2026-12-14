@@ -4,7 +4,7 @@ Status: study, done 2026-12-13. Nothing of an `sshd` is built yet. What is built
 
 The question: can a 4 MHz Z80 with no multiply instruction do the cryptography that today's SSH clients insist on, quickly enough for Bitvise or OpenSSH to log in to LinCPC? The user decided on 2026-12-11 that the CPC does the cryptography itself, with no gateway on a PC, and that a login taking a few minutes is acceptable. So the question is how many minutes, and what can bring that down.
 
-**The answer, in short.** Yes. Logging in takes **about 3 minutes** with what is measured today, and about 2½ once the hashing is in assembly too (section 4). Almost all of it is one Curve25519 multiplication that cannot be done in advance. Once logged in, typing is fine: a keystroke and its echo cost under a tenth of a second. Output comes at about 1 KB a second, so `ls -l` of a full directory takes a couple of seconds. Neither client gives up during the wait by default: OpenSSH waits for ever, and Bitvise has had a configurable timeout since 9.65 whose default still has to be read in the client itself. The data cipher should be **AES-128-GCM**, not ChaCha20-Poly1305 as the plan assumed. Bitvise leaves ChaCha20 off by default, and on a Z80 AES-GCM comes out about twice as fast anyway (section 3).
+**The answer, in short.** Yes. Logging in takes **about 2½ minutes**, measured piece by piece: the field arithmetic and the hashes are in assembly now (section 4). Almost all of it is one Curve25519 multiplication that cannot be done in advance. Once logged in, typing is fine: a keystroke and its echo cost under a tenth of a second. Output comes at about 1 KB a second, so `ls -l` of a full directory takes a couple of seconds. Neither client gives up during the wait by default: OpenSSH waits for ever, and Bitvise has had a configurable timeout since 9.65 whose default still has to be read in the client itself. The data cipher should be **AES-128-GCM**, not ChaCha20-Poly1305 as the plan assumed. Bitvise leaves ChaCha20 off by default, and on a Z80 AES-GCM comes out about twice as fast anyway (section 3).
 
 ## 1. What a login costs
 
@@ -23,31 +23,32 @@ What can be done **before** a client calls, while the CPC waits:
 
 What is left **on the critical path**, between the client's Q_C and the server's answer:
 
-| step | measured now | after section 4 |
+| step | in C++ | now (section 4 done) |
 |---|---|---|
-| X25519(d, Q_C) | 147 s (224 s before section 4's items 1 to 3) | 147 s |
-| exchange hash, about 40 SHA-256 blocks | 32 s (C++) | 2.5 s (assembly, estimate) |
-| Ed25519: SHA-512, 2 blocks, and S mod L | a few s (C++, estimate) | under 1 s |
-| key derivation, about 8 SHA-256 blocks | 6 s (C++) | 0.5 s |
-| **total** | **about 3.1 minutes** (4.4 before) | **about 2.5 minutes** |
+| X25519(d, Q_C) | 956 s | 147 s (224 s before section 4's items 1 to 3) |
+| exchange hash, about 40 SHA-256 blocks | 32 s | 3.3 s |
+| Ed25519: SHA-512, 2 blocks, and S mod L | 6.5 s and the arithmetic | 0.5 s and the arithmetic (about 1 s, estimate) |
+| key derivation, about 8 SHA-256 blocks | 6.4 s | 0.7 s |
+| **total** | **about 17 minutes** | **about 2.5 minutes** (4.4 before section 4) |
 
 ## 2. What was measured
 
-`tests/crypto.py` (`make test-crypto`) runs the pieces on the CPC in the 576K emulator, at the speed of a real 6128. It checks every result against Python's `cryptography`: RFC 7748's test vectors for X25519, SHA-256, ChaCha20 in OpenSSH's form, Poly1305, AES-128 and GHASH. All of them agree.
+`tests/crypto.py` (`make test-crypto`) runs the pieces on the CPC in the 576K emulator, at the speed of a real 6128. It checks every result against Python's `cryptography` and `hashlib`: RFC 7748's test vectors for X25519, SHA-256, SHA-512, ChaCha20 in OpenSSH's form, Poly1305, AES-128 and GHASH. All of them agree.
 
-| | all C++ | fe_mul, fe_sqr, fe_add, fe_sub in assembly |
+| | all C++ | fe_mul, fe_sqr, fe_add, fe_sub, SHA-256, SHA-512 in assembly |
 |---|---|---|
 | fe_mul (a product mod 2^255 − 19) | 329 ms | **67.5 ms** (77.5 before section 4) |
 | fe_sqr (a square), since 2026-12-13 | as fe_mul | **39.9 ms** |
 | fe_mul by a24 = 121665 (3 bytes: the short number first) | as fe_mul | **13.2 ms** |
 | X25519, one scalar multiplication | 956 s (16 min; 1036 s with the inversion of 506 products) | **147 s (2 min 27 s)**; 224 s with the first fe_mul (77.5 ms) alone |
-| SHA-256, one 64-byte block | 800 ms | (C++) |
+| SHA-256, one 64-byte block | 785 ms | **83 ms** |
+| SHA-512, one 128-byte block (for Ed25519), since 2026-12-13 | 3255 ms | **249 ms** |
 | ChaCha20, one 64-byte block | 534 ms | (C++) |
 | Poly1305, per 16 bytes | 398 ms | (C++) |
 | AES-128, one 16-byte block | 231 ms | (C++) |
 | GHASH, one product in GF(2^128), bit by bit | 876 ms | (C++) |
 
-The library is `sdk/crypto`: `x25519.h` (the field in sixteen 16-bit limbs, the Montgomery ladder, the inversion chain of 254 squarings and 11 products), `sha256.h`, `chacha.h` (ChaCha20, Poly1305), `aes.h` (AES-128, GHASH). With `FE_MUL_ASM` defined, `x25519.h` uses four routines of the C library (`_fe_mula`, `_fe_sqra`, `_fe_adda`, `_fe_suba` in `sdk/lib/libc.asm`). Like the rest of libc they are assembly, and like the game routines they are not in `cc`'s library.
+The library is `sdk/crypto`: `x25519.h` (the field in sixteen 16-bit limbs, the Montgomery ladder, the inversion chain of 254 squarings and 11 products), `sha256.h`, `sha512.h`, `chacha.h` (ChaCha20, Poly1305), `aes.h` (AES-128, GHASH). With `FE_MUL_ASM` defined, `x25519.h` uses four routines of the C library (`_fe_mula`, `_fe_sqra`, `_fe_adda`, `_fe_suba` in `sdk/lib/libc.asm`); with `SHA_ASM`, the hashes use `_sha256_blka` and `_sha512_blka`. Like the rest of libc they are assembly, and like the game routines they are not in `cc`'s library: a program that `cc` builds on the CPC gets the C++ versions.
 
 **Why C++ is slow here.** lcc does 32-bit arithmetic through library calls: a 32×32 multiplication, a shift loop for every rotation, a call for every add. ChaCha20, Poly1305 and SHA-256 are nothing but 32-bit operations. AES and GHASH work on bytes, which an assembly version handles directly, so their C++ times tell little about what they would cost in assembly (section 3).
 
@@ -72,7 +73,7 @@ In the order of what they are worth for X25519 (224 s before the first three, wh
 1. ~~**A squaring of its own.**~~ Done 2026-12-13: `fe_sqr`. A square needs 528 of the 1024 byte products. Four of the ten products in a ladder step are squares, and so are 254 of the inversion's 265. 39.9 ms a square instead of 77.5: 48 s saved.
 2. ~~**Multiplying by the constant 121665** (a24).~~ Done 2026-12-13, in a general way: `fe_mul` skips the top bytes of its first number that are 0, and a24 (3 bytes) comes first. 96 byte products instead of 1024, 13.2 ms: 16 s saved.
 3. ~~**A tighter inner loop.**~~ Done 2026-12-13, in part: the numbers on a work page, so their pointers step within a page; `x + y` added straight from memory; the bookkeeping of the 63 columns in registers instead of variables (it was 9 ms of a product). The table stayed as it was: with the high bytes beside the low bytes, the carry of `x + y` costs as much as the step it saves. 67.5 ms instead of 77.5: 13 s saved. Left: Karatsuba (three products of 16 bytes instead of four), worth about a tenth of an fe_mul; a shorter column for squares (2 to 3 s).
-4. SHA-256 and SHA-512 in assembly, 10 to 20 times faster than now (32-bit rotations become byte moves and a few bit shifts).
+4. ~~SHA-256 and SHA-512 in assembly.~~ Done 2026-12-13: `_sha256_blka` and `_sha512_blka`. A word is in registers (BCDE, and the alternate BCDE for SHA-512's 64 bits); a turn by whole bytes costs nothing, because the bytes are taken in another order, so only one to three single-bit turns are left per term. The working variables stand in an array that moves one word a round, so a round writes the new a and adds to d instead of moving all eight. Ch and Maj go straight into the sum, the carry kept in the other flag register. SHA-256 is 9.5 times faster than the C++ (83 ms a block), SHA-512 13 times (249 ms; in C++ it needs 64-bit arithmetic made of 32-bit halves). The exchange hash and the key derivation of a login go from 38 s to 4 s.
 
 That leaves 147 s (measured) for the multiplication that cannot be done in advance: **about 2½ minutes** for a login.
 
@@ -90,8 +91,8 @@ That leaves 147 s (measured) for the multiplication that cannot be done in advan
 
 - A C++ program in several parts (plan item 17), a service (item 22), one session at a time on a remote terminal, as `telnetd` does it. About 25 to 30K of code: the cryptography of `sdk/crypto` with its assembly parts, the packet layer, the key exchange, password login, one channel with a pty. About 40 pages of private memory, with packets limited to a few K: the server announces a small maximum packet size, which RFC 4254 allows.
 - Order of work:
-  1. the assembly parts of section 4, each against `tests/crypto.py` (items 1 to 3 done; SHA-256 and SHA-512 left);
-  2. Ed25519 signing, SHA-512 and arithmetic mod L, checked against `cryptography`;
+  1. ~~the assembly parts of section 4, each against `tests/crypto.py`~~ (done 2026-12-13);
+  2. Ed25519 signing (SHA-512 is there) and arithmetic mod L, checked against `cryptography`;
   3. AES-GCM in assembly;
   4. the protocol, tested against OpenSSH on the PC, through the M4 add-on of Retro Virtual Machine, whose listening sockets reach the host;
   5. then Bitvise.

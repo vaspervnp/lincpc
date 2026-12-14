@@ -33,10 +33,13 @@ HELPERS = ["__enter", "__rev", "__neg", "__not", "__eq", "__ne", "__lt", "__gt",
 # every program cc builds carries all of it
 PC_ONLY = ["__leave1", "__leave2", "__leave3", "__leave4", "__leaven", "__enter0", "_div64",
            "_ptrace",                   # (a debugger is built on the PC: no room for it in every program of cc)
-           "_gfx_open", "_gfx_close", "_gfx_inks", "_gfx_keys", "_gfx_scroll", "_gfx_wait", "_gfx_state",
+           "_gfx_open", "_gfx_close", "_gfx_inks", "_gfx_keys", "_gfx_scroll", "_gfx_wait", "_gfx_press", "_gfx_state",
            "_gfx_blit", "_gfx_blitm", "_gfx_save", "_gfx_fill", "_gfx_copy", "__gfxp", "__gfx4",     # (nor for games)
            "_snd_play", "_snd_stop", "_snd_busy", "_snd_close", "__sndc",
-           "_fe_mula", "_fe_sqra", "__fep", "_fe_adda", "_fe_suba", "__fe3"]  # (nor for the cryptography of an sshd)
+           "_fe_mula", "_fe_sqra", "__fep", "_fe_adda", "_fe_suba", "__fe3",  # (nor for the cryptography of an sshd)
+           "_sha256_blka", "_sha512_blka",
+           "_gfx_scene", "_gfx_glyphs",  # (nor for LinCPC.Graphics' scenes and fonts)
+           "__cse1", "__cse2", "__cse4", "__cse8", "__csch", "__cslat", "__csladd"]  # (nor for C#: they call its runtime)
 # what cc1 calls for cout and cin (sdk/cc/cc0.c: first[])
 STREAMS = ["__pstr", "__pint", "__puns", "__phex", "__putc", "__flush", "__cin_i", "__cin_s"]
 

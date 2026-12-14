@@ -145,19 +145,51 @@ pg_take_run:
         push af
         ld a,b
         ld (pg_want),a
+        dec a
+        ld (pg_lc),a                    ; nothing tried yet
+        ld a,255
+        ld (pg_li),a
+; Best fit: of the banks with enough free pages, the one with the fewest (the first of them on a
+; tie) is tried first, so that a run leaves the large free areas to large runs. csc's parts need
+; nearly a whole bank each, and the first bank with room, as it was, could take a small part
+; there and leave a large one none. If its free pages are not in one run, the next fewest.
+.round  ld a,255
+        ld (pg_bc),a
         ld a,(nbanks)
         ld b,a
         ld c,0
-.bank   push bc
-        ld h,0
-        ld l,c
-        ld de,bank_free
-        add hl,de
-        ld a,(pg_want)
+        ld hl,bank_free
+.cand   ld a,(pg_want)
         ld e,a
         ld a,(hl)
         cp e
-        jr c,.nextb
+        jr c,.cn                        ; too few
+        ld d,a
+        ld a,(pg_lc)                    ; after the last one tried, in that order?
+        cp d
+        jr c,.after
+        jr nz,.cn
+        ld a,(pg_li)
+        cp c
+        jr nc,.cn
+.after  ld a,(pg_bc)
+        inc a
+        jr z,.take                      ; (none yet)
+        ld a,(pg_bf)
+        cp d
+        jr c,.cn
+        jr z,.cn                        ; (as few: the first stays)
+.take   ld a,d
+        ld (pg_bf),a
+        ld a,c
+        ld (pg_bc),a
+.cn     inc hl
+        inc c
+        djnz .cand
+        ld a,(pg_bc)
+        cp 255
+        jr z,.none
+        ld c,a
         ld h,0
         ld l,c
         ld de,bank_tab
@@ -182,10 +214,12 @@ pg_take_run:
         ld a,e
         cp 63
         jr c,.scan
-.nextb  pop bc
-        inc c
-        djnz .bank
-        pop af
+        ld a,(pg_bf)                    ; not in one run: the next
+        ld (pg_lc),a
+        ld a,(pg_bc)
+        ld (pg_li),a
+        jr .round
+.none   pop af
         call bank_set
         scf
         ret
@@ -199,7 +233,6 @@ pg_take_run:
         dec hl
         ld (hl),#FF
         djnz .mark
-        pop bc
         ld h,0
         ld l,c
         push de

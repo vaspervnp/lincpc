@@ -167,6 +167,8 @@ class Val:
         self.pieces = None              # a string put together: its parts (see Gen.build)
         self.typeinfo = None            # the name of a type, not a value: what type
         self.setter = None              # a property with a set method: how to assign (a function of the value's code)
+        self.rng = None                 # an int known to be in (lo, hi): see ranges.py
+        self.code16 = None              # and its C++ as a 16-bit int, where it has one (code is always a long)
 
 
 class Field:

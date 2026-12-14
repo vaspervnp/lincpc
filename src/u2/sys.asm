@@ -1199,27 +1199,59 @@ cmd_swapoff:
 swc_s_on:       db "swapon",0
 swc_s_off:      db "swapoff",0
 
-cmd_help:
+cmd_help:                               ; (the text: a byte #80 + n is n spaces)
+        ld hl,-82
+        add hl,sp
+        ld sp,hl
+        ex de,hl                        ; DE = a line
         ld hl,help_text
+.line   push de
+.ch     ld a,(hl)
+        inc hl
+        or a
+        jr z,.end
+        jp p,.put
+        and #7F
+        ld b,a
+        ld a,' '
+.sp     ld (de),a
+        inc de
+        djnz .sp
+        jr .ch
+.put    ld (de),a
+        inc de
+        cp 10
+        jr nz,.ch
+        xor a
+        ld (de),a
+        ex (sp),hl
+        push hl
         call puts
+        pop de
+        pop hl
+        jr .line
+.end    pop de
+        ld hl,82
+        add hl,sp
+        ld sp,hl
         xor a
         ret
 help_text:
         db "LinCPC commands",10
-        db " files     ls cat cp mv rm mkdir rmdir touch head tail grep wc edit",10
-        db "           chmod chown chgrp   (-R: a whole tree)",10
-        db " processes ps top kill nice sleep watch    shell: jobs fg bg",10
-        db " users     su sudo passwd id whoami who groups login logout",10
-        db "           useradd userdel usermod groupadd groupdel   (root)",10
-        db " system    uname free df mount umount date dmesg clear echo pwd",10
-        db "           sync shutdown reboot swapon swapoff",10
-        db " screens   chvt openvt fgconsole ws wmctrl xterm",10
-        db " network   ifconfig ping nc wget telnetd   (needs an M4 Board)",10
-        db " shell     a | b   < in   > out   >> out   cmd &   a ; b   $VAR",10
-        db "           a && b   a || b   * ?   sh file   . file",10
-        db "           cd export unset env umask history true false exit",10
-        db "Keys  CTRL+f1..f6 consoles    CTRL+f7 f8 f9 f0 desktops 1-4",10
-        db "      CTRL+C interrupt   CTRL+Z suspend   CTRL+D end of input",10
-        db "      COPY+RETURN new window   COPY+TAB next   COPY+arrows move",10
-        db "      COPY+Q close   COPY+M minimise   COPY+R restore all",10
-        db "      COPY+1..4 desktop   COPY+SHIFT+1..4 send window there",10,0
+        db " files",#85,"ls cat cp mv rm mkdir rmdir touch head tail grep wc edit",10
+        db #8B,"chmod chown chgrp",#83,"(-R: a whole tree)",10
+        db " processes ps top kill nice sleep watch",#84,"shell: jobs fg bg",10
+        db " users",#85,"su sudo passwd id whoami who groups login logout",10
+        db #8B,"useradd userdel usermod groupadd groupdel",#83,"(root)",10
+        db " system",#84,"uname free df mount umount date dmesg clear echo pwd",10
+        db #8B,"sync shutdown reboot swapon swapoff",10
+        db " screens",#83,"chvt openvt fgconsole ws wmctrl xterm",10
+        db " network",#83,"ifconfig ping nc wget telnetd",#83,"(needs an M4 Board)",10
+        db " shell",#85,"a | b",#83,"< in",#83,"> out",#83,">> out",#83,"cmd &",#83,"a ; b",#83,"$VAR",10
+        db #8B,"a && b",#83,"a || b",#83,"* ?",#83,"sh file",#83,". file",#83,"in files: if while for",10
+        db #8B,"cd export unset env umask history true false test [ exit",10
+        db "Keys",#82,"CTRL+f1..f6 consoles",#84,"CTRL+f7 f8 f9 f0 desktops 1-4",10
+        db #86,"CTRL+C interrupt",#83,"CTRL+Z suspend",#83,"CTRL+D end of input",10
+        db #86,"COPY+RETURN new window",#83,"COPY+TAB next",#83,"COPY+arrows move",10
+        db #86,"COPY+Q close",#83,"COPY+M minimise",#83,"COPY+R restore all",10
+        db #86,"COPY+1..4 desktop",#83,"COPY+SHIFT+1..4 send window there",10,0

@@ -43,6 +43,10 @@ nprocs:         ds 1
 ; ---- memory -------------------------------------------------------------------
 pg_old:         ds 1
 pg_want:        ds 1
+pg_lc:          ds 1             ; pg_take_run: the free count and bank last tried,
+pg_li:          ds 1
+pg_bf:          ds 1             ; and the best one this round
+pg_bc:          ds 1
 nbanks:         ds 1
 ram_kb:         ds 2            ; total RAM in K
 pages_free:     ds 2
@@ -89,6 +93,7 @@ knum:           ds 8
 ; ---- keyboard / mouse -------------------------------------------------------------
 kbd_new:        ds 10
 kbd_old:        ds 10
+kbd_hit:        ds 10           ; keys that went down since the last GFX_KEYS (1 = yes)
 kbd_mods:       ds 1
 kbd_caps:       ds 1
 kbd_rep:        ds 1

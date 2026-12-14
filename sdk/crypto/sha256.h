@@ -3,7 +3,10 @@
        struct sha256 s;
        sha256_init(&s);
        sha256_add(&s, data, n);         // as often as there is more
-       sha256_done(&s, digest);         // 32 bytes */
+       sha256_done(&s, digest);         // 32 bytes
+
+   With SHA_ASM defined, a block is the C library's _sha256_blka (libc.asm), about 13 times faster
+   than the C++ below; like the game routines it is not in the library of cc. */
 #ifndef SHA256_H
 #define SHA256_H
 
@@ -14,6 +17,23 @@ struct sha256 {
     unsigned long len;                  /* bytes so far (a message below 512M) */
 };
 
+void sha256_init(struct sha256 *s)
+{
+    s->h[0] = 0x6a09e667; s->h[1] = 0xbb67ae85; s->h[2] = 0x3c6ef372; s->h[3] = 0xa54ff53a;
+    s->h[4] = 0x510e527f; s->h[5] = 0x9b05688c; s->h[6] = 0x1f83d9ab; s->h[7] = 0x5be0cd19;
+    s->n = 0;
+    s->len = 0;
+}
+
+#ifdef SHA_ASM
+void sha256_blka(unsigned long *h, unsigned char *p, unsigned char *work);
+unsigned char sha256_work[544];         /* W[64] and the working variables */
+
+void sha256_block(struct sha256 *s, unsigned char *p)
+{
+    sha256_blka(s->h, p, sha256_work);
+}
+#else
 unsigned long sha256_k[64] = {
     0x428a2f98, 0x71374491, 0xb5c0fbcf, 0xe9b5dba5, 0x3956c25b, 0x59f111f1, 0x923f82a4, 0xab1c5ed5,
     0xd807aa98, 0x12835b01, 0x243185be, 0x550c7dc3, 0x72be5d74, 0x80deb1fe, 0x9bdc06a7, 0xc19bf174,
@@ -27,14 +47,6 @@ unsigned long sha256_k[64] = {
 unsigned long ror32(unsigned long x, int n)
 {
     return (x >> n) | (x << (32 - n));
-}
-
-void sha256_init(struct sha256 *s)
-{
-    s->h[0] = 0x6a09e667; s->h[1] = 0xbb67ae85; s->h[2] = 0x3c6ef372; s->h[3] = 0xa54ff53a;
-    s->h[4] = 0x510e527f; s->h[5] = 0x9b05688c; s->h[6] = 0x1f83d9ab; s->h[7] = 0x5be0cd19;
-    s->n = 0;
-    s->len = 0;
 }
 
 void sha256_block(struct sha256 *s, unsigned char *p)
@@ -58,12 +70,20 @@ void sha256_block(struct sha256 *s, unsigned char *p)
     s->h[0] += a; s->h[1] += b; s->h[2] += c; s->h[3] += d;
     s->h[4] += e; s->h[5] += f; s->h[6] += g; s->h[7] += h;
 }
+#endif
 
 void sha256_add(struct sha256 *s, unsigned char *p, unsigned n)
 {
     s->len = s->len + n;
-    while (n--) {
+    while (n) {
+        if (s->n == 0 && n >= 64) {     /* a whole block: from where it is */
+            sha256_block(s, p);
+            p += 64;
+            n -= 64;
+            continue;
+        }
         s->buf[s->n++] = *p++;
+        n--;
         if (s->n == 64) {
             sha256_block(s, s->buf);
             s->n = 0;

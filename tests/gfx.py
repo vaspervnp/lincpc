@@ -36,7 +36,7 @@ PROG = r"""#include <stdio.h>
 
 char sprite[8] = {0x0F, 0xF0, 0xF0, 0x0F, 0x00, 0xAA, 0xFF, 0x00};     // 2 x 2: mask, picture
 char back[4];
-char keys[10];
+char keys[10], press[10];
 int mode;
 
 void draw()
@@ -61,6 +61,10 @@ int main(int argc, char **argv)
     gfx_inks(pens);
     draw();
     gfx_save(gfx_at(10, 50), back, 2, 2);
+    r = gfx_press(press);                       // none: gfx_open forgot the console's typing (the
+    for (int i = 0; i < 10; i++)                // RETURN that started this)
+        r |= press[i];
+    printf("press=%d\n", r);
     for (;;) {
         r = gfx_wait();
         if (r) {
@@ -122,6 +126,63 @@ Screen.Close();
 Console.WriteLine($"after lost={lost} shown={shown} mode={Screen.Mode} saved={back[2]:x} {back[3]:x} {back[4]:x} {back[5]:x}");
 """
 
+# LinCPC.Graphics for a game of many sprites (sdk/vrouves): Scene, Font, Check, the keys into an array
+PROGSC = r"""using LinCPC.Graphics;
+
+Screen.Open(0);
+byte[] tiles = new byte[2 * 48];                    // tile 0 pen 1, tile 1 pen 2, a chequer of them
+for (int i = 0; i < 48; i++) { tiles[i] = Screen.Pen(1); tiles[48 + i] = Screen.Pen(2); }
+byte[] map = new byte[20 * 14];
+for (int i = 0; i < map.Length; i++) map[i] = (byte)((i + i / 20) & 1);
+byte[] images = new byte[4 + 8];                    // an image of 2 bytes by 4 lines: the left pixels pen 3
+images[0] = 4; images[1] = 0; images[2] = 2; images[3] = 4;
+for (int i = 0; i < 8; i++) images[4 + i] = (byte)(Screen.Pen(3) & Screen.PixelBits(0));
+var scene = new Scene(0, 16, 20, 14, 4, 12, tiles, map, images, 3);
+scene.Put(0, 10, 20, 0);
+scene.Sprites[8] = 40;                              // sprite 1 straight into the table
+scene.Sprites[9] = 100;
+scene.Sprites[10] = 0;
+scene.Put(2, 60, 60, 0);
+scene.Hide(2);
+scene.Flush();
+byte[] glyphs = { 0, 0xE0, 0xA0, 0xE0, 0, 0, 0, 0,  0, 0x40, 0x40, 0x40, 0, 0, 0, 0 };
+var font = new Font(glyphs, 8, 4);
+font.SetPens(3, 0);
+font.Write(0, 0, new byte[] { 0, 1, 0 }, 0, 3);
+byte[] pic = new byte[6 * 8];
+font.Render(pic, 0, 6, new byte[] { 1, 0, 1 }, 0, 3);
+byte[] keys = new byte[10], press = new byte[20];
+int lost = 0, xs = 0;
+for (;;)
+{
+    if (Screen.Check())
+    {
+        lost++;
+        scene.TouchAll();
+    }
+    Screen.Wait();
+    Keyboard.Read(press);                           // (first: a read takes the presses with it)
+    Keyboard.Read(keys);
+    if ((keys[(int)Key.Space >> 3] & (1 << ((int)Key.Space & 7))) != 0)
+        break;
+    if ((press[10 + ((int)Key.X >> 3)] & (1 << ((int)Key.X & 7))) != 0)
+    {
+        xs++;
+        scene.Put(0, 30, 50, 0);
+        map[0] = 1;
+        scene.Touch(0, 0);
+        scene.Cover(13, 1);
+        map[260] = 0;
+        scene.Touch(0, 13);
+    }
+    scene.Flush();
+}
+Screen.Close();
+int sum = 0;
+foreach (byte b in pic) sum += b;
+Console.WriteLine($"scene lost={lost} xs={xs} pic={sum}");
+"""
+
 
 def check(what, ok, show=None):
     global bad
@@ -147,7 +208,12 @@ def run(label):
         open(os.path.join(work, "gfxcs.cs"), "w").write(PROGCS)
         subprocess.run([sys.executable, os.path.join(ROOT, "tools", "lcs.py"), "gfxcs.cs", "-o", "GFXCS"],
                        cwd=work, check=True, stdout=subprocess.DEVNULL)
+        open(os.path.join(work, "gfxsc.cs"), "w").write(PROGSC)
+        subprocess.run([sys.executable, os.path.join(ROOT, "tools", "lcs.py"), "gfxsc.cs", "-o", "GFXSC"],
+                       cwd=work, check=True, stdout=subprocess.DEVNULL)
         files = [os.path.join(work, "GFXT"), os.path.join(work, "GFXCS")]
+        if label != "128K":
+            files.append(os.path.join(work, "GFXSC"))
         if label != "128K":             # the example game, both of them (make games)
             files += [os.path.join(ROOT, "build", "games", f) for f in ("COMET", "COMETCS")]
         for f in files:
@@ -161,6 +227,7 @@ def run(label):
         until(s, "chmod 755 /usr/bin/gfxt", "ch")
         if label != "128K":             # (C# wants a RAM expansion: not on a plain 6128)
             until(s, "cp /media/fd0/gfxcs /usr/bin/gfxcs; chmod 755 /usr/bin/gfxcs", "cs")
+            until(s, "cp /media/fd0/gfxsc /usr/bin/gfxsc; chmod 755 /usr/bin/gfxsc", "sc")
 
         def ga():                       # what the kernel set, and what the gate array really shows
             v = s.byte(sym["GA_MODE"])
@@ -231,7 +298,7 @@ def run(label):
         s.frames(20)
         t = s.text()
         check("%s: SPACE: gfx_close; the console is back with what was on it, and the program's output" % label,
-              ok and ga() == 0x8E and "before" in t and ("after lost=1 state=2 saved=f5 5f aa 55" in t or "after lost=2 state=2 saved=f5 5f aa 55" in t), s.text)
+              ok and ga() == 0x8E and "before" in t and "press=0" in t and ("after lost=1 state=2 saved=f5 5f aa 55" in t or "after lost=2 state=2 saved=f5 5f aa 55" in t), s.text)
 
         s.line("clear; gfxt; echo mark_b=$?", settle=0)
         for _ in range(100):
@@ -307,11 +374,48 @@ def run(label):
         ok = s.wait_for("console on the screen", frames=3000)
         check("%s: C#: in the background, Open throws" % label, ok and ga() == 0x8E, s.text)
 
+        # C#: Scene, Font, Check, the keys into an array (gfxsc)
+        s.line("clear; gfxsc; echo mark_s=$?", settle=0)
+        for _ in range(200):
+            s.frames(20)
+            if s.byte(sym["GFX_SHOWN"]) == 1 and ga() == 0x8C:
+                break
+        s.frames(600)
+        ram = scr()
+        got = [ram[at(0, 16)], ram[at(4, 16)], ram[at(10, 36)], ram[at(40, 116)], ram[at(60, 76)],
+               ram[at(0, 1)], ram[at(1, 1)]]
+        check("%s: C#: Scene: the tiles, a sprite by Put, one by Sprites, a hidden one; Font.Write" % label,
+              got == [0xC0, 0x0C, 0x8C, 0xC8, 0xC0, 0xCC, 0x88], lambda: " ".join("%02x" % b for b in got))
+        s.cpc.key_down("x")
+        s.frames(3)
+        s.cpc.key_up("x")               # (a short press: Keyboard.Read with 20 bytes still has it)
+        s.frames(300)
+        ram = scr()
+        got = [ram[at(10, 36)], ram[at(30, 66)], ram[at(0, 16)], ram[at(0, 172)]]
+        check("%s: C#: Put moves it, the old place drawn again; Touch; a covered row left alone" % label,
+              got == [0x0C, 0x8C, 0x0C, 0x0C], lambda: " ".join("%02x" % b for b in got))
+        s.fkey(2)
+        s.frames(150)
+        s.fkey(1)
+        s.frames(800)
+        ram = scr()
+        check("%s: C#: away and back, Check() says to draw again" % label,
+              ga() == 0x8C and [ram[at(0, 16)], ram[at(30, 66)]] == [0x0C, 0x8C],
+              lambda: "ga=%02x %02x %02x" % (ga(), ram[at(0, 16)], ram[at(30, 66)]))
+        hold(" ")
+        ok = s.wait_for("mark_s=0", frames=3000)
+        s.frames(20)
+        check("%s: C#: Keyboard.Read into 10 bytes; Font.Render" % label,
+              ok and "scene lost=1 xs=1 pic=1360" in s.text(), s.text)
+
         # the example game (sdk/examples/comet.cpp, comet.cs): its score line, the ship moves, ESC
         def ship_x():                   # the ship's tip, white: pen 4 in the right, then the left pixel
             ram = scr()
             for x in range(76):
                 if ram[at(x + 3, 188)] == 0x10 and ram[at(x + 4, 188)] == 0x20:
+                    return x
+            for x in range(73):         # (a star that passed close by blanks pixels of the tip until the ship is
+                if ram[at(x, 195)] == 0x04 and ram[at(x + 7, 195)] == 0x08:     # drawn again: its base, then)
                     return x
             return -1
 

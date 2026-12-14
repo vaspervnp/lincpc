@@ -50,7 +50,11 @@ sys_gfx:
         jp z,gx_scroll
         dec a
         jp z,gx_state
-        ld a,EINVAL
+        dec a
+        jr nz,.inval
+        FARCALL gx_press                ; GFX_PRESS: in bank 1 (bank 2 has no room)
+        ret
+.inval  ld a,EINVAL
         scf
         ret
 
@@ -241,7 +245,7 @@ gfx_gone:
         call snd_gone                   ; and the sound (k2/snd.asm)
         call gx_mine
         ret nz
-        jp gfx_release
+        jr gfx_release
 
 gx_inks:
         ld hl,(gx_hl)
@@ -270,7 +274,7 @@ gx_inks:
         ld a,(gfx_shown)
         or a
         call nz,gx_pens
-        jp gx_ok
+        jr gx_ok
 
 gx_wait:
 .away   ld a,(gfx_shown)                ; while the user is elsewhere: sleep

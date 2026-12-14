@@ -29,6 +29,7 @@
 #    make test-crypto  X25519, SHA-256, ChaCha20, Poly1305, AES, GHASH: right, and how long they take
 #    make test-snd   the sound (notes on the AY's three channels, the bell) and the joystick as cursor keys
 #    make test-linpk the package manager: install, remove, upgrade, refusals, from a disc and a damaged one
+#    make test-vrouves  Let's Go for Vrouves: installed from its disc, played through its keys, its high scores
 #    make hellendb   HellenDB for this machine (build/hellendb)
 #    make sdk        write sdk/include/lincpc.inc and lincpc.h from src/defs.asm
 #    make rvm        boot in Retro Virtual Machine with M4 + SYMBiFACE II
@@ -230,6 +231,23 @@ $(GAMEDSK): $(GAMES) tools/mkrepo.py
 	for f in $(BUILD)/gamesdisc/*; do case $$f in *.map) continue;; esac; $(IDSK) $(GAMEDSK) -i $$f -t 2 >/dev/null || exit 1; done
 	$(IDSK) $(GAMEDSK) -l
 
+# Let's Go for Vrouves, the user's tower defence for the CPC (VrouvesCPC) in C# (plan item 47):
+# sdk/vrouves, its data made from VrouvesCPC by tools/vrouves.py (in git: it builds without
+# VrouvesCPC). The program and its 87K of data fill a disc of their own: the package vrouves.
+VRSRC   := sdk/vrouves/Vrouves.cs sdk/vrouves/Game.cs sdk/vrouves/Draw.cs sdk/vrouves/Title.cs sdk/vrouves/Gen.cs
+VRDSK   := $(DIST)/lincpc-vrouves.dsk
+$(BUILD)/games/VROUVES: sdk/include/lincpc.inc $(SDKSRC) $(VRSRC) tools/lcs.py $(wildcard tools/cs/*.py)
+	@mkdir -p $(BUILD)/games
+	$(PYTHON) tools/lcs.py $(VRSRC) -o $(BUILD)/games/VROUVES --pages 96 --fast
+$(VRDSK): $(BUILD)/games/VROUVES $(wildcard sdk/vrouves/data/*.DAT) tools/mkrepo.py
+	@mkdir -p $(DIST)
+	$(PYTHON) tools/mkrepo.py --disc $(BUILD)/vrouvesdisc vrouves
+	rm -f $(VRDSK)
+	$(IDSK) $(VRDSK) -n
+	for f in $(BUILD)/vrouvesdisc/*; do $(IDSK) $(VRDSK) -i $$f -t 2 >/dev/null || exit 1; done
+	$(IDSK) $(VRDSK) -l
+games: $(VRDSK)
+
 # The editor for projects: code (sdk/code/code.cpp and the files it takes in),
 # codemk, which runs a build for it, rbuild, which has a project built on
 # the PC (tools/rbuildd.py), where, which turns the "at" line of a program
@@ -290,7 +308,8 @@ $(CSCDSK): $(BUILD)/csc/CSC $(BUILD)/csc/csc.rt tools/mkrepo.py
 REPO := $(DIST)/repo/0.9.0
 repo: $(REPO)/INDEX
 $(REPO)/INDEX: $(BUILD)/linpk/LINPK $(CCDISC)/CC $(CODEPRG) $(BUILD)/csc/CSC $(BUILD)/csc/csc.rt $(HDBPROG) \
-               $(BUILD)/SERVICE $(BUILD)/FM $(BUILD)/NEOFETCH $(BUILD)/HELLO $(GAMES) $(SRCFILES) $(HDBSQL) tools/mkrepo.py
+               $(BUILD)/SERVICE $(BUILD)/FM $(BUILD)/NEOFETCH $(BUILD)/HELLO $(GAMES) $(SRCFILES) $(HDBSQL) tools/mkrepo.py \
+               $(BUILD)/games/VROUVES $(wildcard sdk/vrouves/data/*.DAT)
 	$(PYTHON) tools/mkrepo.py --repo $(REPO)
 
 # ---- 3. ROM images ---------------------------------------------------------------
@@ -418,13 +437,16 @@ test-cdb: $(DSK) $(CODEDSK) $(BUILD)/cpcemu576/libcpcheadless.so
 test-linpk: $(DSK) $(BUILD)/cpcemu576/libcpcheadless.so
 	CPCEMU_DIR=$(BUILD)/cpcemu576 $(PYTHON) tests/linpk.py
 
+test-vrouves: $(DSK) $(VRDSK) $(BUILD)/cpcemu576/libcpcheadless.so
+	CPCEMU_DIR=$(BUILD)/cpcemu576 $(PYTHON) tests/vrouves.py
+
 test-gfx: $(DSK) $(GAMES) $(BUILD)/cpcemu576/libcpcheadless.so
 	CPCEMU_DIR=$(BUILD)/cpcemu576 $(PYTHON) tests/gfx.py 576K
 	$(PYTHON) tests/gfx.py 128K
 
 # The cryptography an sshd would need (sdk/crypto, ssh.md): checked against
-# Python's cryptography and timed on the CPC, fe_mul in assembly. (Without
-# --asm, all in C++: an X25519 then takes about 17 minutes of CPC time.)
+# Python's cryptography and timed on the CPC, fe_mul and SHA in assembly.
+# (Without --asm, all in C++: an X25519 then takes about 17 minutes of CPC time.)
 test-crypto: $(DSK) $(BUILD)/cpcemu576/libcpcheadless.so
 	CPCEMU_DIR=$(BUILD)/cpcemu576 $(PYTHON) tests/crypto.py --asm
 
@@ -434,6 +456,16 @@ test-snd: $(DSK) $(BUILD)/cpcemu576/libcpcheadless.so
 	CPCEMU_DIR=$(BUILD)/cpcemu576 $(PYTHON) tests/snd.py 576K
 	$(PYTHON) tests/snd.py 128K
 
+# Scripts with if, while, until, for, break, continue and test (src/u1/sh.asm),
+# on a plain 6128: run from /tmp, and a loop on the floppy disc, which stops.
+test-sh: $(DSK)
+	$(PYTHON) tests/shscript.py
+
+# How fast C# arrays and collections are (docs/CSHARP.md): timed on the CPC,
+# what they compute checked against .NET.
+test-csspeed: $(DSK) $(BUILD)/cpcemu576/libcpcheadless.so
+	CPCEMU_DIR=$(BUILD)/cpcemu576 $(PYTHON) tests/csspeed.py
+
 rvm: $(DSK)
 	tools/rvm.sh run
 
@@ -441,5 +473,5 @@ clean:
 	rm -f $(BUILD)/*.BIN $(BUILD)/*.sym $(BUILD)/*.cpr $(BUILD)/*.rom $(BUILD)/*.bin
 	rm -rf $(DIST)
 
-.PHONY: all dsk rom src hdb games sprites hellendb check test test-sdk test-parts test-cc test-cc-native test-fm \
-	test-hdb test-hdb-cpc test-neofetch test-service test-cs test-snake test-code test-csc test-where test-areas test-trace test-cdb test-gfx test-snd test-crypto code csc sdk clean rvm
+.PHONY: all dsk rom src hdb games sprites hellendb check test test-sh test-csspeed test-sdk test-parts test-cc test-cc-native test-fm \
+	test-hdb test-hdb-cpc test-neofetch test-service test-cs test-snake test-code test-csc test-where test-areas test-trace test-cdb test-gfx test-snd test-crypto test-vrouves code csc sdk clean rvm

@@ -373,6 +373,33 @@ namespace System.Collections.Generic
         public override string ToString() => "[" + Key + ", " + Value + "]";
     }
 
+    // What Dictionary and HashSet do with their chains: where a key is (or -1), an entry into its chain, all
+    // entries into new buckets. For int and string keys in C with 16-bit numbers (csrt.cpp: cs_hfindi ...),
+    // where C# works with 32-bit ones; lcs picks the Find for the type of the keys and compiles only that one.
+    static class cs_Hash
+    {
+        [DllImport("libc")] static extern int cs_hfindi(short[] buckets, short[] hashes, short[] nexts, int[] keys, int key);
+        [DllImport("libc")] static extern int cs_hfinds(short[] buckets, short[] hashes, short[] nexts, string[] keys, string key, short h);
+        [DllImport("libc")] public static extern void cs_hlink(short[] buckets, short[] hashes, short[] nexts, short i, short h);
+        [DllImport("libc")] public static extern void cs_hrehash(short[] buckets, short[] hashes, short[] nexts, short count);
+        public static int Find<K>(short[] buckets, short[] hashes, short[] nexts, K[] keys, K key)
+        {
+            short h = (short)key.GetHashCode();
+            int i = buckets[h & (buckets.Length - 1)] - 1;
+            while (i >= 0)
+            {
+                if (hashes[i] == h && keys[i].Equals(key))
+                    return i;
+                i = nexts[i];
+            }
+            return -1;
+        }
+        public static int Find(short[] buckets, short[] hashes, short[] nexts, int[] keys, int key) =>
+            cs_hfindi(buckets, hashes, nexts, keys, key);
+        public static int Find(short[] buckets, short[] hashes, short[] nexts, string[] keys, string key) =>
+            cs_hfinds(buckets, hashes, nexts, keys, key, (short)key.GetHashCode());
+    }
+
     // A dictionary as .NET builds it: the entries stand in the order they were added, a removed entry's
     // place is taken by the next one added (the last freed first), and that is the order foreach sees.
     public class Dictionary<TKey, TValue>
@@ -391,20 +418,7 @@ namespace System.Collections.Generic
 
         public int Count => count - freeCount;
 
-        int Find(TKey key)
-        {
-            if (buckets == null)
-                return -1;
-            short h = (short)key.GetHashCode();
-            int i = buckets[h & (buckets.Length - 1)] - 1;
-            while (i >= 0)
-            {
-                if (hashes[i] == h && keys[i].Equals(key))
-                    return i;
-                i = nexts[i];
-            }
-            return -1;
-        }
+        int Find(TKey key) => buckets == null ? -1 : cs_Hash.Find(buckets, hashes, nexts, keys, key);
 
         void Grow()
         {
@@ -424,12 +438,7 @@ namespace System.Collections.Generic
             hashes = nh;
             nexts = nn;
             buckets = new short[n];
-            for (int i = 0; i < count; i++)
-            {
-                int b = nh[i] & (n - 1);
-                nn[i] = (short)(buckets[b] - 1);
-                buckets[b] = (short)(i + 1);
-            }
+            cs_Hash.cs_hrehash(buckets, nh, nn, (short)count);
         }
 
         void Put(TKey key, TValue value, bool add)
@@ -454,13 +463,9 @@ namespace System.Collections.Generic
                     Grow();
                 i = count++;
             }
-            short h = (short)key.GetHashCode();
-            int b = h & (buckets.Length - 1);
-            hashes[i] = h;
             keys[i] = key;
             vals[i] = value;
-            nexts[i] = (short)(buckets[b] - 1);
-            buckets[b] = (short)(i + 1);
+            cs_Hash.cs_hlink(buckets, hashes, nexts, (short)i, (short)key.GetHashCode());
         }
 
         public void Add(TKey key, TValue value) { Put(key, value, true); }
@@ -614,20 +619,7 @@ namespace System.Collections.Generic
 
         public int Count => count - freeCount;
 
-        int Find(T key)
-        {
-            if (buckets == null)
-                return -1;
-            short h = (short)key.GetHashCode();
-            int i = buckets[h & (buckets.Length - 1)] - 1;
-            while (i >= 0)
-            {
-                if (hashes[i] == h && keys[i].Equals(key))
-                    return i;
-                i = nexts[i];
-            }
-            return -1;
-        }
+        int Find(T key) => buckets == null ? -1 : cs_Hash.Find(buckets, hashes, nexts, keys, key);
 
         void Grow()
         {
@@ -644,12 +636,7 @@ namespace System.Collections.Generic
             hashes = nh;
             nexts = nn;
             buckets = new short[n];
-            for (int i = 0; i < count; i++)
-            {
-                int b = nh[i] & (n - 1);
-                nn[i] = (short)(buckets[b] - 1);
-                buckets[b] = (short)(i + 1);
-            }
+            cs_Hash.cs_hrehash(buckets, nh, nn, (short)count);
         }
 
         public bool Add(T key)
@@ -669,12 +656,8 @@ namespace System.Collections.Generic
                     Grow();
                 i = count++;
             }
-            short h = (short)key.GetHashCode();
-            int b = h & (buckets.Length - 1);
-            hashes[i] = h;
             keys[i] = key;
-            nexts[i] = (short)(buckets[b] - 1);
-            buckets[b] = (short)(i + 1);
+            cs_Hash.cs_hlink(buckets, hashes, nexts, (short)i, (short)key.GetHashCode());
             return true;
         }
 
@@ -1212,8 +1195,25 @@ namespace System
 
         public static void Sort<T>(T[] keys)
         {
-            cs_intro(keys, 0, keys.Length, (a, b) => a.CompareTo(b));
+            cs_sortn(keys);
         }
+
+        // An array of numbers is sorted by the runtime (csrt.cpp: cs_sortq), many times faster; any other
+        // as .NET does it. lcs picks the method for the type of the array when it makes Sort<T> for it (the
+        // one for T[] for all the others), and compiles only that one.
+        [DllImport("libc")] static extern void cs_sorti(int[] keys, short n);
+        [DllImport("libc")] static extern void cs_sortu(uint[] keys, short n);
+        [DllImport("libc")] static extern void cs_sorts(short[] keys, short n);
+        [DllImport("libc")] static extern void cs_sortw(ushort[] keys, short n);
+        [DllImport("libc")] static extern void cs_sortb(byte[] keys, short n);
+        [DllImport("libc")] static extern void cs_sortb(char[] keys, short n);
+        static void cs_sortn<T>(T[] keys) { cs_intro(keys, 0, keys.Length, (a, b) => a.CompareTo(b)); }
+        static void cs_sortn(int[] keys) { cs_sorti(keys, (short)keys.Length); }
+        static void cs_sortn(uint[] keys) { cs_sortu(keys, (short)keys.Length); }
+        static void cs_sortn(short[] keys) { cs_sorts(keys, (short)keys.Length); }
+        static void cs_sortn(ushort[] keys) { cs_sortw(keys, (short)keys.Length); }
+        static void cs_sortn(byte[] keys) { cs_sortb(keys, (short)keys.Length); }
+        static void cs_sortn(char[] keys) { cs_sortb(keys, (short)keys.Length); }
 
         public static void Sort<T>(T[] keys, Comparison<T> comparison)
         {
@@ -2042,6 +2042,27 @@ namespace System.Linq
                 p[i] = i;
             }
             int[] grp = o.grp;
+            cs_merge(keys, grp, p, q, n, descending);
+            var idx = new int[n];
+            var g = new int[n];
+            int group = 0;
+            for (int i = 0; i < n; i++)
+            {
+                idx[i] = o.idx[p[i]];
+                if (i > 0 && (grp[p[i]] != grp[p[i - 1]] || keys[p[i]].CompareTo(keys[p[i - 1]]) != 0))
+                    group++;
+                g[i] = group;
+            }
+            o.idx = idx;
+            o.grp = g;
+        }
+
+        // The merges of OrderBy and ThenBy: p (an order of the elements) sorted, using q. Those of different
+        // groups (grp) keep their order, those of one group go by key, the earlier first where keys are equal.
+        // Keys that are numbers: in C (csrt.cpp: cs_mergeq); lcs compiles only the method for the type of keys.
+        static void cs_merge<K>(K[] keys, int[] grp, int[] p, int[] q, int n, bool descending)
+        {
+            int[] p0 = p;
             for (int width = 1; width < n; width *= 2)
             {
                 for (int lo = 0; lo < n; lo += 2 * width)
@@ -2072,19 +2093,28 @@ namespace System.Linq
                 p = q;
                 q = t;
             }
-            var idx = new int[n];
-            var g = new int[n];
-            int group = 0;
-            for (int i = 0; i < n; i++)
-            {
-                idx[i] = o.idx[p[i]];
-                if (i > 0 && (grp[p[i]] != grp[p[i - 1]] || keys[p[i]].CompareTo(keys[p[i - 1]]) != 0))
-                    group++;
-                g[i] = group;
-            }
-            o.idx = idx;
-            o.grp = g;
+            if (p != p0)
+                for (int i = 0; i < n; i++)
+                    p0[i] = p[i];
         }
+        [DllImport("libc")] static extern void cs_mergei(int[] keys, int[] grp, int[] p, int[] q, short n, bool descending);
+        [DllImport("libc")] static extern void cs_mergeu(uint[] keys, int[] grp, int[] p, int[] q, short n, bool descending);
+        [DllImport("libc")] static extern void cs_merges(short[] keys, int[] grp, int[] p, int[] q, short n, bool descending);
+        [DllImport("libc")] static extern void cs_mergew(ushort[] keys, int[] grp, int[] p, int[] q, short n, bool descending);
+        [DllImport("libc")] static extern void cs_mergeb(byte[] keys, int[] grp, int[] p, int[] q, short n, bool descending);
+        [DllImport("libc")] static extern void cs_mergeb(char[] keys, int[] grp, int[] p, int[] q, short n, bool descending);
+        static void cs_merge(int[] keys, int[] grp, int[] p, int[] q, int n, bool descending) =>
+            cs_mergei(keys, grp, p, q, (short)n, descending);
+        static void cs_merge(uint[] keys, int[] grp, int[] p, int[] q, int n, bool descending) =>
+            cs_mergeu(keys, grp, p, q, (short)n, descending);
+        static void cs_merge(short[] keys, int[] grp, int[] p, int[] q, int n, bool descending) =>
+            cs_merges(keys, grp, p, q, (short)n, descending);
+        static void cs_merge(ushort[] keys, int[] grp, int[] p, int[] q, int n, bool descending) =>
+            cs_mergew(keys, grp, p, q, (short)n, descending);
+        static void cs_merge(byte[] keys, int[] grp, int[] p, int[] q, int n, bool descending) =>
+            cs_mergeb(keys, grp, p, q, (short)n, descending);
+        static void cs_merge(char[] keys, int[] grp, int[] p, int[] q, int n, bool descending) =>
+            cs_mergeb(keys, grp, p, q, (short)n, descending);
 
         public static string cs_join<T>(string separator, IEnumerable<T> values)
         {

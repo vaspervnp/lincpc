@@ -32,6 +32,8 @@ int gfx_inks(const char *pens);         /* 17 colours 0-26 (GFX_BLACK ...): pens
 int gfx_wait(void);                     /* sleep until the next frame (a 50th of a second); while the user is
                                            on another console, until he comes back. 1: the screen is blank
                                            again (it was lost): draw it all */
+int gfx_press(char *keys);              /* 10 bytes: a bit for each key that went down since the last call,
+                                           however short (a press, a second one, not a key held down) */
 int gfx_keys(char *matrix);             /* 10 bytes: a bit for each key that is down (gfx_key) */
 int gfx_scroll(int offset);             /* where the picture starts, 0-2047, even: hardware scrolling */
 int gfx_state(void);                    /* 0 the picture is shown, 1 the user is elsewhere, 2 not this program's */
