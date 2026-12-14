@@ -50,7 +50,7 @@ root@lincpc:/root# linpk -s /media/fd0 install code
 | `dist/lincpc-csc.dsk` | `csc`, the C# compiler (it needs `cc`, from the code disc) |
 | `dist/lincpc-hdb.dsk` | `hellendb` and `service` |
 | `dist/lincpc-games.dsk` | `snake` and `snakecs`, `comet` and `cometcs` (a game in Mode 0), and their sources to read; `vrouves2`, Let's Go for Vrouves in C++ (it needs `vrouves` from its disc first) |
-| `dist/lincpc-apps.dsk` | `editmd` and `editmdcs`, the Markdown editor in C++ and in C#, and their sources to read |
+| `dist/lincpc-apps.dsk` | `editmd` and `editmdcs`, the Markdown editor in C++ and in C#, and `curl` (Linux's, over plain HTTP); `editmd.cpp` and `curl.cpp` to read |
 | `dist/lincpc-src.dsk` | `src`, the sample sources into `/usr/src`, and the same files to copy one by one |
 | `dist/lincpc-vrouves.dsk` | `vrouves`, Let's Go for Vrouves, and its data |
 | `dist/lincpc-lang.dsk` | `lang` (the language module and the program that loads it) and the packs `lang-el` (Greek), `lang-we` (Western European), `lang-ce` (Central European) |

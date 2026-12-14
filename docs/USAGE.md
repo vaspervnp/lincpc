@@ -241,6 +241,23 @@ echo: ping lincpc
 
 Host names work wherever an address does (the board resolves them). Any of these can run in the background — `wget http://host/file &`, then `jobs` — while you keep using the shell or another console. `ping` without `-p` probes port 80; a refused connection also counts as a reply, because it proves the host is there. `wget -O name URL` chooses the file, `-O -` prints the body. `nc` relays the terminal — or, in a pipeline, its standard input — to the connection until CTRL+C or the peer closes; `nc -l PORT` waits for one incoming connection. `sudo ifconfig net0 down`, `up`, or an address with optional netmask and gateway change the interface; without root they answer `Operation not permitted`, as does `nc -l` on a port below 1024. `cat /proc/net/tcp` shows the sockets.
 
+**curl.** `curl` is Linux's curl over plain HTTP: the package `curl`, on the network and on the apps disc (`linpk install curl`; it needs a RAM expansion). It takes curl's options and gives curl's exit codes, so a command or a script written for Linux runs as it is, as long as its address is `http://` (the M4 Board has no TLS: `https://` gets curl's own `curl: (1) Protocol "https" not supported`):
+
+```
+cpc@lincpc:/home/cpc$ curl -sSL -w '%{http_code}\n' http://172.19.25.156:8080/hello.txt
+hello from the PC
+200
+cpc@lincpc:/home/cpc$ curl -d 'name=cpc&x=1' http://172.19.25.156:8080/form
+cpc@lincpc:/home/cpc$ curl -o page.html -H 'Accept: text/html' -u user:pw http://host/page
+cpc@lincpc:/home/cpc$ curl -s -f http://172.19.25.156:8080/nothere; echo $?
+22
+```
+
+- What it knows: `-o FILE`, `-O` (the remote file's name), several addresses with an `-o` or `-O` each, `-s` `-S` `-v`, `-i` (the head too), `-I` (HEAD), `-D FILE` (the head to a file), `-L` and `--max-redirs N`, `-X METHOD`, `-d` / `--data-raw` / `--data-binary` / `--data-urlencode` (`@file` reads a file, which is sent as it is read when it is the only data: any size), `-G` (the data in the address), `-H 'Name: value'` (`'Name:'` takes a header away, `'Name;'` sends it empty), `-A`, `-e`, `-u user:pass` (and `http://user:pass@host/`), `-T FILE` (PUT), `-f` and `--fail-with-body`, `-w` (`%{http_code}`, `%{size_download}`, `%{url_effective}`, `%{num_redirects}`, `%{time_total}`, `%{content_type}` ...), `-m` and `--connect-timeout`, `-0`, `-h`, `-V`; short options together (`-sSL`). An address without `http://` is taken as one, as curl does.
+- HTTP/1.1, an answer's body by its length, in chunks, or until the server closes. The exit codes are curl's: 1 protocol, 2 the command line, 3 the address, 6 host, 7 connection (also: no M4 Board), 18 a body cut short, 22 `-f`, 23 writing, 26 reading, 28 time, 47 redirects, 52 an empty answer.
+- What it does not have: a progress meter (it writes nothing of its own unless something goes wrong, as with `-s -S`), cookies, HTTPS, IPv6, `-F` (multipart forms), `-C`, `-x`.
+- A line of LinCPC's shell holds 100 characters: for long addresses, put them in a variable (`U=http://172.19.25.156:8080; curl $U/hello.txt`).
+
 **Logging in over the network.** As root, `telnetd` waits for a telnet client on port 23 (`telnetd 2323` for another port) and stays when you log out; with `service` installed (section 15), `service telnetd start` does the same and `service telnetd stop` ends it. From a PC, `telnet <address of the CPC>` then gives a login prompt:
 
 ```
@@ -633,7 +650,7 @@ A dead key followed by a space, or typed twice, types itself; followed by a key 
 
 ## 22. editmd, a Markdown editor
 
-`editmd` edits Markdown files and shows the page they make, after MARKDOWN of V-OS. `editmdcs` is the same editor written in C#. They are the packages `editmd` and `editmdcs`, on the network and on the apps disc, `dist/lincpc-apps.dsk`, with their sources (`editmd.cpp`, `editmd.cs`). Both need a RAM expansion. To install them, as root: `linpk install editmd editmdcs`, or from the disc, `linpk -s /media/fd0 install editmd editmdcs`. Then:
+`editmd` edits Markdown files and shows the page they make, after MARKDOWN of V-OS. `editmdcs` is the same editor written in C#. They are the packages `editmd` and `editmdcs`, on the network and on the apps disc, `dist/lincpc-apps.dsk`, with `editmd.cpp` (`editmd.cs` is in the repository: the disc has no room for it). Both need a RAM expansion. To install them, as root: `linpk install editmd editmdcs`, or from the disc, `linpk -s /media/fd0 install editmd editmdcs`. Then:
 
 ```
 cpc@lincpc:/home/cpc$ editmd notes.md           (a new file if it is not there yet)

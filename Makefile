@@ -108,10 +108,14 @@ $(BUILD)/MORE: sdk/include/lincpc.inc $(SDKSRC) sdk/examples/more.cpp
 	@mkdir -p $(BUILD)
 	$(PYTHON) tools/lcc.py sdk/examples/more.cpp -o $(BUILD)/MORE
 
-# editmd and editmdcs, a Markdown editor after V-OS's MARKDOWN, in C++ and in C# (plan item 67):
-# the packages editmd and editmdcs, on a disc of their own with their sources, and on the network
+# editmd and editmdcs, a Markdown editor after V-OS's MARKDOWN, in C++ and in C# (plan item 68),
+# and curl, Linux's curl over plain HTTP (plan item 70): their packages, on a disc of their own
+# with their sources, and on the network
 APPDSK  := $(DIST)/lincpc-apps.dsk
-APPS    := $(BUILD)/EDITMD $(BUILD)/EDITMDCS
+APPS    := $(BUILD)/EDITMD $(BUILD)/EDITMDCS $(BUILD)/CURL
+$(BUILD)/CURL: sdk/include/lincpc.inc $(SDKSRC) sdk/examples/curl.cpp
+	@mkdir -p $(BUILD)
+	$(PYTHON) tools/lcc.py sdk/examples/curl.cpp -o $(BUILD)/CURL --pages 40
 $(BUILD)/EDITMD: sdk/include/lincpc.inc $(SDKSRC) sdk/examples/editmd.cpp
 	@mkdir -p $(BUILD)
 	$(PYTHON) tools/lcc.py sdk/examples/editmd.cpp -o $(BUILD)/EDITMD --pages 52
@@ -121,11 +125,14 @@ $(BUILD)/EDITMDCS: sdk/include/lincpc.inc $(SDKSRC) sdk/examples/editmd.cs tools
 apps: $(APPDSK)
 $(APPDSK): $(APPS) tools/mkrepo.py
 	@mkdir -p $(DIST)
-	$(PYTHON) tools/mkrepo.py --disc $(BUILD)/appsdisc editmd editmdcs --raw sdk/examples/editmd.cpp sdk/examples/editmd.cs
+	$(PYTHON) tools/mkrepo.py --disc $(BUILD)/appsdisc editmd editmdcs curl --raw sdk/examples/editmd.cpp \
+		sdk/examples/curl.cpp           # (editmd.cs, 44K, does not fit beside them: it is in sdk/examples)
 	rm -f $(APPDSK)
 	$(IDSK) $(APPDSK) -n
 	for f in $(BUILD)/appsdisc/*; do $(IDSK) $(APPDSK) -i $$f -t 2 >/dev/null || exit 1; done
 	$(IDSK) $(APPDSK) -l
+	$(PYTHON) -c "import sys; sys.path.insert(0, 'tools'); import cpctest; \
+		sys.exit('$(APPDSK) is full' if cpctest.disc_free('$(APPDSK)')[0] < 0 else 0)"
 
 # ---- 1c. cc: the C compiler that runs on the CPC ---------------------------------
 # Its three stages (sdk/cc/cc0.c, cc1.c, cc2.c) are C that tools/lcc.py turns
@@ -178,8 +185,8 @@ $(DSK): $(BUILD)/LCLOW.BIN $(BUILD)/LCLOAD.BIN $(BUILD)/HELLO $(BUILD)/FM $(BUIL
 #
 # The source disc: the package src (the sample programs, what cc on the CPC
 # compiles, into /usr/src) and the same files as they are, to copy one.
-# (editmd.cpp is on the apps disc: it is not for cc, and this disc has no room for it)
-SRCFILES := $(filter-out sdk/examples/editmd.cpp,$(wildcard sdk/examples/*.cpp)) $(wildcard sdk/examples/*.c) $(wildcard tests/cc/*.c)
+# (editmd.cpp and curl.cpp are on the apps disc: this disc has no room for them)
+SRCFILES := $(filter-out sdk/examples/editmd.cpp sdk/examples/curl.cpp,$(wildcard sdk/examples/*.cpp)) $(wildcard sdk/examples/*.c) $(wildcard tests/cc/*.c)
 SRCDSK   := $(DIST)/lincpc-src.dsk
 src: $(SRCDSK)
 $(SRCDSK): $(SRCFILES) tools/mkrepo.py
@@ -516,6 +523,11 @@ test-vrouves: $(DSK) $(VRDSK) $(BUILD)/games/VROUVES2 $(BUILD)/cpcemu576/libcpch
 test-editmd: $(DSK) $(APPDSK) $(BUILD)/cpcemu576/libcpcheadless.so
 	CPCEMU_DIR=$(BUILD)/cpcemu576 $(PYTHON) tests/editmd.py
 
+# curl: the command line in the headless emulator; with EMU1984=/path/to/1984 the transfers too,
+# in 1984 with its M4 Board against a server of the test on this PC
+test-curl: $(DSK) $(APPDSK) $(BUILD)/cpcemu576/libcpcheadless.so
+	CPCEMU_DIR=$(BUILD)/cpcemu576 $(PYTHON) tests/curl.py $(EMU1984)
+
 test-lang: $(DSK) $(LANGDSK) $(BUILD)/cpcemu576/libcpcheadless.so
 	CPCEMU_DIR=$(BUILD)/cpcemu576 $(PYTHON) tests/lang.py
 
@@ -561,4 +573,4 @@ clean:
 	rm -rf $(DIST)
 
 .PHONY: all dsk rom src hdb games apps sprites hellendb check test test-sh test-csspeed test-sdk test-parts test-cc test-cc-native test-fm \
-	test-hdb test-hdb-cpc test-neofetch test-service test-cs test-snake test-code test-csc test-where test-areas test-trace test-cdb test-gfx test-snd test-crypto test-vrouves test-editmd test-lang test-pccs pc-vrouves pc-comet lang code csc sdk clean rvm win1984
+	test-hdb test-hdb-cpc test-neofetch test-service test-cs test-snake test-code test-csc test-where test-areas test-trace test-cdb test-gfx test-snd test-crypto test-vrouves test-editmd test-curl test-lang test-pccs pc-vrouves pc-comet lang code csc sdk clean rvm win1984
