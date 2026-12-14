@@ -4299,17 +4299,18 @@ __scdiv ld b,255
         ld a,b
         pop bc
         ret
-__scmul:                                ; HL = L * C (8 x 8)
-        push de
+__scmul:                                ; HL = L * C (8 x 8), a step for each bit of C up to its
+        push de                         ; highest one (tile sizes: 3 or 4 steps); A and B kept
         ld e,l
         ld d,0
         ld hl,0
-        ld b,8
-.m      add hl,hl
-        sla c
+.m      srl c
         jr nc,.n
         add hl,de
-.n      djnz .m
+.n      ex de,hl
+        add hl,hl
+        ex de,hl
+        jr nz,.m                        ; (Z from the srl: add and ex leave it)
         pop de
         ret
 
@@ -4351,7 +4352,29 @@ __screg:
         ld de,(__scn+2)                 ; tiles
         add hl,de
         ld de,(__scb)
-        ld b,(ix+5)
+        ld a,(ix+4)
+        cp 4
+        jr nz,.tw
+        ld a,(__scw)                    ; tiles 4 bytes wide (Mode 0's 8 pixels): ldi, and the
+        sub 4                           ; next line's place a step on
+        ld c,a
+        ld a,(__scw+1)
+        sbc a,0
+        ld b,a
+        ld (__scwd),bc
+        ld a,(ix+5)
+.t4     ldi
+        ldi
+        ldi
+        ldi
+        ex de,hl
+        ld bc,(__scwd)
+        add hl,bc
+        ex de,hl
+        dec a
+        jr nz,.t4
+        jr .tdone
+.tw     ld b,(ix+5)
 .tl     push bc
         push de
         ld c,(ix+4)
@@ -4364,6 +4387,7 @@ __screg:
         ex de,hl
         pop bc
         djnz .tl
+.tdone
         ld hl,(__scm)
         inc hl
         ld (__scm),hl
@@ -4638,6 +4662,7 @@ __scr:  ds 1
 __scc:  ds 1
 __sc0:  ds 1
 __scw:  ds 2
+__scwd: ds 2
 __scm:  ds 2
 __scb:  ds 2
 __srx:  ds 1

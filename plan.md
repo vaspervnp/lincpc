@@ -77,6 +77,7 @@ Additions you ask for go under **Requested**, in the order they will be built. A
     - Whoever takes the card can change the programs, as with `LINCPC.SAV`.
 52. ~~Faster graphics for Let's Go for Vrouves (asked 2026-12-14: "ειναι πολύ αργή η ζωγραφική στο Vrouves, ειδικά στην οθόνη του μενού. Κάνε βελτιστοποιήσεις στα γραφικά", the drawing in Vrouves is very slow, especially the menu screen; optimise the graphics).~~ Done 2026-12-14, see below.
 53. ~~More graphics speed (asked 2026-12-14: "Δες αν μπορείς να κάνεις περισσότερες βελτιώσεις στα γραφικά", see if you can make more improvements to the graphics; after item 52).~~ Done 2026-12-14, see below.
+54. ~~A faster graphics library underneath (asked 2026-12-14: "μπορείς να επιταγχύνεις την υποκείμενη βιλβιοθήκη γραφικών;", can you speed up the underlying graphics library; then "after this round create the 1984 package again").~~ Done 2026-12-14, see below.
 
 ### Done
 
@@ -326,6 +327,10 @@ Additions you ask for go under **Requested**, in the order they will be built. A
   - **The game**: a stage's tiles that follow each other in `tiles.dat` are read in one go (stage 1: one read for 54 tiles; later stages about 23 reads instead of 55, each a seek and a read).
   - **Measured**: SPACE to stage 1 drawn 1.94 s (5.24 s; 2.74 s with the heap alone). During a wave the drawing (`gfx_scene` and its helpers) is about a sixth of the time and the game's own C# the most; a faster tile lookup in `__screg` made no measurable difference and was left out.
   - **Tested**: `make test-cs`, `test-gfx` (576K and 128K), `test-vrouves`, `test-pccs`, `test-csc`, `test-snake`, `test-areas`, `test-cdb`, `test-where`.
+- ~~A faster graphics library underneath (item 54)~~ — the scene engine of libc.asm profiled by instruction during a wave of Vrouves (the part assembled alone with its local labels, `rasm -sl`, and the samples given to the nearest one): its tile rows (`__screg.TL`, an `ldir` of 4 bytes and a push, a pop and a 16-bit add a row) 2.4% of the time, its multiply `__scmul` (8 steps whatever the numbers) 1.8%, the sprites' bytes 2%, the moved sprites 1.8%, the dirty cells 1.6%. The kernel's `Blit` is an `ldir` a line already; LOW has no room for more.
+  - `__scmul` takes a step for each bit of the multiplier up to its highest (tile sizes: 3 or 4 steps instead of 8). Tiles 4 bytes wide (Mode 0's 8 pixels) are composed with four `ldi` and one add a row. Measured: the tile rows 1.2% (2.4%), the multiply below 1% (1.8%).
+  - Left as they are: the sprites' byte loop (a faster one wants the shadow registers or a table at a page boundary, which relocated code cannot promise), the moved-sprite and dirty-cell scans (already a few instructions a slot).
+  - **Tested**: `make test-gfx` (576K and 128K), `test-pccs` (the scene on the CPC and the PC, the same bytes), `test-vrouves`, `test-snake`, `make test`. The 1984 folder made again (`make repo`, `tools/mk1984.sh`), with the faster Vrouves on its SD card and disc.
 
 ## Proposed
 
