@@ -50,6 +50,7 @@ rp_turn:        ds 1
 rp_cur:         ds 1
 ma_fs:          ds 1
 ma_root:        ds 2
+ma_src:         ds 2            ; mount: the source (user memory)
 ma_flags:       ds 1
 ird_page:       ds 2
 ird_off:        ds 1
@@ -64,7 +65,8 @@ sw_who:         ds 2            ; sw_in: the inode, the swap id, the element
 sw_id2:         ds 2            ; before it, the page
 sw_pred2:       ds 2
 sw_page2:       ds 2
-ld_main:        ds 2            ; ld_load: the file asked for, the part from
+ld_mode:        ds 2            ; ld_load: the mode of the file asked for, the part from
+ld_m4:          ds 1            ;   (its board handle + 1 when it is on the SD card),
 ld_cut:         ds 1            ; which a second file goes on (0: none), the
 ld_cont:        ds 15           ; name of that file,
 ld_ino:         ds 2            ; the file being read, its version, parts and
@@ -131,6 +133,4 @@ mounts:         ds NMOUNT*M_SIZE
 filetab:        ds NFILE*F_SIZE
 pipes:          ds NPIPE*PP_SIZE
 k1_bss_end:
-k1_end:
-        print "K1 bytes: ",k1_end-WIN_BASE
-        assert k1_end <= CODE_LIMIT, "kernel bank 1 overflow"
+k1_keep:                        ; (what follows is boot.asm: freed after the boot)

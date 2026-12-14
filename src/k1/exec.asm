@@ -69,13 +69,14 @@ LD_PEND         equ #FF                 ; owner of what ld_load just loaded
 ; ld_load - namei found a file on the RAM file system: load it.
 ; out: A = PG_LOADED (prog_ptr gives ld_prog). CF=1 A=errno
 ld_load:
-        call ld_abort
         xor a
-        ld (ld_cut),a
+        ld (ld_m4),a
         ld hl,(n_ino)
-        ld (ld_main),hl
         call ld_check
         ret c
+ld_go:  call ld_abort
+        xor a
+        ld (ld_cut),a
         ld hl,0
         ld (rw_pos),hl
         ld (ld_nfar),hl
@@ -365,9 +366,7 @@ ld_load:
         add a,d
         ld d,a
         ld (ld_prog+PG_ENTRY),de
-        ld hl,(ld_main)
-        call iget
-        ld hl,(ino+I_MODE)
+        ld hl,(ld_mode)
         ld a,h
         and #F3                         ; neither setuid nor setgid
         ld h,a
@@ -413,12 +412,20 @@ ld_load:
 ; NZ if there are not that many
 .read   ld (rw_len),bc
         push bc
+        ld a,(ld_m4)                    ; from the SD card
+        or a
+        jr z,.rram
+        dec a
         ld hl,dirbuf
+        FARCALL m4f_read
+        ld (rw_cnt),bc
+        jr .rhave
+.rram   ld hl,dirbuf
         ld (rw_buf),hl
         ld hl,(ld_ino)
         ld (rw_ino),hl
         call rf_read
-        pop bc
+.rhave  pop bc
         ld hl,(rw_cnt)
         or a
         sbc hl,bc
@@ -539,31 +546,32 @@ ld_check:
         ld a,(ino+I_MODE+1)
         and #F0
         cp S_IFREG >> 8
-        jr nz,.noexec
+        ld a,ENOEXEC
+        scf
+        ret nz
         ld a,1
         call iperm
         ret c
+        ld hl,(ino+I_MODE)
+        ld de,(ino+I_UID)
+ld_trust:                               ; HL = mode, DE = owner
+        ld (ld_mode),hl
         call is_root                    ; machine code has the run of the
         jr z,.trusted                   ; machine, so besides root's own files
-        ld a,(ino+I_MODE)               ; a user starts only his: never one
+        ld a,l                          ; a user starts only his: never one
         and #12                         ; that group or others can write,
         jr nz,.denied
-        ld hl,(ino+I_UID)
-        ld a,h
-        or l
+        ld a,d
+        or e
         jr z,.trusted                   ; installed by root,
         push ix
         ld ix,(cur_proc)
-        ld e,(ix+P_EUID)
-        ld d,(ix+P_EUID+1)
+        ld l,(ix+P_EUID)
+        ld h,(ix+P_EUID+1)
         pop ix
-        or a
         sbc hl,de
         jr z,.trusted                   ; or the caller's own
 .denied ld a,EACCES
-        scf
-        ret
-.noexec ld a,ENOEXEC
         scf
         ret
 .trusted
@@ -574,6 +582,9 @@ ld_check:
 ; and the name). It is read from its beginning. CF=1: there is no such file,
 ; or it may not be started
 ld_second:
+        ld a,(ld_m4)
+        or a
+        jr nz,.card
         ld hl,(n_name)
         ld de,ld_cont
         ld b,12
@@ -598,6 +609,36 @@ ld_second:
         ret c
         ld hl,0
         ld (rw_pos),hl
+        ret
+.card   dec a                           ; on the SD card: that file instead
+        FARCALL m4f_close
+        ld hl,(n_rest)
+        FARCALL m4_open1
+        ret c
+        inc a
+        ld (ld_m4),a
+        ret
+
+; ld_card - namei found a file on the SD card: load it as ld_load does,
+; through the board. Its owner and mode come from PERM.SAV (k2/perm.asm).
+ld_card:
+        ld hl,(n_rest)
+        FARCALL m4_xopen                ; A = handle, statbuf = owner and mode
+        ret c
+        inc a
+        ld (ld_m4),a
+        ld a,1
+        call st_perm                    ; may the caller execute it?
+        jr c,.out
+        ld hl,(statbuf+ST_MODE)
+        ld de,(statbuf+ST_UID)
+        call ld_trust
+        call nc,ld_go
+.out    push af
+        ld a,(ld_m4)
+        dec a
+        FARCALL m4f_close
+        pop af
         ret
 
 ; ld_tab holds the runs of pages of every loaded program: owner (process

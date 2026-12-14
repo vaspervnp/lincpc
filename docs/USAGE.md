@@ -185,11 +185,12 @@ root@lincpc:/home/cpc# tail -n 5 /var/log/auth.log
 
 ## 8. Mounting
 
-`mount` and `df` list the file systems. `/etc/fstab` describes three more:
+`mount` and `df` list the file systems. `/etc/fstab` describes four more:
 
 ```
 none      /tmp        tmpfs  rw
 /dev/m4   /mnt        m4fs   rw,user,noauto
+/dev/m4/usr /usr      m4fs   rw,noauto
 /dev/fd0  /media/fd0  cpmfs  rw,user,noauto
 ```
 
@@ -202,7 +203,13 @@ mount: only root can do that (no 'user' entry in /etc/fstab)
 cpc@lincpc:/home/cpc$ umount /mnt
 ```
 
-On the SD card files are read, written, renamed and removed, and directories made (`mkdir`) and removed when they are empty (`rmdir`). Without an M4 Board `mount /mnt` answers `mount: No such device`. Root can mount a second RAM file system anywhere: `sudo mount -t tmpfs none /mnt`.
+On the SD card files are read, written, renamed (`mv`) and removed, and directories made (`mkdir`) and removed when they are empty (`rmdir`). Without an M4 Board `mount /mnt` answers `mount: No such device`. Root can mount a second RAM file system anywhere: `sudo mount -t tmpfs none /mnt`.
+
+**Owners and modes on the SD card.** FAT keeps no owners or modes, so LinCPC keeps them in `PERM.SAV` at the top of the card (root's alone, like `LINCPC.SAV`): `chmod` and `chown` work there and are obeyed, `mv` carries them along, `rm` drops them. A file without a record of its own has those of the nearest directory above it that has one, so `chmod 700 /mnt/private` closes everything inside; with none at all a file is `root:users rw-rw-r--` and a directory `rwxrwxr-x`, as before. `chmod` there is for the owner or root, `chown` for root. The file is read at every lookup: it costs a few board commands, and nothing of it stays in memory. A file someone makes on the card is root's until it is `chown`ed.
+
+**`/usr` on the SD card.** `/etc/rc` mounts `/usr` at boot: with a source longer than `/dev/m4`, a mount of the card takes the card's folder that has the mount point's own path, so `/usr` is the card's `/usr` (made, and given to root `rwxr-xr-x`, the first time). Programs start from there as from the RAM file system (with the same rule: a user starts only a program of root's or their own that group and others cannot write), and what `linpk install` puts in `/usr` is on the card: it takes no memory while it is not running and is not part of `LINCPC.SAV`, so saving and booting stay fast. `mv` between `/mnt` and `/usr` works too, since both are the card; to or from the RAM file system it answers `Invalid cross-device link`. Without an M4 Board the mount fails and `/usr` stays on the RAM file system. A system saved before this (an older `LINCPC.SAV`) keeps its own `/etc/rc` and `/etc/fstab`: add the two lines by hand, or delete `LINCPC.SAV` on the PC; what was installed in the RAM `/usr` is hidden under the mount (install it again).
+
+In the 1984 emulator `rmdir` on the card answers `Input/output error`: 1984 removes with C's `remove()`, which takes no directories on Windows.
 
 ## 9. Network (M4 Board)
 
@@ -285,7 +292,7 @@ Restarting the CPC...
 
 After the next boot `dmesg` has the line `vfs: root file system restored from LINCPC.SAV`, and `alice` can log in. Everything on the root file system is saved — `/etc`, `/home`, `/root`, `/var` — with owners, modes and times; `/tmp` is not.
 
-- **With an M4 Board** the file is on the SD card, and `init` writes it by itself about ten seconds after something changed. `sync` writes it at once. A file `STOP.SAV` in the card's top folder (`touch /mnt/STOP.SAV`, or made on the PC) stops the saving by itself: then the system is saved only by `sync`, `shutdown` and `reboot`. Remove it to go back. (The system stands still while it is saved, about 5 seconds for each 100K it holds: installed packages are part of it.)
+- **With an M4 Board** the file is on the SD card, and `init` writes it by itself about ten seconds after something changed. `sync` writes it at once. A file `STOP.SAV` in the card's top folder (`touch /mnt/STOP.SAV`, or made on the PC) stops the saving by itself: then the system is saved only by `sync`, `shutdown` and `reboot`. Remove it to go back. (The system stands still while it is saved, about 5 seconds for each 100K it holds; packages installed in `/usr`, which is on the card, are not part of it.)
 - **Without one** the file goes to the disc in drive A (the boot disc has room), and only when you ask: `sync`, `shutdown` or `reboot`.
 - `shutdown` (root) saves and stops; `shutdown -r` and `reboot` save and restart the CPC, which on an M4 with `AUTOEXEC.BAS` comes straight back into LinCPC.
 - The file is written twice, first as `LINCPC.NEW`, and carries a checksum: if a save is cut short the other copy is used, and a damaged file is ignored (`dmesg` says so) rather than half unpacked. Delete `LINCPC.SAV` on the PC to go back to the system as built.

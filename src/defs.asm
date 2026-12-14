@@ -263,6 +263,7 @@ ENOMEM          equ 12
 EACCES          equ 13
 EBUSY           equ 16
 EEXIST          equ 17
+EXDEV           equ 18
 ENODEV          equ 19
 ENOTDIR         equ 20
 EISDIR          equ 21

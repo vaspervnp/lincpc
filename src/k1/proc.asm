@@ -94,6 +94,8 @@ prog_resolve:
         ld a,(n_fs)
         cp FS_RAMFS
         jp z,ld_load                    ; a program in a file
+        cp FS_M4FS
+        jp z,ld_card                    ; one on the SD card (exec.asm)
         cp FS_BINFS
         jr nz,.noexec
         ld hl,(n_rest)

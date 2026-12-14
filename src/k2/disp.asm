@@ -120,7 +120,7 @@ disp_switch:
         ld (ds_new),a
         call vt_create
         ret c                           ; no memory for another console (a
-        call gx_hide                    ; program's picture stays); now it goes
+        FARCALL gx_hide                 ; program's picture stays); now it goes
         call hide_all
         xor a
         ld (ptr_on),a
@@ -135,7 +135,9 @@ disp_switch:
         ld b,a
         ld a,(ds_new)
         cp b
-        jp z,gx_back
+        jr nz,.text
+        FARCALL gx_back
+        ret
 .text   ld a,(ds_new)
         call term_ix
         set TF_VISIBLE,(ix+T_FLAGS)
@@ -160,7 +162,7 @@ disp_switch:
         cp NDESK
         ret nc
         push af
-        call gx_hide                    ; (k2/gfx.asm)
+        FARCALL gx_hide                 ; (k2/gfx.asm, in user bank 1)
         pop af
         ld (cur_desk),a
         add a,NVT

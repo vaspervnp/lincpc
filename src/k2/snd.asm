@@ -1,5 +1,5 @@
 ;=============================================================================
-; LinCPC kernel bank 2 - snd: notes for the AY chip's three channels
+; LinCPC kernel code in user bank 1 (bank 2 is full) - snd: notes for the AY chip's three channels
 ;
 ; The sound is one program's at a time: the first SND_PLAY makes it the
 ; caller's, until SND_CLOSE or the program's end or exec (snd_gone, through
@@ -169,3 +169,10 @@ snd_gone:
         cp b
         ret nz
         jr sn_close
+
+; their data (they are in user bank 1, as kernel code, since bank 2 is full)
+gx_hl:          ds 2            ; (sys_gfx)
+gx_c:           ds 1
+sn_hl:          ds 2            ; (sys_snd)
+sn_b:           ds 1
+gx_echo:        ds 1            ; the console's TL_ECHO bit before GFX_OPEN

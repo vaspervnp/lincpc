@@ -978,6 +978,7 @@ err_table:
         db EACCES,"Permission denied",0
         db EBUSY,"Device or resource busy",0
         db EEXIST,"File exists",0
+        db EXDEV,"Invalid cross-device link",0
         db ENODEV,"No such device",0
         db ENOTDIR,"Not a directory",0
         db EISDIR,"Is a directory",0

@@ -1,5 +1,5 @@
 ;=============================================================================
-; LinCPC kernel bank 2 - gfx: a program takes the screen, in Mode 0, 1 or 2
+; LinCPC kernel code in user bank 1 (bank 2 is full) - gfx: a program takes the screen, in Mode 0, 1 or 2
 ; (gamemodes.md)
 ;
 ; The process in the foreground of the console on the screen may take it
@@ -237,7 +237,8 @@ gfx_release:
         or a
         ret z
         ld a,(gfx_term)
-        jp disp_switch
+        FARCALL disp_switch
+        ret
 
 ; gfx_gone - the current process ends or execs: what it held goes back,
 ; the screen and the sound

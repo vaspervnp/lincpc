@@ -26,8 +26,8 @@ The CRTC shows any 16K page of base RAM, whatever the CPU sees, so the kernel po
 |---|---|
 | `#C0` (base page 1) | data pages; at boot it carries the seed root file system. With a RAM expansion: the screen |
 | `#C4` K1 | kernel bank 1: processes, VFS, files, system call bodies, program table |
-| `#C5` K2 | kernel bank 2: clock/RTC, display and window manager, M4 storage and sockets, `/proc` |
-| `#C6` U1 | user bank 1: `init`, `getty`, `login`, `sh`, `su`, `sudo`, account tools |
+| `#C5` K2 | kernel bank 2: clock/RTC, display and window manager, M4 storage (with `PERM.SAV`, `k2/perm.asm`) and sockets, `/proc` |
+| `#C6` U1 | user bank 1: `init`, `getty`, `login`, `sh`, `su`, `sudo`, account tools; and kernel code for the screen modes and the sound (`k2/gfx.asm`, `k2/snd.asm`, reached with far calls), where there was room |
 | `#C7` U2 | user bank 2: all other commands |
 | expansion banks | data pages: 64K blocks 0–7 on port `#7Fxx`, and seven more 512K segments on `#7Exx` … `#78xx` |
 
@@ -149,7 +149,7 @@ The files of the seed are dated when the clock has been set; restored files keep
 
 `LINCPC.BAS` loads and calls `LCLOAD.BIN`. The loader reads the four code banks into `#C4–#C7` and stages the seed image and the kernel core, then disables interrupts, copies the core to `#0000` and the seed to bank `#C0`, and jumps to 0. The ROM path does the same from a small routine copied to RAM, which pages the five ROMs in one after another.
 
-The kernel then clears its variables, takes the font, programs the hardware, finds the RAM, builds the page pool, creates tty1, probes the RTC and the M4, restores the root file system from the store or unpacks the seed, mounts `/dev /proc /bin /sbin /tmp`, settles the date and executes `/sbin/init`.
+The kernel then clears its variables, takes the font, programs the hardware, finds the RAM, builds the page pool, creates tty1, probes the RTC and the M4, restores the root file system from the store or unpacks the seed, mounts `/dev /proc /bin /sbin /tmp`, settles the date and executes `/sbin/init`. The code that only this start runs (`k1/boot.asm`, `k2/boot.asm`: `kinit`, the probes, the date prompt, unpacking and restoring the root file system, the boot messages) sits at the end of the two kernel banks, behind their data, and `kmain` gives its whole pages to the pool just before that `exec`: on a 6128 without a RAM expansion that is 11 pages more for files and programs. Nothing may call it afterwards.
 
 ## 8. Source map
 

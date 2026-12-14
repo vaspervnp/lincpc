@@ -204,35 +204,18 @@ sv_close:
         ret
 
 ; sv_commit - LINCPC.NEW, written whole, becomes LINCPC.SAV: the old one erased, the new
-; renamed (the boot takes a whole .NEW when there is no .SAV). Boards differ in the order of
-; C_RENAME's names (new, old: the RVM add-on; old, new: 1984) and in what they answer: with
-; .SAV gone the wrong order fails, so both are tried, and .SAV being there again is what
-; counts. CF=1 when neither did it, or on a disc: the caller writes .SAV again.
+; renamed (the boot takes a whole .NEW when there is no .SAV), whichever order the board
+; takes C_RENAME's names in (m4_ren). CF=1 when that failed, or on a disc: the caller
+; writes .SAV again.
 sv_commit:
         call sv_isdisc
         scf
         ret z
         ld a,SV_SAV
         call sv_erase
-        ld hl,sv_n_sav
-        ld de,sv_n_new
-        call .ren
-        ret nc
         ld hl,sv_n_new
         ld de,sv_n_sav
-.ren    push de                         ; C_RENAME HL, DE -> CF=0 when .SAV is there now
-        ld de,m4buf+3
-        call m4_path
-        ld a,c
-        pop hl
-        push af
-        call m4_path
-        pop af
-        add a,c
-        ld hl,C_RENAME
-        call m4_cmd1
-        ld hl,sv_n_sav
-        jp m4fs_stat
+        jp m4_ren
 
 ; sv_erase - A = file
 sv_erase:
@@ -258,8 +241,14 @@ sv_erase:
 ; store's files or the swap file: they hold /etc/shadow and everybody's
 ; data, so bank 1 lets only root touch them. FAT ignores case and drops
 ; trailing dots and spaces, so every name that begins with LINCPC.SAV,
-; LINCPC.NEW or LINCPC.SWP counts.
+; LINCPC.NEW or LINCPC.SWP counts, and PERM.SAV (the card's owners).
 sv_guard:
+        push hl
+        ld de,pm_n                      ; and PERM.SAV, the owners of the card's files
+        ld b,9
+        call .cmp
+        pop hl
+        ret z
         push hl
         ld de,sv_n_sav
         ld b,10
@@ -390,3 +379,4 @@ sw_xfer:
         or a
         ret z
         jr .err
+

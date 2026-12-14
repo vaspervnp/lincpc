@@ -104,12 +104,17 @@ sv_sum:         ds 2
 sv_ptr:         ds 2
 sv_len:         ds 2
 m4buf:          ds 260          ; command packet for the M4 board
-gx_hl:          ds 2            ; (sys_gfx)
-gx_c:           ds 1
-sn_hl:          ds 2            ; (sys_snd)
-sn_b:           ds 1
-gx_echo:        ds 1            ; the console's TL_ECHO bit before GFX_OPEN
+pm_fd:          ds 1            ; PERM.SAV (perm.asm): its handle, records,
+pm_cnt:         ds 2
+pm_i:           ds 2            ;   the record read,
+pm_at:          ds 2            ;   the path's own, the first free,
+pm_free:        ds 2
+pm_best:        ds 1            ;   the nearest: its length, mode, uid, gid
+pm_hit:         ds 6
+pm_path:        ds 2
+pm_new:         ds 2            ; (rename: the new path)
+pm_hook:        ds 2
+pm_acc:         ds 1
+pm_rec:         ds PMR_SIZE
 k2_bss_end:
-k2_end:
-        print "K2 bytes: ",k2_end-WIN_BASE
-        assert k2_end <= CODE_LIMIT, "kernel bank 2 overflow"
+k2_keep:                        ; (what follows is boot.asm: freed after the boot)

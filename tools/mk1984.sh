@@ -3,11 +3,13 @@
 #  LinCPC - a folder for Windows with the 1984 emulator, ready to run LinCPC
 #  with the hardware it uses (plan item 50):
 #
-#    a CPC 6128 with 576K (the SYMBiFACE II's 512K), the M4 Board (SD card
+#    a CPC 6128 with 576K (the SYMBiFACE II's 512K; MEMORY=4160 for the 4MB
+#    of a Yarek board, which needs the 1985 fork of 1984), the M4 Board (SD card
 #    folder, TCP/IP), the SYMBiFACE II's real-time clock and PS/2 mouse,
 #    and the ROM board with LinCPC's five ROMs in slots 1-5.
 #
 #    tools/mk1984.sh /path/to/1984          (or EMU1984=/path/to/1984)
+#    MEMORY=4160 tools/mk1984.sh /path/to/1985-build
 #
 #  The path is a folder with the Windows build of 1984: 1984.exe, its DLLs
 #  and roms/ (OS_6128.ROM, BASIC_1.1.ROM, AMSDOS.ROM, M4ROM.ROM). It is only
@@ -32,6 +34,11 @@ set -e
 ROOT=$(cd "$(dirname "$0")/.." && pwd)
 EMU=${1:-$EMU1984}
 OUT=${OUT:-$ROOT/dist/lincpc-1984}
+MEMORY=${MEMORY:-576}
+case $MEMORY in
+    576) RAMTXT="576K of RAM        the SYMBiFACE II's 512K expansion" ;;
+    *)   RAMTXT="${MEMORY}K of RAM       $((MEMORY - 64))K of expansion (Yarek's 4MB board's banking)" ;;
+esac
 DIST=$ROOT/dist
 
 [ -n "$EMU" ] || { echo "usage: $0 /path/to/1984   (the folder with 1984.exe)" >&2; exit 2; }
@@ -65,12 +72,12 @@ fi
 # the configuration both launchers write: the hardware LinCPC uses
 crlf() { sed 's/$/\r/'; }
 conf() {
-    cat <<'BAT'
+    sed "s/@MEMORY@/$MEMORY/" <<'BAT'
 cd /d "%~dp0"
 > lincpc.conf echo # written by %~nx0 at every start: edit the .bat, not this
 >> lincpc.conf echo [machine]
 >> lincpc.conf echo model=6128
->> lincpc.conf echo memory=576
+>> lincpc.conf echo memory=@MEMORY@
 >> lincpc.conf echo [hardware]
 >> lincpc.conf echo mx4=true
 >> lincpc.conf echo rom_board=true
@@ -85,7 +92,7 @@ BAT
 
 {
     printf '%s\n' '@echo off'
-    printf '%s\n' 'rem LinCPC in 1984: from the ROMs in slots 1-5 (|LINCPC), the boot disc in drive A for /media/fd0. CPC 6128, 576K, M4 (sd), SYMBiFACE II RTC and mouse'
+    printf '%s\n' "rem LinCPC in 1984: from the ROMs in slots 1-5 (|LINCPC), the boot disc in drive A for /media/fd0. CPC 6128, ${MEMORY}K, M4 (sd), SYMBiFACE II RTC and mouse"
     conf
     printf '%s\n' 'start "" 1984.exe --config="%~dp0lincpc.conf" --rom-slot=1:"%~dp0rom\LINCPC.ROM" --rom-slot=2:"%~dp0rom\LCK1.ROM" --rom-slot=3:"%~dp0rom\LCK2.ROM" --rom-slot=4:"%~dp0rom\LCU1.ROM" --rom-slot=5:"%~dp0rom\LCU2.ROM" --disk-a="%~dp0disks\lincpc.dsk" --paste="|lincpc\n" %*'
 } | crlf > "$OUT/LinCPC.bat"
@@ -97,7 +104,7 @@ BAT
     printf '%s\n' 'start "" 1984.exe --config="%~dp0lincpc.conf" --disk-a="%~dp0disks\lincpc.dsk" --paste="|disc\nrun\"lincpc\n" %*'
 } | crlf > "$OUT/LinCPC-disc.bat"
 
-crlf > "$OUT/README.txt" <<'TXT'
+sed "s/@RAM@/$RAMTXT/" <<'TXT' | crlf > "$OUT/README.txt"
 LinCPC in the 1984 emulator
 ===========================
 
@@ -109,7 +116,7 @@ LinCPC-disc.bat boots the same system from the floppy disks\lincpc.dsk instead
 
 The emulated hardware, what LinCPC finds at boot:
 
-  576K of RAM        the SYMBiFACE II's 512K expansion
+  @RAM@
   M4 Board           its SD card is the folder sd\ here, /mnt in LinCPC;
                      TCP/IP goes through this PC's network
   SYMBiFACE II       real-time clock (the date is the PC's) and PS/2 mouse
@@ -121,13 +128,15 @@ linpk, the package manager, is not installed at first (it is 30K, too much
 for a CPC without a RAM expansion). Once, as root (or with sudo as cpc):
   mount /mnt
   cp /mnt/linpk /usr/bin; chmod 755 /usr/bin/linpk
-LinCPC saves the root file system on the SD card (LINCPC.SAV), so it stays.
+/usr is the SD card's folder sd\usr (mounted at boot), so what is copied or
+installed there stays on the card and takes no memory until it runs.
 more (a screen at a time: ps | more) comes the same way:
   cp /mnt/more /usr/bin; chmod 755 /usr/bin/more
+Owners and modes on the card are kept in sd\PERM.SAV.
 
-Saving: about ten seconds after something changes LinCPC saves itself to
-sd\LINCPC.SAV, and stands still meanwhile (about 5 seconds for each 100K it
-holds; installed packages count). A file STOP.SAV in sd\ stops that: then
+Saving: about ten seconds after something changes LinCPC saves the rest of
+its file system to sd\LINCPC.SAV, and stands still meanwhile (about 5
+seconds for each 100K it holds). A file STOP.SAV in sd\ stops that: then
 only sync (or shutdown, reboot) saves.
 
 Packages without the network, from the SD card:

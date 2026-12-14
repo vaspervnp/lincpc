@@ -67,57 +67,6 @@ SK_ERROR        equ #F0
 
 M4_NFD          equ 13
 
-;-----------------------------------------------------------------------------
-; m4_probe - look for the M4 ROM ("M4 BOARD") in upper ROM slots 1-31.
-; Sets hw_m4 (slot + 1), m4_resp and m4_sock, and leaves the slot selected.
-;-----------------------------------------------------------------------------
-m4_probe:
-        xor a
-        ld (hw_m4),a
-        ld d,1
-.rom    ld bc,#DF00
-        out (c),d
-        ld bc,#7F00+GA_M2_UROM
-        out (c),c
-        ld hl,(#C004)                   ; name table of this ROM
-        ld a,h
-        cp #C0
-        jr c,.next
-        push de
-        ld de,m4_name
-        ld b,8
-.cmp    ld a,(de)
-        cp (hl)
-        jr nz,.diff
-        inc hl
-        inc de
-        djnz .cmp
-.diff   pop de
-        jr nz,.next
-        ld hl,(#FF02)
-        ld (m4_resp),hl
-        ld hl,(#FF06)
-        ld (m4_sock),hl
-        ld a,d
-        inc a
-        ld (hw_m4),a
-        jr .done
-.next   inc d
-        ld a,d
-        cp 32
-        jr c,.rom
-.done   ld bc,#7F00+GA_M2_ROMOFF
-        out (c),c
-        ld a,(hw_m4)
-        or a
-        ret z
-        dec a
-        ld bc,#DF00
-        out (c),a
-        ret
-m4_name:
-        db "M4 BOAR",'D'+#80
-
 ; m4_acquire / m4_release - the mutex around the board
 m4_acquire:
 .wait   ld a,(m4_lock)
@@ -342,9 +291,12 @@ m4fs_stat:
         ld e,a
 .rw     ld (statbuf+ST_MODE),de
         call m4_done
-        ld hl,(mo_stat)                 ; the store's own files are root's
-        call sv_guard
-        jr nz,.done
+        ld hl,(mo_stat)                 ; the store's own files are root's,
+        call sv_guard                   ; the others what PERM.SAV says
+        jr z,.guard
+        call pm_get
+        jr .done
+.guard
         ld hl,S_IFREG | #180
         ld (statbuf+ST_MODE),hl
         xor a
@@ -813,11 +765,9 @@ m4fs_readdir:
         ret
 
 ; m4fs_mkdir / m4fs_unlink - HL = path inside the mount
+; (m4fs_unlink: perm.asm)
 m4fs_mkdir:
         ld bc,C_MAKEDIR
-        jr m4fs_nameop
-m4fs_unlink:
-        ld bc,C_ERASEFILE
 m4fs_nameop:
         call m4_need
         ret c

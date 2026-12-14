@@ -275,10 +275,57 @@ spec_isdir:
         scf
         ret
 
+; m4_chmod / m4_chown - the SD card: the owner and mode go to PERM.SAV
+; (K2's perm.asm). chmod: its owner or root; chown: root.
+m4_chmod:
+        push de
+        call spec_stat
+        pop de
+        ret c
+        ld hl,(statbuf+ST_UID)
+        ld (ino+I_UID),hl               ; (iget always reads it again)
+        push de
+        call is_owner
+        pop de
+        jp nz,vfs_eperm
+        ld hl,statbuf+ST_MODE
+        ld (hl),e
+        inc hl
+        ld a,(hl)
+        and #F0
+        ld b,a
+        ld a,d
+        and #0F
+        or b
+        ld (hl),a
+        jr m4_put
+m4_chown:
+        call is_root
+        jp nz,vfs_eperm
+        call spec_stat
+        ret c
+        ld hl,(co_uid)
+        ld a,h
+        and l
+        inc a
+        jr z,.gid
+        ld (statbuf+ST_UID),hl
+.gid    ld hl,(co_gid)
+        ld a,h
+        and l
+        inc a
+        jr z,m4_put
+        ld (statbuf+ST_GID),hl
+m4_put: ld hl,(n_rest)
+        FARCALL pm_put
+        ret
+
 ; spec_chmod - DE = mode. Only binfs keeps mode bits (root only): this is
 ; how setuid programs can be disarmed, e.g. chmod u-s /bin/su.
 spec_chmod:
         ld a,(n_fs)
+        cp FS_M4FS
+        jr z,m4_chmod
         cp FS_BINFS
         jr nz,spec_ro
         push de
@@ -313,6 +360,8 @@ spec_ro:
 ; spec_chown - only terminals can change owner (login does it, root only)
 spec_chown:
         ld a,(n_fs)
+        cp FS_M4FS
+        jr z,m4_chown
         cp FS_DEVFS
         jr nz,spec_ro
         call is_root
@@ -576,9 +625,9 @@ sys_open:
         cp FS_PROCFS
         jr z,.proc
         push af
-        call .want                      ; m4fs, cpmfs: no owners on the
-        ld a,c                          ; medium, so the mount is root:users
-        call m4_perm                    ; rwxrwxr-x
+        call .want                      ; m4fs (PERM.SAV), cpmfs (root:users
+        ld a,c                          ; rwxrwxr-x)
+        call m4_perm
         pop de
         ret c
         ld hl,(n_rest)
@@ -1470,25 +1519,24 @@ dev_write:
         xor a
         ret
 
-; m4_perm - A = wanted access on the SD card mount (root:users, 0775).
-; The files of the store (they contain /etc/shadow) are root's alone.
+; m4_perm - A = access wanted to n_rest on the SD card or the disc;
+; m4_dperm - to its directory, to make or remove the name there. K2's
+; m4_access gives the owner and mode: the card's from PERM.SAV (perm.asm),
+; the disc's root:users rwxrwxr-x.
+m4_dperm:
+        ld a,#83
 m4_perm:
-        push af
-        call is_root
-        jr z,.open
+        ld c,a
+        ld a,(n_fs)
         ld hl,(n_rest)
-        FARCALL sv_guard
-        jr nz,.open
-        pop af
-        ld a,EACCES
-        scf
-        ret
-.open   pop af
-        ld hl,0
+        FARCALL m4_access
+        ret c
+st_perm:                                ; A = access to the owner and mode in statbuf
+        ld hl,(statbuf+ST_UID)
         ld (pc_uid),hl
-        ld hl,100
+        ld hl,(statbuf+ST_GID)
         ld (pc_gid),hl
-        ld de,S_IFDIR | #1FD
+        ld de,(statbuf+ST_MODE)
         jp perm_check
 
 ; mnt_copy - A = mount table index: copy the entry to kbuf (for /proc/mounts,
@@ -1874,6 +1922,7 @@ sys_wm:
 ; (mount(8) is setuid root and enforces the "user" option of /etc/fstab.)
 ;-----------------------------------------------------------------------------
 sys_mount:
+        ld (ma_src),hl
         push bc
         push de
         call is_root
@@ -1916,12 +1965,13 @@ sys_mount:
         FARCALL cpm_umount
         pop af
         ret
-.m4     ld a,(hw_m4)
-        or a
-        ld a,ENODEV
-        scf
-        ret z
+.m4     ld hl,(ma_src)                  ; the top of the card or a folder of it
+        push bc
+        FARCALL m4_mnt
+        pop bc
+        ret c
         ld a,FS_M4FS
+        jp mnt_add
 .plain  ld hl,0
         jp mnt_add
 .tmpfs  push bc

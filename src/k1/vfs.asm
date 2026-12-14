@@ -141,13 +141,13 @@ namei:
 .loop   ld (nm_p),hl
         ld a,(hl)
         or a
-        jr z,.done
+        jp z,.done
         ld hl,(nm_cur)
         call iget
         ld a,(ino+I_MODE+1)
         and #F0
         cp S_IFDIR >> 8
-        jr nz,.notdir
+        jp nz,.notdir
         ld a,1
         call iperm
         ret c
@@ -190,7 +190,12 @@ namei:
         ld h,(iy+M_ROOT+1)
         ld (n_mroot),hl
         ld hl,(nm_next)
-        ld (n_rest),hl
+        cp FS_M4FS                      ; a folder of the card (M_ROOT 1): the
+        jr nz,.rest                     ; one of the path's own name
+        bit 0,(iy+M_ROOT)
+        jr z,.rest
+        ld hl,kabs+1
+.rest   ld (n_rest),hl
         or a
         ret
 .done   ld hl,(nm_cur)
@@ -1209,8 +1214,7 @@ sys_mkdir:
         ld a,EEXIST
         scf
         ret
-.m4     ld a,2
-        call m4_perm
+.m4     call m4_dperm
         ret c
         ld hl,(n_rest)
         FARCALL m4fs_mkdir
@@ -1272,16 +1276,14 @@ sys_unlink:
         ld a,(n_fs)
         cp FS_CPMFS
         jr nz,.sd
-        ld a,2
-        call m4_perm
+        call m4_dperm
         ret c
         ld hl,(n_rest)
         FARCALL cpmfs_unlink
         ret
 .sd     cp FS_M4FS
         jp nz,.ram
-        ld a,2
-        call m4_perm
+        call m4_dperm
         ret c
         ld hl,(n_rest)
         FARCALL m4fs_unlink
@@ -1354,8 +1356,7 @@ sys_rmdir:
         ld a,EBUSY
         scf
         ret z                           ; (the mount point itself)
-        ld a,2
-        call m4_perm
+        call m4_dperm
         ret c
         call spec_stat
         ret c
@@ -1416,12 +1417,16 @@ sys_rmdir:
 str_nomatch:
         db 0
 
-; rename(HL = old path, DE = new path) - within the ramfs tree
+; rename(HL = old path, DE = new path) - within the ramfs tree, or on the
+; SD card (both names there, through any of its mounts)
 sys_rename:
         push de
         call lookup_user
         pop hl
         ret c
+        ld a,(n_fs)
+        cp FS_M4FS
+        jp z,rn_card
         call ramfs_only
         ret c
         push hl
@@ -1484,6 +1489,29 @@ sys_rename:
         ld bc,16
         call far_wr
         xor a
+        ret
+
+rn_card:
+        push hl                         ; the new name (user memory)
+        call m4_dperm                   ; may the old one leave its directory?
+        ld hl,(n_rest)
+        ld de,kpath2
+        ld bc,PATHMAX
+        ldir                            ; (the old name, from the top of the card)
+        pop hl
+        ret c
+        call lookup_user
+        ret c
+        ld a,(n_fs)
+        cp FS_M4FS
+        ld a,EXDEV
+        scf
+        ret nz
+        call m4_dperm
+        ret c
+        ld hl,kpath2
+        ld de,(n_rest)
+        FARCALL m4fs_rename
         ret
 
 ; chmod(HL = path, DE = mode): owner or root
@@ -1702,274 +1730,6 @@ kmount:
         jp mnt_add
 
 ;-----------------------------------------------------------------------------
-; fs_init - build the root file system and mount the kernel file systems.
-; Runs in PID 1 (kernel thread) with root credentials.
-;
-; The tree comes from the store if it holds a good image (fs_restore), else
-; from the seed image the loader left in memory. When the stored image was
-; written by a different system image, the seed is unpacked on top of it:
-; records whose path exists are skipped, so that only adds what is new.
-;
-; Records, in the seed and in the store alike:
-;       db type ('D' directory, 'F' file, 0 end)
-;       dw mode, uid, gid, length
-;       dw time, date (FAT style; 0,0 = the time of this boot)
-;       db n ; n bytes of path, NUL included ; data
-;-----------------------------------------------------------------------------
-fs_init:
-        ld a,1
-        ld (fs_nostamp),a
-        ld hl,itab_pgs
-        ld b,NINODE/8
-.zt     ld (hl),0
-        inc hl
-        djnz .zt
-        ld hl,1                         ; inode 1 = "/"
-        ld (ino_n),hl
-        call ino_page
-        ld hl,S_IFDIR | #1ED            ; drwxr-xr-x
-        ld (ino+I_MODE),hl
-        ld a,2
-        ld (ino+I_NLINK),a
-        call iput
-        call seed_id
-        call fs_restore
-        cp 2
-        jr z,.mounts                    ; restored, and the seed is the same
-        xor a
-        ld (ird_src),a
-        ld (fs_dry),a
-        ld (ird_off),a
-        ld hl,(seed_pg)                 ; base RAM page 1, or pages kinit
-        ld (ird_page),hl                ; moved it to
-        call fs_unpack
-.mounts ld b,INITRD_PAGES               ; the seed is no longer needed: give
-        ld hl,(seed_pg)                 ; its pages to the pool - except page
-.fr     ld a,h                          ; id 0, which means "no page"
-        or l
-        jr z,.fr0
-        push bc
-        push hl
-        call pg_free
-        pop hl
-        pop bc
-.fr0    inc l
-        djnz .fr
-        ld hl,str_dev
-        ld a,FS_DEVFS
-        ld de,0
-        call kmount
-        ld hl,str_proc
-        ld a,FS_PROCFS
-        ld de,0
-        call kmount
-        ld hl,str_bin
-        ld a,FS_BINFS
-        ld de,0
-        call kmount
-        ld hl,str_sbin
-        ld a,FS_BINFS
-        ld de,1
-        call kmount
-        ld hl,str_tmp                   ; tmpfs: a fresh ramfs directory
-        call lookup_k
-        jr c,.done
-        ld de,S_IFDIR | #3FF            ; drwxrwxrwt
-        push ix
-        ld ix,(cur_proc)
-        ld l,(ix+P_UMASK)
-        ld (ix+P_UMASK),0
-        push hl
-        call ialloc
-        pop de
-        ld (ix+P_UMASK),e
-        pop ix
-        jr c,.done
-        ld a,FS_RAMFS
-        ld c,0
-        call mnt_add
-        KMSG "vfs: root ramfs ready; devfs, procfs, binfs and tmpfs mounted\n"
-.done   xor a
-        ld (fs_nostamp),a
-        ret
-
-; seed_id - fs_seed = checksum of the seed image: it tells a stored image
-; written by this system image from one written by another version.
-seed_id:
-        ld hl,0
-        ld (fs_seed),hl
-        ld hl,(seed_pg)
-        ld b,INITRD_PAGES
-.page   push bc
-        push hl
-        xor a
-        ld de,dirbuf
-        ld bc,256
-        call far_rd
-        ld hl,dirbuf
-        ld de,(fs_seed)
-        ld b,0
-.sum    ld a,(hl)
-        add a,e
-        ld e,a
-        add a,d
-        ld d,a
-        inc l
-        djnz .sum
-        ld (fs_seed),de
-        pop hl
-        inc l
-        pop bc
-        djnz .page
-        ret
-
-; fs_unpack - create what a stream of records describes. ird_src selects the
-; stream: 0 the seed image, 1 the open store file. With fs_dry set nothing is
-; created: the stream is only read through (to check it).
-; out: CF=1 if the stream is cut short or is not made of records
-fs_unpack:
-.rec    ld bc,1                         ; the end record is this byte alone
-        ld de,ird_hdr
-        call ird_read
-        ret c
-        ld a,(ird_hdr)
-        or a
-        ret z
-        cp 'D'
-        jr z,.type
-        cp 'F'
-        jp nz,.bad
-.type   ld bc,13
-        ld de,ird_hdr+1
-        call ird_read
-        ret c
-        ld a,(ird_hdr+13)               ; the path
-        or a
-        jp z,.bad
-        cp PATHMAX
-        jp nc,.bad
-        ld c,a
-        ld b,0
-        push bc
-        ld de,kpath1
-        call ird_read
-        pop bc
-        ret c
-        ld hl,kpath1-1
-        add hl,bc
-        ld a,(hl)
-        or a
-        jr nz,.bad
-        ld a,(fs_dry)
-        or a
-        jr z,.make
-        ld a,(ird_hdr+8)                ; count the pages it will take
-        inc a
-        ld hl,(fs_need)
-        add a,l
-        ld l,a
-        jr nc,.cnt
-        inc h
-.cnt    ld (fs_need),hl
-        jr .skip
-.make   ld hl,kpath1
-        call lookup_k                   ; expect ENOENT with a valid parent
-        jr nc,.skip
-        ld de,(ird_hdr+1)
-        call create_node
-        jr c,.skip
-        call iget                       ; (create_node leaves the parent loaded)
-        ld hl,(ird_hdr+3)               ; owner, exact mode and time
-        ld (ino+I_UID),hl
-        ld hl,(ird_hdr+5)
-        ld (ino+I_GID),hl
-        ld hl,(ird_hdr+1)
-        ld (ino+I_MODE),hl
-        ld hl,(ird_hdr+9)
-        ld (ino+I_MTIME),hl
-        ld hl,(ird_hdr+11)
-        ld (ino+I_MTIME+2),hl
-        call iput
-        ld hl,(ino_n)
-        ld (rw_ino),hl
-        ld hl,0
-        ld (rw_pos),hl
-.data   call .chunk
-        ret c
-        jp z,.rec
-        ld hl,kpath2
-        ld (rw_buf),hl
-        ld (rw_len),bc
-        call rf_write
-        jr .data
-.skip   call .chunk                     ; read past the data of a record
-        ret c
-        jp z,.rec
-        jr .skip
-.bad    scf
-        ret
-; next piece of the record's data -> kpath2, BC = its length. Z when the
-; record has no more; CF=1 if the stream ended
-.chunk  ld hl,(ird_hdr+7)
-        ld a,h
-        or l
-        ret z
-        ld bc,64
-        ld a,h
-        or a
-        jr nz,.c1
-        ld a,l
-        cp 64
-        jr nc,.c1
-        ld c,a
-.c1     or a
-        sbc hl,bc
-        ld (ird_hdr+7),hl
-        push bc
-        ld de,kpath2
-        call ird_read
-        pop bc
-        ret c
-        or 1                            ; NZ, CF = 0
-        ret
-
-str_dev:  db "/dev",0
-str_proc: db "/proc",0
-str_bin:  db "/bin",0
-str_sbin: db "/sbin",0
-str_tmp:  db "/tmp",0
-
-; ird_read - BC bytes of the record stream -> DE (LOW). CF=1 if it ends.
-ird_read:
-        ld a,(ird_src)
-        or a
-        jr z,.loop
-        ex de,hl
-        FARCALL sv_rd
-        ret
-.loop   ld a,b
-        or c
-        ret z
-        push bc
-        push de
-        ld hl,(ird_page)
-        ld a,(ird_off)
-        ld bc,1
-        call far_rd
-        pop de
-        pop bc
-        inc de
-        dec bc
-        ld a,(ird_off)
-        inc a
-        ld (ird_off),a
-        jr nz,.loop
-        ld hl,(ird_page)
-        inc l
-        ld (ird_page),hl
-        jr .loop
-
-;-----------------------------------------------------------------------------
 ; The store: the root file system on the SD card (see k2/store.asm)
 ;
 ; File:  db "LCSV",1 ; dw checksum of the seed image ; db 0
@@ -1982,102 +1742,6 @@ WK_MAX          equ 8                   ; directory levels fs_walk follows
 
 fs_magic:
         db "LCSV",1
-
-; fs_restore - rebuild the tree from the store.
-; out: A = 0 nothing there, 1 restored, 2 restored and written by this same
-; system image
-fs_restore:
-        FARCALL sv_avail
-        ret z
-        ld a,SV_NEW                     ; left behind by an interrupted save
-        call fs_load
-        jr nc,.done
-        ld a,SV_SAV
-        call fs_load
-        jr nc,.done
-        xor a
-        ret
-.done   KMSG "vfs: root file system restored from LINCPC.SAV\n"
-        ld hl,(fs_hseed)
-        ld de,(fs_seed)
-        or a
-        sbc hl,de
-        ld a,2
-        ret z
-        dec a
-        ret
-
-; fs_load - A = store file: read it through once to check it, then unpack
-; it. CF=1 if it is missing or damaged.
-fs_load:
-        ld (fs_file),a
-        ld hl,0
-        ld (fs_need),hl
-        ld a,1
-        call .pass
-        ret c
-        ld hl,(fs_need)                 ; a system that grew larger than
-        ld de,24                        ; memory while it had a swap file
-        add hl,de                       ; gets one again to come back
-        ex de,hl
-        ld hl,(pages_free)
-        or a
-        sbc hl,de
-        jr nc,.fits
-        xor a
-        call sw_start
-        jr c,.fits
-        KMSG "vfs: the saved system is larger than memory: swap file started\n"
-.fits   xor a
-.pass   ld (fs_dry),a
-        ld a,(fs_file)
-        ld c,O_RDONLY
-        FARCALL sv_open
-        ret c
-        ld hl,kpath2
-        ld bc,8
-        FARCALL sv_rd
-        jr c,.fail
-        ld hl,kpath2
-        ld de,fs_magic
-        ld b,5
-.cmp    ld a,(de)
-        cp (hl)
-        jr nz,.fail
-        inc hl
-        inc de
-        djnz .cmp
-        ld e,(hl)
-        inc hl
-        ld d,(hl)
-        ld (fs_hseed),de
-        FARCALL sv_sum0
-        ld a,1
-        ld (ird_src),a
-        call fs_unpack
-        jr c,.fail
-        FARCALL sv_getsum
-        push hl
-        ld hl,kpath2
-        ld bc,2
-        FARCALL sv_rd
-        pop de
-        jr c,.fail
-        ld hl,(kpath2)
-        or a
-        sbc hl,de
-        jr nz,.fail
-        FARCALL sv_close
-        or a
-        ret
-.fail   FARCALL sv_close
-        ld a,(fs_dry)
-        or a
-        scf
-        ret z
-        KMSG "vfs: a damaged LINCPC.SAV or LINCPC.NEW was ignored\n"
-        scf
-        ret
 
 ; fs_save - write the root file system to the store. CF=1 A=errno
 ; (ENODEV: this machine has none). The kernel is not preemptible and the

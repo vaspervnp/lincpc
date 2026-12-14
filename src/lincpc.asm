@@ -39,6 +39,10 @@
         include "k1/file.asm"
         include "k1/progs.asm"
         include "k1/data.asm"
+        include "k1/boot.asm"                    ; (its pages go to the pool after the boot)
+k1_end:
+        print "K1 bytes: ",k1_end-WIN_BASE,", after the boot: ",k1_keep-WIN_BASE
+        assert k1_end <= CODE_LIMIT, "kernel bank 1 overflow"
         save "build/LCK1.BIN",WIN_BASE,CODE_LIMIT-WIN_BASE
 
 ;------------------------------------------------------- kernel bank 2 (#C5)
@@ -47,13 +51,17 @@
         include "k2/clock.asm"
         include "k2/disp.asm"
         include "k2/m4.asm"
+        include "k2/perm.asm"
         include "k2/fdc.asm"
         include "k2/cpmfs.asm"
         include "k2/store.asm"
         include "k2/procfs.asm"
-        include "k2/gfx.asm"
-        include "k2/snd.asm"
         include "k2/data.asm"
+        include "k2/boot.asm"                    ; (its pages go to the pool after the boot)
+k2_end:
+        print "K2 bytes: ",k2_end-WIN_BASE,", after the boot: ",k2_keep-WIN_BASE
+        assert k2_end <= CODE_LIMIT, "kernel bank 2 overflow"
+        assert K1_STAY < K1_PAGES && K2_STAY < K2_PAGES, "no boot code to free"
         save "build/LCK2.BIN",WIN_BASE,CODE_LIMIT-WIN_BASE
 
 ;--------------------------------------------------------- user bank 1 (#C6)
@@ -65,6 +73,8 @@
         include "u1/sh.asm"
         include "u1/account.asm"
         include "u1/edit.asm"
+        include "k2/gfx.asm"                    ; kernel code: bank 2 has no room
+        include "k2/snd.asm"
 u1_end:
         print "U1 bytes: ",u1_end-WIN_BASE
         assert u1_end <= CODE_LIMIT, "user bank 1 is full"

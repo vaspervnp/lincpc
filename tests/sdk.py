@@ -163,7 +163,7 @@ def main():
             if size > room[0] or (size + 16383) // 16384 > room[1]:     # the disc is full: another one
                 dsk = os.path.join(BUILD, "sdk%d.dsk" % (len(discs) + 1))
                 shutil.copy(os.path.join(ROOT, "dist", "lincpc.dsk"), dsk)
-                cpctest.disc_remove(dsk, "FM", "CC", "CC1", "CC2")     # not used here: 56K more room
+                cpctest.disc_remove(dsk, "FM", "CC", "CC1", "CC2", "MORE")  # not used here; MORE: a test is "more"
                 discs.append((dsk, []))
             dsk = discs[-1][0]
             for f in [exe] + ([exe + ".1"] if os.path.exists(exe + ".1") else []):
