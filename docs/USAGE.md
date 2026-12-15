@@ -273,6 +273,8 @@ cpc@lincpc:/home/cpc$ browse -dump -s cpc > f    the page as text, its links aft
 - A page is read as it comes and only its text and links are kept, in `/tmp` (which is not saved): pages of hundreds of K are fine, up to 1,400 lines and 300 links. The first screen shows as soon as it is there, while the rest loads (`Loading: 45K` in the status line). The CPC takes about a millisecond a byte: a search page of FrogFind is about 10 seconds, a long Wikipedia article through the reader one to two minutes.
 - No images (a linked one shows its `alt` text), no scripts, no cookies, no POST forms. Characters the CPC shows badly become ASCII (quotes, dashes, `...`); the rest stays UTF-8, which a language pack can show (section 21).
 
+**mail, email.** `mail` reads and writes mail between the users of the system (`/var/mail/NAME`) and, through `tools/mailbridge.py` on a PC (the M4 has no TLS), a real mailbox over IMAP and SMTP: the package `mail`, on the network and on the net disc (`linpk install mail`; it needs a RAM expansion). `mail -s "Subject" cpc < file` sends from the command line, `mail` alone is the full screen (TAB: local / IMAP, RETURN reads, c writes, r replies, CTRL+X sends). Everything else: [MAIL.md](MAIL.md).
+
 **Logging in over the network.** As root, `telnetd` waits for a telnet client on port 23 (`telnetd 2323` for another port) and stays when you log out; with `service` installed (section 15), `service telnetd start` does the same and `service telnetd stop` ends it. From a PC, `telnet <address of the CPC>` then gives a login prompt:
 
 ```

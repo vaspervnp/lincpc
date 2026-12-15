@@ -95,6 +95,9 @@ if [ -f "$ROOT/build/hdb/HELLENDB" ] && [ -f "$ROOT/build/SERVICE" ]; then
     } > "$OUT/sd/hdb/hdbinst.sh"
 fi
 
+# mail's TLS bridge (plan item 81): runs on this PC beside the emulator
+cp "$ROOT/tools/mailbridge.py" "$OUT/mailbridge.py"
+
 # the configuration both launchers write: the hardware LinCPC uses
 crlf() { sed 's/$/\r/'; }
 conf() {
@@ -174,6 +177,14 @@ Packages without the network, from the SD card:
   linpk -s /mnt/repo/0.9.0 install <package>
 or from a package disc: put one of disks\lincpc-*.dsk in drive A from 1984's
 menu, then  linpk -s /media/fd0 install <package>.
+
+Email: as root, linpk install mail (or linpk -s /mnt/repo/0.9.0 install mail).
+Mail between LinCPC's users works at once (mail -s "Hi" cpc < file, or mail).
+For a real mailbox (Gmail, Outlook ...) run the bridge on this PC, with Python 3:
+  python mailbridge.py gmail
+and in LinCPC's mail press a: IMAP server 127.0.0.1 port 1143, SMTP 127.0.0.1
+port 1025, and an app password of the mail service (docs/MAIL.md in LinCPC's
+source says more).
 
 The settings are in lincpc.conf, which each .bat writes again at every start
 (so the folder can be moved); change them in the .bat. Anything after the .bat's

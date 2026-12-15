@@ -1,0 +1,423 @@
+#!/usr/bin/env python3
+"""Test mail (sdk/examples/mail.cpp) and the bridge (tools/mailbridge.py): plan item 81.
+
+    python3 tests/mail.py          (make test-mail)
+
+1. On the PC: the same source built with g++ (tests/mail/pc.h stands in for LinCPC's calls), under
+   AddressSanitizer, its mailboxes in a folder of the test:
+   - local mail: mail -s to a user of the system lands in its mbox (">From " where a line would
+     look like a separator); -H lists, -p shows: multipart/alternative with quoted-printable text,
+     base64 text in ISO-8859-7 (Greek), HTML only (entities, lists, no style), an attachment named,
+     encoded words in Subject and From;
+   - the full screen, driven by keys: a message read is marked (Status: RO), one deleted goes when
+     the program ends, a new one written in the editor and sent with CTRL+X arrives;
+   - IMAP and SMTP through tools/mailbridge.py: a fake IMAP server with TLS and a fake SMTP server
+     with STARTTLS (a certificate made for the test), the bridge in between: the INBOX listed (FLAGS
+     before and after the literal), a message fetched and marked \\Seen, a mail sent with AUTH PLAIN
+     to two addresses.
+2. In the headless emulator: linpk installs mail from the net disc and makes /var/mail (mail
+   --setup); root writes to cpc and to itself; cpc reads its mail; cpc cannot read root's mailbox.
+"""
+import base64, os, re, shutil, socket, ssl, subprocess, sys, tempfile, threading, time
+
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+HERE = os.path.join(ROOT, "tests", "mail")
+sys.path.insert(0, os.path.join(ROOT, "tools"))
+sys.path.insert(0, os.path.join(ROOT, "tests"))
+bad = 0
+
+
+def check(what, ok, show=None):
+    global bad
+    print("%s %s" % ("ok:  " if ok else "FAIL:", what))
+    if not ok:
+        bad += 1
+        if show is not None:
+            print(show if isinstance(show, str) else repr(show))
+    return ok
+
+
+# ---- the messages ----
+M1 = (b"From: =?UTF-8?Q?Ren=C3=A9e?= <renee@example.com>\r\n"
+      b"To: me@example.com\r\n"
+      b"Subject: =?UTF-8?B?zprOsc67zrfOvM6tz4HOsQ==?= and more\r\n"
+      b"Date: Mon, 14 Dec 2026 18:05:00 +0100\r\n"
+      b"Message-ID: <m1@example.com>\r\n"
+      b"MIME-Version: 1.0\r\n"
+      b"Content-Type: multipart/alternative; boundary=\"XX\"\r\n\r\n"
+      b"This is a message in MIME format.\r\n"
+      b"--XX\r\n"
+      b"Content-Type: text/plain; charset=utf-8\r\n"
+      b"Content-Transfer-Encoding: quoted-printable\r\n\r\n"
+      b"Caf=C3=A9 at five? This line is long enough that it was broken by the sen=\r\n"
+      b"der in the middle of a word.\r\n"
+      b"--XX\r\n"
+      b"Content-Type: text/html; charset=utf-8\r\n\r\n"
+      b"<p>NOT THIS ONE</p>\r\n"
+      b"--XX--\r\n")
+M2 = (b"From: Maria <maria@example.gr>\r\n"
+      b"Subject: Greek in ISO-8859-7\r\n"
+      b"Date: Tue, 15 Dec 2026 08:30:00 +0200\r\n"
+      b"Content-Type: text/plain; charset=iso-8859-7\r\n"
+      b"Content-Transfer-Encoding: base64\r\n\r\n"
+      + base64.encodebytes("Γειά σου κόσμε!\nΔεύτερη γραμμή.\n".encode("iso-8859-7")).replace(b"\n", b"\r\n"))
+M3 = (b"From: shop@example.com\r\n"
+      b"Subject: Your order\r\n"
+      b"Date: Tue, 15 Dec 2026 09:00:00 +0000\r\n"
+      b"Content-Type: multipart/mixed; boundary=outer\r\n\r\n"
+      b"--outer\r\n"
+      b"Content-Type: text/html; charset=utf-8\r\n\r\n"
+      b"<html><head><style>p { color: red }</style></head><body><p>Thanks &amp; welcome!</p>"
+      b"<ul><li>Item one</li><li>Item &#946;</li></ul>Total: 5&nbsp;&euro;<br>Bye</body></html>\r\n"
+      b"--outer\r\n"
+      b"Content-Type: application/pdf; name=\"invoice.pdf\"\r\n"
+      b"Content-Disposition: attachment; filename=\"invoice.pdf\"\r\n"
+      b"Content-Transfer-Encoding: base64\r\n\r\n"
+      b"JVBERi0xLjQK\r\n"
+      b"--outer--\r\n")
+MESSAGES = [M1, M2, M3]
+
+
+def mbox(msgs):
+    out = b""
+    for m in msgs:
+        out += b"From sender@example.com Tue Dec 15 09:00:00 2026\n" + m.replace(b"\r\n", b"\n") + b"\n"
+    return out
+
+
+def want_in(what, text, parts):
+    missing = [p for p in parts if p not in text]
+    return check(what, not missing, "missing %r in:\n%s" % (missing, text))
+
+
+# ---- fake servers ----
+class Fake:
+    """An IMAP server (TLS) and an SMTP server (STARTTLS), on ports of 127.0.0.1."""
+
+    def __init__(self, cert, key):
+        self.ctx = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+        self.ctx.load_cert_chain(cert, key)
+        self.log = []                   # IMAP commands
+        self.smtp = []                  # SMTP commands, DATA as one item
+        self.flags = {101: "", 102: "\\Seen", 103: ""}
+        self.imap_port = self.listen(self.imap_client)
+        self.smtp_port = self.listen(self.smtp_client)
+
+    def listen(self, fn):
+        ls = socket.socket()
+        ls.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+        ls.bind(("127.0.0.1", 0))
+        ls.listen(4)
+
+        def loop():
+            while True:
+                c, _ = ls.accept()
+                threading.Thread(target=fn, args=(c,), daemon=True).start()
+        threading.Thread(target=loop, daemon=True).start()
+        return ls.getsockname()[1]
+
+    def imap_client(self, raw):
+        try:
+            s = self.ctx.wrap_socket(raw, server_hostname=None, server_side=True)
+        except OSError:
+            return
+        f = s.makefile("rb")
+        s.sendall(b"* OK fake IMAP ready\r\n")
+        while True:
+            l = f.readline()
+            if not l:
+                break
+            l = l.decode().rstrip("\r\n")
+            self.log.append(l)
+            tag, _, cmd = l.partition(" ")
+            up = cmd.upper()
+            if up.startswith("LOGIN"):
+                ok = cmd == 'LOGIN "me@example.com" "se\\"cret"'
+                s.sendall(("%s %s\r\n" % (tag, "OK LOGIN done" if ok else "NO wrong password")).encode())
+            elif up.startswith("SELECT"):
+                s.sendall(("* 3 EXISTS\r\n* 0 RECENT\r\n%s OK [READ-WRITE] SELECT done\r\n" % tag).encode())
+            elif up.startswith("FETCH"):
+                for i, uid in enumerate((101, 102, 103)):
+                    m = MESSAGES[i]
+                    h = b"".join(x + b"\r\n" for x in m.split(b"\r\n\r\n")[0].split(b"\r\n")
+                                 if re.match(rb"(?i)(from|subject|date):", x)) + b"\r\n"
+                    fl = "FLAGS (%s)" % self.flags[uid]
+                    if i == 1:              # (FLAGS after the literal, as some servers do)
+                        s.sendall(b"* %d FETCH (UID %d BODY[HEADER.FIELDS (FROM SUBJECT DATE)] {%d}\r\n%s %s)\r\n"
+                                  % (i + 1, uid, len(h), h, fl.encode()))
+                    else:
+                        s.sendall(b"* %d FETCH (UID %d %s BODY[HEADER.FIELDS (FROM SUBJECT DATE)] {%d}\r\n%s)\r\n"
+                                  % (i + 1, uid, fl.encode(), len(h), h))
+                s.sendall(("%s OK FETCH done\r\n" % tag).encode())
+            elif up.startswith("UID FETCH"):
+                uid = int(cmd.split()[2])
+                m = MESSAGES[uid - 101]
+                s.sendall(b"* %d FETCH (UID %d BODY[]<0> {%d}\r\n%s)\r\n" % (uid - 100, uid, len(m), m))
+                s.sendall(("%s OK FETCH done\r\n" % tag).encode())
+            elif up.startswith("UID STORE"):
+                uid = int(cmd.split()[2])
+                if "\\Seen" in cmd:
+                    self.flags[uid] = "\\Seen"
+                s.sendall(("* %d FETCH (FLAGS (%s))\r\n%s OK STORE done\r\n" % (uid - 100, self.flags[uid], tag)).encode())
+            elif up.startswith("LOGOUT"):
+                s.sendall(("* BYE\r\n%s OK LOGOUT done\r\n" % tag).encode())
+                break
+            else:
+                s.sendall(("%s OK done\r\n" % tag).encode())
+        s.close()
+
+    def smtp_client(self, s):
+        f = s.makefile("rb")
+        s.sendall(b"220 fake ESMTP\r\n")
+        tls = False
+        while True:
+            l = f.readline()
+            if not l:
+                break
+            l = l.decode().rstrip("\r\n")
+            up = l.upper()
+            if up.startswith("EHLO"):
+                self.smtp.append(("tls " if tls else "") + l)
+                s.sendall(b"250-fake\r\n250-STARTTLS\r\n250 AUTH PLAIN\r\n")
+            elif up == "STARTTLS":
+                s.sendall(b"220 go ahead\r\n")
+                f.close()
+                try:
+                    s = self.ctx.wrap_socket(s, server_side=True)
+                except Exception as e:
+                    print("the fake SMTP server's TLS: %r" % e)
+                    raise
+                f = s.makefile("rb")
+                tls = True
+            elif up.startswith("AUTH PLAIN"):
+                self.smtp.append("AUTH " + base64.b64decode(l.split()[2]).decode().replace("\0", "|"))
+                s.sendall(b"235 ok\r\n")
+            elif up == "DATA":
+                s.sendall(b"354 go\r\n")
+                data = b""
+                while True:
+                    x = f.readline()
+                    if x in (b".\r\n", b""):
+                        break
+                    data += x
+                self.smtp.append(data.decode("utf-8", "replace"))
+                s.sendall(b"250 queued\r\n")
+            elif up == "QUIT":
+                s.sendall(b"221 bye\r\n")
+                break
+            else:
+                self.smtp.append(l)
+                s.sendall(b"250 ok\r\n")
+        s.close()
+
+
+def free_port():
+    s = socket.socket()
+    s.bind(("127.0.0.1", 0))
+    p = s.getsockname()[1]
+    s.close()
+    return p
+
+
+# ---- 1. on the PC ----
+def on_pc():
+    work = tempfile.mkdtemp(prefix="mail")
+    maildir = os.path.join(work, "spool") + "/"
+    os.makedirs(maildir)
+    src = open(os.path.join(ROOT, "sdk", "examples", "mail.cpp")).read()
+    src = re.sub(r"#include <(stdio|string|stdlib|unistd|fcntl)\.h>", "", src)
+    src = src.replace('const char *MAILDIR = "/var/mail/";', 'const char *MAILDIR = "%s";' % maildir)
+    open(os.path.join(work, "m.cpp"), "w").write(src)
+    exe = os.path.join(work, "m")
+    r = subprocess.run(["g++", "-std=c++11", "-funsigned-char", "-Wall", "-Wno-unused-function", "-g",
+                        "-fsanitize=address,undefined", "-fno-sanitize-recover=undefined",
+                        "-include", os.path.join(HERE, "pc.h"), "-o", exe, os.path.join(work, "m.cpp")],
+                       stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
+    if not check("mail.cpp builds cleanly with g++", r.returncode == 0 and "warning" not in r.stdout, r.stdout):
+        return
+    rc = os.path.join(work, "rc")
+    open(rc, "w").write("")
+    me = subprocess.run(["id", "-un"], capture_output=True, text=True).stdout.strip()
+
+    def run(args, inp=b"", what=""):
+        r = subprocess.run([exe, "-c", rc] + args, input=inp, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+                           timeout=120)
+        if r.stderr and b"AddressSanitizer" in r.stderr or b"runtime error" in r.stderr:
+            check("no memory error: " + what, False, r.stderr.decode("utf-8", "replace")[:3000])
+        return r
+
+    # local mail: sending
+    mine = os.path.join(maildir, me)
+    open(mine, "w").close()
+    r = run(["-s", "Hello there", me], b"First line\nFrom the start: a separator lookalike\n.\nlast\n", "send")
+    box = open(mine, "rb").read().decode()
+    check("mail -s to a user of this system: in its mbox", r.returncode == 0 and box.startswith("From %s@" % me)
+          and "Subject: Hello there\n" in box and "First line\n>From the start" in box and "\n.\nlast\n\n" in box,
+          (r.stderr, box))
+    r = run(["-s", "x", "nobody-here-at-all"], b"x\n", "unknown user")
+    check("to a user who is not there: it says so", r.returncode == 1 and b"No such user" in r.stderr, r.stderr)
+
+    # local mail: reading MIME
+    open(mine, "wb").write(mbox(MESSAGES))
+    r = run(["-f", mine, "-H"], what="list")
+    lines = r.stdout.decode().splitlines()
+    check("-H: three messages, the newest first, unread",
+          len(lines) == 3 and lines[0].startswith("N 1  shop@example.com  Your order")
+          and lines[1].startswith("N 2  Maria  Greek in ISO-8859-7  15 Dec 08:30")
+          and lines[2].startswith("N 3  Renée  Καλημέρα and more  14 Dec 18:05"), r.stdout.decode())
+    r = run(["-f", mine, "-p", "3"], what="message 1")
+    t = r.stdout.decode()
+    want_in("quoted-printable, the plain part of an alternative, encoded words", t,
+            ["From:    Renée <renee@example.com>", "Subject: Καλημέρα and more",
+             "Café at five? This line is long enough that it was broken by the sender in the",
+             "middle of a word."])
+    check("not the HTML part", "NOT THIS ONE" not in t, t)
+    r = run(["-f", mine, "-p", "2"], what="message 2")
+    want_in("base64 in ISO-8859-7: Greek in UTF-8", r.stdout.decode(), ["Γειά σου κόσμε!", "Δεύτερη γραμμή."])
+    r = run(["-f", mine, "-p", "1"], what="message 3")
+    t = r.stdout.decode()
+    want_in("HTML only: text, entities, a list; the attachment named", t,
+            ["Attached: invoice.pdf", "Thanks & welcome!", "* Item one", "* Item β", "Total: 5 €", "Bye"])
+    check("no CSS in the text", "color" not in t, t)
+    box = open(mine, "rb").read().decode()
+    check("a message read gets Status: RO", box.count("Status: RO") == 3, box)
+
+    # the full screen: DOWN, RETURN reads message 2; q; d deletes message 2 (the cursor is on it); q
+    open(mine, "wb").write(mbox(MESSAGES))
+    r = run(["-f", mine], b"\x1b[B\rq" + b"d" + b"q", "screen")
+    box = open(mine, "rb").read().decode()
+    check("the screen: the message deleted is gone, the others stay",
+          r.returncode == 0 and "Greek in ISO-8859-7" not in box and "Your order" in box and "renee@" in box, box)
+    scr = r.stdout.decode("utf-8", "replace")
+    check("the screen showed the list and the message", "Local mail" in scr and "Γειά σου κόσμε!" in scr, scr[-2000:])
+    open(mine, "w").close()
+    r = run(["-f", mine], b"c" + me.encode() + b"\rWritten on the screen\r" + b"Line one\rLine two\x1b[A\x1b[H>"
+            + b"\x18q", "compose")
+    box = open(mine, "rb").read().decode()
+    check("c writes a message, CTRL+X sends it (the cursor keys move in it)",
+          "Subject: Written on the screen\n" in box and "\n>Line one\nLine two\n" in box, (box, r.stdout[-1500:]))
+
+    # IMAP and SMTP through the bridge
+    cert, key = os.path.join(work, "c.pem"), os.path.join(work, "k.pem")
+    subprocess.run(["openssl", "req", "-x509", "-newkey", "rsa:2048", "-nodes", "-keyout", key, "-out", cert,
+                    "-days", "2", "-subj", "/CN=localhost"], capture_output=True, check=True)
+    fake = Fake(cert, key)
+    ip, sp = free_port(), free_port()
+    br = subprocess.Popen([sys.executable, os.path.join(ROOT, "tools", "mailbridge.py"),
+                           "127.0.0.1:%d" % fake.imap_port, "127.0.0.1:%d" % fake.smtp_port,
+                           "--imap-port", str(ip), "--smtp-port", str(sp), "--imap-mode", "tls",
+                           "--smtp-mode", "starttls", "--cafile", cert, "--insecure"],
+                          stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
+    try:
+        time.sleep(1)
+        open(rc, "w").write("from Me Myself <me@example.com>\nimap 127.0.0.1 %d\nsmtp 127.0.0.1 %d\n"
+                            "user me@example.com\npass se\"cret\ntz +0200\n" % (ip, sp))
+        r = run(["-i", "-H"], what="imap list")
+        lines = r.stdout.decode().splitlines()
+        check("IMAP through the bridge: the INBOX listed, the newest first, FLAGS before and after the literal",
+              len(lines) == 3 and lines[0].startswith("N 1  shop@example.com  Your order")
+              and lines[1].startswith("  2  Maria") and lines[2].startswith("N 3  Renée  Καλημέρα"),
+              (r.stdout.decode(), r.stderr.decode(), fake.log))
+        r = run(["-i", "-p", "3"], what="imap fetch")
+        want_in("a message fetched and shown", r.stdout.decode(), ["Café at five?", "Subject: Καλημέρα"])
+        check("and marked \\Seen (UID STORE), and LOGOUT",
+              any(l.endswith("UID STORE 101 +FLAGS (\\Seen)") for l in fake.log) and fake.log[-1].endswith("LOGOUT")
+              and fake.flags[101] == "\\Seen", fake.log)
+        r = run(["-s", "Γεια from the CPC", "friend@example.org, Other <other@example.net>"],
+                b"Hello.\n.dot line\nBye\n", "smtp")
+        data = [x for x in fake.smtp if "Subject:" in x]
+        check("SMTP through the bridge (STARTTLS): AUTH PLAIN, MAIL FROM, two RCPT TO",
+              r.returncode == 0 and "AUTH |me@example.com|se\"cret" in fake.smtp
+              and "MAIL FROM:<me@example.com>" in fake.smtp and "RCPT TO:<friend@example.org>" in fake.smtp
+              and "RCPT TO:<other@example.net>" in fake.smtp and any(x.startswith("tls EHLO") for x in fake.smtp),
+              (r.stderr, fake.smtp))
+        d = data[0] if data else ""
+        want_in("the message: headers, a Subject in UTF-8 base64, a dot doubled, CR LF", d,
+                ["From: Me Myself <me@example.com>\r\n", "Subject: =?UTF-8?B?", "Date: Mon, 15 Dec 2025 09:00:46 +0200",
+                 "Content-Type: text/plain; charset=utf-8", "\r\n\r\nHello.\r\n..dot line\r\nBye\r\n"])
+        if data:
+            sub = re.search(r"=\?UTF-8\?B\?([^?]*)\?=", d)
+            check("the subject decodes", sub and base64.b64decode(sub.group(1)).decode() == "Γεια from the CPC", d)
+        open(rc, "w").write("imap 127.0.0.1 %d\nuser me@example.com\npass wrong\n" % ip)
+        r = run(["-i", "-H"], what="imap wrong password")
+        check("a wrong password: what the server said", r.returncode == 1 and b"wrong password" in r.stderr, r.stderr)
+    finally:
+        br.kill()
+        out = br.communicate()[0]
+        if bad:
+            print("the bridge said:\n" + out)
+    shutil.rmtree(work, ignore_errors=True)
+
+
+# ---- 2. in the headless emulator ----
+def headless():
+    import cpctest
+    import cc as cctest
+    net = os.path.join(ROOT, "dist", "lincpc-net.dsk")
+    if not os.path.exists(net):
+        sys.exit("there is no dist/lincpc-net.dsk: make net")
+    work = tempfile.mkdtemp(prefix="mail")
+    dsk = os.path.join(work, "net.dsk")
+    shutil.copy(net, dsk)
+    s = cctest.login(os.path.join(ROOT, "dist", "lincpc.dsk"))
+    check("linpk installs mail from the net disc (and makes /var/mail)", cctest.linpk(s, "mail", disc=dsk))
+    ok = cctest.until(s, "ls -l /var/mail", "lsm", 2000)
+    scr = "\n".join(s.screen())
+    check("/var/mail: a mailbox each for root, cpc, guest, rw--w--w-",
+          ok and all(re.search(r"-rw--w--w-\s+\d+\s+%s" % u, scr) for u in ("root", "cpc", "guest")), scr)
+    cctest.until(s, "echo Hello cpc, from root > /tmp/b", "b1", 2000)
+    ok = cctest.until(s, "mail -s Greetings cpc < /tmp/b", "snd", 6000)
+    check("root writes to cpc (mail -s)", ok, "\n".join(s.screen()))
+    ok = cctest.until(s, "mail -s Note root < /tmp/b", "snd2", 6000)
+    check("and to itself", ok, "\n".join(s.screen()))
+    cctest.until(s, "mail -H", "lst", 6000)
+    scr = "\n".join(s.screen())
+    check("mail -H: root's message", "N 1  root@lincpc  Note" in scr, scr)
+    cctest.until(s, "mail -p 1", "pr", 6000)
+    scr = "\n".join(s.screen())
+    check("mail -p 1: it", "Subject: Note" in scr and "Hello cpc, from root" in scr, scr)
+    # the full screen on the CPC: the list, a message read, one written to cpc
+    s.line("clear; mail; echo mq=$?", settle=0)
+    ok = s.wait_for("Local mail of root", 3000)
+    check("mail: the list on the screen", ok and "Note" in "\n".join(s.screen()), "\n".join(s.screen()))
+    s.type("\r")
+    ok = s.wait_for("Hello cpc, from root", 3000)
+    check("RETURN: the message", ok, "\n".join(s.screen()))
+    s.type("q")
+    s.frames(100)
+    s.type("c")
+    s.frames(100)
+    s.type("cpc\r")
+    s.frames(50)
+    s.type("Written on the CPC\r")
+    s.wait_for("CTRL+X sends", 3000)
+    s.type("Typed in the editor.\rSecond line.", pace=5)
+    s.frames(150)
+    scr = "\n".join(s.screen())
+    check("c: the editor, the text typed", "Typed in the editor." in scr and "Second line." in scr, scr)
+    s.ctrl("x")
+    ok = s.wait_for("Sent.", 3000)
+    check("CTRL+X: sent", ok, "\n".join(s.screen()))
+    s.type("q")
+    ok = cctest.until(s, "true", "after", 2000)
+    cctest.until(s, "echo mail -H > /tmp/u.sh", "u1", 2000)
+    cctest.until(s, "echo cat /var/mail/root >> /tmp/u.sh", "u2", 2000)
+    cctest.until(s, "chmod 644 /tmp/u.sh", "u3", 2000)
+    cctest.until(s, "su - cpc < /tmp/u.sh > /tmp/c1", "su1", 8000)
+    cctest.until(s, "cat /tmp/c1", "c1", 2000)
+    scr = "\n".join(s.screen())
+    check("cpc's mail -H: root's two messages, the one from the screen first",
+          "N 1  root@lincpc  Written on the CPC" in scr and "N 2  root@lincpc  Greetings" in scr, scr)
+    check("cpc cannot read root's mailbox (it has a message)", "Hello cpc, from root" not in scr, scr)
+    shutil.rmtree(work, ignore_errors=True)
+
+
+def main():
+    on_pc()
+    if "--pc" not in sys.argv:
+        headless()
+    print("all mail tests passed" if not bad else "%d mail test(s) failed" % bad)
+    sys.exit(1 if bad else 0)
+
+
+main()

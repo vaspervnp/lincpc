@@ -122,16 +122,20 @@ $(BUILD)/EDITMD: sdk/include/lincpc.inc $(SDKSRC) sdk/examples/editmd.cpp
 $(BUILD)/EDITMDCS: sdk/include/lincpc.inc $(SDKSRC) sdk/examples/editmd.cs tools/lcs.py $(wildcard tools/cs/*.py)
 	@mkdir -p $(BUILD)
 	$(PYTHON) tools/lcs.py sdk/examples/editmd.cs -o $(BUILD)/EDITMDCS --pages 72
-# browse, a web browser for FrogFind (plan item 75): its package and its source, on a disc of its own
+# browse, a web browser for FrogFind (plan item 75), and mail (plan item 81): their packages, and
+# browse's source, on a disc of their own (mail.cpp, 82K, does not fit beside them)
 NETDSK  := $(DIST)/lincpc-net.dsk
-NETAPPS := $(BUILD)/BROWSE
+NETAPPS := $(BUILD)/BROWSE $(BUILD)/MAIL
+$(BUILD)/MAIL: sdk/include/lincpc.inc $(SDKSRC) sdk/examples/mail.cpp
+	@mkdir -p $(BUILD)
+	$(PYTHON) tools/lcc.py sdk/examples/mail.cpp -o $(BUILD)/MAIL --pages 80
 $(BUILD)/BROWSE: sdk/include/lincpc.inc $(SDKSRC) sdk/examples/browse.cpp
 	@mkdir -p $(BUILD)
 	$(PYTHON) tools/lcc.py sdk/examples/browse.cpp -o $(BUILD)/BROWSE --pages 96
 net: $(NETDSK)
 $(NETDSK): $(NETAPPS) tools/mkrepo.py
 	@mkdir -p $(DIST)
-	$(PYTHON) tools/mkrepo.py --disc $(BUILD)/netdisc browse --raw sdk/examples/browse.cpp
+	$(PYTHON) tools/mkrepo.py --disc $(BUILD)/netdisc browse mail --raw sdk/examples/browse.cpp
 	rm -f $(NETDSK)
 	$(IDSK) $(NETDSK) -n
 	for f in $(BUILD)/netdisc/*; do $(IDSK) $(NETDSK) -i $$f -t 2 >/dev/null || exit 1; done
@@ -202,7 +206,7 @@ $(DSK): $(BUILD)/LCLOW.BIN $(BUILD)/LCLOAD.BIN $(BUILD)/HELLO $(BUILD)/FM $(BUIL
 # The source disc: the package src (the sample programs, what cc on the CPC
 # compiles, into /usr/src) and the same files as they are, to copy one.
 # (editmd.cpp and curl.cpp are on the apps disc, browse.cpp on the net disc: this disc has no room for them)
-SRCFILES := $(filter-out sdk/examples/editmd.cpp sdk/examples/curl.cpp sdk/examples/browse.cpp,$(wildcard sdk/examples/*.cpp)) $(wildcard sdk/examples/*.c) $(wildcard tests/cc/*.c)
+SRCFILES := $(filter-out sdk/examples/editmd.cpp sdk/examples/curl.cpp sdk/examples/browse.cpp sdk/examples/mail.cpp,$(wildcard sdk/examples/*.cpp)) $(wildcard sdk/examples/*.c) $(wildcard tests/cc/*.c)
 SRCDSK   := $(DIST)/lincpc-src.dsk
 src: $(SRCDSK)
 $(SRCDSK): $(SRCFILES) tools/mkrepo.py
@@ -539,6 +543,11 @@ test-vrouves: $(DSK) $(VRDSK) $(BUILD)/games/VROUVES2 $(BUILD)/cpcemu576/libcpch
 test-editmd: $(DSK) $(APPDSK) $(BUILD)/cpcemu576/libcpcheadless.so
 	CPCEMU_DIR=$(BUILD)/cpcemu576 $(PYTHON) tests/editmd.py
 
+# mail: on the PC (local mail, MIME, the screen; IMAP and SMTP through tools/mailbridge.py to fake
+# servers with TLS), and in the headless emulator (installed, local mail between users)
+test-mail: $(DSK) $(NETDSK) $(BUILD)/cpcemu576/libcpcheadless.so
+	CPCEMU_DIR=$(BUILD)/cpcemu576 $(PYTHON) tests/mail.py
+
 # browse: on the PC, in the headless emulator; with EMU1984=/path/to/1984 on the network too, in 1984
 test-browse: $(DSK) $(NETDSK) $(BUILD)/cpcemu576/libcpcheadless.so
 	CPCEMU_DIR=$(BUILD)/cpcemu576 $(PYTHON) tests/browse.py $(EMU1984)
@@ -593,4 +602,4 @@ clean:
 	rm -rf $(DIST)
 
 .PHONY: all dsk rom src hdb games apps sprites hellendb check test test-sh test-csspeed test-sdk test-parts test-cc test-cc-native test-fm \
-	test-hdb test-hdb-cpc test-neofetch test-service test-cs test-snake test-code test-csc test-where test-areas test-trace test-cdb test-gfx test-snd test-crypto test-vrouves test-editmd test-curl test-browse test-lang test-pccs pc-vrouves pc-comet lang code csc net sdk clean rvm win1984
+	test-hdb test-hdb-cpc test-neofetch test-service test-cs test-snake test-code test-csc test-where test-areas test-trace test-cdb test-gfx test-snd test-crypto test-vrouves test-editmd test-curl test-browse test-mail test-lang test-pccs pc-vrouves pc-comet lang code csc net sdk clean rvm win1984
