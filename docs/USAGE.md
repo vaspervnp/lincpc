@@ -258,6 +258,21 @@ cpc@lincpc:/home/cpc$ curl -s -f http://172.19.25.156:8080/nothere; echo $?
 - What it does not have: a progress meter (it writes nothing of its own unless something goes wrong, as with `-s -S`), cookies, HTTPS, IPv6, `-F` (multipart forms), `-C`, `-x`.
 - A line of LinCPC's shell holds 100 characters: for long addresses, put them in a variable (`U=http://172.19.25.156:8080; curl $U/hello.txt`).
 
+**browse, a web browser.** `browse` reads the web through [FrogFind](http://frogfind.com/), which searches with DuckDuckGo and turns any page, `https://` ones too, into simple HTML over plain HTTP: the package `browse`, on the network and on the net disc (`linpk install browse`; it needs a RAM expansion).
+
+```
+cpc@lincpc:/home/cpc$ browse                     FrogFind's first page
+cpc@lincpc:/home/cpc$ browse -s amstrad cpc      a search
+cpc@lincpc:/home/cpc$ browse http://host/page    a page; browse notes.html: a file
+cpc@lincpc:/home/cpc$ browse -dump -s cpc > f    the page as text, its links after it
+```
+
+- A link is shown with its number, `[12]Like this`; the chosen one is inverse and the status line shows where it goes. **UP** and **DOWN** go from link to link and scroll, **SPACE** and **-** a screen on and back, **RETURN** (or **RIGHT**) follows the link, **LEFT** (or **DEL**) goes back, **s** searches, **g** goes to an address, a digit asks for a link's number, **h** is FrogFind, **r** loads the page again, **=** shows its address, **q** quits.
+- A form that sends with GET works: a text field shows as `[5]cpc_______`, and RETURN on it asks for the text and sends the form (FrogFind's search box is one); a button sends it as it is.
+- `https://` addresses, typed or linked, are read through FrogFind's reader. It wants a key that FrogFind puts in its own links (`k=`), which browse keeps from the first FrogFind page it reads: before that, such an address is searched for instead.
+- A page is read as it comes and only its text and links are kept, in `/tmp` (which is not saved): pages of hundreds of K are fine, up to 1,400 lines and 300 links. The first screen shows as soon as it is there, while the rest loads (`Loading: 45K` in the status line). The CPC takes about a millisecond a byte: a search page of FrogFind is about 10 seconds, a long Wikipedia article through the reader one to two minutes.
+- No images (a linked one shows its `alt` text), no scripts, no cookies, no POST forms. Characters the CPC shows badly become ASCII (quotes, dashes, `...`); the rest stays UTF-8, which a language pack can show (section 21).
+
 **Logging in over the network.** As root, `telnetd` waits for a telnet client on port 23 (`telnetd 2323` for another port) and stays when you log out; with `service` installed (section 15), `service telnetd start` does the same and `service telnetd stop` ends it. From a PC, `telnet <address of the CPC>` then gives a login prompt:
 
 ```

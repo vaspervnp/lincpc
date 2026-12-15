@@ -12,6 +12,7 @@ sdk/lib/            crt0.asm (start-up), libc.asm (the library, in assembler) an
 sdk/examples/       hello.cpp, hello.asm; fm.cpp, a file manager; neofetch.cpp and service.cpp; snake.cpp, a game (section 1);
                     editmd.cpp and editmd.cs, a Markdown editor with a page in Mode 2 (USAGE.md 22);
                     curl.cpp, Linux's curl over plain HTTP (USAGE.md 9);
+                    browse.cpp, a web browser for FrogFind (USAGE.md 9);
                     C# programs, and stock/ with money/, a C# project of several files (CSHARP.md)
 sdk/cs/             what C# programs are made with: the runtime, the library that is built in,
                     and in sdk/cs/lib the libraries a using line brings in (CSHARP.md 5)

@@ -68,6 +68,32 @@ cp "$ROOT/build/MORE" "$OUT/sd/more"             # (more, the same way)
 if [ -d "$DIST/sd" ]; then
     for d in "$DIST"/sd/*; do [ -e "$d" ] && cp -r "$d" "$OUT/sd/"; done
 fi
+# HellenDB's kit on the card, from this build (a copy kept in dist/sd once went stale): the
+# program is two files, HELLENDB and HELLENDB.1, and both go to /usr/bin
+if [ -f "$ROOT/build/hdb/HELLENDB" ] && [ -f "$ROOT/build/SERVICE" ]; then
+    mkdir -p "$OUT/sd/hdb"
+    rm -f "$OUT/sd/hdb/hellendb" "$OUT/sd/hdb/hellendb.1"
+    cp "$ROOT/build/hdb/HELLENDB" "$OUT/sd/hdb/hellendb"
+    [ -f "$ROOT/build/hdb/HELLENDB.1" ] && cp "$ROOT/build/hdb/HELLENDB.1" "$OUT/sd/hdb/hellendb.1"
+    cp "$ROOT/build/SERVICE" "$OUT/sd/hdb/service"
+    cp "$ROOT/tests/hdb/shop.sql" "$OUT/sd/hdb/shop.sql"
+    {
+        echo "# Install HellenDB, the database. As root:"
+        echo "#     mount /mnt"
+        echo "#     sh /mnt/hdb/hdbinst.sh"
+        echo "# Then: hellendb (statements at the keyboard), or"
+        echo "# service hellendb start (answers clients on port 3306)."
+        echo "cp /mnt/hdb/hellendb /usr/bin/hellendb"
+        if [ -f "$OUT/sd/hdb/hellendb.1" ]; then
+            echo "cp /mnt/hdb/hellendb.1 /usr/bin/hellendb.1"
+            echo "chmod 755 /usr/bin/hellendb.1"
+        fi
+        echo "cp /mnt/hdb/service /usr/bin/service"
+        echo "chmod 755 /usr/bin/hellendb /usr/bin/service"
+        echo "echo HellenDB is installed: hellendb, or service hellendb start"
+        echo "exit"
+    } > "$OUT/sd/hdb/hdbinst.sh"
+fi
 
 # the configuration both launchers write: the hardware LinCPC uses
 crlf() { sed 's/$/\r/'; }

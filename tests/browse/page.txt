@@ -1,0 +1,29 @@
+Browse & test
+
+Words run together, <tags> are "quoted" & ABC © 2026 - ... &unknown; and a long
+line that has to be wrapped at the width of the terminal.
+
+A [1]first link, a [2]second and [3]a third one that is long enough to be
+wrapped onto the next line. [4]a picture
+
+* one
+* two
+ 1. first
+ 2. second
+
+Name | LinCPC
+CPU | Z80
+
+  line  one
+        tab
+
+Search: [5]cpc_____________ [6]Go!
+------------------------------------------------------------------------------
+
+Links:
+1. /one
+2. two.html
+3. http://example.com/three?x=1&y=2
+4. /img
+5. (a field) q
+6. (a button) 

@@ -55,7 +55,7 @@ def vrouves():
 
 def srcs():
     files = sorted(f for f in os.listdir(os.path.join(ROOT, "sdk", "examples")) if f.endswith((".cpp", ".c"))
-                   and f not in ("editmd.cpp", "curl.cpp"))     # (on the apps disc, with their packages)
+                   and f not in ("editmd.cpp", "curl.cpp", "browse.cpp"))   # (on the apps and net discs)
     out = [(os.path.join(ROOT, "sdk", "examples", f), "/usr/src/" + f, 0o644) for f in files]
     cc = sorted(f for f in os.listdir(os.path.join(ROOT, "tests", "cc")) if f.endswith(".c"))
     out += [(os.path.join(ROOT, "tests", "cc", f), "/usr/src/" + f, 0o644) for f in cc]
@@ -101,6 +101,8 @@ PACKAGES = {
                  "", "ram", lambda: prog(os.path.join(B, "EDITMDCS"), "/usr/bin/editmdcs"), []),
     "curl": ("1.0", "curl, as Linux has it, over plain HTTP: -o -O -L -d -H -X -T -i -I -f -w ...",
              "", "ram", lambda: prog(os.path.join(B, "CURL"), "/usr/bin/curl"), []),
+    "browse": ("1.0", "A web browser: searches with FrogFind, and reads any page through its reader",
+               "", "ram", lambda: prog(os.path.join(B, "BROWSE"), "/usr/bin/browse"), []),
     "hello": ("1.0", "The smallest program of the SDK",
               "", "", lambda: prog(os.path.join(B, "HELLO"), "/usr/bin/hello"), []),
     "snake": ("1.1", "The snake game, in C++",
