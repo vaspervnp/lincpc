@@ -1460,7 +1460,7 @@ void draw_link(int k)                   // the rows of link k, if they are on th
 
 void show_status()
 {
-    char s[200];
+    char s[256];                        // (resolve_url writes up to 256: a link of the news was longer than 200)
     if (msg[0]) {
         status(msg);
         msg[0] = 0;

@@ -55,6 +55,16 @@ def on_pc():
         want = open(os.path.join(HERE, p + ".txt"), "rb").read()
         check("on the PC, %s.html is %s.txt" % (p, p), r.returncode == 0 and r.stdout == want and not r.stderr,
               (r.stdout.decode("utf-8", "replace"), r.stderr.decode("utf-8", "replace")))
+    # links as long as FrogFind's news has (Google News, 230 characters and more): the address of the
+    # chosen one on the status line once overran its buffer, and on the CPC the program's stack
+    long = os.path.join(work, "long.html")
+    open(long, "w").write("<html><body>" + "".join(
+        '<p><a href="/news?a=https%%3A%%2F%%2Fnews.google.com%%2Frss%%2Farticles%%2F%s&k=K%d">Story %d</a></p>'
+        % ("CBMi" + "x" * (200 + 7 * i), i, i) for i in range(30)) + "</body></html>")
+    r = subprocess.run([exe, long], input=b"\x1b[B\x1b[B   \x1b[Bq", stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+                       timeout=60)
+    check("on the PC, links of 230-400 characters: the status line shows the chosen one",
+          r.returncode == 0 and not r.stderr and b"/news?a=" in r.stdout, r.stderr.decode("utf-8", "replace")[:2000])
     shutil.rmtree(work)
 
 
