@@ -1235,7 +1235,13 @@ wm_mouse:
         ld a,(mouse_btn)
         ei
         ld (wm_btn),a
-        ld a,(ptr_on)
+        ld hl,gfx_shown                 ; a program's picture: the counts are for GFX_MOUSE
+        inc (hl)
+        dec (hl)
+        jr z,.text
+        FARCALL gx_macc                 ; (k1/proc.asm)
+        ret
+.text   ld a,(ptr_on)
         or a
         ret z
         call ptr_hide
@@ -1409,3 +1415,121 @@ wm_hit: ld c,0
         ret z
         or a
         ret
+
+;-----------------------------------------------------------------------------
+; sys_desk - system call 61, the desktop's module (src/desk/kmod.asm, desktop.md
+; section 4). A = operation:
+;   0-3 root only, as sys_lang's: 0 B pages for the module (the old one goes):
+;       HL = their address in the window; 1 BC bytes (at most 128) from user HL
+;       to offset DE of them; 2 on; 3 off (EBUSY while its pictures are in use)
+;   4 up: the module's (ENOSYS while it is off)
+;-----------------------------------------------------------------------------
+sys_desk:
+        cp 4
+        jr nc,.mod
+        push af
+        ld a,(ix+P_EUID)
+        or (ix+P_EUID+1)
+        jr z,.root
+        pop af
+        ld a,EPERM
+        scf
+        ret
+.root   pop af
+        dec a
+        jr z,.put
+        jp p,.onoff
+        push bc                         ; 0: the pages
+        call dk_off
+        pop bc
+        ret c
+        push bc
+        call pg_alloc_run
+        pop bc
+        ld a,ENOMEM
+        ret c
+        ld (dk_page),hl
+        ld a,b
+        ld (dk_npg),a
+        ld a,l
+        add a,WIN_BASE >> 8
+        ld h,a
+        ld l,0
+        ld (dk_fc+1),hl
+        xor a
+        ret
+.put    push de
+        ld de,kbuf
+        push bc
+        call ufrom
+        pop bc
+        pop de
+        ld hl,(dk_page)
+        ld a,l
+        add a,d
+        ld l,a
+        ld a,e
+        ld de,kbuf
+        call far_wr
+        xor a
+        ret
+.onoff  dec a
+        jr nz,dk_off
+        ld a,(dk_npg)
+        or a
+        ld a,EINVAL
+        scf
+        ret z
+        ld a,(dk_page+1)                ; on: the bank of the pages
+        ld e,a
+        ld d,0
+        ld hl,bank_tab
+        add hl,de
+        ld a,(hl)
+        ld (dk_fc+3),a
+        ld (dk_on),a
+        xor a                           ; its init
+        jr dk_entry
+.mod    push af
+        ld a,(dk_on)
+        or a
+        jr z,.nosys
+        ld a,3
+        ld (dk_fc+1),a
+        pop af
+        jr dk_fc
+.nosys  pop af
+        ld a,ENOSYS
+        scf
+        ret
+; dk_fc - into the module: the entry's low byte goes to dk_fc+1 first
+dk_entry:
+        ld (dk_fc+1),a
+dk_fc:  rst #10                         ; FARCALL, its target and bank patched
+        dw #4000
+        db 0
+        ret
+; dk_off - the module goes, and its pages
+dk_off: ld a,(dk_on)
+        or a
+        jr z,.free
+        ld a,6
+        call dk_entry
+        ret c
+        xor a
+        ld (dk_on),a
+.free   ld hl,(dk_page)
+        ld a,(dk_npg)
+        or a
+        jr z,.none
+        ld b,a
+.page   call pg_free
+        inc l
+        djnz .page
+        xor a
+        ld (dk_npg),a
+.none   xor a
+        ret
+dk_page:        dw 0
+dk_npg:         db 0
+dk_on:          db 0

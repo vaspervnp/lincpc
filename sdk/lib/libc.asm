@@ -715,6 +715,71 @@ _lang_sys:                              ;   system call 60, the language module 
         jp c,__err
         ret
 endif
+ifused _desk_sys                        ; int desk_sys(int op, const void *p, int de, int bc)
+_desk_sys:                              ;   system call 61, the desktop's module (desk.h): HL, or -1
+        ld hl,2
+        add hl,sp
+        ld a,(hl)
+        inc hl
+        inc hl
+        ld e,(hl)
+        inc hl
+        ld d,(hl)
+        inc hl
+        push de
+        ld e,(hl)
+        inc hl
+        ld d,(hl)
+        inc hl
+        ld c,(hl)
+        inc hl
+        ld b,(hl)
+        pop hl
+        SYS NR_DESK
+        jp c,__err
+        ret
+endif
+ifused _desk_call                       ; int desk_call(int address, ...)   a routine in memory (the desktop's
+_desk_call:                             ;   copying routines): it finds the arguments after the address
+        ld hl,2
+        add hl,sp
+        ld a,(hl)
+        inc hl
+        ld h,(hl)
+        ld l,a
+        jp (hl)
+endif
+ifused _gfx_mouse                       ; int gfx_mouse(int *m)   m[0] counts across (+ right), m[1] up,
+_gfx_mouse:                             ;   m[2] the buttons, since the last call
+        ld a,GFX_MOUSE
+        SYS NR_GFX
+        jp c,__err
+        push hl
+        ld hl,4
+        add hl,sp
+        ld a,(hl)
+        inc hl
+        ld h,(hl)
+        ld l,a
+        pop af                          ; (the counts across, AF as a register pair)
+        push bc
+        push af
+        pop bc
+        ld (hl),c
+        inc hl
+        ld (hl),b
+        inc hl
+        ld (hl),e
+        inc hl
+        ld (hl),d
+        inc hl
+        pop bc
+        ld (hl),c
+        inc hl
+        ld (hl),b
+        ld hl,0
+        ret
+endif
 ifused _snd_play                        ; int snd_play(int channel, const char *notes, int count)   queued
 _snd_play:                              ;   (6 bytes a note, snd.h): how many went in
         ld hl,2

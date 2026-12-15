@@ -105,6 +105,8 @@ bool held = (keys[(int)Key.Up >> 3] & (1 << ((int)Key.Up & 7))) != 0;
 bool fire = (keys[10 + ((int)Key.Space >> 3)] & (1 << ((int)Key.Space & 7))) != 0;
 ```
 
+**The mouse.** `gfx_mouse(m)` gives what the SYMBiFACE II's mouse did since the last call: `m[0]` the counts across (right +), `m[1]` up (+), `m[2]` its buttons (1 left, 2 right), and in its high byte every button that went down since the last call, so that a click between two looks is not lost. While a program holds the screen the kernel keeps the counts for it (`GFX_MOUSE`, `src/k1/proc.asm`) instead of moving the text desktops' pointer; the desktop ([DESKTOP.md](DESKTOP.md)) draws its own pointer from them.
+
 The kernel keeps the presses in `kbd_hit` (`src/low/kbd.asm`, in the 50 Hz scan); `GFX_PRESS` reads and clears them (`src/k1/proc.asm`: bank 2, where the other requests are, had no room left).
 
 CTRL+F1 to F6 still switch consoles (section 1), and CTRL+C still ends the program, as on any console.

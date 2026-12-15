@@ -1,0 +1,1270 @@
+// desk.cpp - LinCPC's desktop: the display server (desktop.md, plan item 87)
+//
+//      desk -k [-f]            as root, at boot (/etc/rc): load the desktop's kernel module
+//                              (/usr/lib/desk/kmod.bin), with 1MB of RAM or more (-f: any)
+//      desk [-s]               the desktop itself; startx runs it (-s: the size of the screen,
+//                              not the larger desktop of ~/.deskrc)
+//
+//      on the PC:   tools/lcc.py sdk/desk/desk.cpp -o DESK -I build/desk --pages 64
+//
+// Mode 1, four pens: pale yellow inside windows (pen 0), black (1), orange (2) for the active
+// title and the selection, bright blue (3) for the desktop. The whole desktop is a picture kept in
+// whole banks (DESK_PICTURE): 160 bytes a line, 100 lines a bank (640x300), or 80 bytes and 200
+// lines in one bank (the screen's size). Everything is drawn into that picture first, in bands
+// built in memory here, and then what the screen shows is copied to it, by the routines of
+// pic.asm, which run from this program's memory in HIGH. Programs describe their windows by
+// messages (desk.h); the desktop draws them and sends back what happened.
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <unistd.h>
+#include <fcntl.h>
+#include <errno.h>
+#include <gfx.h>
+#include <lincpc.h>
+#include "pic.h"
+#include "font4.h"
+
+int desk_sys(int op, const void *p, int de, int bc);
+int desk_call(int address, int a, int b, int c, int d, int e);
+
+const char *g_mod = "/usr/lib/desk/kmod.bin";
+
+// ---- the module: desk -k --------------------------------------------------------------------
+char g_buf[128];
+int g_fill;
+unsigned g_at;
+
+int flush()
+{
+    if (g_fill && desk_sys(1, g_buf, g_at, g_fill) < 0)
+        return 1;
+    g_at += g_fill;
+    g_fill = 0;
+    return 0;
+}
+
+// to of size n gets s, cut short
+void scpy(char *to, const char *s, int n)
+{
+    int i = 0;
+    while (s[i] && i < n - 1) {
+        to[i] = s[i];
+        i++;
+    }
+    to[i] = 0;
+}
+
+int has(const char *s, const char *w)   // does s hold w?
+{
+    int n = strlen(w);
+    for (; *s; s++)
+        if (!memcmp(s, w, n))
+            return 1;
+    return 0;
+}
+
+enum { BUFSZ = 2400 };
+char g_band[BUFSZ];                     // a band being drawn (and a buffer at other times)
+
+// the home directory of the user who runs this, from /etc/passwd ("/" if none)
+void home(char *dir)
+{
+    strcpy(dir, "/");
+    int fd = open("/etc/passwd", O_RDONLY, 0);
+    if (fd < 0)
+        return;
+    char *b = g_band;                   // (free while nothing is drawn)
+    int n = read(fd, b, 1024);
+    close(fd);
+    if (n <= 0)
+        return;
+    b[n] = 0;
+    char *l = b;
+    while (*l) {
+        char *e = strchr(l, '\n');
+        if (e)
+            *e = 0;
+        char *f[7];
+        int k = 0;
+        f[0] = l;
+        for (char *c = l; *c && k < 6; c++)
+            if (*c == ':') {
+                *c = 0;
+                f[++k] = c + 1;
+            }
+        if (k == 6 && atoi(f[2]) == getuid()) {
+            scpy(dir, f[5], 48);
+            break;
+        }
+        if (!e)
+            break;
+        l = e + 1;
+    }
+}
+
+int u16(const char *p)
+{
+    return (p[0] & 255) | (p[1] & 255) << 8;
+}
+
+int memk()                              // the machine's RAM in K
+{
+    char b[64];
+    if (sysinfo(SI_MEM, 0, b) < 0)
+        return 0;
+    return u16(b);
+}
+
+int load(int force)
+{
+    if (geteuid()) {
+        printf("desk: only root loads the desktop's module\n");
+        return 1;
+    }
+    if (!force && memk() < 1024) {
+        printf("desk: the desktop needs 1MB of RAM or more (this machine has %dK)\n", memk());
+        return 1;
+    }
+    int fd = open(g_mod, O_RDONLY, 0);
+    char *m = (char *)malloc(1200);
+    int n = fd < 0 ? -1 : read(fd, m, 1200);
+    if (fd >= 0)
+        close(fd);
+    if (n < 7 || m[0] != 'L' || m[1] != 'M' || m[2] != 1) {
+        printf("desk: no module %s\n", g_mod);
+        return 1;
+    }
+    int size = u16(m + 3), nrel = u16(m + 5);
+    char *code = m + 7 + 2 * nrel;
+    int base = desk_sys(0, 0, 0, ((size + 255) >> 8) << 8);
+    if (base == -1) {
+        printf("desk: no memory for the module\n");
+        return 1;
+    }
+    int page = ((unsigned)base >> 8) - 0x40;
+    for (int i = 0; i < nrel; i++)
+        code[u16(m + 7 + 2 * i)] += page;
+    for (int i = 0; i < size; i++) {
+        g_buf[g_fill++] = code[i];
+        if (g_fill == 128 && flush())
+            break;
+    }
+    if (flush() || desk_sys(2, 0, 0, 0) < 0) {
+        printf("desk: the kernel took no module\n");
+        return 1;
+    }
+    // at every boot from now on: /etc/rc gets the line, if a system older than the desktop
+    // does not have it (the package runs desk -k when it is installed)
+    fd = open("/etc/rc", O_RDONLY, 0);
+    n = fd < 0 ? 0 : read(fd, m, 1199);
+    if (fd >= 0)
+        close(fd);
+    m[n > 0 ? n : 0] = 0;
+    if (!has(m, "desk -k")) {
+        fd = open("/etc/rc", O_WRONLY | O_APPEND, 0);
+        if (fd >= 0) {
+            const char *line = "[ -f /usr/bin/desk ] && desk -k\n";
+            write(fd, line, strlen(line));
+            close(fd);
+        }
+    }
+    return 0;
+}
+
+// ---- the picture --------------------------------------------------------------------------
+enum { P0 = 0x00, P1 = 0xF0, P2 = 0x0F, P3 = 0xFF };    // a byte of four pixels of pen 0-3
+enum { VW = 80, VH = 189, TBY = 189, TBH = 11 };       // the screen above the taskbar, the taskbar
+int DW, DH, LPB, STRIDE;                // the desktop: columns, lines; lines a bank; bytes a line
+char g_bank[8];                         // the picture's banks, the screen's, &bank_set, &cur_bank
+int g_pic;                              // the routines (pic.asm) in memory
+int x0, y0;                             // where the screen is on the desktop (columns, lines)
+int g_shown = 1;                        // the picture is on the screen (not another console)
+
+void pshow(int bank, int from, int at, int w, int h)
+{
+    desk_call(g_pic, bank, from, at, w, h);
+}
+
+void pput(int bank, int at, const char *from, int w, int h)
+{
+    desk_call(g_pic + 3, bank, at, (int)from, w, h);
+}
+
+void pmove(int at, int from, int w, int h, int back)
+{
+    desk_call(g_pic + 9, at, from, w, h, back);
+}
+
+int scr_at(int x, int y)                // a place on the screen, mapped in the window
+{
+    return 0x4000 + (y >> 3) * 80 + (y & 7) * 0x800 + x;
+}
+
+int setup_pic()
+{
+    char *p = (char *)malloc(pic_size + 256);
+    if (!p)
+        return 1;
+    unsigned a = ((unsigned)p + 255) & 0xFF00;
+    char *q = (char *)a;
+    for (int i = 0; i < pic_size; i++)
+        q[i] = pic_code[i];
+    for (int i = 0; i < pic_nrel; i++)
+        q[pic_rel[i]] += a >> 8;
+    int nb = DH / LPB;
+    q[12] = g_bank[nb + 1];             // &bank_set
+    q[13] = g_bank[nb + 2];
+    q[14] = g_bank[nb + 3];             // &cur_bank
+    q[15] = g_bank[nb + 4];
+    q[16] = g_bank[nb];                 // the screen
+    q[17] = STRIDE;
+    q[18] = STRIDE >> 8;
+    g_pic = a;
+    return 0;
+}
+
+// ---- windows ------------------------------------------------------------------------------
+enum { NW = 12, NC = 10, TH = 10 };     // windows, controls in one, the title bar's lines
+enum { W_FREE, W_HIDDEN, W_SHOWN, W_MENU };
+enum { C_LABEL = 1, C_BUTTON, C_FIELD, C_LIST };
+enum { TXT = 34, LMAX = 24, ITW = 22, NLB = 4 };    // a text; a list's items, their width; lists at once
+struct Ctl {
+    char kind, id, x, y, w, down;       // down: a button held; a list's rows
+    char top, lb, n;                    // a list: the first shown, its block, its items
+    int sel;                            // the line chosen, -1 none (a char is unsigned in lcc)
+    char text[TXT];                     // a label's, a button's, a field's (up to 32 characters)
+};
+struct Win {
+    char state, cid, nctl;              // cid: the program's number for it (1-15)
+    int kf;                             // the field typed in, -1 none
+    int pid;
+    int dirty;                          // controls changed by messages, drawn when none wait (a bit each)
+    int x, y, w, h;
+    char title[26];
+    Ctl ctl[NC];
+};
+Win g_win[NW];
+char g_items[NLB * LMAX * ITW];         // the lines of the lists, a block of LMAX for each
+char g_lbown[NLB];                      // 1: the block is a list's
+
+char *item(Ctl *c, int i)
+{
+    return g_items + (c->lb * LMAX + i) * ITW;
+}
+char g_z[NW];                           // the order: g_z[0] at the back
+int g_nz;
+int g_focus = -1;                       // the window in front with the keyboard
+
+int top()
+{
+    return g_nz ? g_z[g_nz - 1] : -1;
+}
+
+void z_out(int w)
+{
+    int j = 0;
+    for (int i = 0; i < g_nz; i++)
+        if (g_z[i] != w)
+            g_z[j++] = g_z[i];
+    g_nz = j;
+}
+
+void z_top(int w)
+{
+    z_out(w);
+    g_z[g_nz++] = w;
+}
+
+// ---- drawing into a band ------------------------------------------------------------------
+int bx, by, bw, bh;                     // the band: where on the desktop, how big
+char g_tab[16];                         // a glyph's 4 pixels -> the byte, for the pens of the text
+
+void pens(int fg, int bg)
+{
+    for (int m = 0; m < 16; m++) {
+        int n = ~m & 15, b = 0;
+        if (fg & 1) b |= m << 4;
+        if (fg & 2) b |= m;
+        if (bg & 1) b |= n << 4;
+        if (bg & 2) b |= n;
+        g_tab[m] = b;
+    }
+}
+
+// a rectangle of one byte, clipped to the band
+void bfill(int x, int y, int w, int h, int byte)
+{
+    if (x < bx) { w -= bx - x; x = bx; }
+    if (y < by) { h -= by - y; y = by; }
+    if (x + w > bx + bw) w = bx + bw - x;
+    if (y + h > by + bh) h = by + bh - y;
+    if (w <= 0 || h <= 0)
+        return;
+    char *p = g_band + (y - by) * bw + (x - bx);
+    for (int i = 0; i < h; i++) {
+        memset(p, byte, w);
+        p += bw;
+    }
+}
+
+// one column's pixels: keep is what stays of each byte, set what is added (a border)
+void bcol(int x, int y, int h, int keep, int set)
+{
+    if (x < bx || x >= bx + bw)
+        return;
+    if (y < by) { h -= by - y; y = by; }
+    if (y + h > by + bh) h = by + bh - y;
+    char *p = g_band + (y - by) * bw + (x - bx);
+    for (int i = 0; i < h; i++) {
+        *p = (*p & keep) | set;
+        p += bw;
+    }
+}
+
+// text in the 4x8 font, in the pens of pens(), at most n characters
+void btext(int x, int y, const char *s, int n)
+{
+    if (y + 8 <= by || y >= by + bh)
+        return;
+    for (; *s && n > 0; s++, x++, n--) {
+        if (x < bx || x >= bx + bw)
+            continue;
+        int c = *s & 255;
+        if (c < 32 || c > 126)
+            c = '?';
+        const unsigned char *g = font4 + (c - 32) * 8;
+        char *p = g_band + (y - by) * bw + (x - bx);
+        for (int r = 0; r < 8; r++, p += bw)
+            if (y + r >= by && y + r < by + bh)
+                *p = g_tab[g[r] >> 4];
+    }
+}
+
+void bframe(int x, int y, int w, int h)  // a black line around a rectangle
+{
+    bfill(x, y, w, 1, P1);
+    bfill(x, y + h - 1, w, 1, P1);
+    bcol(x, y, h, 0x77, 0x80);
+    bcol(x + w - 1, y, h, 0xEE, 0x10);
+}
+
+void draw_ctl(Win *w, int k)
+{
+    Ctl *c = &w->ctl[k];
+    int x = w->x + c->x, y = w->y + TH + c->y;
+    if (c->kind == C_LABEL) {
+        pens(1, 0);
+        btext(x, y, c->text, w->w - c->x - 1);
+    } else if (c->kind == C_BUTTON) {
+        bfill(x, y, c->w, 12, c->down ? P2 : P0);
+        bframe(x, y, c->w, 12);
+        int n = strlen(c->text);
+        if (n > c->w - 2)
+            n = c->w - 2;
+        pens(1, c->down ? 2 : 0);
+        btext(x + (c->w - n) / 2, y + 2, c->text, n);
+    } else if (c->kind == C_FIELD) {
+        bfill(x, y, c->w, 12, P0);
+        bframe(x, y, c->w, 12);
+        int n = strlen(c->text), vis = c->w - 3, off = n > vis ? n - vis : 0;
+        pens(1, 0);
+        btext(x + 1, y + 2, c->text + off, vis);
+        if (w->kf == k && &g_win[g_focus] == w)            // the cursor, where typing goes
+            bfill(x + 1 + n - off, y + 9, 1, 1, P1);
+        bfill(x + 1, y + 11, c->w - 2, 1, P1);
+    } else if (c->kind == C_LIST) {
+        int rows = c->down, h = rows * 9 + 2, more = c->n > rows;
+        int tw = c->w - 2 - (more ? 2 : 0);
+        bfill(x, y, c->w, h, P0);
+        bframe(x, y, c->w, h);
+        for (int r = 0; r < rows && c->top + r < c->n; r++) {
+            int at = c->top + r, yy = y + 1 + r * 9;
+            if (at == c->sel)
+                bfill(x + 1, yy, tw, 9, P2);
+            pens(1, at == c->sel ? 2 : 0);
+            btext(x + 1, yy + 1, item(c, at), tw);
+        }
+        if (more) {                     // the arrows that scroll it
+            bcol(x + c->w - 3, y, h, 0xEE, 0x10);
+            pens(1, 0);
+            btext(x + c->w - 2, y + 1, "^", 1);
+            btext(x + c->w - 2, y + h - 9, "v", 1);
+        }
+    }
+}
+
+void draw_win(int i)
+{
+    Win *w = &g_win[i];
+    if (w->x >= bx + bw || w->x + w->w <= bx || w->y >= by + bh || w->y + w->h <= by)
+        return;
+    if (w->state == W_MENU) {
+        bfill(w->x, w->y, w->w, w->h, P0);
+        bframe(w->x, w->y, w->w, w->h);
+        pens(1, 0);
+        for (int k = 0; k < w->nctl; k++) {
+            Ctl *c = &w->ctl[k];
+            if (c->down) {
+                bfill(w->x + 1, w->y + 2 + 10 * k, w->w - 2, 10, P2);
+                pens(1, 2);
+            }
+            btext(w->x + 2, w->y + 3 + 10 * k, c->text, w->w - 3);
+            pens(1, 0);
+        }
+        return;
+    }
+    int act = i == g_focus;
+    bfill(w->x, w->y, w->w, TH, act ? P2 : P3);
+    pens(act ? 1 : 0, act ? 2 : 3);
+    btext(w->x + 2, w->y + 1, w->title, w->w - 7);
+    bfill(w->x + w->w - 4, w->y + 1, 3, 8, P0);              // the close box
+    pens(1, 0);
+    btext(w->x + w->w - 3, w->y + 1, "x", 1);
+    bfill(w->x, w->y + TH, w->w, w->h - TH, P0);
+    bframe(w->x, w->y, w->w, w->h);
+    bfill(w->x, w->y + TH - 1, w->w, 1, P1);
+    for (int k = 0; k < w->nctl; k++)
+        draw_ctl(w, k);
+}
+
+// ---- a rectangle of the desktop, drawn into the picture and shown -------------------------
+int g_ptr_on;
+void ptr_hide();
+void ptr_show();
+
+void show(int x, int y, int w, int h)   // what the screen shows of it, from the picture
+{
+    if (x < x0) { w -= x0 - x; x = x0; }
+    if (y < y0) { h -= y0 - y; y = y0; }
+    if (x + w > x0 + VW) w = x0 + VW - x;
+    if (y + h > y0 + VH) h = y0 + VH - y;
+    if (w <= 0 || h <= 0 || !g_shown)
+        return;
+    int on = g_ptr_on;
+    if (on)
+        ptr_hide();
+    while (h > 0) {
+        int b = y / LPB, l = y - b * LPB, n = LPB - l;
+        if (n > h)
+            n = h;
+        if (n > 200)
+            n = 200;
+        pshow(g_bank[b], 0x4000 + l * STRIDE + x, scr_at(x - x0, y - y0), w, n);
+        y += n;
+        h -= n;
+    }
+    if (on)
+        ptr_show();
+}
+
+void redraw(int x, int y, int w, int h)
+{
+    if (x < 0) { w += x; x = 0; }
+    if (y < 0) { h += y; y = 0; }
+    if (x + w > DW) w = DW - x;
+    if (y + h > DH) h = DH - y;
+    if (w <= 0 || h <= 0)
+        return;
+    int lines = BUFSZ / w;
+    for (int yy = y; yy < y + h; yy += lines) {
+        bx = x;
+        by = yy;
+        bw = w;
+        bh = y + h - yy < lines ? y + h - yy : lines;
+        char *p = g_band;
+        for (int r = 0; r < bh; r++, p += bw)       // the desktop: blue, dotted with black
+            memset(p, (by + r) & 1 ? 0xF5 : 0xFA, bw);
+        for (int k = 0; k < g_nz; k++)
+            if (g_win[g_z[k]].state >= W_SHOWN)
+                draw_win(g_z[k]);
+        int ly = by;
+        p = g_band;
+        for (int n = bh; n > 0;) {
+            int b = ly / LPB, l = ly - b * LPB, m = LPB - l;
+            if (m > n)
+                m = n;
+            pput(g_bank[b], 0x4000 + l * STRIDE + bx, p, bw, m);
+            p += m * bw;
+            ly += m;
+            n -= m;
+        }
+    }
+    show(x, y, w, h);
+}
+
+void redraw_win(int i)
+{
+    Win *w = &g_win[i];
+    redraw(w->x, w->y, w->w, w->h);
+}
+
+// ---- the taskbar --------------------------------------------------------------------------
+char g_tb[80 * TBH];
+int g_menu = -1;                        // the start menu's window, -1 closed
+char g_clock[6];
+
+void taskbar()
+{
+    memset(g_tb, P0, 80 * TBH);
+    memset(g_tb, P1, 80);
+    memcpy(g_band, g_tb, 80 * TBH);
+    bx = 0; by = 0; bw = 80; bh = TBH;
+    bfill(0, 1, 9, 10, g_menu >= 0 ? P1 : P2);
+    pens(g_menu >= 0 ? 0 : 1, g_menu >= 0 ? 1 : 2);
+    btext(1, 2, "LinCPC", 6);
+    int x = 10;
+    for (int k = 0; k < NW && x < 64; k++) {
+        Win *w = &g_win[k];
+        if (w->state != W_SHOWN && w->state != W_HIDDEN)
+            continue;
+        if (w->state == W_HIDDEN && !w->pid)
+            continue;
+        int act = k == g_focus;
+        bfill(x, 1, 13, 10, act ? P1 : P0);
+        bframe(x, 1, 13, 10);
+        pens(act ? 0 : 1, act ? 1 : 0);
+        btext(x + 1, 2, w->title, 11);
+        x += 14;
+    }
+    if (DW > VW || DH > VH) {           // where the screen is on the desktop
+        bframe(66, 2, 6, 8);
+        int mx = 66 + x0 * 5 / DW, my = 3 + y0 * 6 / DH;
+        bfill(mx, my, 2, 3, P2);
+    }
+    pens(1, 0);
+    btext(74, 2, g_clock, 5);
+    memcpy(g_tb, g_band, 80 * TBH);
+    if (g_shown) {
+        int on = g_ptr_on;
+        if (on)
+            ptr_hide();
+        gfx_blit(gfx_at(0, TBY), g_tb, 80, TBH);
+        if (on)
+            ptr_show();
+    }
+}
+
+// ---- the pointer --------------------------------------------------------------------------
+int px = 160, py = 100;                 // on the screen, in pixels
+const char *g_arrow[10] = {"1.....", "11....", "101...", "1001..", "10001.", "100001",
+                           "100111", "101...", "11....", "1....."};
+char g_ptr[4][60];                      // four shifts: 3 bytes x 10 lines of mask and picture
+char g_under[30];
+int g_ux, g_uy;
+
+void ptr_make()
+{
+    for (int s = 0; s < 4; s++) {
+        char *p = g_ptr[s];
+        for (int r = 0; r < 10; r++)
+            for (int b = 0; b < 3; b++) {
+                int mask = 0xFF, pic = 0;
+                for (int i = 0; i < 6; i++) {
+                    int at = i + s;
+                    if (at / 4 != b || g_arrow[r][i] == '.')
+                        continue;
+                    int bit = 3 - at % 4;
+                    mask &= ~(0x88 >> (3 - bit));
+                    if (g_arrow[r][i] == '1')
+                        pic |= 0x80 >> (3 - bit);
+                }
+                p[(r * 3 + b) * 2] = mask;
+                p[(r * 3 + b) * 2 + 1] = pic;
+            }
+    }
+}
+
+void ptr_show()
+{
+    if (!g_shown)
+        return;
+    g_ux = px >> 2;
+    g_uy = py;
+    int h = py + 10 > 200 ? 200 - py : 10;
+    int w = g_ux + 3 > 80 ? 80 - g_ux : 3;
+    if (w == 3) {
+        gfx_save(gfx_at(g_ux, g_uy), g_under, 3, h);
+        gfx_blitm(gfx_at(g_ux, g_uy), g_ptr[px & 3], 3, h);
+        g_ptr_on = 1;
+    }
+}
+
+void ptr_hide()
+{
+    if (!g_ptr_on)
+        return;
+    int h = g_uy + 10 > 200 ? 200 - g_uy : 10;
+    if (g_shown)
+        gfx_blit(gfx_at(g_ux, g_uy), g_under, 3, h);
+    g_ptr_on = 0;
+}
+
+int SX = 4, SY = 12;                    // a step: 16 pixels across, 12 lines down (~/.deskrc: step)
+
+// ~/.deskrc, which Settings writes: "size screen" (or large), "pens A B C D" (colours 0-26),
+// "step N" (the pixels a scroll goes across: 16, 32 or 64)
+int g_small;
+char g_inks[17] = {GFX_PASTEL_YELLOW, GFX_BLACK, GFX_ORANGE, GFX_BRIGHT_BLUE, 0, 0, 0, 0,
+                   0, 0, 0, 0, 0, 0, 0, 0, GFX_BLACK};
+
+int number_after(const char *b, const char *w, int *at)     // the numbers after a word, one by one
+{
+    int n = strlen(w);
+    for (const char *p = b; *p; p++)
+        if (!memcmp(p, w, n) && (p == b || p[-1] == '\n')) {
+            p += n;
+            for (int k = 0; k < *at; k++) {     // skip the ones taken already
+                while (*p == ' ') p++;
+                while (*p >= '0' && *p <= '9') p++;
+            }
+            while (*p == ' ') p++;
+            if (*p < '0' || *p > '9')
+                return -1;
+            (*at)++;
+            return atoi(p);
+        }
+    return -1;
+}
+
+void read_rc()
+{
+    char path[64], b[160];
+    home(path);
+    strcat(path, "/.deskrc");
+    int fd = open(path, O_RDONLY, 0);
+    int n = fd < 0 ? 0 : read(fd, b, 159);
+    if (fd >= 0)
+        close(fd);
+    b[n > 0 ? n : 0] = 0;
+    g_small = has(b, "size screen");
+    int at = 0;
+    for (int k = 0; k < 4; k++) {
+        int v = number_after(b, "pens ", &at);
+        if (v >= 0 && v <= 26)
+            g_inks[k] = v;
+    }
+    at = 0;
+    int st = number_after(b, "step ", &at);
+    if (st == 16 || st == 32 || st == 64) {
+        SX = st / 4;
+        SY = st * 3 / 4;
+    }
+}
+
+// ---- the programs: messages ---------------------------------------------------------------
+int win_of(int pid, int cid)
+{
+    for (int i = 0; i < NW; i++)
+        if (g_win[i].state != W_FREE && g_win[i].state != W_MENU && g_win[i].pid == pid
+            && g_win[i].cid == cid)
+            return i;
+    return -1;
+}
+
+// a message to a program: kind, its window, a control, a value; then a text, if any
+void tell(int pid, int kind, int a, int b, int v, const char *text)
+{
+    char m[62];
+    m[0] = kind;
+    m[1] = a;
+    m[2] = b;
+    m[3] = v;
+    int n = 4;
+    if (text) {
+        scpy(m + 4, text, 58);
+        n += strlen(m + 4) + 1;
+    }
+    if (pid)
+        desk_sys(6, m, 0, (n << 8) | pid);
+}
+
+int ctl_h(Ctl *c)                       // a control's height in lines
+{
+    return c->kind == C_LIST ? c->down * 9 + 2 : c->kind == C_LABEL ? 8 : 12;
+}
+
+void redraw_ctl(int i, int k)
+{
+    Win *w = &g_win[i];
+    Ctl *c = &w->ctl[k];
+    if (w->state == W_SHOWN)
+        redraw(w->x + c->x, w->y + TH + c->y, c->kind == C_LABEL ? w->w - c->x : c->w, ctl_h(c));
+}
+
+void focus(int i)
+{
+    int old = g_focus;
+    g_focus = i;
+    if (i >= 0)
+        z_top(i);
+    if (old >= 0 && old != i && g_win[old].state == W_SHOWN)
+        redraw(g_win[old].x, g_win[old].y, g_win[old].w, TH);
+    if (i >= 0)
+        redraw_win(i);
+    taskbar();
+}
+
+void close_win(int i)
+{
+    Win *w = &g_win[i];
+    int x = w->x, y = w->y, ww = w->w, h = w->h, sh = w->state >= W_SHOWN;
+    for (int k = 0; k < w->nctl; k++)
+        if (w->ctl[k].kind == C_LIST)
+            g_lbown[w->ctl[k].lb] = 0;
+    w->state = W_FREE;
+    z_out(i);
+    if (g_focus == i)
+        g_focus = -1;
+    if (sh)
+        redraw(x, y, ww, h);
+    if (g_focus < 0 && top() >= 0 && g_win[top()].state == W_SHOWN)
+        focus(top());
+    else
+        taskbar();
+}
+
+void message(char *m, int n)
+{
+    int pid = m[0] & 255, k = m[1];
+    if (k == 'P') {                     // Settings saved ~/.deskrc: what can change now does
+        read_rc();
+        gfx_inks(g_inks);
+        return;
+    }
+    if (k == 'W') {
+        int i;
+        for (i = 0; i < NW && g_win[i].state != W_FREE; i++)
+            ;
+        int cid = 1;
+        while (win_of(pid, cid) >= 0)
+            cid++;
+        if (i == NW || cid > 15) {
+            tell(pid, 'w', 0, 0, 0, 0);
+            return;
+        }
+        Win *w = &g_win[i];
+        memset(w, 0, sizeof(Win));
+        w->state = W_HIDDEN;
+        w->pid = pid;
+        w->cid = cid;
+        w->x = (m[2] & 255) | m[3] << 8;
+        w->y = (m[4] & 255) | m[5] << 8;
+        w->w = m[6] & 255;
+        w->h = (m[7] & 255) + TH;
+        if (w->w < 12) w->w = 12;
+        if (w->w > DW) w->w = DW;
+        if (w->h > DH) w->h = DH;
+        w->x += x0;                     // the program's places are the screen's
+        w->y += y0;
+        if (w->x + w->w > DW) w->x = DW - w->w;
+        if (w->y + w->h > DH) w->y = DH - w->h;
+        scpy(w->title, m + 8, 26);
+        w->kf = -1;
+        tell(pid, 'w', cid, 0, 0, 0);
+        return;
+    }
+    int i = win_of(pid, m[2]);
+    if (i < 0)
+        return;
+    Win *w = &g_win[i];
+    if (k == 'L' || k == 'B' || k == 'F' || k == 'I') {
+        if (w->nctl == NC)
+            return;
+        Ctl *c = &w->ctl[w->nctl];
+        memset(c, 0, sizeof(Ctl));
+        c->kind = k == 'L' ? C_LABEL : k == 'B' ? C_BUTTON : k == 'F' ? C_FIELD : C_LIST;
+        c->id = m[3];
+        c->x = m[4];
+        c->y = m[5];
+        c->w = m[6];
+        c->sel = -1;
+        if (k == 'I') {
+            int b;
+            for (b = 0; b < NLB && g_lbown[b]; b++)
+                ;
+            if (b == NLB)
+                return;
+            g_lbown[b] = 1;
+            c->lb = b;
+            c->down = m[7];
+        } else
+            scpy(c->text, m + 7, TXT);
+        if (k == 'F' && w->kf < 0)      // the first field gets what is typed
+            w->kf = w->nctl;
+        w->nctl++;
+        redraw_ctl(i, w->nctl - 1);
+        return;
+    }
+    int j;
+    for (j = 0; j < w->nctl && w->ctl[j].id != m[3]; j++)
+        ;
+    if (j < w->nctl && (k == 'T' || k == 'A' || k == 'Z')) {
+        Ctl *c = &w->ctl[j];
+        if (k == 'T')
+            scpy(c->text, m + 4, TXT);
+        else if (k == 'A' && c->kind == C_LIST && c->n < LMAX)
+            scpy(item(c, c->n++), m + 4, ITW);
+        else if (k == 'Z') {
+            c->n = 0;
+            c->top = 0;
+            c->sel = -1;
+        }
+        w->dirty |= 1 << j;             // (a list filled line by line is drawn once)
+        return;
+    }
+    if (k == 'S') {
+        w->state = W_SHOWN;
+        focus(i);
+    } else if (k == 'X')
+        close_win(i);
+}
+
+// ---- the start menu -----------------------------------------------------------------------
+char g_aname[8][26];                    // a name, a program and its arguments
+char g_acmd[8][40];
+int g_napps;
+
+void read_apps()
+{
+    int d = opendir("/usr/share/desk/apps");
+    char name[16], path[48], b[100];
+    g_napps = 0;
+    while (d >= 0 && g_napps < 7 && readdir(d, name)) {
+        if (name[0] == '.')
+            continue;
+        strcpy(path, "/usr/share/desk/apps/");
+        strcat(path, name);
+        int fd = open(path, O_RDONLY, 0);
+        if (fd < 0)
+            continue;
+        int n = read(fd, b, 99);
+        close(fd);
+        if (n <= 0)
+            continue;
+        b[n] = 0;
+        char *nl = strchr(b, '\n');
+        if (!nl)
+            continue;
+        *nl = 0;
+        char *e = strchr(nl + 1, '\n');
+        if (e)
+            *e = 0;
+        int at = g_napps;               // in the order of their names
+        while (at > 0 && strcmp(g_aname[at - 1], b) > 0) {
+            strcpy(g_aname[at], g_aname[at - 1]);
+            strcpy(g_acmd[at], g_acmd[at - 1]);
+            at--;
+        }
+        scpy(g_aname[at], b, 26);
+        scpy(g_acmd[at], nl + 1, 40);
+        g_napps++;
+    }
+    if (d >= 0)
+        close(d);
+}
+
+void menu_open()
+{
+    int i;
+    for (i = 0; i < NW && g_win[i].state != W_FREE; i++)
+        ;
+    if (i == NW)
+        return;
+    read_apps();
+    Win *w = &g_win[i];
+    memset(w, 0, sizeof(Win));
+    w->state = W_MENU;
+    w->nctl = g_napps + 1;
+    for (int k = 0; k < g_napps; k++)
+        strcpy(w->ctl[k].text, g_aname[k]);
+    strcpy(w->ctl[g_napps].text, "Leave the desktop");
+    w->w = 22;
+    w->h = 10 * w->nctl + 4;
+    w->x = x0;
+    w->y = y0 + VH - w->h;
+    g_menu = i;
+    z_top(i);
+    redraw_win(i);
+    taskbar();
+}
+
+void menu_close()
+{
+    if (g_menu < 0)
+        return;
+    int i = g_menu;
+    g_menu = -1;
+    close_win(i);
+}
+
+// ---- the larger desktop: scrolling --------------------------------------------------------
+
+void scroll(int dx, int dy)
+{
+    if (x0 + dx < 0) dx = -x0;
+    if (x0 + dx > DW - VW) dx = DW - VW - x0;
+    if (y0 + dy < 0) dy = -y0;
+    if (y0 + dy > DH - VH) dy = DH - VH - y0;
+    if (!dx && !dy)
+        return;
+    if (g_menu >= 0)
+        menu_close();
+    int on = g_ptr_on;
+    if (on)
+        ptr_hide();
+    if (g_shown) {
+        if (dx > 0)                     // what stays moves left: forwards
+            pmove(0x4000, 0x4000 + dx, VW - dx, VH, 0);
+        else if (dx < 0)
+            pmove(0x4000 - dx, 0x4000, VW + dx, VH, 1);
+        else if (dy > 0)
+            pmove(0x4000, scr_at(0, dy), VW, VH - dy, 0);
+        else
+            pmove(scr_at(0, -dy), 0x4000, VW, VH + dy, 1);
+    }
+    x0 += dx;
+    y0 += dy;
+    g_ptr_on = 0;
+    if (dx > 0)
+        show(x0 + VW - dx, y0, dx, VH);
+    else if (dx < 0)
+        show(x0, y0, -dx, VH);
+    else if (dy > 0)
+        show(x0, y0 + VH - dy, VW, dy);
+    else
+        show(x0, y0, VW, -dy);
+    taskbar();
+    if (on)
+        ptr_show();
+}
+
+// ---- input --------------------------------------------------------------------------------
+int g_drag = -1, g_dx, g_dy;            // a window being moved, and where it was taken
+int g_press = -1, g_pctl = -1;          // a button held down
+int g_quit;
+
+int hit(int x, int y)                   // the window at that place of the desktop, -1 none
+{
+    for (int k = g_nz - 1; k >= 0; k--) {
+        Win *w = &g_win[g_z[k]];
+        if (w->state >= W_SHOWN && x >= w->x && x < w->x + w->w && y >= w->y && y < w->y + w->h)
+            return g_z[k];
+    }
+    return -1;
+}
+
+void launch(int k)
+{
+    char *cmd = g_acmd[k];
+    char path[40], *sp = strchr(cmd, ' ');
+    int n = sp ? sp - cmd : strlen(cmd);
+    scpy(path, cmd, n + 1);
+    spawn(path, sp ? sp + 1 : "");
+}
+
+void click(int down)
+{
+    int sx = px >> 2, sy = py;
+    if (!down) {
+        if (g_drag >= 0) {
+            Win *w = &g_win[g_drag];
+            int nx = x0 + sx - g_dx, ny = y0 + sy - g_dy;
+            if (nx < 0) nx = 0;
+            if (ny < 0) ny = 0;
+            if (nx + w->w > DW) nx = DW - w->w;
+            if (ny + w->h > DH) ny = DH - w->h;
+            int ox = w->x, oy = w->y;
+            w->x = nx;
+            w->y = ny;
+            redraw(ox, oy, w->w, w->h);
+            redraw_win(g_drag);
+            g_drag = -1;
+        }
+        if (g_press >= 0) {
+            Win *w = &g_win[g_press];
+            Ctl *c = &w->ctl[g_pctl];
+            c->down = 0;
+            redraw(w->x + c->x, w->y + TH + c->y, c->w, 12);
+            int x = x0 + sx, y = y0 + sy;
+            if (hit(x, y) == g_press && x >= w->x + c->x && x < w->x + c->x + c->w
+                && y >= w->y + TH + c->y && y < w->y + TH + c->y + 12)
+                tell(w->pid, 'c', w->cid, c->id, 0, 0);
+            g_press = -1;
+        }
+        return;
+    }
+    if (sy >= TBY) {                    // the taskbar
+        if (sx < 9) {
+            if (g_menu >= 0)
+                menu_close();
+            else
+                menu_open();
+            return;
+        }
+        int x = 10;
+        for (int k = 0; k < NW && x < 64; k++) {
+            Win *w = &g_win[k];
+            if (w->state != W_SHOWN && (w->state != W_HIDDEN || !w->pid))
+                continue;
+            if (sx >= x && sx < x + 13) {
+                menu_close();
+                w->state = W_SHOWN;
+                if (w->x < x0 || w->x >= x0 + VW || w->y < y0 || w->y >= y0 + VH)
+                    scroll(w->x - x0 - 4, w->y - y0 - 10);
+                focus(k);
+                return;
+            }
+            x += 14;
+        }
+        return;
+    }
+    int x = x0 + sx, y = y0 + sy, i = hit(x, y);
+    if (g_menu >= 0 && i != g_menu)
+        menu_close();
+    if (i < 0)
+        return;
+    Win *w = &g_win[i];
+    if (w->state == W_MENU) {
+        int k = (y - w->y - 2) / 10;
+        if (k < 0 || k >= w->nctl)
+            return;
+        w->ctl[k].down = 1;
+        redraw_win(i);
+        menu_close();
+        if (k == g_napps)
+            g_quit = 1;
+        else
+            launch(k);
+        return;
+    }
+    if (i != g_focus)
+        focus(i);
+    if (y < w->y + TH) {
+        if (x >= w->x + w->w - 4) {     // the close box: the program decides
+            if (w->pid)
+                tell(w->pid, 'q', w->cid, 0, 0, 0);
+            else
+                close_win(i);
+            return;
+        }
+        g_drag = i;
+        g_dx = sx - (w->x - x0);
+        g_dy = sy - (w->y - y0);
+        return;
+    }
+    for (int k = 0; k < w->nctl; k++) {
+        Ctl *c = &w->ctl[k];
+        int cx = w->x + c->x, cy = w->y + TH + c->y;
+        if (c->kind == C_LABEL || x < cx || x >= cx + c->w || y < cy || y >= cy + ctl_h(c))
+            continue;
+        if (c->kind == C_BUTTON) {
+            c->down = 1;
+            g_press = i;
+            g_pctl = k;
+            redraw_ctl(i, k);
+        } else if (c->kind == C_FIELD) {        // typing goes there now
+            int old = w->kf;
+            w->kf = k;
+            if (old >= 0 && old != k)
+                redraw_ctl(i, old);
+            redraw_ctl(i, k);
+        } else if (c->n > c->down && x >= cx + c->w - 3) {     // a list's arrows
+            int top = c->top + (y < cy + ctl_h(c) / 2 ? -c->down + 1 : c->down - 1);
+            if (top > c->n - c->down)
+                top = c->n - c->down;
+            if (top < 0)
+                top = 0;
+            c->top = top;
+            redraw_ctl(i, k);
+        } else {                                // a line of a list: chosen
+            int at = c->top + (y - cy - 1) / 9;
+            if (at >= c->n || at == c->sel)
+                return;
+            c->sel = at;
+            redraw_ctl(i, k);
+            tell(w->pid, 's', w->cid, c->id, at, 0);
+        }
+        return;
+    }
+}
+
+// a key typed: into the field of the window in front, else to its program
+void key(int c)
+{
+    if (c == 27 && g_menu >= 0) {
+        menu_close();
+        return;
+    }
+    if (g_focus < 0 || g_win[g_focus].state != W_SHOWN)
+        return;
+    Win *w = &g_win[g_focus];
+    if (w->kf >= 0) {
+        Ctl *f = &w->ctl[w->kf];
+        int n = strlen(f->text);
+        if (c == 13 || c == 10) {
+            tell(w->pid, 'e', w->cid, f->id, 0, f->text);
+            return;
+        }
+        if ((c == 127 || c == 8) && n)
+            f->text[n - 1] = 0;
+        else if (c >= 32 && c < 127 && n < TXT - 2) {
+            f->text[n] = c;
+            f->text[n + 1] = 0;
+        } else
+            return;
+        redraw_ctl(g_focus, w->kf);
+        return;
+    }
+    if (w->pid && c < 128)
+        tell(w->pid, 'k', w->cid, 0, c, 0);
+}
+
+// the end: every program is told, the screen given back
+void leave()
+{
+    for (int i = 0; i < NW; i++)
+        if (g_win[i].state != W_FREE && g_win[i].pid) {
+            int pid = g_win[i].pid;
+            char m[1];
+            m[0] = 'Q';
+            desk_sys(6, m, 0, (1 << 8) | pid);
+            for (int j = i; j < NW; j++)
+                if (g_win[j].pid == pid)
+                    g_win[j].state = W_FREE;
+        }
+    desk_sys(10, 0, 0, 0);
+    desk_sys(5, 0, 0, 0);
+    gfx_close();
+    ttymode(0, COOKED);
+}
+
+void clock_text()
+{
+    struct lc_time t;
+    gettime(&t);
+    g_clock[0] = '0' + t.hour / 10;
+    g_clock[1] = '0' + t.hour % 10;
+    g_clock[2] = ':';
+    g_clock[3] = '0' + t.minute / 10;
+    g_clock[4] = '0' + t.minute % 10;
+    g_clock[5] = 0;
+}
+
+int main(int argc, char **argv)
+{
+    int small = 0;
+    for (int i = 1; i < argc; i++) {
+        if (!strcmp(argv[i], "-k"))
+            return load(i + 1 < argc && !strcmp(argv[i + 1], "-f"));
+        if (!strcmp(argv[i], "-s"))
+            small = 1;
+    }
+    read_rc();
+    if (g_small)
+        small = 1;
+    DW = small ? 80 : 160;
+    DH = small ? 200 : 300;
+    LPB = small ? 200 : 100;
+    STRIDE = DW;
+    if (desk_sys(4, 0, 0, 4 << 8) < 0) {
+        printf("desk: no desktop module (desk -k as root, with 1MB of RAM)\n");
+        return 1;
+    }
+    if (desk_sys(9, g_bank, 0, (DH / LPB) << 8) < 0) {
+        printf("desk: no memory for the desktop's picture (%d banks)\n", DH / LPB);
+        desk_sys(5, 0, 0, 0);
+        return 1;
+    }
+    desk_sys(8, 0, 0, 1);
+    if (setup_pic()) {
+        leave();
+        return 1;
+    }
+    if (gfx_open(1) < 0) {
+        printf("desk: the desktop runs on a console, in the foreground\n");
+        desk_sys(10, 0, 0, 0);
+        desk_sys(5, 0, 0, 0);
+        return 1;
+    }
+    gfx_inks(g_inks);
+    ttymode(0, 1 << TL_NDELAY);         // the keys, without waiting for them
+    ptr_make();
+    clock_text();
+    redraw(0, 0, DW, DH);
+    taskbar();
+    ptr_show();
+    char keys[10], m[64];
+    int mouse[3], oldb = 0, tick = 0, held = 0;
+    while (!g_quit) {
+        int n = desk_sys(7, m, 1, 0);
+        for (int k = 0; n > 1 && k < 30; k++) {
+            message(m, n);
+            n = desk_sys(7, m, 0, 0);
+        }
+        for (int i = 0; i < NW; i++)    // what the messages changed
+            if (g_win[i].dirty) {
+                int d = g_win[i].dirty;
+                g_win[i].dirty = 0;
+                for (int k = 0; k < NC; k++)
+                    if (d & 1 << k)
+                        redraw_ctl(i, k);
+            }
+        int st = gfx_state();
+        if (st == 1) {
+            g_shown = 0;
+            g_ptr_on = 0;
+            continue;
+        }
+        if (!g_shown) {                 // back from another console: the picture as it is
+            g_shown = 1;
+            gfx_inks(g_inks);
+            show(x0, y0, VW, VH);
+            taskbar();
+            ptr_show();
+        }
+        char kb[8];
+        int nk = read(0, kb, 8);
+        for (int k = 0; k < nk; k++)
+            key(kb[k] & 255);
+        gfx_mouse(mouse);
+        gfx_keys(keys);
+        int step = held > 10 ? 4 : 2;   // the cursor keys and the joystick move it too, COPY and fire click
+        int dx = mouse[0], dy = -mouse[1];
+        if (gfx_key(keys, KEY_LEFT) || gfx_key(keys, KEY_JOY_LEFT)) dx -= step;
+        if (gfx_key(keys, KEY_RIGHT) || gfx_key(keys, KEY_JOY_RIGHT)) dx += step;
+        if (gfx_key(keys, KEY_UP) || gfx_key(keys, KEY_JOY_UP)) dy -= step;
+        if (gfx_key(keys, KEY_DOWN) || gfx_key(keys, KEY_JOY_DOWN)) dy += step;
+        held = dx || dy ? held + 1 : 0;
+        int nx = px + dx, ny = py + dy, scx = 0, scy = 0;
+        if (nx < 0) { nx = 0; if (dx < 0) scx = -SX; }     // pushed against an edge: it scrolls
+        if (nx > 319) { nx = 319; if (dx > 0) scx = SX; }
+        if (ny < 0) { ny = 0; if (dy < 0) scy = -SY; }
+        if (ny > 199) { ny = 199; if (dy > 0) scy = SY; }
+        if (nx != px || ny != py) {
+            ptr_hide();
+            px = nx;
+            py = ny;
+            ptr_show();
+        }
+        if ((scx || scy) && g_drag < 0 && (DW > VW || DH > VH))
+            scroll(scx, scy);
+        int b = (mouse[2] & 1) || gfx_key(keys, KEY_COPY) || gfx_key(keys, KEY_FIRE1)
+                || gfx_key(keys, KEY_FIRE2);
+        if (!b && !oldb && (mouse[2] & 0x100)) {    // pressed and let go while this was busy
+            click(1);
+            click(0);
+        } else if (b != oldb)
+            click(b);
+        oldb = b;
+        if (++tick >= 50) {             // the clock, once a second
+            tick = 0;
+            int mm = g_clock[4];
+            clock_text();
+            if (mm != g_clock[4])
+                taskbar();
+        }
+    }
+    leave();
+    return 0;
+}

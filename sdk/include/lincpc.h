@@ -131,6 +131,7 @@
 #define NR_GFX          58    
 #define NR_SND          59    
 #define NR_LANG         60    
+#define NR_DESK         61    
 #define GFX_OPEN        0       /* C = mode: the screen is the caller's, blank */
 #define GFX_CLOSE       1       /* back to the console, in Mode 2 */
 #define GFX_INKS        2       /* HL = 17 bytes: pens 0-15 and border, colours 0-26 */
@@ -139,6 +140,7 @@
 #define GFX_SCROLL      5       /* HL = start of the picture (CRTC, 0-2047) */
 #define GFX_STATE       6       /* BC = 0 shown, 1 away, 2 not the caller's */
 #define GFX_PRESS       7       /* HL = 10 bytes: the keys pressed since the last time (k1/proc.asm) */
+#define GFX_MOUSE       8       /* -> HL = mouse counts across (+ right), DE = up, since the last time; C = buttons, B = down since */
 #define GFX_BLIT        104     /* LOW routines a program calls (user mode): */
 #define GFX_BLITM       107     /* HL = source, DE = screen offset, */
 #define GFX_SAVE        110     /* B = width in bytes, C = height in lines */

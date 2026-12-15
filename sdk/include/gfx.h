@@ -37,6 +37,9 @@ int gfx_press(char *keys);              /* 10 bytes: a bit for each key that wen
 int gfx_keys(char *matrix);             /* 10 bytes: a bit for each key that is down (gfx_key) */
 int gfx_scroll(int offset);             /* where the picture starts, 0-2047, even: hardware scrolling */
 int gfx_state(void);                    /* 0 the picture is shown, 1 the user is elsewhere, 2 not this program's */
+int gfx_mouse(int *m);                  /* the mouse since the last call: m[0] counts across (+ right), m[1] up,
+                                           m[2] the buttons now (1 left, 2 right), and in its high byte every
+                                           button that was down since the last call (a click between two looks) */
 void gfx_blit(int at, const char *src, int w, int h);  /* w bytes by h lines from src to the screen */
 void gfx_blitm(int at, const char *src, int w, int h); /* the same through a mask: pairs of bytes */
 void gfx_save(int at, char *to, int w, int h);          /* the screen to memory: what is under a sprite */

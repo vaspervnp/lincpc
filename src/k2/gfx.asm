@@ -51,8 +51,12 @@ sys_gfx:
         dec a
         jp z,gx_state
         dec a
+        jr z,.press
+        dec a
         jr nz,.inval
-        FARCALL gx_press                ; GFX_PRESS: in bank 1 (bank 2 has no room)
+        FARCALL gx_mouse                ; GFX_MOUSE: in bank 2 (k2/disp.asm)
+        ret
+.press  FARCALL gx_press                ; GFX_PRESS: in bank 1 (bank 2 has no room)
         ret
 .inval  ld a,EINVAL
         scf

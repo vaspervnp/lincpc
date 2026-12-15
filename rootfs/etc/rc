@@ -1,9 +1,10 @@
-# /etc/rc - commands run once at every boot, as root, with no terminal.
-# Take the # away from the ones you want.
+# /etc/rc: run once at every boot, as root, with no terminal.
+# Take the # away from those you want.
 mount /usr
 mount /home
 #swapon
 #telnetd
 #service hellendb start
-# languages (lang)
+# languages, the desktop
 [ -f /usr/bin/lang ] && lang
+[ -f /usr/bin/desk ] && desk -k

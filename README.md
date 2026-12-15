@@ -19,6 +19,7 @@ A preemptive, multi-user, Linux-like operating system for the **Amstrad CPC 6128
 - SYMBiFACE II: real-time clock, 512K RAM, PS/2 mouse. Without a clock it asks for the date at boot and accepts nothing before **11/12/2026**.
 - RAM expansions from 64K to 4MB are found at boot (dk'tronics scheme, ports `#7Fxx` down to `#78xx`).
 - `cpk`: packages, like `apt-get`. `cpk install code` fetches the editor and the compiler it needs over the M4's network (from `lincpc.revive8bit.com`, or from your PC with `tools/cpkd.py`), or from the extra discs, which are repositories; `remove`, `upgrade`, `list`, `search`, `show`. Each package is checked (size and CRC-32) before any of it is in place ([docs/CPK.md](docs/CPK.md)).
+- A graphical desktop for 1MB of RAM and more, in the spirit of SymbOS: `startx`, Mode 1, a taskbar with a start menu, windows that programs describe through `desk.h` and the desktop draws, a mouse pointer, a desktop larger than the screen that scrolls ([docs/DESKTOP.md](docs/DESKTOP.md)).
 - Games: a program can take the whole screen in Mode 0 (16 colours) or Mode 1, draw sprites, play sound on the AY chip's three channels and read the keyboard and the joystick as a game wants them, and LinCPC's console comes back as it was when it ends, fails or the user switches away. `gfx.h` and `snd.h` for C++, `LinCPC.Graphics` and `LinCPC.Audio` for C#, `tools/mksprite.py` for pictures, and `comet`, a game in both ([docs/GAMES.md](docs/GAMES.md)).
 - `neofetch`: the machine drawn with the CPC's own block characters, and what the system is beside it. A C++ program of the SDK, on the boot disc with its source on the source disc.
 - **A game**: snake, written twice, in C++ and in C#, on a disc of its own with both sources. Cursor keys, six speeds, a best score for every user; on the console, in a window and over telnet.
@@ -43,7 +44,7 @@ A preemptive, multi-user, Linux-like operating system for the **Amstrad CPC 6128
 | ![snake](docs/img/snake.png) | ![snake in C#](docs/img/rvm-snake.png) |
 | `snake`, the C++ game, 21 pieces of food later | `snakecs`, the same game in C#, in Retro Virtual Machine |
 
-Documentation: [architecture](docs/ARCHITECTURE.md) · [usage and test walkthrough](docs/USAGE.md) · [SDK: writing programs in C++](docs/SDK.md) · [C#](docs/CSHARP.md) · [games](docs/GAMES.md) · [HellenDB, the database](docs/HELLENDB.md)
+Documentation: [architecture](docs/ARCHITECTURE.md) · [usage and test walkthrough](docs/USAGE.md) · [SDK: writing programs in C++](docs/SDK.md) · [C#](docs/CSHARP.md) · [games](docs/GAMES.md) · [the desktop](docs/DESKTOP.md) · [HellenDB, the database](docs/HELLENDB.md)
 
 ## Build
 

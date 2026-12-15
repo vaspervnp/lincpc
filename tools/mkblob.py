@@ -1,0 +1,49 @@
+#!/usr/bin/env python3
+"""mkblob - assemble position-independent-by-relocation machine code for a C++ program.
+
+    python3 tools/mkblob.py sdk/desk/pic.asm build/desk/pic.h pic
+
+The source is assembled twice by rasm, with BLORG = 0 and BLORG = #100; the bytes that differ
+by one are the high bytes of its own addresses. The header has the code as `NAME_code[]`, its
+size `NAME_size`, and the offsets of those bytes as `NAME_rel[]` (`NAME_nrel` of them): a program
+copies the code to a page-aligned buffer and adds the buffer's page (address >> 8) to each.
+"""
+import os, subprocess, sys, tempfile
+
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+
+
+def build(src, org, out):
+    r = subprocess.run(["rasm", src, "-DBLORG=%d" % org, "-ob", out], cwd=ROOT, capture_output=True, text=True)
+    if r.returncode or not os.path.exists(out):
+        sys.exit("mkblob: rasm failed:\n" + r.stdout + r.stderr)
+    return open(out, "rb").read()
+
+
+def main():
+    src, hdr, name = sys.argv[1:4]
+    tmp = tempfile.mkdtemp()
+    a = build(src, 0, os.path.join(tmp, "a.bin"))
+    b = build(src, 0x100, os.path.join(tmp, "b.bin"))
+    if len(a) != len(b):
+        sys.exit("mkblob: the two builds differ in size")
+    rel = []
+    for i, (x, y) in enumerate(zip(a, b)):
+        if x != y:
+            if y != (x + 1) & 0xFF:
+                sys.exit("mkblob: byte %d differs by more than a page" % i)
+            rel.append(i)
+    os.makedirs(os.path.dirname(hdr) or ".", exist_ok=True)
+    with open(hdr, "w") as f:
+        f.write("/* %s, made by tools/mkblob.py from %s: do not edit */\n" % (os.path.basename(hdr), src))
+        f.write("const int %s_size = %d;\nconst int %s_nrel = %d;\n" % (name, len(a), name, len(rel)))
+        f.write("const unsigned char %s_code[%d] = {\n" % (name, len(a)))
+        for i in range(0, len(a), 16):
+            f.write("    " + ", ".join("%d" % v for v in a[i:i + 16]) + ",\n")
+        f.write("};\nconst int %s_rel[%d] = {\n" % (name, max(1, len(rel))))
+        f.write("    " + ", ".join("%d" % v for v in (rel or [0])) + "\n};\n")
+    print("mkblob: %s, %d bytes, %d to relocate" % (name, len(a), len(rel)))
+
+
+if __name__ == "__main__":
+    main()

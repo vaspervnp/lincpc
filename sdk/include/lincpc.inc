@@ -137,6 +137,7 @@ NR_PTRACE       equ 57
 NR_GFX          equ 58    
 NR_SND          equ 59    
 NR_LANG         equ 60    
+NR_DESK         equ 61    
 GFX_OPEN        equ 0       ; C = mode: the screen is the caller's, blank
 GFX_CLOSE       equ 1       ; back to the console, in Mode 2
 GFX_INKS        equ 2       ; HL = 17 bytes: pens 0-15 and border, colours 0-26
@@ -145,6 +146,7 @@ GFX_KEYS        equ 4       ; HL = 10 bytes: the keyboard matrix, 1 = down
 GFX_SCROLL      equ 5       ; HL = start of the picture (CRTC, 0-2047)
 GFX_STATE       equ 6       ; BC = 0 shown, 1 away, 2 not the caller's
 GFX_PRESS       equ 7       ; HL = 10 bytes: the keys pressed since the last time (k1/proc.asm)
+GFX_MOUSE       equ 8       ; -> HL = mouse counts across (+ right), DE = up, since the last time; C = buttons, B = down since
 GFX_BLIT        equ 104     ; LOW routines a program calls (user mode):
 GFX_BLITM       equ 107     ; HL = source, DE = screen offset,
 GFX_SAVE        equ 110     ; B = width in bytes, C = height in lines

@@ -30,6 +30,7 @@
 #    make test-snd   the sound (notes on the AY's three channels, the bell) and the joystick as cursor keys
 #    make test-cpk the package manager: install, remove, upgrade, refusals, from a disc and a damaged one
 #    make test-vrouves  Let's Go for Vrouves: installed from its disc, played through its keys, its high scores
+#    make test-desk     the desktop: startx, a program's window, scrolling, leaving (576K)
 #    make test-lang     other languages: the packs from their disc, UTF-8 on the screen, the layouts, the editors
 #    make lang          the language packages on a disc of their own (dist/lincpc-lang.dsk)
 #    make test-pccs     C# on the PC: the same program draws the same 16K under .NET 10 as on the CPC
@@ -393,6 +394,40 @@ $(LANGDSK): $(BUILD)/lang/LANG $(BUILD)/lang/kmod.bin $(LANGPK) tools/mkrepo.py
 	$(IDSK) $(LANGDSK) -l
 lang: $(LANGDSK)
 
+# ---- the desktop (plan item 87, desktop.md) --------------------------------------
+# startx and desk, the display server: Mode 1, windows that programs describe through desk.h
+# (sdk/include), the picture of the whole desktop kept in banks; the kernel's desktop module
+# (src/desk/kmod.asm, built like the language module); pic.asm, desk's copying routines, and the
+# 4x8 font come in as headers. The package desk; desk -k (at boot, /etc/rc) loads the module.
+DESKPRG := $(BUILD)/desk/DESK $(BUILD)/desk/STARTX $(BUILD)/desk/DESKHI $(BUILD)/desk/DESKABT \
+           $(BUILD)/desk/DESKSET $(BUILD)/desk/DESKTSK $(BUILD)/desk/kmod.bin
+$(BUILD)/desk/kmod.bin: $(BUILD)/LCLOW.BIN src/desk/kmod.asm tools/mklgmod.py
+	$(PYTHON) tools/mklgmod.py desk
+$(BUILD)/desk/pic.h: sdk/desk/pic.asm tools/mkblob.py
+	@mkdir -p $(BUILD)/desk
+	$(PYTHON) tools/mkblob.py sdk/desk/pic.asm $@ pic
+$(BUILD)/desk/font4.h: tools/mkfont4.py
+	@mkdir -p $(BUILD)/desk
+	$(PYTHON) tools/mkfont4.py $@
+$(BUILD)/desk/DESK: sdk/include/lincpc.inc $(SDKSRC) sdk/desk/desk.cpp $(BUILD)/desk/pic.h $(BUILD)/desk/font4.h
+	$(PYTHON) tools/lcc.py sdk/desk/desk.cpp -o $@ -I $(BUILD)/desk --pages 80
+$(BUILD)/desk/STARTX: sdk/include/lincpc.inc $(SDKSRC) sdk/desk/startx.cpp
+	@mkdir -p $(BUILD)/desk
+	$(PYTHON) tools/lcc.py sdk/desk/startx.cpp -o $@
+$(BUILD)/desk/DESKHI: sdk/include/lincpc.inc $(SDKSRC) sdk/desk/hello.cpp sdk/include/desk.h
+	@mkdir -p $(BUILD)/desk
+	$(PYTHON) tools/lcc.py sdk/desk/hello.cpp -o $@ --pages 8
+$(BUILD)/desk/DESKABT: sdk/include/lincpc.inc $(SDKSRC) sdk/desk/about.cpp sdk/desk/util.h sdk/include/desk.h
+	@mkdir -p $(BUILD)/desk
+	$(PYTHON) tools/lcc.py sdk/desk/about.cpp -o $@ --pages 10
+$(BUILD)/desk/DESKSET: sdk/include/lincpc.inc $(SDKSRC) sdk/desk/settings.cpp sdk/desk/util.h sdk/include/desk.h
+	@mkdir -p $(BUILD)/desk
+	$(PYTHON) tools/lcc.py sdk/desk/settings.cpp -o $@ --pages 10
+$(BUILD)/desk/DESKTSK: sdk/include/lincpc.inc $(SDKSRC) sdk/desk/tasks.cpp sdk/desk/util.h sdk/include/desk.h
+	@mkdir -p $(BUILD)/desk
+	$(PYTHON) tools/lcc.py sdk/desk/tasks.cpp -o $@ --pages 10
+desk: $(DESKPRG)
+
 # ---- LinCPC's C# on the PC (plan item 49) ----------------------------------------
 # tools/pccs.py builds a C# program for LinCPC with .NET 10 instead, sdk/cs/pc in place of sdk/cs/lib:
 # the screen in a window at twice the CPC's size (Avalonia), the AY through PulseAudio, LinCPC's
@@ -408,7 +443,7 @@ repo: $(REPO)/INDEX
 $(REPO)/INDEX: $(BUILD)/cpk/CPK $(CCDISC)/CC $(CODEPRG) $(BUILD)/csc/CSC $(BUILD)/csc/csc.rt $(HDBPROG) \
                $(BUILD)/SERVICE $(BUILD)/MORE $(BUILD)/FM $(BUILD)/NEOFETCH $(BUILD)/HELLO $(GAMES) $(APPS) $(NETAPPS) $(SRCFILES) $(HDBSQL) tools/mkrepo.py \
                $(BUILD)/games/VROUVES $(wildcard sdk/vrouves/data/*.DAT) \
-               $(BUILD)/lang/LANG $(BUILD)/lang/kmod.bin $(LANGPK)
+               $(BUILD)/lang/LANG $(BUILD)/lang/kmod.bin $(LANGPK) $(DESKPRG) $(wildcard sdk/desk/apps/*)
 	$(PYTHON) tools/mkrepo.py --repo $(REPO)
 
 # ---- 3. ROM images ---------------------------------------------------------------
@@ -547,6 +582,9 @@ test-editmd: $(DSK) $(APPDSK) $(BUILD)/cpcemu576/libcpcheadless.so
 # servers with TLS), and in the headless emulator (installed, local mail between users)
 test-mail: $(DSK) $(NETDSK) $(BUILD)/cpcemu576/libcpcheadless.so
 	CPCEMU_DIR=$(BUILD)/cpcemu576 $(PYTHON) tests/mail.py
+# the desktop: the module, startx, a program's window through desk.h, scrolling, leaving (576K)
+test-desk: $(DSK) $(BUILD)/cpcemu576/libcpcheadless.so
+	CPCEMU_DIR=$(BUILD)/cpcemu576 $(PYTHON) tests/desk.py
 
 # browse: on the PC, in the headless emulator; with EMU1984=/path/to/1984 on the network too, in 1984
 test-browse: $(DSK) $(NETDSK) $(BUILD)/cpcemu576/libcpcheadless.so
@@ -602,4 +640,4 @@ clean:
 	rm -rf $(DIST)
 
 .PHONY: all dsk rom src hdb games apps sprites hellendb check test test-sh test-csspeed test-sdk test-parts test-cc test-cc-native test-fm \
-	test-hdb test-hdb-cpc test-neofetch test-service test-cs test-snake test-code test-csc test-where test-areas test-trace test-cdb test-gfx test-snd test-crypto test-vrouves test-editmd test-curl test-browse test-mail test-lang test-pccs pc-vrouves pc-comet lang code csc net sdk clean rvm win1984
+	test-hdb test-hdb-cpc test-neofetch test-service test-cs test-snake test-code test-csc test-where test-areas test-trace test-cdb test-gfx test-snd test-crypto test-vrouves test-editmd test-curl test-browse test-mail test-desk test-lang test-pccs pc-vrouves pc-comet lang desk code csc net sdk clean rvm win1984

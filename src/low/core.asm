@@ -1280,6 +1280,7 @@ sys_table:
         SYSENT sys_gfx          ; 58
         SYSENT sys_snd          ; 59
         SYSLOW sys_lang         ; 60
+        SYSENT sys_desk         ; 61
         SYSLOW sys_nosys        ; NSYS
 
 ; sleep(HL = jiffies): CF=1 A=EINTR if a signal cut it short

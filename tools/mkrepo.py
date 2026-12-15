@@ -136,6 +136,18 @@ PACKAGES = {
     "lang-ce": ("1.0", "Central European languages in the console (Latin Extended-A), and their dead keys on CTRL+SPACE",
                 "lang", "ram", lambda: [(os.path.join(B, "lang", "latin2.lp"), "/usr/share/lang/latin2.lp", 0o644)],
                 ["X lang"]),
+    # (desk -k loads the kernel's desktop module now, and adds itself to /etc/rc for the next boots)
+    "desk": ("1.0", "A graphical desktop for 1MB of RAM and more: startx, windows, a start menu (desk)",
+             "", "ram", lambda: prog(os.path.join(B, "desk", "DESK"), "/usr/bin/desk")
+             + prog(os.path.join(B, "desk", "STARTX"), "/usr/bin/startx")
+             + prog(os.path.join(B, "desk", "DESKHI"), "/usr/bin/deskhello")
+             + prog(os.path.join(B, "desk", "DESKABT"), "/usr/bin/deskabout")
+             + prog(os.path.join(B, "desk", "DESKSET"), "/usr/bin/desksettings")
+             + prog(os.path.join(B, "desk", "DESKTSK"), "/usr/bin/desktasks")
+             + [(os.path.join(B, "desk", "kmod.bin"), "/usr/lib/desk/kmod.bin", 0o644)]
+             + [(os.path.join(ROOT, "sdk", "desk", "apps", f), "/usr/share/desk/apps/" + f, 0o644)
+                for f in ("about", "hello", "settings", "tasks")],
+             ['X "/usr/bin/desk -k"']),
     "src": ("1.0", "The sample sources of the SDK, for cc, in /usr/src",
             "", "", srcs, []),
 }

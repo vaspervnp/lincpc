@@ -349,7 +349,21 @@ NR_PTRACE      equ 57
 NR_GFX         equ 58
 NR_SND         equ 59
 NR_LANG        equ 60
-NSYS            equ 61
+NR_DESK        equ 61
+NSYS            equ 62
+
+; system call 61, the desktop's module (k2/disp.asm sys_desk, src/desk/kmod.asm)
+DESK_PAGES      equ 0           ; root: B pages for the module -> HL = their window address
+DESK_PUT        equ 1           ; root: BC bytes from HL to offset DE of them
+DESK_ON         equ 2           ; root
+DESK_OFF        equ 3           ; root
+DESK_JOIN       equ 4           ; B = pages (1-4): a mailbox of 4 messages a page
+DESK_LEAVE      equ 5
+DESK_SEND       equ 6           ; C = pid (0: the desktop), HL = message, B = length (1-62)
+DESK_RECV       equ 7           ; HL = 64 bytes, DE = jiffies (0 none, -1 for ever) -> HL = length (sender first)
+DESK_SERVER     equ 8           ; C = 1: the caller is the desktop; 0: HL = its pid
+DESK_PICTURE    equ 9           ; B = banks (1-3), HL = B+5 bytes: their bank bytes, the screen's, &bank_set, &cur_bank
+DESK_UNPICTURE  equ 10
 
 ; ---- gfx: a program takes the screen in Mode 0, 1 or 2 (k2/gfx.asm) ----------
 GFX_OPEN        equ 0           ; C = mode: the screen is the caller's, blank
@@ -360,6 +374,7 @@ GFX_KEYS        equ 4           ; HL = 10 bytes: the keyboard matrix, 1 = down
 GFX_SCROLL      equ 5           ; HL = start of the picture (CRTC, 0-2047)
 GFX_STATE       equ 6           ; BC = 0 shown, 1 away, 2 not the caller's
 GFX_PRESS       equ 7           ; HL = 10 bytes: the keys pressed since the last time (k1/proc.asm)
+GFX_MOUSE       equ 8           ; -> HL = mouse counts across (+ right), DE = up, since the last time; C = buttons, B = down since
 GFX_BLIT        equ #0068       ; LOW routines a program calls (user mode):
 GFX_BLITM       equ #006B       ;   HL = source, DE = screen offset,
 GFX_SAVE        equ #006E       ;   B = width in bytes, C = height in lines

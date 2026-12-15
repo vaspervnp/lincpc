@@ -275,6 +275,8 @@ cpc@lincpc:/home/cpc$ browse -dump -s cpc > f    the page as text, its links aft
 - With more than 500K of memory free (a large RAM expansion), the page you leave for another is kept (up to 200K), and Back to it is at once, without the network; once, for the last page left.
 - No images (a linked one shows its `alt` text), no scripts, no cookies, no POST forms. Characters the CPC shows badly become ASCII (quotes, dashes, `...`); the rest stays UTF-8, which a language pack can show (section 21).
 
+**startx, the desktop.** With 1MB of RAM or more, the package `desk` (`cpk install desk`) gives a graphical desktop: `startx` on a console, a taskbar with a start menu, windows, the mouse or the cursor keys; Leave the desktop in the start menu comes back to the shell. Everything else: [DESKTOP.md](DESKTOP.md).
+
 **mail, email.** `mail` reads and writes mail between the users of the system (`/var/mail/NAME`) and, through `tools/mailbridge.py` on a PC (the M4 has no TLS), a real mailbox over IMAP and SMTP: the package `mail`, on the network and on the net disc (`cpk install mail`; it needs a RAM expansion). `mail -s "Subject" cpc < file` sends from the command line, `mail` alone is the full screen (TAB: local / IMAP, RETURN reads, c writes, r replies, CTRL+X sends). Everything else: [MAIL.md](MAIL.md).
 
 **Logging in over the network.** As root, `telnetd` waits for a telnet client on port 23 (`telnetd 2323` for another port) and stays when you log out; with `service` installed (section 15), `service telnetd start` does the same and `service telnetd stop` ends it. From a PC, `telnet <address of the CPC>` then gives a login prompt:

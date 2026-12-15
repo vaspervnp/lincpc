@@ -1205,6 +1205,54 @@ sys_umask:
 
 ; proc_ret (in LOW, see user.asm) is where a program's final RET lands.
 
+;-----------------------------------------------------------------------------
+; the mouse for a program that holds the screen (GFX_MOUSE, k2/gfx.asm): wm_mouse
+; adds the counts here (k2/disp.asm) while a picture is shown, instead of moving the pointer
+;-----------------------------------------------------------------------------
+gx_mx:  dw 0                            ; counts across (right +)
+gx_my:  dw 0                            ; and up (+)
+gx_mb:  db 0                            ; the buttons as mouse_btn has them
+gx_mdn: db 0                            ; and every one that was down since the last GFX_MOUSE
+; gx_macc - D = counts across, E = up (signed), A = the buttons
+gx_macc:
+        ld (gx_mb),a
+        ld hl,gx_mdn                    ; (a click shorter than the program's turn is not lost)
+        or (hl)
+        ld (hl),a
+        ld hl,(gx_mx)
+        ld a,d
+        call .add
+        ld (gx_mx),hl
+        ld hl,(gx_my)
+        ld a,e
+        call .add
+        ld (gx_my),hl
+        ret
+.add    ld c,a
+        rla
+        sbc a,a
+        ld b,a
+        add hl,bc
+        ret
+; gx_mouse - GFX_MOUSE: HL = counts across, DE = up, since the last time; C = the buttons,
+; B = the buttons that were down at some time since the last time
+gx_mouse:
+        di
+        ld hl,(gx_mx)
+        ld de,(gx_my)
+        ld bc,0
+        ld (gx_mx),bc
+        ld (gx_my),bc
+        ld a,(gx_mdn)
+        ld b,a
+        ld a,(gx_mb)
+        ld c,a
+        ld (gx_mdn),a                   ; (those still down count again)
+        ei
+        xor a
+        ret
+
+
 ; gx_press - GFX_PRESS (k2/gfx.asm calls it here: bank 2 has no room). HL =
 ; the caller's 10 bytes: a bit for each key that went down since the last
 ; time (low/kbd.asm keeps them in kbd_hit), and none kept. A game whose turn
