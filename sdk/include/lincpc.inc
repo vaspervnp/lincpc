@@ -173,8 +173,8 @@ TIOCGWINSZ      equ 5       ; -> B = cols, C = rows
 TIOCSLOGIN      equ 6       ; mark session owner (root): HL = uid, C = 1 login / 0 logout
 TIOCGTTY        equ 7       ; -> A = terminal number
 TIOCFLUSH       equ 8     
-TIOCRDOUT       equ 9       ; remote terminal (root): HL = buffer, C = its size -> A = bytes of output
-TIOCSTI         equ 10      ; remote terminal (root): C = a character, as if typed
+TIOCRDOUT       equ 9       ; remote terminal (its owner, root): HL = buffer, C = its size -> A = bytes of output
+TIOCSTI         equ 10      ; remote terminal (its owner, root): C = a character, as if typed
 SIOCSTIMEO      equ 16      ; a socket: HL = jiffies connect, accept and read may wait (1: not at all, 0: no limit)
 SIOCSWTIMEO     equ 17      ; a socket: C = how long write may wait, in units of 16 jiffies (0: no limit)
 SI_MEM          equ 0     

@@ -892,7 +892,7 @@ wm_refresh:
 ;   6  show desktop C (1-4)
 ;   7  (root) fetch a pending "new terminal" request -> A = desktop (0 none),
 ;      HL = uid the terminal is for (#FFFF = nobody: run login)
-;   8  (root) open a remote terminal -> A = pts number. It has no window:
+;   8  open a remote terminal -> A = pts number, the caller's. No window:
 ;      what is written to it waits on a ring for ioctl TIOCRDOUT, and
 ;      TIOCSTI types into it. telnetd serves a network login with these.
 ;      Only operation 1 (close) applies to it afterwards.
@@ -955,9 +955,9 @@ wm_call:
         cp NDESK+1
         jp nc,.inval
         jp wm_open
-.remote call is_root
-        jp nz,.eperm
-        ld hl,0
+.remote ld ix,(cur_proc)                ; its owner: the caller (a telnetd as root,
+        ld l,(ix+P_RUID)                ; a terminal of the desktop as its user)
+        ld h,(ix+P_RUID+1)
         ld a,DESK_REMOTE
         jp wm_open
 .close  ld a,b

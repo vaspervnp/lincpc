@@ -3,16 +3,19 @@
 
     python3 tests/desk.py [shot.png]   (or: make test-desk; shot.png: a picture of the desktop)
 
-In the 576K emulator (the headless one has no 1MB board: `desk -k -f` and `startx -f` skip the
-test of the memory), as root:
-  - `desk -k` as a user is refused, and loads the module as root;
-  - startx before the module is loaded says so;
+In the 1MB emulator (build/cpcemu1m: tools/cpcemu576.sh 1m), as root:
+  - startx before the module is loaded says so; `desk -k` loads it;
   - startx: Mode 1, the dotted desktop, the taskbar with its start button;
   - the start menu, read from /usr/share/desk/apps, starts a program (sdk/desk/hello.cpp) that
     opens a window through desk.h: its title bar, its label, its buttons, a button on the taskbar;
     a click on a button reaches the program, which changes its label; OK closes it;
   - pushing the pointer against the right edge scrolls the larger desktop, and back;
+  - Terminal: a shell in a grid, `echo` in it, `exit` closes it;
+  - Notepad: typing in its grid, its File menu, Save under a name typed into its field, Quit;
+  - Files: the home directory in a grid, the file Notepad saved; a second click on it opens it
+    in Notepad;
   - Leave the desktop ends it: Mode 2, the console, the picture's banks free again.
+The text of a grid is read back from the screen, glyph by glyph, with the desktop's font.
 The pointer is moved by writing what the SYMBiFACE II's mouse gives into the kernel's variables
 (mouse_dx, mouse_dy, mouse_btn): the headless emulator has no mouse.
 """
@@ -41,9 +44,11 @@ def build():
                    check=True, stdout=subprocess.DEVNULL)
     subprocess.run([py, "tools/mkfont4.py", "build/desk/font4.h"], cwd=ROOT, check=True,
                    stdout=subprocess.DEVNULL)
-    for src, out, pages in (("sdk/desk/desk.cpp", "DESK", "80"), ("sdk/desk/startx.cpp", "STARTX", "4"),
+    for src, out, pages in (("sdk/desk/desk.cpp", "DESK", "84"), ("sdk/desk/startx.cpp", "STARTX", "4"),
                             ("sdk/desk/hello.cpp", "DESKHI", "8"), ("sdk/desk/about.cpp", "DESKABT", "10"),
-                            ("sdk/desk/settings.cpp", "DESKSET", "10"), ("sdk/desk/tasks.cpp", "DESKTSK", "10")):
+                            ("sdk/desk/settings.cpp", "DESKSET", "10"), ("sdk/desk/tasks.cpp", "DESKTSK", "10"),
+                            ("sdk/desk/term.cpp", "DESKTERM", "14"), ("sdk/desk/notepad.cpp", "DESKNOTE", "26"),
+                            ("sdk/desk/files.cpp", "DESKFILE", "16")):
         subprocess.run([py, "tools/lcc.py", src, "-o", os.path.join(BUILD, out), "-I", "build/desk",
                         "--pages", pages], cwd=ROOT, check=True, stdout=subprocess.DEVNULL)
     shutil.copy(os.path.join(BUILD, "kmod.bin"), os.path.join(BUILD, "DESKMOD"))
@@ -57,7 +62,8 @@ def main():
     dsk = os.path.join(BUILD, "desk.dsk")
     shutil.copy(os.path.join(ROOT, "dist", "lincpc.dsk"), dsk)
     cpctest.disc_remove(dsk, "FM", "NEOFETCH", "SERVICE", "CPK")
-    for f in ("DESKMOD", "DESK", "STARTX", "DESKHI", "DESKABT", "DESKSET", "DESKTSK"):
+    for f in ("DESKMOD", "DESK", "STARTX", "DESKHI", "DESKABT", "DESKSET", "DESKTSK", "DESKTERM", "DESKNOTE",
+              "DESKFILE"):
         subprocess.run(["iDSK", dsk, "-i", os.path.join(BUILD, f), "-t", "2"], check=True,
                        stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
     s = cctest.login(dsk)
@@ -71,21 +77,24 @@ def main():
                            "cp /media/fd0/deskhi /usr/bin/deskhi", "cp /media/fd0/deskabt /usr/bin/deskabout",
                            "cp /media/fd0/deskset /usr/bin/desksettings", "cp /media/fd0/desktsk /usr/bin/desktasks",
                            "chmod 755 /usr/bin/desk /usr/bin/startx", "chmod 755 /usr/bin/deskhi",
-                           "chmod 755 /usr/bin/deskabout /usr/bin/desksettings", "chmod 755 /usr/bin/desktasks"]):
+                           "chmod 755 /usr/bin/deskabout /usr/bin/desksettings", "chmod 755 /usr/bin/desktasks",
+                           "cp /media/fd0/deskterm /usr/bin/deskterm", "cp /media/fd0/desknote /usr/bin/desknote",
+                           "cp /media/fd0/deskfile /usr/bin/deskfiles", "chmod 755 /usr/bin/deskterm",
+                           "chmod 755 /usr/bin/desknote /usr/bin/deskfiles"]):
         r = until(s, c, "i%d" % i)
         ok = ok and (r or i < 2)
     check("installed", ok, s.text)
     ok = until(s, "echo Hello > /usr/share/desk/apps/hello", "a1")
     ok = ok and until(s, "echo /usr/bin/deskhi >> /usr/share/desk/apps/hello", "a2")
     for i, (f, n, c) in enumerate((("about", "'About this CPC'", "deskabout"), ("settings", "Settings", "desksettings"),
-                                   ("tasks", "Tasks", "desktasks"))):
+                                   ("tasks", "Tasks", "desktasks"), ("terminal", "Terminal", "deskterm"),
+                                   ("notepad", "Notepad", "desknote"), ("files", "Files", "deskfiles"))):
         ok = ok and until(s, "echo %s > /usr/share/desk/apps/%s" % (n, f), "b%d" % i)
         ok = ok and until(s, "echo /usr/bin/%s >> /usr/share/desk/apps/%s" % (c, f), "c%d" % i)
     check("the entries of the start menu", ok, s.text)
     check("startx before the module: it says so",
-          not until(s, "startx -f", "sx") and "module is not loaded" in s.text(), s.text)
-    check("desk -k: needs 1MB", not until(s, "desk -k", "k1") and "needs 1MB" in s.text(), s.text)
-    check("desk -k -f loads the module", until(s, "desk -k -f", "k2"), s.text)
+          not until(s, "startx", "sx") and "module is not loaded" in s.text(), s.text)
+    check("desk -k loads the module (1MB)", until(s, "desk -k", "k2"), s.text)
 
     def free_k():                       # what the status bar says is free
         s.frames(60)
@@ -93,7 +102,7 @@ def main():
         return int(m.group(1)) if m else -1
 
     free0 = free_k()
-    s.line("startx -f", settle=0)
+    s.line("startx", settle=0)
     for _ in range(60):
         s.frames(25)
         if s.cpc.mode == 1:
@@ -174,11 +183,32 @@ def main():
     check("the start menu opens over the taskbar: the button black now", ram[at(2, 191)] == 0xF0,
           lambda: hex(ram[at(2, 191)]))
     press(8, 195)                       # and closes again
-    def item(k):                        # the start menu's line k (About, Hello, Settings, Tasks, Leave)
-        press(8, 195)
-        press(12, 189 - 54 + 2 + 10 * k + 4)
+    def item(k):                        # the start menu's line k (About, Files, Hello, Notepad, Settings,
+        press(8, 195)                   # Tasks, Terminal, Leave)
+        press(12, 189 - 84 + 2 + 10 * k + 4)
 
-    item(1)                             # Hello
+    # the text of a grid on the screen: its glyphs, rows 1-7 of the font, a pixel to the right
+    font = {}
+    src = open(os.path.join(ROOT, "build", "desk", "font4.h")).read().split("{", 1)[1]
+    nums = [int(v) for v in re.findall(r"\d+", src)]
+    for c in range(95):
+        font.setdefault(tuple(nums[c * 8 + r] >> 5 for r in range(1, 8)), chr(32 + c))
+
+    def cells(ram, xb, y):              # the glyph's three pixels of pen 1, row by row
+        rows = []
+        for r in range(7):
+            b, v = ram[at(xb, y + r)], 0
+            for p in (1, 2, 3):
+                if (b >> (7 - p)) & 1 and not (b >> (3 - p)) & 1:
+                    v |= 1 << (3 - p)
+            rows.append(v)
+        return tuple(rows)
+
+    def grid_text(xb, y, cols):
+        ram = s.screen_ram()
+        return "".join(font.get(cells(ram, xb + c, y), "?") for c in range(cols))
+
+    item(2)                             # Hello
     for _ in range(40):
         s.frames(25)
         ram = s.screen_ram()
@@ -231,7 +261,7 @@ def main():
     s.frames(150)
     ram = s.screen_ram()
     check("OK: the program closes its window", ram[at(40, 31)] in (0xFA, 0xF5), lambda: hex(ram[at(40, 31)]))
-    item(3)                             # Tasks: a list of what runs
+    item(5)                             # Tasks: a list of what runs
     s.frames(400)
     ram = s.screen_ram()
     shot("tasks")
@@ -244,7 +274,7 @@ def main():
     check("a line chosen in the list: orange", ram[at(40, 43)] == 0x0F, lambda: hex(ram[at(40, 43)]))
     press((24 + 40 - 3) * 4, 24)        # its close box
     s.frames(150)
-    item(2)                             # Settings
+    item(4)                             # Settings
     s.frames(300)
     shot("settings")
     press((16 + 2 + 5) * 4, 16 + 10 + 42 + 5)       # the colour of the windows: the next one
@@ -264,7 +294,93 @@ def main():
     ram = s.screen_ram()
     check("a key reaches the program in front: About closes on RETURN", ram[at(40, 25)] in (0xFA, 0xF5),
           lambda: hex(ram[at(40, 25)]))
-    item(4)                             # Leave the desktop
+    # Terminal: the window at the screen's top left, the grid under its title bar (line 10)
+    item(6)
+    for _ in range(40):
+        s.frames(25)
+        if "#" in grid_text(0, 10, 40):
+            break
+    shot("terminal")
+    check("Terminal: the shell's prompt in its grid", "#" in grid_text(0, 10, 40),
+          lambda: grid_text(0, 10, 40))
+    s.type("echo hi from the grid")
+    s.press(0x0D)
+    for _ in range(40):
+        s.frames(25)
+        if "hi from the grid" in grid_text(0, 17, 40):
+            break
+    shot("echo")
+    check("a command typed in it runs: its output on the next row",
+          "hi from the grid" in grid_text(0, 17, 40), lambda: (grid_text(0, 10, 40), grid_text(0, 17, 40)))
+    s.type("exit")
+    s.press(0x0D)
+    s.frames(300)
+    ram = s.screen_ram()
+    check("exit: the shell ends and the window goes", ram[at(40, 5)] in (0xFA, 0xF5), lambda: hex(ram[at(40, 5)]))
+    # Notepad: at (6, 8); the menu bar under the title, the field, the grid at line 8 + 19 + 14
+    item(3)
+    s.frames(300)
+    shot("notepad")
+    s.type("Hello notepad")
+    s.press(0x0D)
+    s.type("line two")
+    for waited in range(60):
+        s.frames(25)
+        if grid_text(7, 48, 20).startswith("line two"):
+            break
+    print("      (Notepad showed it %.1f s after the last key)" % ((waited + 1) * 0.5))
+    shot("noted")
+    check("Notepad: what is typed is in its grid", grid_text(7, 41, 20).startswith("Hello notepad")
+          and grid_text(7, 48, 20).startswith("line two"), lambda: (grid_text(7, 41, 20), grid_text(7, 48, 20)))
+
+    def menu(k):                        # Notepad's File menu, its item k (New, Open, Save, Quit)
+        press(9 * 4, 8 + 10 + 4)
+        s.frames(60)
+        press(10 * 4, 8 + 10 + 9 - 1 + 2 + 10 * k + 4)
+
+    press(9 * 4, 8 + 10 + 4)
+    s.frames(60)
+    shot("filemenu")
+    ram = s.screen_ram()
+    check("its File menu drops from the menu bar", ram[at(8, 8 + 19 + 3 + 10)] != 0xFA
+          and ram[at(8, 8 + 19 + 3 + 10)] != 0xF5, lambda: hex(ram[at(8, 40)]))
+    press(10 * 4, 8 + 10 + 9 - 1 + 2 + 20 + 4)       # Save: no name yet, the field gets the keys
+    s.frames(100)
+    s.type("note.txt")
+    s.press(0x0D)
+    s.frames(200)
+    shot("notesaved")
+    menu(3)                             # Quit
+    s.frames(200)
+    ram = s.screen_ram()
+    check("Quit closes it", ram[at(30, 12)] in (0xFA, 0xF5), lambda: hex(ram[at(30, 12)]))
+    # Files: at (10, 4); its grid at line 4 + 10 + 27, a column in
+    item(1)
+    s.frames(400)
+    shot("files")
+    rows = [grid_text(11, 41 + 7 * r, 40) for r in range(8)]
+    row = [r for r, t in enumerate(rows) if "note.txt" in t]
+    check("Files: the home directory, with the file Notepad saved", row != [], lambda: rows)
+    if row:
+        y = 41 + 7 * row[0] + 3
+        press(13 * 4, y)
+        s.frames(60)
+        ram = s.screen_ram()
+        check("a click chooses it: orange", ram[at(30, y)] in (0x0F, 0x2F, 0x4F, 0x8F) or ram[at(30, y)] & 0x0F,
+              lambda: hex(ram[at(30, y)]))
+        press(13 * 4, y)                # again: Notepad opens it
+        for _ in range(30):
+            s.frames(25)
+            if grid_text(7, 41, 20).startswith("Hello notepad"):
+                break
+        shot("opened")
+        check("a second click opens it in Notepad", grid_text(7, 41, 20).startswith("Hello notepad"),
+              lambda: grid_text(7, 41, 20))
+        menu(3)
+        s.frames(200)
+    press((10 + 42 - 3) * 4, 8)         # Files' close box
+    s.frames(150)
+    item(7)                             # Leave the desktop
     for _ in range(40):
         s.frames(25)
         if s.cpc.mode == 2:
@@ -274,6 +390,7 @@ def main():
     ok = until(s, "echo back", "bk")
     check("the shell goes on", ok, s.text)
     check("Settings wrote ~/.deskrc", until(s, "grep 'pens 26 0 15 2' /root/.deskrc", "rc"), s.text)
+    check("Notepad saved its lines", until(s, "grep 'line two' /root/note.txt", "nt"), s.text)
     free1 = free_k()
     check("the picture's banks are free again (%dK before, %dK after)" % (free0, free1),
           free0 > 0 and abs(free1 - free0) <= 4, s.text)

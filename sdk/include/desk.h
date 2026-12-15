@@ -14,7 +14,9 @@
            return 0;
        }
 
-   Controls: ctl_label, ctl_button, ctl_field (a line to type in), ctl_list (lines to choose from).
+   Controls: ctl_label, ctl_button, ctl_field (a line to type in), ctl_list (lines to choose from),
+   ctl_grid (cells of text the program writes: an editor's page, a terminal); win_menu gives a
+   window a menu bar.
    The desktop (sdk/desk/desk.cpp) draws the windows and their controls itself, from what a
    program says they are; the program gets only what happened (a button clicked, the window to be
    closed). Places and widths are in columns of 4 pixels across (a character of the desktop's
@@ -29,13 +31,16 @@
 
 int desk_sys(int op, const void *p, int de, int bc);
 
-enum { EV_NONE, EV_CLICK, EV_CLOSE, EV_KEY, EV_QUIT, EV_ENTER, EV_SELECT };
+enum { EV_NONE, EV_CLICK, EV_CLOSE, EV_KEY, EV_QUIT, EV_ENTER, EV_SELECT, EV_MENU, EV_GRID };
 struct DeskEvent {
     int kind;                           /* EV_CLICK: button ctl of win; EV_CLOSE: win is to be closed;
-                                           EV_KEY: key typed in win (no field takes it); EV_ENTER: RETURN
-                                           in field ctl, its text in text; EV_SELECT: line key of list
-                                           ctl chosen; EV_QUIT: the desktop ends */
-    int win, ctl, key;
+                                           EV_KEY: keys typed in win (no field takes them): the first in
+                                           key, all of them in text (a cursor key is ESC [ A, B, C or D);
+                                           EV_ENTER: RETURN in field ctl, its text in text; EV_SELECT:
+                                           line key of list ctl chosen; EV_MENU: item key of menu ctl
+                                           (0: the first of win_menu); EV_GRID: a click on grid ctl, at
+                                           row key, column col; EV_QUIT: the desktop ends */
+    int win, ctl, key, col;
     char text[60];
 };
 
@@ -55,11 +60,17 @@ int desk_send(int n)
     return -1;
 }
 
-int desk_open(void)                     /* 0, or -1: no desktop runs */
+int desk_join(int pages)                /* desk_open with a mailbox of pages (1-4), each 4 messages:
+                                           a program that gets many keys (a terminal) wants 2 */
 {
-    if (desk_sys(4, 0, 0, 1 << 8) < 0)
+    if (desk_sys(4, 0, 0, pages << 8) < 0)
         return -1;
     return desk_sys(8, 0, 0, 0) > 0 ? 0 : -1;
+}
+
+int desk_open(void)                     /* 0, or -1: no desktop runs */
+{
+    return desk_join(1);
 }
 
 void desk_close(void)
@@ -159,6 +170,77 @@ void list_clear(int win, int ctl)
     desk_send(3);
 }
 
+/* a menu on the window's menu bar (4 at most, before win_show): its title and items, each
+   after a |, 57 characters in all: "File|Open|Save|Quit". A choice comes as EV_MENU. */
+void win_menu(int win, const char *menu)
+{
+    desk_msg[0] = 'M';
+    desk_msg[1] = win;
+    desk_send(desk_text(2, menu));
+}
+
+/* cells of text, cols x rows (80x25 at most; six at once on the desktop), 4x7 pixels each: the
+   program writes them (grid_put), the desktop keeps and draws them. Bit 7 of a character:
+   inverse video. A click comes as EV_GRID. */
+int ctl_grid(int win, int x, int y, int cols, int rows)
+{
+    int id = ++desk_nctl[win & 15];
+    desk_msg[0] = 'G';
+    desk_msg[1] = win;
+    desk_msg[2] = id;
+    desk_msg[3] = x;
+    desk_msg[4] = y;
+    desk_msg[5] = cols;
+    desk_msg[6] = rows;
+    return desk_send(7) < 0 ? -1 : id;
+}
+
+int desk_cell(int kind, int win, int ctl, int row, int col)
+{
+    desk_msg[0] = kind;
+    desk_msg[1] = win;
+    desk_msg[2] = ctl;
+    desk_msg[3] = row;
+    desk_msg[4] = col;
+    return 5;
+}
+
+void grid_put(int win, int ctl, int row, int col, const char *text)   /* up to 56 characters */
+{
+    desk_send(desk_text(desk_cell('R', win, ctl, row, col), text));
+}
+
+void grid_cursor(int win, int ctl, int row, int col)    /* row -1: none */
+{
+    desk_cell('U', win, ctl, row, col);
+    desk_send(5);
+}
+
+void grid_mark(int win, int ctl, int row)                /* a row shown chosen (-1: none) */
+{
+    desk_cell('H', win, ctl, row, 0);
+    desk_send(5);
+}
+
+void grid_scroll(int win, int ctl, int n)                /* up by n rows, blank ones below */
+{
+    desk_cell('V', win, ctl, n, 0);
+    desk_send(5);
+}
+
+void grid_clear(int win, int ctl)
+{
+    list_clear(win, ctl);
+}
+
+void win_keys(int win, int ctl)          /* what is typed goes to field ctl; 0: to the program */
+{
+    desk_msg[0] = 'K';
+    desk_msg[1] = win;
+    desk_msg[2] = ctl;
+    desk_send(3);
+}
+
 void desk_reload(void)                  /* the desktop reads ~/.deskrc again (Settings) */
 {
     desk_msg[0] = 'P';
@@ -203,6 +285,7 @@ int desk_event(struct DeskEvent *e, int ticks)
         e->ctl = n > 3 ? m[3] : 0;
         e->key = n > 4 ? m[4] & 255 : 0;
         e->text[0] = 0;
+        e->col = 0;
         if (n > 5)
             strcpy(e->text, m + 5);
         if (m[1] == 'c')
@@ -215,6 +298,12 @@ int desk_event(struct DeskEvent *e, int ticks)
             e->kind = EV_ENTER;
         else if (m[1] == 's')
             e->kind = EV_SELECT;
+        else if (m[1] == 'm')
+            e->kind = EV_MENU;
+        else if (m[1] == 'g') {
+            e->kind = EV_GRID;
+            e->col = (m[5] & 255) - 1;
+        }
         else if (m[1] == 'Q') {
             e->kind = EV_QUIT;
             return -1;

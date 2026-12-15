@@ -21,10 +21,13 @@
         jp p_put                        ; +3 put(bank, at, from, w, h): memory (HIGH) to the picture
         jp p_fill                       ; +6 fill(bank, at, byte, w, h): a rectangle of the picture
         jp p_move                       ; +9 move(at, from, w, h, back): screen to screen
-p_bset: dw 0                            ; +12 the address of bank_set (desk fills it in)
-p_curb: dw 0                            ; +14 that of cur_bank
-p_scr:  db 0                            ; +16 the screen's bank byte
-p_strd: dw 160                          ; +17 the picture's line, in bytes
+        jp p_get                        ; +12 get(bank, from, to, n): n bytes of a bank to memory
+        jp p_text                       ; +15 text(at, s, n + 256 * r0, bw + 256 * r1, tab): glyphs
+p_bset: dw 0                            ; +18 the address of bank_set (desk fills it in)
+p_curb: dw 0                            ; +20 that of cur_bank
+p_scr:  db 0                            ; +22 the screen's bank byte
+p_strd: dw 160                          ; +23 the picture's line, in bytes
+p_font: dw 0                            ; +25 the 4x8 font (desk's font4)
 p_old:  db 0
 p_w:    dw 0
 p_src:  dw 0
@@ -229,3 +232,99 @@ p_back: ld b,(ix+6)                     ; to the bottom line first
         pop bc
         djnz .line
         jp p_done
+
+; get(bank, from, to, n): n bytes (1-255) from a bank (the text bank of grids and menus) to HIGH
+p_get:  push ix
+        ld ix,6
+        add ix,sp
+        call p_args
+        ld a,(ix+0)
+        call p_bank
+        ld l,(ix+2)
+        ld h,(ix+3)
+        ld e,(ix+4)
+        ld d,(ix+5)
+        ld bc,(p_w)
+        ldir
+        jp p_done
+
+; text(at, s, n + 256 * r0, bw + 256 * r1, tab): n characters of s as glyphs of a grid, 4x7 a
+; cell: the glyph's rows 1-7, one pixel to the right (its first pixel is the cell's space), into
+; a band of bw bytes a line at `at`, which is the place of the glyphs' row r0; rows r0 to r1-1 of
+; 0-6 are drawn (the band may hold only part of a line of text). tab: 16 bytes, 8 for the pixels
+; of a character and 8 for one in inverse video (bit 7 of the character).
+p_text: push ix
+        ld ix,6
+        add ix,sp
+        ld a,(ix+4)
+        or a
+        jr z,.end
+.char   ld l,(ix+2)                     ; the character
+        ld h,(ix+3)
+        ld a,(hl)
+        inc hl
+        ld (ix+2),l
+        ld (ix+3),h
+        ld c,(ix+8)                     ; its table: inverse for bit 7
+        ld b,(ix+9)
+        bit 7,a
+        jr z,.norm
+        ld hl,8
+        add hl,bc
+        ld b,h
+        ld c,l
+.norm   and #7F
+        sub 32
+        jr nc,.ok
+        xor a                           ; (a control character: a space)
+.ok     cp 95
+        jr c,.in
+        xor a
+.in     ld l,a
+        ld h,0
+        add hl,hl
+        add hl,hl
+        add hl,hl
+        ld de,(p_font)
+        add hl,de
+        ld e,(ix+5)                     ; r0
+        ld d,0
+        add hl,de
+        inc hl                          ; (row 0 of the font is not drawn)
+        ex de,hl                        ; DE = the glyph's row
+        ld l,(ix+0)
+        ld h,(ix+1)
+        push hl
+        ld a,(ix+7)                     ; r1 - r0 rows
+        sub (ix+5)
+        jr z,.next
+        jr c,.next
+.row    push af
+        push bc
+        ld a,(de)
+        inc de
+        rlca                            ; bits 7-5 -> 2-0
+        rlca
+        rlca
+        and 7
+        add a,c
+        ld c,a
+        jr nc,.nc
+        inc b
+.nc     ld a,(bc)
+        ld (hl),a
+        ld c,(ix+6)                     ; the next line of the band
+        ld b,0
+        add hl,bc
+        pop bc
+        pop af
+        dec a
+        jr nz,.row
+.next   pop hl
+        inc hl
+        ld (ix+0),l
+        ld (ix+1),h
+        dec (ix+4)
+        jr nz,.char
+.end    pop ix
+        ret

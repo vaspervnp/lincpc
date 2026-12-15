@@ -167,8 +167,8 @@
 #define TIOCSLOGIN      6       /* mark session owner (root): HL = uid, C = 1 login / 0 logout */
 #define TIOCGTTY        7       /* -> A = terminal number */
 #define TIOCFLUSH       8     
-#define TIOCRDOUT       9       /* remote terminal (root): HL = buffer, C = its size -> A = bytes of output */
-#define TIOCSTI         10      /* remote terminal (root): C = a character, as if typed */
+#define TIOCRDOUT       9       /* remote terminal (its owner, root): HL = buffer, C = its size -> A = bytes of output */
+#define TIOCSTI         10      /* remote terminal (its owner, root): C = a character, as if typed */
 #define SIOCSTIMEO      16      /* a socket: HL = jiffies connect, accept and read may wait (1: not at all, 0: no limit) */
 #define SIOCSWTIMEO     17      /* a socket: C = how long write may wait, in units of 16 jiffies (0: no limit) */
 #define SI_MEM          0     

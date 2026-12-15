@@ -400,7 +400,8 @@ lang: $(LANGDSK)
 # (src/desk/kmod.asm, built like the language module); pic.asm, desk's copying routines, and the
 # 4x8 font come in as headers. The package desk; desk -k (at boot, /etc/rc) loads the module.
 DESKPRG := $(BUILD)/desk/DESK $(BUILD)/desk/STARTX $(BUILD)/desk/DESKHI $(BUILD)/desk/DESKABT \
-           $(BUILD)/desk/DESKSET $(BUILD)/desk/DESKTSK $(BUILD)/desk/kmod.bin
+           $(BUILD)/desk/DESKSET $(BUILD)/desk/DESKTSK $(BUILD)/desk/DESKTERM $(BUILD)/desk/DESKNOTE \
+           $(BUILD)/desk/DESKFILE $(BUILD)/desk/kmod.bin
 $(BUILD)/desk/kmod.bin: $(BUILD)/LCLOW.BIN src/desk/kmod.asm tools/mklgmod.py
 	$(PYTHON) tools/mklgmod.py desk
 $(BUILD)/desk/pic.h: sdk/desk/pic.asm tools/mkblob.py
@@ -410,7 +411,7 @@ $(BUILD)/desk/font4.h: tools/mkfont4.py
 	@mkdir -p $(BUILD)/desk
 	$(PYTHON) tools/mkfont4.py $@
 $(BUILD)/desk/DESK: sdk/include/lincpc.inc $(SDKSRC) sdk/desk/desk.cpp $(BUILD)/desk/pic.h $(BUILD)/desk/font4.h
-	$(PYTHON) tools/lcc.py sdk/desk/desk.cpp -o $@ -I $(BUILD)/desk --pages 80
+	$(PYTHON) tools/lcc.py sdk/desk/desk.cpp -o $@ -I $(BUILD)/desk --pages 84
 $(BUILD)/desk/STARTX: sdk/include/lincpc.inc $(SDKSRC) sdk/desk/startx.cpp
 	@mkdir -p $(BUILD)/desk
 	$(PYTHON) tools/lcc.py sdk/desk/startx.cpp -o $@
@@ -426,6 +427,15 @@ $(BUILD)/desk/DESKSET: sdk/include/lincpc.inc $(SDKSRC) sdk/desk/settings.cpp sd
 $(BUILD)/desk/DESKTSK: sdk/include/lincpc.inc $(SDKSRC) sdk/desk/tasks.cpp sdk/desk/util.h sdk/include/desk.h
 	@mkdir -p $(BUILD)/desk
 	$(PYTHON) tools/lcc.py sdk/desk/tasks.cpp -o $@ --pages 10
+$(BUILD)/desk/DESKTERM: sdk/include/lincpc.inc $(SDKSRC) sdk/desk/term.cpp sdk/include/desk.h
+	@mkdir -p $(BUILD)/desk
+	$(PYTHON) tools/lcc.py sdk/desk/term.cpp -o $@ --pages 14
+$(BUILD)/desk/DESKNOTE: sdk/include/lincpc.inc $(SDKSRC) sdk/desk/notepad.cpp sdk/desk/util.h sdk/include/desk.h
+	@mkdir -p $(BUILD)/desk
+	$(PYTHON) tools/lcc.py sdk/desk/notepad.cpp -o $@ --pages 26
+$(BUILD)/desk/DESKFILE: sdk/include/lincpc.inc $(SDKSRC) sdk/desk/files.cpp sdk/desk/util.h sdk/include/desk.h
+	@mkdir -p $(BUILD)/desk
+	$(PYTHON) tools/lcc.py sdk/desk/files.cpp -o $@ --pages 16
 desk: $(DESKPRG)
 
 # ---- LinCPC's C# on the PC (plan item 49) ----------------------------------------
@@ -493,6 +503,8 @@ test-parts: $(DSK) $(BUILD)/cpcemu576/libcpcheadless.so
 # (tools/cpcemu576.sh builds it from the one in ~/cpcemu).
 $(BUILD)/cpcemu576/libcpcheadless.so:
 	tools/cpcemu576.sh
+$(BUILD)/cpcemu1m/libcpcheadless.so: tools/cpcemu576.sh
+	tools/cpcemu576.sh 1m
 
 test-cc: $(DSK) $(BUILD)/cpcemu576/libcpcheadless.so
 	CPCEMU_DIR=$(BUILD)/cpcemu576 $(PYTHON) tests/cc.py
@@ -583,8 +595,8 @@ test-editmd: $(DSK) $(APPDSK) $(BUILD)/cpcemu576/libcpcheadless.so
 test-mail: $(DSK) $(NETDSK) $(BUILD)/cpcemu576/libcpcheadless.so
 	CPCEMU_DIR=$(BUILD)/cpcemu576 $(PYTHON) tests/mail.py
 # the desktop: the module, startx, a program's window through desk.h, scrolling, leaving (576K)
-test-desk: $(DSK) $(BUILD)/cpcemu576/libcpcheadless.so
-	CPCEMU_DIR=$(BUILD)/cpcemu576 $(PYTHON) tests/desk.py
+test-desk: $(DSK) $(BUILD)/cpcemu1m/libcpcheadless.so
+	CPCEMU_DIR=$(BUILD)/cpcemu1m $(PYTHON) tests/desk.py
 
 # browse: on the PC, in the headless emulator; with EMU1984=/path/to/1984 on the network too, in 1984
 test-browse: $(DSK) $(NETDSK) $(BUILD)/cpcemu576/libcpcheadless.so

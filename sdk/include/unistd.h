@@ -52,6 +52,11 @@ int spawnfd(const char *path, const char *args, const char *fds);
                                         /* the same with other descriptors: fds is 4 bytes, the descriptors of this
                                            process that become 0, 1 and 2 of the program (255: closed), then 1 for a
                                            process group of its own, else 0 */
+int ptyopen(void);                      /* a remote terminal of the caller's: n of /dev/ptsn, or -1. It has no
+                                           screen: what programs write to it waits for ptyread, and
+                                           ioctl(fd, TIOCSTI, c) types c into it (fd: /dev/ptsn opened) */
+int ptyread(int fd, char *buf, int n);  /* that output, n bytes at most (255): how many, 0 none */
+int ptyclose(int n);                    /* hang it up: what still runs on it is hung up */
 int lang_sys(int op, const void *p, int de, int bc);   /* the console's language module (root; lang uses it):
                                            0 bc pages for it (their address), 1 bc bytes (128 at most) from p to
                                            offset de, 2 on, 3 off */
@@ -92,6 +97,7 @@ int ptrace(int request, int pid, unsigned addr, int data);
                                            PT_GETREGS, PT_SETREGS: addr = a struct regs
                                            Only its memory: its private memory, and its code */
 int wait(int *status);                  /* wait for a child to end: its pid */
+int waitpid(int pid, int flags);        /* that child: pid when it has ended, with WNOHANG 0 while it runs */
 int kill(int pid, int sig);
 int signal(int sig, int ignore);       /* 1: this process ignores the signal (SIGINT is CTRL+C), 0: as usual.
                                           A program it starts does not inherit that. */

@@ -11,7 +11,7 @@
 ;   - mailboxes: a process joins with a mailbox of 4 slots a page (1-4 pages),
 ;     messages of up to 62 bytes go to a process by its pid, or to the desktop
 ;     (pid 0: the process that said it is the server), and wait to be taken;
-;   - pictures: up to three whole banks for the desktop's kept picture,
+;   - pictures: up to four whole banks for the desktop's kept picture,
 ;     whose bank bytes the desktop gets with the address of bank_set, so that
 ;     its own copying routines (in its memory, in HIGH) can map them.
 ;
@@ -29,7 +29,7 @@ DM_E            equ 8           ; an entry of dm_tab: pid, page id (2), slots, h
 dm_srv:         db 0            ; the desktop's pid, 0 none
 dm_pown:        db 0            ; the pictures' owner, 0 none
 dm_pn:          db 0            ; how many banks
-dm_ppg:         ds 6            ; their first page ids
+dm_ppg:         ds 8            ; their first page ids
 dm_buf:         dw 0
 dm_len:         db 0
 dm_n:           db 0
@@ -437,13 +437,13 @@ dk_server:
         xor a
         ret
 
-; 9 DESK_PICTURE - B = whole banks (1-3), HL = B + 5 bytes: their bank bytes, the screen's,
+; 9 DESK_PICTURE - B = whole banks (1-4), HL = B + 5 bytes: their bank bytes, the screen's,
 ; then the addresses of bank_set and cur_bank (LOW; words). EBUSY: another
 ; live process has the pictures; ENOMEM: not so many whole banks free.
 dk_pic:
         ld a,b
         dec a
-        cp 3
+        cp 4
         jp nc,dm_inval
         ld (dm_buf),hl
         ld a,b

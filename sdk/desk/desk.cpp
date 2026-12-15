@@ -176,7 +176,9 @@ int load(int force)
 enum { P0 = 0x00, P1 = 0xF0, P2 = 0x0F, P3 = 0xFF };    // a byte of four pixels of pen 0-3
 enum { VW = 80, VH = 189, TBY = 189, TBH = 11 };       // the screen above the taskbar, the taskbar
 int DW, DH, LPB, STRIDE;                // the desktop: columns, lines; lines a bank; bytes a line
-char g_bank[8];                         // the picture's banks, the screen's, &bank_set, &cur_bank
+char g_bank[10];                        // the picture's banks and the text bank, the screen's,
+                                        // &bank_set, &cur_bank
+int g_tbank;                            // the text bank: what grids and menus hold
 int g_pic;                              // the routines (pic.asm) in memory
 int x0, y0;                             // where the screen is on the desktop (columns, lines)
 int g_shown = 1;                        // the picture is on the screen (not another console)
@@ -196,6 +198,21 @@ void pmove(int at, int from, int w, int h, int back)
     desk_call(g_pic + 9, at, from, w, h, back);
 }
 
+// the text bank (#4000-#7EFF): the menus of window i at #4000 + 256 i (4 of 64 bytes), then the
+// text of grids, NG slots of 2048 bytes (80x25 at most)
+enum { NG = 6, TB_GRID = 0x4C00 };
+char g_gown[NG];                        // 1: the slot is a grid's
+
+void tget(int at, char *to, int n)
+{
+    desk_call(g_pic + 12, g_tbank, at, (int)to, n, 0);
+}
+
+void tput(int at, const char *from, int n)
+{
+    pput(g_tbank, at, from, n, 1);
+}
+
 int scr_at(int x, int y)                // a place on the screen, mapped in the window
 {
     return 0x4000 + (y >> 3) * 80 + (y & 7) * 0x800 + x;
@@ -212,32 +229,40 @@ int setup_pic()
         q[i] = pic_code[i];
     for (int i = 0; i < pic_nrel; i++)
         q[pic_rel[i]] += a >> 8;
-    int nb = DH / LPB;
-    q[12] = g_bank[nb + 1];             // &bank_set
-    q[13] = g_bank[nb + 2];
-    q[14] = g_bank[nb + 3];             // &cur_bank
-    q[15] = g_bank[nb + 4];
-    q[16] = g_bank[nb];                 // the screen
-    q[17] = STRIDE;
-    q[18] = STRIDE >> 8;
+    int nb = DH / LPB + 1;              // (the last: the text bank)
+    g_tbank = g_bank[nb - 1] & 255;
+    q[18] = g_bank[nb + 1];             // &bank_set
+    q[19] = g_bank[nb + 2];
+    q[20] = g_bank[nb + 3];             // &cur_bank
+    q[21] = g_bank[nb + 4];
+    q[22] = g_bank[nb];                 // the screen
+    q[23] = STRIDE;
+    q[24] = STRIDE >> 8;
+    q[25] = (int)font4;
+    q[26] = (int)font4 >> 8;
     g_pic = a;
     return 0;
 }
 
 // ---- windows ------------------------------------------------------------------------------
-enum { NW = 12, NC = 10, TH = 10 };     // windows, controls in one, the title bar's lines
+enum { NW = 12, NC = 10, TH = 10, MH = 9 };    // windows, controls in one, the title bar's lines,
+                                                // the menu bar's
 enum { W_FREE, W_HIDDEN, W_SHOWN, W_MENU };
-enum { C_LABEL = 1, C_BUTTON, C_FIELD, C_LIST };
+enum { C_LABEL = 1, C_BUTTON, C_FIELD, C_LIST, C_GRID };
 enum { TXT = 34, LMAX = 24, ITW = 22, NLB = 4 };    // a text; a list's items, their width; lists at once
 struct Ctl {
-    char kind, id, x, y, w, down;       // down: a button held; a list's rows
-    char top, lb, n;                    // a list: the first shown, its block, its items
+    char kind, id, x, y, w, down;       // down: a button held; a list's or a grid's rows
+    char top, lb, n;                    // a list: the first shown, its block, its items; a grid: its
+                                        // cursor's row (255: none), its slot, the cursor's column
     int sel;                            // the line chosen, -1 none (a char is unsigned in lcc)
-    char text[TXT];                     // a label's, a button's, a field's (up to 32 characters)
+    char text[TXT];                     // a label's, a button's, a field's (up to 32 characters);
+                                        // a grid: the rows to draw again, text[0] to text[1]
 };
 struct Win {
-    char state, cid, nctl;              // cid: the program's number for it (1-15)
-    int kf;                             // the field typed in, -1 none
+    char state, cid, nctl;              // cid: the program's number for it (1-15); a menu that
+                                        // drops from a window: that window + 1 (0: the start menu)
+    char nmenu;                         // the menus of its menu bar (0-4)
+    int kf;                             // the field typed in, -1 none; a menu dropped: which
     int pid;
     int dirty;                          // controls changed by messages, drawn when none wait (a bit each)
     int x, y, w, h;
@@ -255,6 +280,11 @@ char *item(Ctl *c, int i)
 char g_z[NW];                           // the order: g_z[0] at the back
 int g_nz;
 int g_focus = -1;                       // the window in front with the keyboard
+
+int ctop(Win *w)                        // where the controls begin, under the title and the menus
+{
+    return w->y + TH + (w->nmenu ? MH : 0);
+}
 
 int top()
 {
@@ -279,6 +309,8 @@ void z_top(int w)
 // ---- drawing into a band ------------------------------------------------------------------
 int bx, by, bw, bh;                     // the band: where on the desktop, how big
 char g_tab[16];                         // a glyph's 4 pixels -> the byte, for the pens of the text
+
+char g_gtab[32];                        // a grid's glyphs: 1 on 0, 0 on 1 (inverse); chosen: 1 on 2, 2 on 1
 
 void pens(int fg, int bg)
 {
@@ -349,10 +381,42 @@ void bframe(int x, int y, int w, int h)  // a black line around a rectangle
     bcol(x + w - 1, y, h, 0xEE, 0x10);
 }
 
+// a grid: the rows that meet the band, from the text bank, by pic.asm's text
+char g_row[82];
+
+void draw_grid(Ctl *c, int x, int y)
+{
+    int cols = c->w, rows = c->down;
+    int c0 = x < bx ? bx - x : 0, c1 = x + cols > bx + bw ? bx + bw - x : cols;
+    if (c0 >= c1)
+        return;
+    int at = TB_GRID + c->lb * 2048;
+    for (int r = 0; r < rows; r++) {
+        int ry = y + r * 7;
+        if (ry + 7 <= by || ry >= by + bh)
+            continue;
+        int r0 = ry < by ? by - ry : 0, r1 = ry + 7 > by + bh ? by + bh - ry : 7;
+        tget(at + r * cols + c0, g_row, c1 - c0);
+        char *tab = r == c->sel ? g_gtab + 16 : g_gtab;
+        desk_call(g_pic + 15, (int)(g_band + (ry + r0 - by) * bw + x + c0 - bx), (int)g_row,
+                  (c1 - c0) | r0 << 8, bw | r1 << 8, (int)tab);
+        int cc = c->n;
+        if (r == c->top && cc >= c0 && cc < c1) {       // the cursor: the character inverted
+            g_row[0] = g_row[cc - c0] ^ 0x80;
+            desk_call(g_pic + 15, (int)(g_band + (ry + r0 - by) * bw + x + cc - bx), (int)g_row,
+                      1 | r0 << 8, bw | r1 << 8, (int)tab);
+        }
+    }
+}
+
 void draw_ctl(Win *w, int k)
 {
     Ctl *c = &w->ctl[k];
-    int x = w->x + c->x, y = w->y + TH + c->y;
+    int x = w->x + c->x, y = ctop(w) + c->y;
+    if (c->kind == C_GRID) {
+        draw_grid(c, x, y);
+        return;
+    }
     if (c->kind == C_LABEL) {
         pens(1, 0);
         btext(x, y, c->text, w->w - c->x - 1);
@@ -394,6 +458,17 @@ void draw_ctl(Win *w, int k)
     }
 }
 
+// the title of menu m of window i (up to 12 characters): its length
+int menu_title(int i, int m, char *t)
+{
+    tget(0x4000 + i * 256 + m * 64, t, 13);
+    int n = 0;
+    while (n < 12 && t[n] && t[n] != '|')
+        n++;
+    t[n] = 0;
+    return n;
+}
+
 void draw_win(int i)
 {
     Win *w = &g_win[i];
@@ -424,6 +499,20 @@ void draw_win(int i)
     bfill(w->x, w->y + TH, w->w, w->h - TH, P0);
     bframe(w->x, w->y, w->w, w->h);
     bfill(w->x, w->y + TH - 1, w->w, 1, P1);
+    if (w->nmenu) {                     // the menu bar: the titles
+        int y = w->y + TH;
+        if (y + MH > by && y < by + bh) {
+            pens(1, 0);
+            int x = w->x + 1;
+            for (int m = 0; m < w->nmenu; m++) {
+                char t[14];
+                int n = menu_title(i, m, t);
+                btext(x + 1, y, t, w->x + w->w - x - 2);
+                x += n + 2;
+            }
+            bfill(w->x, y + MH - 1, w->w, 1, P1);
+        }
+    }
     for (int k = 0; k < w->nctl; k++)
         draw_ctl(w, k);
 }
@@ -510,8 +599,9 @@ void taskbar()
     memset(g_tb, P1, 80);
     memcpy(g_band, g_tb, 80 * TBH);
     bx = 0; by = 0; bw = 80; bh = TBH;
-    bfill(0, 1, 9, 10, g_menu >= 0 ? P1 : P2);
-    pens(g_menu >= 0 ? 0 : 1, g_menu >= 0 ? 1 : 2);
+    int st = g_menu >= 0 && !g_win[g_menu].cid;
+    bfill(0, 1, 9, 10, st ? P1 : P2);
+    pens(st ? 0 : 1, st ? 1 : 2);
     btext(1, 2, "LinCPC", 6);
     int x = 10;
     for (int k = 0; k < NW && x < 64; k++) {
@@ -681,15 +771,40 @@ void tell(int pid, int kind, int a, int b, int v, const char *text)
 
 int ctl_h(Ctl *c)                       // a control's height in lines
 {
-    return c->kind == C_LIST ? c->down * 9 + 2 : c->kind == C_LABEL ? 8 : 12;
+    return c->kind == C_LIST ? c->down * 9 + 2 : c->kind == C_GRID ? c->down * 7
+           : c->kind == C_LABEL ? 8 : 12;
 }
 
 void redraw_ctl(int i, int k)
 {
     Win *w = &g_win[i];
     Ctl *c = &w->ctl[k];
+    if (c->kind == C_GRID) {            // only its rows that changed
+        int r0 = c->text[0] & 255, r1 = c->text[1] & 255;
+        c->text[0] = 255;
+        c->text[1] = 0;
+        if (r0 <= r1 && w->state == W_SHOWN)
+            redraw(w->x + c->x, ctop(w) + c->y + r0 * 7, c->w, (r1 - r0 + 1) * 7);
+        return;
+    }
     if (w->state == W_SHOWN)
-        redraw(w->x + c->x, w->y + TH + c->y, c->kind == C_LABEL ? w->w - c->x : c->w, ctl_h(c));
+        redraw(w->x + c->x, ctop(w) + c->y, c->kind == C_LABEL ? w->w - c->x : c->w, ctl_h(c));
+}
+
+void grid_dirty(Ctl *c, int r0, int r1)  // rows r0 to r1 of a grid to be drawn again
+{
+    if (r0 < (c->text[0] & 255))
+        c->text[0] = r0;
+    if (r1 > (c->text[1] & 255))
+        c->text[1] = r1;
+}
+
+void grid_blank(Ctl *c, int r0, int r1)  // rows r0 to r1 of spaces
+{
+    memset(g_row, ' ', c->w);
+    for (int r = r0; r <= r1; r++)
+        tput(TB_GRID + c->lb * 2048 + r * c->w, g_row, c->w);
+    grid_dirty(c, r0, r1);
 }
 
 void focus(int i)
@@ -705,13 +820,19 @@ void focus(int i)
     taskbar();
 }
 
+void menu_close();
+
 void close_win(int i)
 {
+    if (g_menu >= 0 && g_menu != i && g_win[g_menu].cid == i + 1)
+        menu_close();
     Win *w = &g_win[i];
     int x = w->x, y = w->y, ww = w->w, h = w->h, sh = w->state >= W_SHOWN;
     for (int k = 0; k < w->nctl; k++)
         if (w->ctl[k].kind == C_LIST)
             g_lbown[w->ctl[k].lb] = 0;
+        else if (w->ctl[k].kind == C_GRID)
+            g_gown[w->ctl[k].lb] = 0;
     w->state = W_FREE;
     z_out(i);
     if (g_focus == i)
@@ -724,9 +845,31 @@ void close_win(int i)
         taskbar();
 }
 
+int has_grid(Win *w)
+{
+    for (int k = 0; k < w->nctl; k++)
+        if (w->ctl[k].kind == C_GRID)
+            return 1;
+    return 0;
+}
+
+void keys_to(int i, int k)              // the keys of window i: to its field k, -1 its program
+{
+    Win *w = &g_win[i];
+    int old = w->kf;
+    if (old == k)
+        return;
+    w->kf = k;
+    if (old >= 0)
+        redraw_ctl(i, old);
+    if (k >= 0)
+        redraw_ctl(i, k);
+}
+
 void message(char *m, int n)
 {
     int pid = m[0] & 255, k = m[1];
+    memset(m + n, 0, 64 - n);           // (what a short message does not say is 0, not the last one's)
     if (k == 'P') {                     // Settings saved ~/.deskrc: what can change now does
         read_rc();
         gfx_inks(g_inks);
@@ -768,12 +911,26 @@ void message(char *m, int n)
     if (i < 0)
         return;
     Win *w = &g_win[i];
-    if (k == 'L' || k == 'B' || k == 'F' || k == 'I') {
+    if (k == 'M') {                     // a menu: "Title|item|item..."
+        if (w->nmenu == 4)
+            return;
+        m[n] = 0;
+        tput(0x4000 + i * 256 + w->nmenu * 64, m + 3, strlen(m + 3) + 1);
+        if (!w->nmenu++) {
+            w->h += MH;
+            if (w->y + w->h > DH) w->y = DH - w->h;
+        }
+        if (w->state == W_SHOWN)
+            redraw_win(i);
+        return;
+    }
+    if (k == 'L' || k == 'B' || k == 'F' || k == 'I' || k == 'G') {
         if (w->nctl == NC)
             return;
         Ctl *c = &w->ctl[w->nctl];
         memset(c, 0, sizeof(Ctl));
-        c->kind = k == 'L' ? C_LABEL : k == 'B' ? C_BUTTON : k == 'F' ? C_FIELD : C_LIST;
+        c->kind = k == 'L' ? C_LABEL : k == 'B' ? C_BUTTON : k == 'F' ? C_FIELD
+                  : k == 'G' ? C_GRID : C_LIST;
         c->id = m[3];
         c->x = m[4];
         c->y = m[5];
@@ -788,10 +945,23 @@ void message(char *m, int n)
             g_lbown[b] = 1;
             c->lb = b;
             c->down = m[7];
+        } else if (k == 'G') {          // cols (w) x rows: its text in a slot of the text bank
+            int b;
+            for (b = 0; b < NG && g_gown[b]; b++)
+                ;
+            int rows = m[7] & 255;
+            if (b == NG || c->w < 1 || c->w > 80 || rows < 1 || rows * c->w > 2048)
+                return;
+            g_gown[b] = 1;
+            c->lb = b;
+            c->down = rows;
+            c->top = 255;
+            c->text[0] = 255;
+            grid_blank(c, 0, rows - 1);
         } else
             scpy(c->text, m + 7, TXT);
-        if (k == 'F' && w->kf < 0)      // the first field gets what is typed
-            w->kf = w->nctl;
+        if (k == 'F' && w->kf < 0 && !has_grid(w))     // the first field gets what is typed
+            w->kf = w->nctl;                        // (with a grid: the program)
         w->nctl++;
         redraw_ctl(i, w->nctl - 1);
         return;
@@ -799,6 +969,51 @@ void message(char *m, int n)
     int j;
     for (j = 0; j < w->nctl && w->ctl[j].id != m[3]; j++)
         ;
+    if (k == 'K') {                     // the keys: to field m[3], 0 to the program
+        keys_to(i, j < w->nctl && w->ctl[j].kind == C_FIELD ? j : -1);
+        return;
+    }
+    if (j < w->nctl && w->ctl[j].kind == C_GRID && strchr("RUHVZ", k)) {
+        Ctl *c = &w->ctl[j];
+        int rows = c->down & 255, r = m[4] & 255;
+        if (k == 'R' && r < rows) {     // text at row, column
+            int col = m[5] & 255;
+            m[n] = 0;
+            int len = strlen(m + 6);
+            if (col < c->w) {
+                if (len > c->w - col)
+                    len = c->w - col;
+                tput(TB_GRID + c->lb * 2048 + r * c->w + col, m + 6, len);
+                grid_dirty(c, r, r);
+            }
+        } else if (k == 'U') {          // the cursor (row 255: none)
+            if ((c->top & 255) < rows)
+                grid_dirty(c, c->top & 255, c->top & 255);
+            c->top = r;
+            c->n = m[5];
+            if (r < rows)
+                grid_dirty(c, r, r);
+        } else if (k == 'H') {          // the row chosen (255: none)
+            if (c->sel >= 0 && c->sel < rows)
+                grid_dirty(c, c->sel, c->sel);
+            c->sel = r < rows ? r : -1;
+            if (r < rows)
+                grid_dirty(c, r, r);
+        } else if (k == 'V') {          // up by r rows, blank ones below
+            if (r < 1 || r > rows)
+                r = rows;
+            int at = TB_GRID + c->lb * 2048;
+            for (int y = 0; y + r < rows; y++) {
+                tget(at + (y + r) * c->w, g_row, c->w);
+                tput(at + y * c->w, g_row, c->w);
+            }
+            grid_blank(c, rows - r, rows - 1);
+            grid_dirty(c, 0, rows - 1);
+        } else if (k == 'Z')
+            grid_blank(c, 0, rows - 1);
+        w->dirty |= 1 << j;
+        return;
+    }
     if (j < w->nctl && (k == 'T' || k == 'A' || k == 'Z')) {
         Ctl *c = &w->ctl[j];
         if (k == 'T')
@@ -821,8 +1036,8 @@ void message(char *m, int n)
 }
 
 // ---- the start menu -----------------------------------------------------------------------
-char g_aname[8][26];                    // a name, a program and its arguments
-char g_acmd[8][40];
+char g_aname[9][26];                    // a name, a program and its arguments
+char g_acmd[9][40];
 int g_napps;
 
 void read_apps()
@@ -830,7 +1045,7 @@ void read_apps()
     int d = opendir("/usr/share/desk/apps");
     char name[16], path[48], b[100];
     g_napps = 0;
-    while (d >= 0 && g_napps < 7 && readdir(d, name)) {
+    while (d >= 0 && g_napps < 9 && readdir(d, name)) {
         if (name[0] == '.')
             continue;
         strcpy(path, "/usr/share/desk/apps/");
@@ -864,17 +1079,34 @@ void read_apps()
         close(d);
 }
 
-void menu_open()
+int menu_new()                          // a window for a menu, -1 none free
 {
     int i;
     for (i = 0; i < NW && g_win[i].state != W_FREE; i++)
         ;
     if (i == NW)
-        return;
-    read_apps();
+        return -1;
     Win *w = &g_win[i];
     memset(w, 0, sizeof(Win));
     w->state = W_MENU;
+    return i;
+}
+
+void menu_show(int i)
+{
+    g_menu = i;
+    z_top(i);
+    redraw_win(i);
+    taskbar();
+}
+
+void menu_open()                        // the start menu
+{
+    int i = menu_new();
+    if (i < 0)
+        return;
+    read_apps();
+    Win *w = &g_win[i];
     w->nctl = g_napps + 1;
     for (int k = 0; k < g_napps; k++)
         strcpy(w->ctl[k].text, g_aname[k]);
@@ -883,10 +1115,45 @@ void menu_open()
     w->h = 10 * w->nctl + 4;
     w->x = x0;
     w->y = y0 + VH - w->h;
-    g_menu = i;
-    z_top(i);
-    redraw_win(i);
-    taskbar();
+    menu_show(i);
+}
+
+// menu m of window o drops from its title, at column x of the desktop
+void menu_drop(int o, int m, int x)
+{
+    int i = menu_new();
+    if (i < 0)
+        return;
+    Win *w = &g_win[i];
+    char t[64];
+    tget(0x4000 + o * 256 + m * 64, t, 64);
+    t[63] = 0;
+    char *p = strchr(t, '|');
+    int wide = 8;
+    while (p && w->nctl < NC) {
+        char *e = strchr(p + 1, '|');
+        if (e)
+            *e = 0;
+        scpy(w->ctl[w->nctl].text, p + 1, 20);
+        int n = strlen(w->ctl[w->nctl].text) + 3;
+        if (n > wide)
+            wide = n;
+        w->nctl++;
+        p = e;
+    }
+    if (!w->nctl) {
+        w->state = W_FREE;
+        return;
+    }
+    w->cid = o + 1;
+    w->kf = m;
+    w->w = wide;
+    w->h = 10 * w->nctl + 4;
+    w->x = x + wide > DW ? DW - wide : x;
+    w->y = g_win[o].y + TH + MH - 1;
+    if (w->y + w->h > DH)
+        w->y = DH - w->h;
+    menu_show(i);
 }
 
 void menu_close()
@@ -985,10 +1252,10 @@ void click(int down)
             Win *w = &g_win[g_press];
             Ctl *c = &w->ctl[g_pctl];
             c->down = 0;
-            redraw(w->x + c->x, w->y + TH + c->y, c->w, 12);
+            redraw(w->x + c->x, ctop(w) + c->y, c->w, 12);
             int x = x0 + sx, y = y0 + sy;
             if (hit(x, y) == g_press && x >= w->x + c->x && x < w->x + c->x + c->w
-                && y >= w->y + TH + c->y && y < w->y + TH + c->y + 12)
+                && y >= ctop(w) + c->y && y < ctop(w) + c->y + 12)
                 tell(w->pid, 'c', w->cid, c->id, 0, 0);
             g_press = -1;
         }
@@ -996,9 +1263,9 @@ void click(int down)
     }
     if (sy >= TBY) {                    // the taskbar
         if (sx < 9) {
-            if (g_menu >= 0)
-                menu_close();
-            else
+            int was = g_menu >= 0 && !g_win[g_menu].cid;
+            menu_close();
+            if (!was)
                 menu_open();
             return;
         }
@@ -1031,8 +1298,13 @@ void click(int down)
             return;
         w->ctl[k].down = 1;
         redraw_win(i);
+        int o = w->cid - 1, m = w->kf;
         menu_close();
-        if (k == g_napps)
+        if (o >= 0) {                   // a window's menu: its program is told
+            Win *ow = &g_win[o];
+            if (ow->pid)
+                tell(ow->pid, 'm', ow->cid, m, k, 0);
+        } else if (k == g_napps)
             g_quit = 1;
         else
             launch(k);
@@ -1053,23 +1325,37 @@ void click(int down)
         g_dy = sy - (w->y - y0);
         return;
     }
+    if (w->nmenu && y < w->y + TH + MH) {      // the menu bar: a menu drops
+        int mx = w->x + 1;
+        for (int m = 0; m < w->nmenu; m++) {
+            char t[14];
+            int n = menu_title(i, m, t) + 2;
+            if (x >= mx && x < mx + n) {
+                menu_drop(i, m, mx);
+                return;
+            }
+            mx += n;
+        }
+        return;
+    }
     for (int k = 0; k < w->nctl; k++) {
         Ctl *c = &w->ctl[k];
-        int cx = w->x + c->x, cy = w->y + TH + c->y;
+        int cx = w->x + c->x, cy = ctop(w) + c->y;
         if (c->kind == C_LABEL || x < cx || x >= cx + c->w || y < cy || y >= cy + ctl_h(c))
             continue;
-        if (c->kind == C_BUTTON) {
+        if (c->kind == C_GRID) {        // a grid: the program is told where, and gets the keys
+            keys_to(i, -1);
+            char at[2];
+            at[0] = (x - cx) + 1;
+            at[1] = 0;
+            tell(w->pid, 'g', w->cid, c->id, (y - cy) / 7, at);
+        } else if (c->kind == C_BUTTON) {
             c->down = 1;
             g_press = i;
             g_pctl = k;
             redraw_ctl(i, k);
-        } else if (c->kind == C_FIELD) {        // typing goes there now
-            int old = w->kf;
-            w->kf = k;
-            if (old >= 0 && old != k)
-                redraw_ctl(i, old);
-            redraw_ctl(i, k);
-        } else if (c->n > c->down && x >= cx + c->w - 3) {     // a list's arrows
+        } else if (c->kind == C_FIELD)          // typing goes there now
+            keys_to(i, k); else if (c->n > c->down && x >= cx + c->w - 3) {     // a list's arrows
             int top = c->top + (y < cy + ctl_h(c) / 2 ? -c->down + 1 : c->down - 1);
             if (top > c->n - c->down)
                 top = c->n - c->down;
@@ -1089,7 +1375,22 @@ void click(int down)
     }
 }
 
-// a key typed: into the field of the window in front, else to its program
+// a key typed: into the field of the window in front, else to its program, with the others
+// typed since the last pass (cursor keys come as ESC [ A and so on)
+char g_keys[12];
+int g_nkeys, g_kwin;
+
+void keys_send()
+{
+    if (!g_nkeys)
+        return;
+    Win *w = &g_win[g_kwin];
+    g_keys[g_nkeys] = 0;
+    if (w->state == W_SHOWN && w->pid)
+        tell(w->pid, 'k', w->cid, 0, g_keys[0], g_keys);
+    g_nkeys = 0;
+}
+
 void key(int c)
 {
     if (c == 27 && g_menu >= 0) {
@@ -1116,8 +1417,14 @@ void key(int c)
         redraw_ctl(g_focus, w->kf);
         return;
     }
-    if (w->pid && c < 128)
-        tell(w->pid, 'k', w->cid, 0, c, 0);
+    if (!w->pid || !c)
+        return;
+    if (g_nkeys && g_kwin != g_focus)
+        keys_send();
+    g_kwin = g_focus;
+    g_keys[g_nkeys++] = c;
+    if (g_nkeys == 10)
+        keys_send();
 }
 
 // the end: every program is told, the screen given back
@@ -1171,8 +1478,8 @@ int main(int argc, char **argv)
         printf("desk: no desktop module (desk -k as root, with 1MB of RAM)\n");
         return 1;
     }
-    if (desk_sys(9, g_bank, 0, (DH / LPB) << 8) < 0) {
-        printf("desk: no memory for the desktop's picture (%d banks)\n", DH / LPB);
+    if (desk_sys(9, g_bank, 0, (DH / LPB + 1) << 8) < 0) {
+        printf("desk: no memory for the desktop's picture (%d banks)\n", DH / LPB + 1);
         desk_sys(5, 0, 0, 0);
         return 1;
     }
@@ -1190,6 +1497,10 @@ int main(int argc, char **argv)
     gfx_inks(g_inks);
     ttymode(0, 1 << TL_NDELAY);         // the keys, without waiting for them
     ptr_make();
+    for (int t = 0; t < 4; t++) {       // the tables of grids' glyphs
+        pens(t == 3 ? 2 : t & 1 ? 0 : 1, t == 1 ? 1 : t == 2 ? 2 : t == 3 ? 1 : 0);
+        memcpy(g_gtab + 8 * t, g_tab, 8);
+    }
     clock_text();
     redraw(0, 0, DW, DH);
     taskbar();
@@ -1227,6 +1538,7 @@ int main(int argc, char **argv)
         int nk = read(0, kb, 8);
         for (int k = 0; k < nk; k++)
             key(kb[k] & 255);
+        keys_send();
         gfx_mouse(mouse);
         gfx_keys(keys);
         int step = held > 10 ? 4 : 2;   // the cursor keys and the joystick move it too, COPY and fire click

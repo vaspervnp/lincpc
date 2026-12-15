@@ -1,0 +1,277 @@
+// term.cpp - Terminal: a shell in a window of the desktop (desktop.md, plan item 87)
+//
+//      deskterm [program [arguments]]      (the start menu runs it; the user's shell when none)
+//
+//      on the PC:   tools/lcc.py sdk/desk/term.cpp -o DESKTERM --pages 14
+//
+// The shell runs on a remote terminal of this user's (ptyopen: a pts with no screen of its own,
+// 80x24, the kind telnetd serves). What programs write to it is read here (ptyread) and drawn
+// in an 80x24 grid of the window, with the ANSI sequences the consoles understand (cursor
+// positioning and movement, erase display and line, inverse video, save and restore, reset);
+// the keys typed in the window are typed into it (TIOCSTI). Only the rows that changed go to the
+// desktop, and a scroll goes as one message (grid_scroll), however many lines it moved.
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <unistd.h>
+#include <fcntl.h>
+#include <lincpc.h>
+#include <desk.h>
+
+enum { W = 80, H = 24 };
+char g_scr[H][W];                       // what the terminal shows: bit 7 inverse
+char g_d0[H], g_d1[H];                  // the columns of each row changed since the last flush
+int g_cx, g_cy, g_sx, g_sy;             // the cursor; the one ESC 7 saved
+int g_attr, g_esc, g_p1, g_p2, g_priv, g_show = 1;
+int g_scrolls;                          // rows scrolled since the last flush
+int g_win, g_grid;
+
+void dirty(int y, int x0, int x1)       // columns x0 to x1 of row y
+{
+    if (x0 < g_d0[y]) g_d0[y] = x0;
+    if (x1 > g_d1[y]) g_d1[y] = x1;
+}
+
+void clean()
+{
+    for (int y = 0; y < H; y++) {
+        g_d0[y] = W;
+        g_d1[y] = 0;
+    }
+}
+
+void blank(int y, int x0, int x1)       // spaces from x0 to x1 - 1
+{
+    if (x0 >= x1)
+        return;
+    memset(g_scr[y] + x0, ' ', x1 - x0);
+    dirty(y, x0, x1 - 1);
+}
+
+void scroll_up()
+{
+    memmove(g_scr[0], g_scr[1], (H - 1) * W);
+    memmove(g_d0, g_d0 + 1, H - 1);
+    memmove(g_d1, g_d1 + 1, H - 1);
+    memset(g_scr[H - 1], ' ', W);
+    g_d0[H - 1] = W;
+    g_d1[H - 1] = 0;
+    g_scrolls++;
+}
+
+void newline()
+{
+    g_cx = 0;
+    if (g_cy < H - 1)
+        g_cy++;
+    else
+        scroll_up();
+}
+
+void put(int c)                         // one byte written to the terminal
+{
+    if (g_esc == 1) {                   // after ESC
+        g_esc = 0;
+        if (c == '[') {
+            g_esc = 2;
+            g_p1 = g_p2 = g_priv = 0;
+        } else if (c == 'c') {
+            for (int y = 0; y < H; y++)
+                blank(y, 0, W);
+            g_cx = g_cy = g_attr = 0;
+        } else if (c == '7') {
+            g_sx = g_cx;
+            g_sy = g_cy;
+        } else if (c == '8') {
+            g_cx = g_sx;
+            g_cy = g_sy;
+        }
+        return;
+    }
+    if (g_esc >= 2) {                   // CSI: parameters, then the final character
+        if (c == '?') {
+            g_priv = 1;
+            return;
+        }
+        if (c == ';') {
+            g_esc = 3;
+            return;
+        }
+        if (c >= '0' && c <= '9') {
+            if (g_esc == 2)
+                g_p1 = g_p1 * 10 + c - '0';
+            else
+                g_p2 = g_p2 * 10 + c - '0';
+            return;
+        }
+        g_esc = 0;
+        int n = g_p1 ? g_p1 : 1;
+        if (c == 'H' || c == 'f') {
+            g_cy = g_p1 ? g_p1 - 1 : 0;
+            g_cx = g_p2 ? g_p2 - 1 : 0;
+            if (g_cy >= H) g_cy = H - 1;
+            if (g_cx >= W) g_cx = W - 1;
+        } else if (c == 'A')
+            g_cy = g_cy > n ? g_cy - n : 0;
+        else if (c == 'B')
+            g_cy = g_cy + n < H ? g_cy + n : H - 1;
+        else if (c == 'C')
+            g_cx = g_cx + n < W ? g_cx + n : W - 1;
+        else if (c == 'D')
+            g_cx = g_cx > n ? g_cx - n : 0;
+        else if (c == 'J') {
+            if (g_p1 >= 2) {
+                for (int y = 0; y < H; y++)
+                    blank(y, 0, W);
+                g_cx = g_cy = 0;
+            } else {
+                blank(g_cy, g_cx, W);
+                for (int y = g_cy + 1; y < H; y++)
+                    blank(y, 0, W);
+            }
+        } else if (c == 'K')
+            blank(g_cy, g_p1 == 2 ? 0 : g_cx, W);
+        else if (c == 'm') {
+            int a = g_p2 ? g_p2 : g_p1;
+            if (g_p1 == 7 || g_p2 == 7)
+                g_attr = 0x80;
+            else if (a == 0 || a == 27)
+                g_attr = 0;
+        } else if (c == 's') {
+            g_sx = g_cx;
+            g_sy = g_cy;
+        } else if (c == 'u') {
+            g_cx = g_sx;
+            g_cy = g_sy;
+        } else if ((c == 'h' || c == 'l') && g_priv && g_p1 == 25)
+            g_show = c == 'h';
+        return;
+    }
+    if (c >= 32 && c < 127) {
+        g_scr[g_cy][g_cx] = c | g_attr;
+        dirty(g_cy, g_cx, g_cx);
+        if (++g_cx >= W)
+            newline();
+    } else if (c == 10)
+        newline();
+    else if (c == 13)
+        g_cx = 0;
+    else if (c == 8) {
+        if (g_cx)
+            g_cx--;
+        else if (g_cy) {
+            g_cy--;
+            g_cx = W - 1;
+        }
+    } else if (c == 9) {
+        g_cx = (g_cx & ~7) + 8;
+        if (g_cx >= W)
+            g_cx = W - 1;
+    } else if (c == 27)
+        g_esc = 1;
+}
+
+int g_ocx = -1, g_ocy = -1;
+
+void flush()                            // what changed, to the desktop
+{
+    if (g_scrolls) {
+        grid_scroll(g_win, g_grid, g_scrolls < H ? g_scrolls : H);
+        g_scrolls = 0;
+    }
+    char t[57];
+    for (int y = 0; y < H; y++)
+        for (int x = g_d0[y]; x <= g_d1[y]; x += 56) {
+            int n = g_d1[y] - x + 1;
+            if (n > 56)
+                n = 56;
+            memcpy(t, g_scr[y] + x, n);
+            t[n] = 0;
+            grid_put(g_win, g_grid, y, x, t);
+        }
+    clean();
+    int cy = g_show ? g_cy : -1;
+    if (cy != g_ocy || g_cx != g_ocx) {
+        grid_cursor(g_win, g_grid, cy, g_cx);
+        g_ocy = cy;
+        g_ocx = g_cx;
+    }
+}
+
+int main(int argc, char **argv)
+{
+    if (desk_join(2) < 0) {
+        printf("deskterm: no desktop runs (startx)\n");
+        return 1;
+    }
+    int pts = ptyopen();
+    if (pts < 0) {
+        printf("deskterm: no terminal is free\n");
+        desk_close();
+        return 1;
+    }
+    char dev[12];
+    strcpy(dev, "/dev/pts0");
+    dev[8] = '0' + pts;
+    int fd = open(dev, O_RDWR, 0);
+    char prog[48], args[64];
+    strcpy(prog, "/bin/sh");
+    args[0] = 0;
+    if (argc > 1 && strlen(argv[1]) < 48) {
+        strcpy(prog, argv[1]);
+        for (int i = 2; i < argc; i++)
+            if (strlen(args) + strlen(argv[i]) < 62) {
+                if (args[0])
+                    strcat(args, " ");
+                strcat(args, argv[i]);
+            }
+    }
+    char fds[4];
+    fds[0] = fds[1] = fds[2] = fd;
+    fds[3] = 1;                         // a process group of its own
+    int pid = fd < 0 ? -1 : spawnfd(prog, args, fds);
+    if (pid < 0) {
+        printf("deskterm: %s does not start\n", prog);
+        ptyclose(pts);
+        desk_close();
+        return 1;
+    }
+    memset(g_scr, ' ', W * H);
+    clean();
+    g_win = win_new("Terminal", 0, 0, W, H * 7 + 1);
+    g_grid = ctl_grid(g_win, 0, 0, W, H);
+    win_show(g_win);
+    struct DeskEvent e;
+    char buf[256];
+    int quiet = 0;
+    for (;;) {
+        int k = desk_event(&e, quiet > 2 ? 2 : 0);
+        if (k < 0)
+            break;
+        if (k > 0 && e.kind == EV_CLOSE)
+            break;
+        if (k > 0 && e.kind == EV_KEY)
+            for (char *p = e.text; *p; p++)
+                ioctl(fd, TIOCSTI, *p & 255);
+        int got = 0;
+        for (int i = 0; i < 6; i++) {   // (then the keys again, and the screen)
+            int n = ptyread(fd, buf, 255);
+            if (n <= 0)
+                break;
+            for (int j = 0; j < n; j++)
+                put(buf[j] & 255);
+            got += n;
+        }
+        if (got)
+            flush();
+        quiet = got || k > 0 ? 0 : quiet + 1;
+        if (!got && waitpid(pid, WNOHANG) != 0)
+            break;                      // the shell has ended
+    }
+    close(fd);
+    ptyclose(pts);                      // (what it left running is hung up)
+    waitpid(pid, WNOHANG);
+    win_close(g_win);
+    desk_close();
+    return 0;
+}

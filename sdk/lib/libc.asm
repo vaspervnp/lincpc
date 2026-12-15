@@ -739,6 +739,39 @@ _desk_sys:                              ;   system call 61, the desktop's module
         jp c,__err
         ret
 endif
+ifused _waitpid                         ; int waitpid(int pid, int flags)   the child pid ended: pid; WNOHANG
+_waitpid:                               ;   and it still runs: 0; -1
+        ld hl,2
+        add hl,sp
+        ld a,(hl)
+        inc hl
+        inc hl
+        ld b,(hl)
+        SYS NR_WAIT
+        jp __ra
+endif
+ifused _ptyopen                         ; int ptyopen(void)   a remote terminal, the caller's (WM 8): its
+_ptyopen:                               ;   number n, for /dev/ptsn, or -1
+        ld a,8
+        SYS NR_WM
+        jp __ra
+endif
+ifused _ptyclose                        ; int ptyclose(int n)   hang it up: it is free again (WM 1)
+_ptyclose:
+        ld hl,2
+        add hl,sp
+        ld b,(hl)
+        ld a,1
+        SYS NR_WM
+        jp __r0
+endif
+ifused _ptyread                         ; int ptyread(int fd, char *buf, int n)   what programs wrote to
+_ptyread:                               ;   the terminal fd (n up to 255): the bytes, 0 none, -1
+        call __a3
+        ld b,TIOCRDOUT
+        SYS NR_IOCTL
+        jp __ra
+endif
 ifused _desk_call                       ; int desk_call(int address, ...)   a routine in memory (the desktop's
 _desk_call:                             ;   copying routines): it finds the arguments after the address
         ld hl,2

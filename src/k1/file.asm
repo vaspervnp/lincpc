@@ -1686,13 +1686,13 @@ sys_ioctl:
         scf
         ret
 .remote bit 7,(ix+T_DESK)               ; the two ends of a remote terminal's
-        jr z,.einval                    ; line, for the server (root)
+        jr z,.einval                    ; line, for its server: its owner, root
         push hl
         push bc
-        call is_root
+        FARCALL wm_owner                ; CF: neither
         pop bc
         pop hl
-        jp nz,vfs_eperm
+        jp c,vfs_eperm
         ld a,b
         cp TIOCSTI
         jp nz,rt_take
