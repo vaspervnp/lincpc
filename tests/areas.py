@@ -101,7 +101,7 @@ def main():
         open(os.path.join(work, "S.SH"), "w").write("service big start\n")
         dsk = os.path.join(BUILD, "areas.dsk")
         shutil.copy(os.path.join(ROOT, "dist", "lincpc.dsk"), dsk)
-        cpctest.disc_remove(dsk, "FM", "LINPK")
+        cpctest.disc_remove(dsk, "FM", "CPK")
         for f in ("BIGA", "BIGB", "BIGC", "FILLA", "FILLB", "S.SH"):
             subprocess.run(["iDSK", dsk, "-i", os.path.join(work, f), "-t", "2"], check=True,
                            stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)

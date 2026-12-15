@@ -171,7 +171,7 @@ def run():
     try:
         dsk = os.path.join(BUILD, "speed.dsk")
         shutil.copy(os.path.join(ROOT, "dist", "lincpc.dsk"), dsk)
-        cpctest.disc_remove(dsk, "FM", "NEOFETCH", "SERVICE", "LINPK")
+        cpctest.disc_remove(dsk, "FM", "NEOFETCH", "SERVICE", "CPK")
         wants = []
         for n, prog in enumerate(PROGS):
             d = os.path.join(work, "p%d" % n)

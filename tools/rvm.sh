@@ -24,11 +24,11 @@ prepare() {
     [ -f "$DSK" ] || { echo "no $DSK - run make dsk first" >&2; exit 1; }
     mkdir -p "$RIG/sd" "$RIG/machine" "$RIG/home/.config/Retro Virtual Machine v2.x"
     cp "$DSK" "$RIG/sd/LINCPC.DSK"
-    # linpk, for root to copy to /usr/bin (as from the boot disc; /etc/motd says how)
-    [ -f "$ROOT/build/linpk/LINPK" ] && cp "$ROOT/build/linpk/LINPK" "$RIG/sd/linpk"
+    # cpk, for root to copy to /usr/bin (as from the boot disc; /etc/motd says how)
+    [ -f "$ROOT/build/cpk/CPK" ] && cp "$ROOT/build/cpk/CPK" "$RIG/sd/cpk"
     [ -f "$ROOT/build/MORE" ] && cp "$ROOT/build/MORE" "$RIG/sd/more"
-    # the packages (make repo), for linpk without the network: linpk -s /mnt/repo/0.9.0 install ...
-    # (over the network: tools/linpkd.py on this PC, linpk -s http://127.0.0.1:8080/0.9.0 ...)
+    # the packages (make repo), for cpk without the network: cpk -s /mnt/repo/0.9.0 install ...
+    # (over the network: tools/cpkd.py on this PC, cpk -s http://127.0.0.1:8080/0.9.0 ...)
     if [ -d "$ROOT/dist/repo" ]; then
         rm -rf "$RIG/sd/repo"
         cp -r "$ROOT/dist/repo" "$RIG/sd/repo"

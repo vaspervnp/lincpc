@@ -13,7 +13,7 @@ the loader.
     python3 tests/cc.py --native [name ...]    (or: make test-cc-native)
 
 does it for real: the stages cross-compiled by tools/lcc.py are installed in
-LinCPC from the code disc (linpk -s /media/fd0 install cc) and compile the same
+LinCPC from the code disc (cpk -s /media/fd0 install cc) and compile the same
 programs there.
 
 A CPC 6128 by itself has too little memory for the compiler and even for
@@ -107,17 +107,17 @@ def swap(s, disc):
     until(s, "mount /media/fd0", "mnt", 1500)
 
 
-def linpk(s, pkgs, disc=None, back=None, frames=150000):
-    """Install packages as a user does, with linpk from a disc that holds a repository (tools/mkrepo.py:
-    the code disc, the csc disc ...). linpk itself comes from the boot disc the first time, so the disc
-    in the drive then must be one with LINPK. disc: the disc to install from (none: the one in the
-    drive); back: the disc to put in afterwards. True when linpk says it is done."""
-    if not getattr(s, "has_linpk", False):
-        s.has_linpk = until(s, "cp /media/fd0/linpk /usr/bin/linpk", "lpcp") and \
-            until(s, "chmod 755 /usr/bin/linpk", "lpch")
+def cpk(s, pkgs, disc=None, back=None, frames=150000):
+    """Install packages as a user does, with cpk from a disc that holds a repository (tools/mkrepo.py:
+    the code disc, the csc disc ...). cpk itself comes from the boot disc the first time, so the disc
+    in the drive then must be one with CPK. disc: the disc to install from (none: the one in the
+    drive); back: the disc to put in afterwards. True when cpk says it is done."""
+    if not getattr(s, "has_cpk", False):
+        s.has_cpk = until(s, "cp /media/fd0/cpk /usr/bin/cpk", "lpcp") and \
+            until(s, "chmod 755 /usr/bin/cpk", "lpch")
     if disc:
         swap(s, disc)
-    ok = until(s, "linpk -y -s /media/fd0 install " + pkgs, "lpok", frames)
+    ok = until(s, "cpk -y -s /media/fd0 install " + pkgs, "lpok", frames)
     if back:
         swap(s, back)
     return ok
@@ -152,7 +152,7 @@ def main():
     dsk = os.path.join(BUILD, "cc-native.dsk" if native else "cc.dsk")      # (the two may run at once)
     shutil.copy(os.path.join(ROOT, "dist", "lincpc.dsk"), dsk)
     import cpctest                              # room for the programs: what the test does not use goes
-    cpctest.disc_remove(dsk, "FM", *(() if native else ("LINPK",)))
+    cpctest.disc_remove(dsk, "FM", *(() if native else ("CPK",)))
     def put(path, kind="2"):
         subprocess.run(["iDSK", dsk, "-i", path, "-t", kind], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
                        check=True)
@@ -184,8 +184,8 @@ def main():
             sh([sys.executable, os.path.join(ROOT, "tools", "cpmtext.py"), os.path.join(TESTS, n + ".c"), "-d", tmp])
             put(os.path.join(tmp, n.upper() + ".C"))
     s = login(dsk)
-    if not linpk(s, "cc", disc=os.path.join(ROOT, "dist", "lincpc-code.dsk"), back=dsk):
-        print("FAIL: linpk does not install cc from the code disc")
+    if not cpk(s, "cc", disc=os.path.join(ROOT, "dist", "lincpc-code.dsk"), back=dsk):
+        print("FAIL: cpk does not install cc from the code disc")
         s.show("screen")
         return 1
     s.line("cd /tmp")

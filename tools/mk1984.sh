@@ -20,8 +20,8 @@
 #    LinCPC-disc.bat     LinCPC from the floppy disks/lincpc.dsk: RUN"LINCPC"
 #    disks/              lincpc.dsk and the package discs that make built
 #    rom/                LINCPC.ROM LCK1 LCK2 LCU1 LCU2
-#    sd/                 the M4's SD card (/mnt in LinCPC): linpk itself, the
-#                        packages for linpk -s /mnt/repo/0.9.0, the discs' files
+#    sd/                 the M4's SD card (/mnt in LinCPC): cpk itself, the
+#                        packages for cpk -s /mnt/repo/0.9.0, the discs' files
 #    1984.exe ... roms/  the emulator
 #    README.txt
 #
@@ -46,7 +46,7 @@ DIST=$ROOT/dist
 for f in OS_6128.ROM BASIC_1.1.ROM AMSDOS.ROM M4ROM.ROM; do
     [ -f "$EMU/roms/$f" ] || { echo "no roms/$f in $EMU" >&2; exit 1; }
 done
-[ -f "$DIST/lincpc.dsk" ] && [ -f "$ROOT/build/linpk/LINPK" ] && [ -f "$ROOT/build/MORE" ] || { echo "no dist/lincpc.dsk - run make dsk first" >&2; exit 1; }
+[ -f "$DIST/lincpc.dsk" ] && [ -f "$ROOT/build/cpk/CPK" ] && [ -f "$ROOT/build/MORE" ] || { echo "no dist/lincpc.dsk - run make dsk first" >&2; exit 1; }
 for f in LINCPC LCK1 LCK2 LCU1 LCU2; do
     [ -f "$DIST/rom/$f.ROM" ] || { echo "no dist/rom/$f.ROM - run make rom first" >&2; exit 1; }
 done
@@ -63,7 +63,7 @@ for f in OS_6128.ROM BASIC_1.1.ROM AMSDOS.ROM M4ROM.ROM; do cp "$EMU/roms/$f" "$
 for f in LINCPC LCK1 LCK2 LCU1 LCU2; do cp "$DIST/rom/$f.ROM" "$OUT/rom/"; done
 for f in "$DIST"/lincpc*.dsk; do cp "$f" "$OUT/disks/"; done
 [ -d "$DIST/repo" ] && cp -r "$DIST/repo" "$OUT/sd/repo"
-cp "$ROOT/build/linpk/LINPK" "$OUT/sd/linpk"     # for /usr/bin: the ROM boot has no disc
+cp "$ROOT/build/cpk/CPK" "$OUT/sd/cpk"     # for /usr/bin: the ROM boot has no disc
 cp "$ROOT/build/MORE" "$OUT/sd/more"             # (more, the same way)
 if [ -d "$DIST/sd" ]; then
     for d in "$DIST"/sd/*; do [ -e "$d" ] && cp -r "$d" "$OUT/sd/"; done
@@ -156,10 +156,12 @@ The emulated hardware, what LinCPC finds at boot:
 
 Accounts:  root / lincpc     cpc / amstrad (may use sudo)     guest / guest
 
-linpk, the package manager, is not installed at first (it is 30K, too much
+cpk, the package manager, is not installed at first (it is 30K, too much
 for a CPC without a RAM expansion). Once, as root (or with sudo as cpc):
   mount /mnt
-  cp /mnt/linpk /usr/bin; chmod 755 /usr/bin/linpk
+  cp /mnt/cpk /usr/bin; chmod 755 /usr/bin/cpk
+(cpk was called linpk until 15 December 2026: a system with linpk gets cpk
+with  linpk -s /mnt/repo/0.9.0 upgrade , and cpk takes over from it.)
 /usr and /home are the SD card's folders sd\usr and sd\home (mounted at
 boot): what is installed in /usr and what users keep at home stays on the
 card and takes no memory. A user's home is made there at the first login.
@@ -174,11 +176,11 @@ seconds for each 100K it holds). A file STOP.SAV in sd\ stops that: then
 only sync (or shutdown, reboot) saves.
 
 Packages without the network, from the SD card:
-  linpk -s /mnt/repo/0.9.0 install <package>
+  cpk -s /mnt/repo/0.9.0 install <package>
 or from a package disc: put one of disks\lincpc-*.dsk in drive A from 1984's
-menu, then  linpk -s /media/fd0 install <package>.
+menu, then  cpk -s /media/fd0 install <package>.
 
-Email: as root, linpk install mail (or linpk -s /mnt/repo/0.9.0 install mail).
+Email: as root, cpk install mail (or cpk -s /mnt/repo/0.9.0 install mail).
 Mail between LinCPC's users works at once (mail -s "Hi" cpc < file, or mail).
 For a real mailbox (Gmail, Outlook ...) run the bridge on this PC, with Python 3:
   python mailbridge.py gmail

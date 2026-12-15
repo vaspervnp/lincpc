@@ -93,7 +93,7 @@ cpc@lincpc:/home/cpc$ echo $?
 
 `kill %2` signals a job, `kill -STOP 7` / `kill -CONT 7` a process, `nice -n 10 cmd` lowers a priority (only root may raise one), `watch -n 2 free` repeats a command, `top` shows CPU use per process. Cursor keys, DEL and CLR edit the line; up and down recall the last four lines.
 
-`more` shows what a command writes a screen at a time: `ps | more`, `ls -l /bin | more`, or files, `more /etc/rc /etc/fstab`. When the screen is full it waits: SPACE a screen more, RETURN a line more, q or ESC no more. The keys come from the terminal, so the input can be a pipe; when the output is not a terminal (`... | more > file`) everything goes through. `more` is a program of its own (`sdk/examples/more.cpp`, 1.8K), on the boot disc like `fm`: as root, once, `cp /media/fd0/more /usr/bin; chmod 755 /usr/bin/more`, or `linpk install more`.
+`more` shows what a command writes a screen at a time: `ps | more`, `ls -l /bin | more`, or files, `more /etc/rc /etc/fstab`. When the screen is full it waits: SPACE a screen more, RETURN a line more, q or ESC no more. The keys come from the terminal, so the input can be a pipe; when the output is not a terminal (`... | more > file`) everything goes through. `more` is a program of its own (`sdk/examples/more.cpp`, 1.8K), on the boot disc like `fm`: as root, once, `cp /media/fd0/more /usr/bin; chmod 755 /usr/bin/more`, or `cpk install more`.
 
 ```
 cpc@lincpc:/home/cpc$ touch a1 a2 b1; echo a? : *1 : "a*" : x*
@@ -208,7 +208,7 @@ On the SD card files are read, written, renamed (`mv`) and removed, and director
 
 **Owners and modes on the SD card.** FAT keeps no owners or modes, so LinCPC keeps them in a `PERM.SAV` in each directory of the card that needs one, for that directory's entries: `chmod` and `chown` work there and are obeyed, `mv` carries them along (a directory's own `PERM.SAV` moves with it), `rm` drops them, and `rmdir` takes a directory's `PERM.SAV` with it. `ls` does not show these files, and only root can open them. A file without a record of its own has those of the nearest directory above it that has one, so `chmod 700 /mnt/private` closes everything inside; with none at all a file is `root:users rw-rw-r--` and a directory `rwxrwxr-x`, as before. `chmod` there is for the owner or root, `chown` for root. The files are read at every lookup, one for each directory up to the nearest record: that costs a few board commands, and nothing of them stays in memory. A file someone makes on the card is root's until it is `chown`ed.
 
-**`/usr` and `/home` on the SD card.** `/etc/rc` mounts both at boot: with a source longer than `/dev/m4`, a mount of the card takes the card's folder that has the mount point's own path, so `/usr` is the card's `/usr` and `/home` the card's `/home` (made, and given to root `rwxr-xr-x`, the first time; `/usr/bin` with it, so `cp prog /usr/bin` on a new card goes into the folder). A user's home that is not there yet is made at the user's first login (`login`, `su -`): the user's, `rwx------`. What a user writes there is on the card at once, and stays the user's: files without a record of their own take their owner from the home's. Programs start from there as from the RAM file system (with the same rule: a user starts only a program of root's or their own that group and others cannot write), and what `linpk install` puts in `/usr` is on the card: it takes no memory while it is not running and is not part of `LINCPC.SAV`, so saving and booting stay fast. `mv` between `/mnt` and `/usr` works too, since both are the card; to or from the RAM file system it answers `Invalid cross-device link`. Without an M4 Board the mount fails and `/usr` stays on the RAM file system. A system saved before this (an older `LINCPC.SAV`) keeps its own `/etc/rc` and `/etc/fstab`: add the lines by hand, or delete `LINCPC.SAV` on the PC. What was in the RAM `/usr` and `/home` is hidden under the mounts: install packages again, and to bring old files over, as root, `umount /home`, `mount /mnt`, copy them to `/mnt/home/<user>`, and `mount /home` again.
+**`/usr` and `/home` on the SD card.** `/etc/rc` mounts both at boot: with a source longer than `/dev/m4`, a mount of the card takes the card's folder that has the mount point's own path, so `/usr` is the card's `/usr` and `/home` the card's `/home` (made, and given to root `rwxr-xr-x`, the first time; `/usr/bin` with it, so `cp prog /usr/bin` on a new card goes into the folder). A user's home that is not there yet is made at the user's first login (`login`, `su -`): the user's, `rwx------`. What a user writes there is on the card at once, and stays the user's: files without a record of their own take their owner from the home's. Programs start from there as from the RAM file system (with the same rule: a user starts only a program of root's or their own that group and others cannot write), and what `cpk install` puts in `/usr` is on the card: it takes no memory while it is not running and is not part of `LINCPC.SAV`, so saving and booting stay fast. `mv` between `/mnt` and `/usr` works too, since both are the card; to or from the RAM file system it answers `Invalid cross-device link`. Without an M4 Board the mount fails and `/usr` stays on the RAM file system. A system saved before this (an older `LINCPC.SAV`) keeps its own `/etc/rc` and `/etc/fstab`: add the lines by hand, or delete `LINCPC.SAV` on the PC. What was in the RAM `/usr` and `/home` is hidden under the mounts: install packages again, and to bring old files over, as root, `umount /home`, `mount /mnt`, copy them to `/mnt/home/<user>`, and `mount /home` again.
 
 In the 1984 emulator `rmdir` on the card answers `Input/output error`: 1984 removes with C's `remove()`, which takes no directories on Windows.
 
@@ -241,7 +241,7 @@ echo: ping lincpc
 
 Host names work wherever an address does (the board resolves them). Any of these can run in the background — `wget http://host/file &`, then `jobs` — while you keep using the shell or another console. `ping` without `-p` probes port 80; a refused connection also counts as a reply, because it proves the host is there. `wget -O name URL` chooses the file, `-O -` prints the body. `nc` relays the terminal — or, in a pipeline, its standard input — to the connection until CTRL+C or the peer closes; `nc -l PORT` waits for one incoming connection. `sudo ifconfig net0 down`, `up`, or an address with optional netmask and gateway change the interface; without root they answer `Operation not permitted`, as does `nc -l` on a port below 1024. `cat /proc/net/tcp` shows the sockets.
 
-**curl.** `curl` is Linux's curl over plain HTTP: the package `curl`, on the network and on the apps disc (`linpk install curl`; it needs a RAM expansion). It takes curl's options and gives curl's exit codes, so a command or a script written for Linux runs as it is, as long as its address is `http://` (the M4 Board has no TLS: `https://` gets curl's own `curl: (1) Protocol "https" not supported`):
+**curl.** `curl` is Linux's curl over plain HTTP: the package `curl`, on the network and on the apps disc (`cpk install curl`; it needs a RAM expansion). It takes curl's options and gives curl's exit codes, so a command or a script written for Linux runs as it is, as long as its address is `http://` (the M4 Board has no TLS: `https://` gets curl's own `curl: (1) Protocol "https" not supported`):
 
 ```
 cpc@lincpc:/home/cpc$ curl -sSL -w '%{http_code}\n' http://172.19.25.156:8080/hello.txt
@@ -258,7 +258,7 @@ cpc@lincpc:/home/cpc$ curl -s -f http://172.19.25.156:8080/nothere; echo $?
 - What it does not have: a progress meter (it writes nothing of its own unless something goes wrong, as with `-s -S`), cookies, HTTPS, IPv6, `-F` (multipart forms), `-C`, `-x`.
 - A line of LinCPC's shell holds 100 characters: for long addresses, put them in a variable (`U=http://172.19.25.156:8080; curl $U/hello.txt`).
 
-**browse, a web browser.** `browse` reads the web through [FrogFind](http://frogfind.com/), which searches with DuckDuckGo and turns any page, `https://` ones too, into simple HTML over plain HTTP: the package `browse`, on the network and on the net disc (`linpk install browse`; it needs a RAM expansion).
+**browse, a web browser.** `browse` reads the web through [FrogFind](http://frogfind.com/), which searches with DuckDuckGo and turns any page, `https://` ones too, into simple HTML over plain HTTP: the package `browse`, on the network and on the net disc (`cpk install browse`; it needs a RAM expansion).
 
 ```
 cpc@lincpc:/home/cpc$ browse                     FrogFind's first page
@@ -275,7 +275,7 @@ cpc@lincpc:/home/cpc$ browse -dump -s cpc > f    the page as text, its links aft
 - With more than 500K of memory free (a large RAM expansion), the page you leave for another is kept (up to 200K), and Back to it is at once, without the network; once, for the last page left.
 - No images (a linked one shows its `alt` text), no scripts, no cookies, no POST forms. Characters the CPC shows badly become ASCII (quotes, dashes, `...`); the rest stays UTF-8, which a language pack can show (section 21).
 
-**mail, email.** `mail` reads and writes mail between the users of the system (`/var/mail/NAME`) and, through `tools/mailbridge.py` on a PC (the M4 has no TLS), a real mailbox over IMAP and SMTP: the package `mail`, on the network and on the net disc (`linpk install mail`; it needs a RAM expansion). `mail -s "Subject" cpc < file` sends from the command line, `mail` alone is the full screen (TAB: local / IMAP, RETURN reads, c writes, r replies, CTRL+X sends). Everything else: [MAIL.md](MAIL.md).
+**mail, email.** `mail` reads and writes mail between the users of the system (`/var/mail/NAME`) and, through `tools/mailbridge.py` on a PC (the M4 has no TLS), a real mailbox over IMAP and SMTP: the package `mail`, on the network and on the net disc (`cpk install mail`; it needs a RAM expansion). `mail -s "Subject" cpc < file` sends from the command line, `mail` alone is the full screen (TAB: local / IMAP, RETURN reads, c writes, r replies, CTRL+X sends). Everything else: [MAIL.md](MAIL.md).
 
 **Logging in over the network.** As root, `telnetd` waits for a telnet client on port 23 (`telnetd 2323` for another port) and stays when you log out; with `service` installed (section 15), `service telnetd start` does the same and `service telnetd stop` ends it. From a PC, `telnet <address of the CPC>` then gives a login prompt:
 
@@ -413,10 +413,10 @@ Copy, move and delete ask first, and `y` does it; the question says so when a fi
 
 ![fm showing its own source](img/fm-view.png)
 
-**Compiling on the CPC.** `cc` is a compiler for C and for C++ with classes that runs inside LinCPC. It needs a RAM expansion (the installed files take 46K) and comes as a package: from the network, or from the code disc ([LINPK.md](LINPK.md), and section 20):
+**Compiling on the CPC.** `cc` is a compiler for C and for C++ with classes that runs inside LinCPC. It needs a RAM expansion (the installed files take 46K) and comes as a package: from the network, or from the code disc ([CPK.md](CPK.md), and section 20):
 
 ```
-root@lincpc:/root# linpk install cc                    (or, with the code disc in: linpk -s /media/fd0 install cc)
+root@lincpc:/root# cpk install cc                    (or, with the code disc in: cpk -s /media/fd0 install cc)
 cc 1.0 is installed
 root@lincpc:/root# su cpc
 cpc@lincpc:/root$ cd
@@ -431,7 +431,7 @@ The language is the C core with classes (constructors, destructors, a class that
 **Sources.** The sample programs that `cc` compiles (`class.c`, `inherit.c` and `objects.c` show classes, `fm.cpp` is the file manager) are the package `src`, which puts them in `/usr/src`:
 
 ```
-root@lincpc:/root# linpk install src                   (or from the source disc: linpk -s /media/fd0 install src)
+root@lincpc:/root# cpk install src                   (or from the source disc: cpk -s /media/fd0 install src)
 root@lincpc:/root# cc /usr/src/hello.cpp -o hello
 hello: 1851 bytes of program, 0 of zeroed memory
 ```
@@ -440,7 +440,7 @@ The source disc, `dist/lincpc-src.dsk`, has the same files as they are, too: any
 
 ## 15. Services
 
-A service is a program that stays and answers: `telnetd`, the database of the next section, or one of your own. The command that looks after them, `service`, is on the boot disc, a C++ program like `fm`. As root, once (`/usr/bin` is kept across resets; it is also the package `service`, which `linpk install hellendb` brings):
+A service is a program that stays and answers: `telnetd`, the database of the next section, or one of your own. The command that looks after them, `service`, is on the boot disc, a C++ program like `fm`. As root, once (`/usr/bin` is kept across resets; it is also the package `service`, which `cpk install hellendb` brings):
 
 ```
 root@lincpc:/root# mount /media/fd0
@@ -491,7 +491,7 @@ telnetd: No such device
 HellenDB answers a part of MariaDB's SQL, at the keyboard and over the network. It is the package `hellendb` (on the network, and on its own disc, `dist/lincpc-hdb.dsk`), with an example in `/usr/share/hellendb/shop.sql`, and needs a RAM expansion:
 
 ```
-root@lincpc:/root# linpk install hellendb              (or from its disc: linpk -s /media/fd0 install hellendb)
+root@lincpc:/root# cpk install hellendb              (or from its disc: cpk -s /media/fd0 install hellendb)
 2 to install: service 1.0 hellendb 1.1
 root@lincpc:/root# hellendb
 HellenDB 10.6.0-HellenDB-0.1. Statements end with ;  quit leaves.
@@ -553,7 +553,7 @@ It is 7K and needs a RAM expansion: a 6128 without one answers `Cannot allocate 
 The games are the packages `snake` and `snakecs`, on the network and on their own disc, `dist/lincpc-games.dsk`. As root, once:
 
 ```
-root@lincpc:/root# linpk install snake snakecs         (or from the games disc: linpk -s /media/fd0 install snake snakecs)
+root@lincpc:/root# cpk install snake snakecs         (or from the games disc: cpk -s /media/fd0 install snake snakecs)
 ```
 
 After that anyone plays:
@@ -570,7 +570,7 @@ The snake eats what lies in the field, `()`, and grows by two squares each time;
 **Comet**, the packages `comet` and `cometcs` on the same disc, is a game in Mode 0 that takes the whole screen ([GAMES.md](GAMES.md)):
 
 ```
-root@lincpc:/root# linpk install comet cometcs
+root@lincpc:/root# cpk install comet cometcs
 cpc@lincpc:/home/cpc$ comet
 ```
 
@@ -581,7 +581,7 @@ Stars and rocks fall; the ship at the bottom catches the stars (10 points each) 
 **Let's Go for Vrouves** (Πάμε για βρούβες), the package `vrouves` on its own disc, `dist/lincpc-vrouves.dsk` (and on the network), is VrouvesCPC, a tower defence for the CPC written in Z80 assembly, ported to C# ([sdk/vrouves](../sdk/vrouves)):
 
 ```
-root@lincpc:/root# linpk -s /media/fd0 install vrouves       (the vrouves disc in the drive)
+root@lincpc:/root# cpk -s /media/fd0 install vrouves       (the vrouves disc in the drive)
 cpc@lincpc:/home/cpc$ vrouves
 ```
 
@@ -591,7 +591,7 @@ Frankenstein & Moreau Co. send drones, guards and tanks down the roads of Zonian
 
 It takes the whole screen in Mode 0 and needs a RAM expansion; the program is 94K in two files and its data 87K in `/usr/share/vrouves`. Without invaders it keeps the CPC game's pace, 25 turns a second and a picture every other one; with many on the screen it is slower than the original, which is written in assembly: C# here costs about 0.15 ms a statement.
 
-**vrouves2** is the same game written again in C++ ([sdk/vrouves2](../sdk/vrouves2)), rule for rule, from the same data: `linpk install vrouves2` (on the games disc and the network; it needs the package `vrouves` for the data). It is 33K in one file instead of 94K in two, and wants 80 pages of memory instead of 96 (a RAM expansion all the same). Measured in the emulator with 576K:
+**vrouves2** is the same game written again in C++ ([sdk/vrouves2](../sdk/vrouves2)), rule for rule, from the same data: `cpk install vrouves2` (on the games disc and the network; it needs the package `vrouves` for the data). It is 33K in one file instead of 94K in two, and wants 80 pages of memory instead of 96 (a RAM expansion all the same). Measured in the emulator with 576K:
 
 | | vrouves (C#) | vrouves2 (C++) |
 |---|---|---|
@@ -610,7 +610,7 @@ The drawing itself is the same assembly in both (the scene, the font, the pictur
 
 ![code](img/rvm-code.png)
 
-`code` edits C++ and C# projects, makes new ones, builds them and runs them. It is the package `code`, on the network and on the code disc, `dist/lincpc-code.dsk`. To install it, as root: `linpk install code` (from the disc: `linpk -s /media/fd0 install code`), which brings `cc` too. Then:
+`code` edits C++ and C# projects, makes new ones, builds them and runs them. It is the package `code`, on the network and on the code disc, `dist/lincpc-code.dsk`. To install it, as root: `cpk install code` (from the disc: `cpk -s /media/fd0 install code`), which brings `cc` too. Then:
 
 ```
 cpc@lincpc:/home/cpc$ code                  (the project of this directory, or an empty text)
@@ -622,31 +622,31 @@ cpc@lincpc:/home/cpc$ code notes.txt        (any file)
 - When a build finds a mistake, the cursor goes to its line with the compiler's message.
 - When the program it runs fails (`Stack overflow.`, a C# exception that nobody catches), the cursor goes to the line where it stopped. `where` (installed with `code`) does the same in the shell: `where prog 0:0084 0:00b1` turns the "at" line a program wrote into files and lines, from the map the compiler wrote beside it ([SDK.md](SDK.md), section 9).
 - ESC D runs the program under `cdb`, the debugger (installed with `code` too): `break main.cpp:12`, `run`, `next`, `step`, `print x`, `bt`, `quit` ([CODE.md](CODE.md), "Debugging: cdb"). `cdb prog` does the same in the shell.
-- C# is compiled here by `csc` ([CSC.md](CSC.md), the package `csc`: `linpk install csc`), which knows a smaller C#, or on the PC, where `tools/rbuildd.py` runs; that needs an M4 Board.
+- C# is compiled here by `csc` ([CSC.md](CSC.md), the package `csc`: `cpk install csc`), which knows a smaller C#, or on the PC, where `tools/rbuildd.py` runs; that needs an M4 Board.
 
 [CODE.md](CODE.md) has the rest: every key, the project files, building on the PC, and how a file larger than memory is edited.
 
-## 20. Packages: linpk
+## 20. Packages: cpk
 
-The software that is not part of the system image comes as packages: `cc`, `code`, `csc`, `hellendb`, `service`, `src`, `editmd`, the games. `linpk` installs them over the M4's network, like `apt-get`, or from the extra discs, which are repositories. Copy it from the SD card once, as root (the boot disc has it too: `/media/fd0` for `/mnt`), then:
+The software that is not part of the system image comes as packages: `cc`, `code`, `csc`, `hellendb`, `service`, `src`, `editmd`, the games. `cpk` installs them over the M4's network, like `apt-get`, or from the extra discs, which are repositories. Copy it from the SD card once, as root (the boot disc has it too: `/media/fd0` for `/mnt`), then:
 
 ```
-root@lincpc:/root# mount /mnt; cp /mnt/linpk /usr/bin/linpk; chmod 755 /usr/bin/linpk
-root@lincpc:/root# linpk update                        (the list of packages, from lincpc.revive8bit.com)
-root@lincpc:/root# linpk install code
-root@lincpc:/root# linpk -s /media/fd0 install csc     (from the disc in the drive instead)
-root@lincpc:/root# linpk list --installed
-root@lincpc:/root# linpk remove csc
+root@lincpc:/root# mount /mnt; cp /mnt/cpk /usr/bin/cpk; chmod 755 /usr/bin/cpk
+root@lincpc:/root# cpk update                        (the list of packages, from lincpc.revive8bit.com)
+root@lincpc:/root# cpk install code
+root@lincpc:/root# cpk -s /media/fd0 install csc     (from the disc in the drive instead)
+root@lincpc:/root# cpk list --installed
+root@lincpc:/root# cpk remove csc
 ```
 
-[LINPK.md](LINPK.md) has every command, the discs and what is on them, and how to serve the packages from your PC (`make repo`, `tools/linpkd.py`).
+[CPK.md](CPK.md) has every command, the discs and what is on them, and how to serve the packages from your PC (`make repo`, `tools/cpkd.py`).
 
 ## 21. Other languages
 
 The console shows UTF-8: Greek, and the letters of the Western and Central European languages, come as packages, a pack of glyphs and a keyboard layout each. The system's own messages stay in English. The packs need a RAM expansion; the lang disc is `dist/lincpc-lang.dsk`. Install the ones you want, as root:
 
 ```
-root@lincpc:/root# linpk -s /media/fd0 install lang-el lang-we   (the lang disc in the drive; lang-ce: Central European)
+root@lincpc:/root# cpk -s /media/fd0 install lang-el lang-we   (the lang disc in the drive; lang-ce: Central European)
 lang: greek latin1 (176 characters, 12 pages; CTRL+SPACE: the keyboard)
 root@lincpc:/root# lang -l                  (the packs installed)
 root@lincpc:/root# lang greek               (only these, in this order; lang alone: all of them)
@@ -670,7 +670,7 @@ A dead key followed by a space, or typed twice, types itself; followed by a key 
 
 ## 22. editmd, a Markdown editor
 
-`editmd` edits Markdown files and shows the page they make, after MARKDOWN of V-OS. `editmdcs` is the same editor written in C#. They are the packages `editmd` and `editmdcs`, on the network and on the apps disc, `dist/lincpc-apps.dsk`, with `editmd.cpp` (`editmd.cs` is in the repository: the disc has no room for it). Both need a RAM expansion. To install them, as root: `linpk install editmd editmdcs`, or from the disc, `linpk -s /media/fd0 install editmd editmdcs`. Then:
+`editmd` edits Markdown files and shows the page they make, after MARKDOWN of V-OS. `editmdcs` is the same editor written in C#. They are the packages `editmd` and `editmdcs`, on the network and on the apps disc, `dist/lincpc-apps.dsk`, with `editmd.cpp` (`editmd.cs` is in the repository: the disc has no room for it). Both need a RAM expansion. To install them, as root: `cpk install editmd editmdcs`, or from the disc, `cpk -s /media/fd0 install editmd editmdcs`. Then:
 
 ```
 cpc@lincpc:/home/cpc$ editmd notes.md           (a new file if it is not there yet)
@@ -707,7 +707,7 @@ The two programs compared (a 33-line file on a 6128 with a RAM expansion, in the
 
 The page is drawn a row at a time: a row is made in memory, 80 bytes by 8 lines, and goes to the screen whole. Blank cells cost nothing, and a glyph is made over in a style the first time a cell of that style needs it. Both programs work this way; the C# one lays out only the rows it shows.
 
-`tests/editmd.py` (`make test-editmd`) installs both programs with `linpk` from the apps disc and tests them with the keys: typing, the selection, find, the menu, saving, the page in Mode 2 and in a window.
+`tests/editmd.py` (`make test-editmd`) installs both programs with `cpk` from the apps disc and tests them with the keys: typing, the selection, find, the menu, saving, the page in Mode 2 and in a window.
 
 ## Running in Retro Virtual Machine
 

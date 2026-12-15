@@ -1,0 +1,3 @@
+linpk is now called cpk (2026-12-15). This package only brings cpk to a system
+that had linpk: run cpk once, as root, and it takes over linpk's list of what
+is installed and its sources, and removes linpk.

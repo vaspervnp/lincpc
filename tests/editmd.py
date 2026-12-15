@@ -4,7 +4,7 @@ emulator.
 
     python3 tests/editmd.py [cpp|cs] [--shot DIR]     (or: make test-editmd; both by default)
 
-linpk installs the program from the apps disc (dist/lincpc-apps.dsk), and a Markdown file is typed into
+cpk installs the program from the apps disc (dist/lincpc-apps.dsk), and a Markdown file is typed into
 it with the keys:
 the lines on the screen, the line and column on the top line, DEL and CLR, a line that keeps the
 indentation of the one before, a selection cut and pasted (^K ^X ^V), find, the menu (ESC), save,
@@ -207,8 +207,8 @@ def main():
     dsk = os.path.join(BUILD, "editmd.dsk")
     shutil.copy(os.path.join(ROOT, "dist", "lincpc.dsk"), dsk)
     s = cctest.login(dsk)
-    ok = cctest.linpk(s, " ".join(PROGS[p][1] for p in which), disc=apps)
-    print("%s linpk installs %s from the apps disc" % ("ok:  " if ok else "FAIL:", " and ".join(
+    ok = cctest.cpk(s, " ".join(PROGS[p][1] for p in which), disc=apps)
+    print("%s cpk installs %s from the apps disc" % ("ok:  " if ok else "FAIL:", " and ".join(
         PROGS[p][1] for p in which)))
     if not ok:
         s.show("screen")

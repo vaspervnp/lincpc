@@ -5,7 +5,7 @@
     python3 tests/curl.py /path/to/1984         and the transfers, in 1984 with its M4 Board
                                                 (or EMU1984=...; the folder with 1984.exe and roms/)
 
-In the headless emulator linpk installs curl from the apps disc (dist/lincpc-apps.dsk). There is no
+In the headless emulator cpk installs curl from the apps disc (dist/lincpc-apps.dsk). There is no
 M4 Board there: what curl does without a network is checked there,
 on the screen, where its messages are (LinCPC's shell has no 2>): no address, an option it does not
 know or without its argument, --help, -V, https:// (curl's "(1) Protocol "https" not supported"),
@@ -49,8 +49,8 @@ def headless():
     if not os.path.exists(apps):
         sys.exit("FAIL: no dist/lincpc-apps.dsk: run make apps first")
     s = cctest.login(os.path.join(ROOT, "dist", "lincpc.dsk"))
-    ok = cctest.linpk(s, "curl", disc=apps)
-    check("linpk installs curl from the apps disc", ok, "\n".join(s.screen()))
+    ok = cctest.cpk(s, "curl", disc=apps)
+    check("cpk installs curl from the apps disc", ok, "\n".join(s.screen()))
 
     def run(cmd):
         s.line("clear; %s; echo rc=$?" % cmd, settle=0)

@@ -6,7 +6,7 @@
 //                                      or an address with @, which goes out over SMTP)
 //      mail -H [-i]                    the list of the local mailbox (-i: of the IMAP INBOX)
 //      mail -p N [-i]                  message N of that list as text (1: the newest)
-//      mail --setup                    (root) /var/mail and a mailbox for every user: linpk does it
+//      mail --setup                    (root) /var/mail and a mailbox for every user: cpk does it
 //      mail -c FILE  -f MBOX           another account file, another local mailbox
 //
 //      on the PC:   tools/lcc.py sdk/examples/mail.cpp -o MAIL --pages 80
@@ -16,18 +16,22 @@
 // is a user of this system.
 //
 // A real mailbox: the M4 Board has no TLS, and mail services want it, so the program speaks plain
-// IMAP and SMTP to tools/mailbridge.py on a PC, which speaks TLS to the service (see docs/MAIL.md).
-// The account is in ~/.mailrc (key, a space, the value; "a" in the program writes it):
+// IMAP and SMTP to tools/mailbridge.py on a PC, which speaks TLS to the service (see docs/MAIL.md);
+// a server that takes plain IMAP and SMTP (one at home, say) it reaches directly. Which of the two:
+// "bridge on" or "bridge off" (b in the program switches). The account is in ~/.mailrc (key, a
+// space, the value; "a" in the program writes it):
 //
-//      from  Name <me@example.com>
-//      imap  192.168.1.10 1143
-//      smtp  192.168.1.10 1025
+//      from    Name <me@example.com>
+//      bridge  on
+//      via     192.168.1.10 1143 1025      the bridge's PC, its IMAP and SMTP ports
+//      imap    mail.home.lan 143           bridge off: the servers themselves
+//      smtp    mail.home.lan 25
 //      user  me@example.com
 //      pass  the password (an app password for Gmail and the like; without it, it is asked)
 //      tz    +0200
 //
 // The keys: UP/DOWN choose, RETURN reads, c writes, r replies, d deletes, TAB local / IMAP, g looks
-// for new mail, a the account, q quits. Reading: SPACE / - a screen, UP/DOWN a line, r, d, q back.
+// for new mail, a the account, b the bridge on / off, q quits. Reading: SPACE / - a screen, UP/DOWN a line, r, d, q back.
 // Writing: the text as in an editor, CTRL+X sends, ESC gives up.
 #include <stdio.h>
 #include <string.h>
@@ -366,8 +370,18 @@ void whoami()
 }
 
 // ---- the account (~/.mailrc) ----
-char c_from[80], c_imap[40], c_smtp[40], c_user[64], c_pass[64], c_tz[8];
-int c_iport, c_sport;
+char c_from[80], c_imap[40], c_smtp[40], c_via[40], c_user[64], c_pass[64], c_tz[8];
+int c_iport, c_sport, c_viport, c_vsport, c_bridge;     // (no "bridge" line: off, as mail 1.0 had it)
+
+const char *srv_host(int smtp)          // where IMAP / SMTP go: the bridge, or the server
+{
+    return c_bridge ? c_via : smtp ? c_smtp : c_imap;
+}
+
+int srv_port(int smtp)
+{
+    return c_bridge ? (smtp ? c_vsport : c_viport) : smtp ? c_sport : c_iport;
+}
 
 void hostport(const char *v, char *h, int *port, int dflt)
 {
@@ -409,6 +423,17 @@ void load_rc()
                 hostport(v, c_imap, &c_iport, 143);
             else if (!strcmp(l, "smtp"))
                 hostport(v, c_smtp, &c_sport, 25);
+            else if (!strcmp(l, "via")) {
+                hostport(v, c_via, &c_viport, 1143);
+                while (*v && *v != ' ')
+                    v++;
+                v = (char *)skipsp(v);
+                while (*v && *v != ' ')
+                    v++;
+                v = (char *)skipsp(v);
+                c_vsport = *v ? (int)atol10(v) : 1025;
+            } else if (!strcmp(l, "bridge"))
+                c_bridge = !strcmp(v, "on") || !strcmp(v, "yes");
             else if (!strcmp(l, "user"))
                 copyn(c_user, v, sizeof c_user);
             else if (!strcmp(l, "pass"))
@@ -440,7 +465,20 @@ int save_rc()
     int fd = open(rcname, O_WRONLY | O_CREAT | O_TRUNC, 0600);
     if (fd < 0)
         return 0;
+    char d[8];
     rc_line(fd, "from", c_from, 0);
+    rc_line(fd, "bridge", c_bridge ? "on" : "off", 0);
+    if (c_via[0]) {
+        say(fd, "via ");
+        say(fd, c_via);
+        num(d, c_viport);
+        say(fd, " ");
+        say(fd, d);
+        num(d, c_vsport);
+        say(fd, " ");
+        say(fd, d);
+        say(fd, "\n");
+    }
     rc_line(fd, "imap", c_imap, c_iport);
     rc_line(fd, "smtp", c_smtp, c_sport);
     rc_line(fd, "user", c_user, 0);
@@ -546,7 +584,8 @@ int nopen(const char *h, int port)      // 1, or 0 with msg saying why
         nclose();
         copyn(msg, "No connection to ", sizeof msg);
         addn(msg, h, sizeof msg);
-        addn(msg, " (is mailbridge running?)", sizeof msg);
+        if (c_bridge)
+            addn(msg, " (is mailbridge running?)", sizeof msg);
         return 0;
     }
     return 1;
@@ -1643,8 +1682,8 @@ int imap_login()
     if (logged && nfd >= 0)
         return 1;
     logged = 0;
-    if (!c_imap[0]) {
-        copyn(msg, "No IMAP account: a sets it up (see mail -h)", sizeof msg);
+    if (!srv_host(0)[0]) {
+        copyn(msg, c_bridge ? "No bridge: a sets it up (or b: without it)" : "No IMAP account: a sets it up (see mail -h)", sizeof msg);
         return 0;
     }
     copyn(pw, c_pass, sizeof pw);
@@ -1653,7 +1692,7 @@ int imap_login()
             return 0;
     }
     status("Connecting to the IMAP server...");
-    if (!nopen(c_imap, c_iport))
+    if (!nopen(srv_host(0), srv_port(0)))
         return 0;
     if (nline(il, sizeof il) < 0 || !starts(il, "* OK")) {
         copyn(msg, "Not an IMAP server: ", sizeof msg);
@@ -2081,8 +2120,8 @@ int deliver_smtp(const char *list, const char *hdr)    // the remote addresses, 
 {
     char c[200], a[100], b[200], pw[64];
     int i, s, n, ok;
-    if (!c_smtp[0] || !c_from[0]) {
-        copyn(msg, "No SMTP account (a: smtp and from)", sizeof msg);
+    if (!srv_host(1)[0] || !c_from[0]) {
+        copyn(msg, c_bridge && c_from[0] ? "No bridge: a sets it up (or b: without it)" : "No SMTP account (a: smtp and from)", sizeof msg);
         return 0;
     }
     copyn(pw, c_pass, sizeof pw);
@@ -2091,7 +2130,7 @@ int deliver_smtp(const char *list, const char *hdr)    // the remote addresses, 
     status("Sending...");
     if (nfd >= 0 && logged)             // (one connection at a time)
         imap_logout();
-    if (!nopen(c_smtp, c_sport))
+    if (!nopen(srv_host(1), srv_port(1)))
         return 0;
     ok = smtp_say(0, 2);
     if (ok) {
@@ -2507,6 +2546,7 @@ void list_draw()
     addn(t, d, sizeof t);
     addn(t, ")   TAB: ", sizeof t);
     addn(t, box ? "local mail" : "IMAP", sizeof t);
+    addn(t, c_bridge ? "   b: bridge on" : "   b: bridge off", sizeof t);
     int n = outw(t, W - 1);
     for (; n < W - 1; n++)
         outc(' ');
@@ -2515,7 +2555,7 @@ void list_draw()
         list_row(r);
     if (!nmsg) {
         at(2, 2);
-        out(box && !c_imap[0] ? "No IMAP account yet: a sets it up." : "No mail.");
+        out(box && !srv_host(0)[0] ? "No IMAP account yet: a sets it up." : "No mail.");
     }
 }
 
@@ -2703,20 +2743,37 @@ void account()                          // the IMAP / SMTP account, asked and wr
     char d[8];
     if (!ask("Your address (Name <me@example.com>): ", c_from, sizeof c_from))
         return;
-    if (!ask("IMAP server (the mailbridge's PC): ", c_imap, sizeof c_imap))
+    copyn(d, c_bridge || !c_imap[0] ? "y" : "n", sizeof d);
+    if (!ask("Through mailbridge on a PC (y), or straight to a server without TLS (n)? ", d, 2))
         return;
-    num(d, c_iport ? c_iport : 1143);
-    if (!ask("IMAP port: ", d, sizeof d))
-        return;
-    c_iport = (int)atol10(d);
-    if (!c_smtp[0])
-        copyn(c_smtp, c_imap, sizeof c_smtp);
-    if (!ask("SMTP server: ", c_smtp, sizeof c_smtp))
-        return;
-    num(d, c_sport ? c_sport : 1025);
-    if (!ask("SMTP port: ", d, sizeof d))
-        return;
-    c_sport = (int)atol10(d);
+    c_bridge = d[0] != 'n' && d[0] != 'N';
+    if (c_bridge) {
+        if (!ask("The bridge's PC (its address): ", c_via, sizeof c_via))
+            return;
+        num(d, c_viport ? c_viport : 1143);
+        if (!ask("Its IMAP port: ", d, sizeof d))
+            return;
+        c_viport = (int)atol10(d);
+        num(d, c_vsport ? c_vsport : 1025);
+        if (!ask("Its SMTP port: ", d, sizeof d))
+            return;
+        c_vsport = (int)atol10(d);
+    } else {
+        if (!ask("IMAP server (plain IMAP, no TLS): ", c_imap, sizeof c_imap))
+            return;
+        num(d, c_iport ? c_iport : 143);
+        if (!ask("IMAP port: ", d, sizeof d))
+            return;
+        c_iport = (int)atol10(d);
+        if (!c_smtp[0])
+            copyn(c_smtp, c_imap, sizeof c_smtp);
+        if (!ask("SMTP server: ", c_smtp, sizeof c_smtp))
+            return;
+        num(d, c_sport ? c_sport : 25);
+        if (!ask("SMTP port: ", d, sizeof d))
+            return;
+        c_sport = (int)atol10(d);
+    }
     if (!c_user[0])
         addr_of(c_from, c_user, sizeof c_user);
     if (!ask("User name: ", c_user, sizeof c_user))
@@ -2742,7 +2799,7 @@ void ui()
             status(msg);
             msg[0] = 0;
         } else
-            status("RETURN read  c write  r reply  d delete  TAB local/IMAP  g get mail  a account  q quit");
+            status("RETURN read  c new  r reply  d del  TAB box  g get  a account  b bridge  q quit");
         k = key();
         if (k < 0 || k == 'q' || k == 'Q' || k == 3)
             break;
@@ -2793,6 +2850,15 @@ void ui()
         } else if (k == 'a' || k == 'A') {
             account();
             out("\033[2J");
+        } else if (k == 'b' || k == 'B') {
+            imap_logout();              // (a connection to the other one is no use now)
+            c_bridge = !c_bridge;
+            copyn(msg, c_bridge ? "Through mailbridge: " : "Without the bridge, plain IMAP and SMTP: ", sizeof msg);
+            addn(msg, srv_host(0)[0] ? srv_host(0) : "not set yet, a sets it up", sizeof msg);
+            if (!save_rc())
+                addn(msg, " (cannot write ~/.mailrc)", sizeof msg);
+            if (box == 1)
+                load_box();
         }
     }
     (void)last;
@@ -2912,8 +2978,9 @@ void usage()
         "  mail -p N [-i]           message N of that list, as text\n"
         "  mail --setup             (root) /var/mail and a mailbox for every user\n"
         "  mail -c FILE  -f MBOX    another account file, another local mailbox\n"
-        "The account is in ~/.mailrc (the key a writes it): from, imap HOST PORT, smtp HOST PORT,\n"
-        "user, pass, tz. The M4 has no TLS: run tools/mailbridge.py on a PC (docs/MAIL.md).\n");
+        "The account is in ~/.mailrc (the key a writes it): from, bridge on|off, via HOST IMAPPORT\n"
+        "SMTPPORT (the bridge), imap HOST PORT, smtp HOST PORT (bridge off), user, pass, tz. The M4\n"
+        "has no TLS: for a service that wants it, tools/mailbridge.py on a PC (docs/MAIL.md).\n");
 }
 
 int main(int argc, char **argv)

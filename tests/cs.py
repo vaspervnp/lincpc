@@ -1058,7 +1058,7 @@ def discs(files):
         n += 1
         dsk = os.path.join(BUILD, "cs%d.dsk" % n)
         shutil.copy(os.path.join(ROOT, "dist", "lincpc.dsk"), dsk)
-        cpctest.disc_remove(dsk, "FM", "NEOFETCH", "SERVICE", "HELLO", "LINPK", "MORE")   # (a test is "more")
+        cpctest.disc_remove(dsk, "FM", "NEOFETCH", "SERVICE", "HELLO", "CPK", "MORE")   # (a test is "more")
         subprocess.run(["iDSK", dsk, "-i", pg, "-t", "2"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, check=True)
         names = []
         while todo:

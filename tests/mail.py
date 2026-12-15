@@ -15,7 +15,7 @@
      with STARTTLS (a certificate made for the test), the bridge in between: the INBOX listed (FLAGS
      before and after the literal), a message fetched and marked \\Seen, a mail sent with AUTH PLAIN
      to two addresses.
-2. In the headless emulator: linpk installs mail from the net disc and makes /var/mail (mail
+2. In the headless emulator: cpk installs mail from the net disc and makes /var/mail (mail
    --setup); root writes to cpc and to itself; cpc reads its mail; cpc cannot read root's mailbox.
 """
 import base64, os, re, shutil, socket, ssl, subprocess, sys, tempfile, threading, time
@@ -92,7 +92,8 @@ def want_in(what, text, parts):
 
 # ---- fake servers ----
 class Fake:
-    """An IMAP server (TLS) and an SMTP server (STARTTLS), on ports of 127.0.0.1."""
+    """An IMAP server (TLS, and the same plain on another port) and an SMTP server (STARTTLS, or
+    plain), on ports of 127.0.0.1."""
 
     def __init__(self, cert, key):
         self.ctx = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
@@ -100,7 +101,9 @@ class Fake:
         self.log = []                   # IMAP commands
         self.smtp = []                  # SMTP commands, DATA as one item
         self.flags = {101: "", 102: "\\Seen", 103: ""}
+        self.conns = []                 # "tls" / "plain": how each IMAP connection came
         self.imap_port = self.listen(self.imap_client)
+        self.plain_port = self.listen(lambda c: self.imap_client(c, False))
         self.smtp_port = self.listen(self.smtp_client)
 
     def listen(self, fn):
@@ -116,11 +119,12 @@ class Fake:
         threading.Thread(target=loop, daemon=True).start()
         return ls.getsockname()[1]
 
-    def imap_client(self, raw):
+    def imap_client(self, raw, tls=True):
         try:
-            s = self.ctx.wrap_socket(raw, server_hostname=None, server_side=True)
+            s = self.ctx.wrap_socket(raw, server_hostname=None, server_side=True) if tls else raw
         except OSError:
             return
+        self.conns.append("tls" if tls else "plain")
         f = s.makefile("rb")
         s.sendall(b"* OK fake IMAP ready\r\n")
         while True:
@@ -310,8 +314,10 @@ def on_pc():
                           stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
     try:
         time.sleep(1)
-        open(rc, "w").write("from Me Myself <me@example.com>\nimap 127.0.0.1 %d\nsmtp 127.0.0.1 %d\n"
-                            "user me@example.com\npass se\"cret\ntz +0200\n" % (ip, sp))
+        acct = ("from Me Myself <me@example.com>\nbridge %%s\nvia 127.0.0.1 %d %d\nimap 127.0.0.1 %d\n"
+                "smtp 127.0.0.1 %d\nuser me@example.com\npass se\"cret\ntz +0200\n"
+                % (ip, sp, fake.plain_port, fake.smtp_port))
+        open(rc, "w").write(acct % "on")
         r = run(["-i", "-H"], what="imap list")
         lines = r.stdout.decode().splitlines()
         check("IMAP through the bridge: the INBOX listed, the newest first, FLAGS before and after the literal",
@@ -338,6 +344,31 @@ def on_pc():
         if data:
             sub = re.search(r"=\?UTF-8\?B\?([^?]*)\?=", d)
             check("the subject decodes", sub and base64.b64decode(sub.group(1)).decode() == "Γεια from the CPC", d)
+        # bridge off: plain IMAP and SMTP straight to the servers
+        open(rc, "w").write(acct % "off")
+        n, ns = len(fake.conns), len(fake.smtp)
+        r = run(["-i", "-H"], what="imap direct")
+        check("bridge off: the INBOX straight from a plain IMAP server",
+              len(r.stdout.decode().splitlines()) == 3 and fake.conns[n:] == ["plain"],
+              (r.stdout.decode(), r.stderr.decode(), fake.conns))
+        r = run(["-s", "Direct", "friend@example.org"], b"Plain.\n", "smtp direct")
+        check("bridge off: SMTP straight to the server, no TLS",
+              r.returncode == 0 and any(x.startswith("EHLO") for x in fake.smtp[ns:])
+              and not any(x.startswith("tls ") for x in fake.smtp[ns:]), (r.stderr, fake.smtp[ns:]))
+        # b on the screen switches, and keeps the rest of the account
+        r = run([], b"bq", "b on the screen")
+        t = open(rc).read()
+        check("b on the screen: the bridge on, saved; the servers and the bridge's PC kept",
+              "bridge on\n" in t and "via 127.0.0.1 %d %d\n" % (ip, sp) in t
+              and "imap 127.0.0.1 %d\n" % fake.plain_port in t and "pass se\"cret\n" in t, t)
+        check("and the screen says so", "Through mailbridge: 127.0.0.1" in r.stdout.decode("utf-8", "replace"),
+              r.stdout[-1500:])
+        # a: the account, without the bridge (the answers as they were, but n)
+        r = run([], b"a\r\x7fn\r\r\r\r\r\r\rq", "a without the bridge")
+        t = open(rc).read()
+        check("a: the account set to go without the bridge", "bridge off\n" in t
+              and "imap 127.0.0.1 %d\n" % fake.plain_port in t and "smtp 127.0.0.1 %d\n" % fake.smtp_port in t, t)
+        # an account file of mail 1.0 (no bridge line: imap and smtp are the bridge's), a wrong password
         open(rc, "w").write("imap 127.0.0.1 %d\nuser me@example.com\npass wrong\n" % ip)
         r = run(["-i", "-H"], what="imap wrong password")
         check("a wrong password: what the server said", r.returncode == 1 and b"wrong password" in r.stderr, r.stderr)
@@ -360,7 +391,7 @@ def headless():
     dsk = os.path.join(work, "net.dsk")
     shutil.copy(net, dsk)
     s = cctest.login(os.path.join(ROOT, "dist", "lincpc.dsk"))
-    check("linpk installs mail from the net disc (and makes /var/mail)", cctest.linpk(s, "mail", disc=dsk))
+    check("cpk installs mail from the net disc (and makes /var/mail)", cctest.cpk(s, "mail", disc=dsk))
     ok = cctest.until(s, "ls -l /var/mail", "lsm", 2000)
     scr = "\n".join(s.screen())
     check("/var/mail: a mailbox each for root, cpc, guest, rw--w--w-",
@@ -378,8 +409,8 @@ def headless():
     check("mail -p 1: it", "Subject: Note" in scr and "Hello cpc, from root" in scr, scr)
     # the full screen on the CPC: the list, a message read, one written to cpc
     s.line("clear; mail; echo mq=$?", settle=0)
-    ok = s.wait_for("Local mail of root", 3000)
-    check("mail: the list on the screen", ok and "Note" in "\n".join(s.screen()), "\n".join(s.screen()))
+    ok = s.wait_for("Local mail of root", 3000) and s.wait_for("Note", 3000)
+    check("mail: the list on the screen", ok and "b: bridge off" in "\n".join(s.screen()), "\n".join(s.screen()))
     s.type("\r")
     ok = s.wait_for("Hello cpc, from root", 3000)
     check("RETURN: the message", ok, "\n".join(s.screen()))

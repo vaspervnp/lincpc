@@ -156,7 +156,7 @@ def main():
         # the programs in LinCPC
         dsk = os.path.join(BUILD, "csc.dsk")
         shutil.copy(os.path.join(ROOT, "dist", "lincpc.dsk"), dsk)
-        cpctest.disc_remove(dsk, "FM", "NEOFETCH", "SERVICE", "HELLO", "LINPK")
+        cpctest.disc_remove(dsk, "FM", "NEOFETCH", "SERVICE", "HELLO", "CPK")
         for n in built:
             subprocess.run(["iDSK", dsk, "-i", os.path.join(work, n.upper()), "-t", "2"], stdout=subprocess.DEVNULL,
                            stderr=subprocess.DEVNULL, check=True)
@@ -208,7 +208,7 @@ def main():
 
 def native_test():
     """csc itself in LinCPC: cc from the code disc, csc and its runtime from the csc disc (dist/lincpc-csc.dsk),
-    both with linpk."""
+    both with cpk."""
     import cpctest
     import cc as cctest
     dsk = os.path.join(ROOT, "dist", "lincpc-csc.dsk")
@@ -223,10 +223,10 @@ def native_test():
         subprocess.run(["iDSK", mine, "-i", path, "-t", "2"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
                        check=True)
     s = cctest.login(os.path.join(ROOT, "dist", "lincpc.dsk"))
-    ok = cctest.linpk(s, "cc", disc=os.path.join(ROOT, "dist", "lincpc-code.dsk"))
-    check("linpk installs cc from the code disc", ok, lambda: "\n".join(s.screen()))
-    ok = cctest.linpk(s, "csc", disc=mine)
-    check("linpk installs csc from its disc", ok, lambda: "\n".join(s.screen()))
+    ok = cctest.cpk(s, "cc", disc=os.path.join(ROOT, "dist", "lincpc-code.dsk"))
+    check("cpk installs cc from the code disc", ok, lambda: "\n".join(s.screen()))
+    ok = cctest.cpk(s, "csc", disc=mine)
+    check("cpk installs csc from its disc", ok, lambda: "\n".join(s.screen()))
     s.line("clear; mkdir /root/w; cp /media/fd0/hello.cs /root/w; cp /media/fd0/classes.cs /root/w; cd /root/w; echo ok")
     s.wait_for("ok", 3000)
     want = {n: expected(dotnet(), os.path.join(TESTS, n + ".cs"))[0] for n in ("hello", "classes")} if dotnet() else {}

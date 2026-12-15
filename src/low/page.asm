@@ -58,19 +58,54 @@ pg_alloc:
         pop bc
         ret c
         jr pg_alloc
-; Single pages (files, directories, pipes) come from the top: the last bank
-; first, and the last free page of it. Runs of pages (the code of programs,
-; terminals: pg_alloc_run) come from the bottom. So a program that ends
-; leaves its pages in one piece, not as holes between pages of files, and
-; the next large program (cc, csc) still finds a run in one bank.
+; Single pages (files, directories, pipes) go to the fullest bank with room
+; (the last of them on a tie), to its last free page. Runs of pages (the
+; code of programs, terminals: pg_alloc_run) come from the bottom of a bank,
+; best fit too. So files fill what is left of banks that are nearly full and
+; keep out of banks that are nearly empty: a program that ends leaves its
+; pages in one piece, not as holes between pages of files, and the next
+; large program (cc, csc) still finds a run in one bank. (The last bank with
+; room first, as it was, put the files written while cc or csc ran between
+; the runs of their code, and the banks were in pieces once they ended.)
+; The bank chosen is kept: while it has room and has gained no pages since
+; (a file deleted, a program ended there), the next page comes from it
+; without a look through every bank (255 of them with 4MB).
 pg_take:
         push bc
         push de
         ld a,(cur_bank)
         push af
-        ld a,(nbanks)
-        ld c,a                          ; bank index + 1
-.bank   ld a,c
+        ld a,(pg_sb)
+        ld c,a
+        ld e,a
+        ld d,0
+        ld hl,bank_free
+        add hl,de
+        ld a,(hl)
+        or a
+        jr z,.pick
+        ld b,a
+        ld a,(pg_sf)
+        cp b
+        jr nc,.take                     ; (no more free pages than it had)
+.pick   ld a,(nbanks)
+        ld b,a                          ; bank index + 1
+        ld e,a
+        ld d,0
+        ld hl,bank_free-1
+        add hl,de
+        ld d,64                         ; the fewest free pages seen
+        ld c,0                          ; and the index + 1 of that bank
+.cand   ld a,(hl)
+        or a
+        jr z,.cn
+        cp d
+        jr nc,.cn                       ; (as many: the later bank stays)
+        ld d,a
+        ld c,b
+.cn     dec hl
+        djnz .cand
+        ld a,c
         or a
         jr z,.none
         dec c
@@ -78,10 +113,11 @@ pg_take:
         ld l,c
         ld de,bank_free
         add hl,de
+.take   dec (hl)
         ld a,(hl)
-        or a
-        jr z,.bank
-        dec (hl)
+        ld (pg_sf),a
+        ld a,c
+        ld (pg_sb),a
         ld h,0
         ld l,c
         ld de,bank_tab
@@ -97,7 +133,7 @@ pg_take:
         dec hl
         dec e
         jp p,.scan
-        jr .bank
+        jr .pick                        ; (its count was wrong: another)
 .none   pop af
         call bank_set
         pop de

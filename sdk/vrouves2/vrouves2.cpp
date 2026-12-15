@@ -4,7 +4,7 @@
 
        vrouves2 [directory of the data]         (/usr/share/vrouves if nothing is said)
 
-   It needs the package vrouves for them (linpk install vrouves2 brings it along). The keys are the
+   It needs the package vrouves for them (cpk install vrouves2 brings it along). The keys are the
    game's: the cursor keys, Q A O P or the joystick move the cursor, 1-9 choose a defender, SPACE /
    RETURN / ENTER / COPY / fire build, S or DEL sell, N calls the next wave, H pauses, ESC asks and a
    second ESC quits, L switches English / Greek, M the music; on the title D the difficulty.
@@ -2223,7 +2223,7 @@ int main(int argc, char **argv)
     int stage, on;
     dir = argc > 1 ? argv[1] : "/usr/share/vrouves";
     if (!res_load()) {
-        printf("vrouves2: cannot read the game's data in %s (linpk install vrouves), or no memory\n", dir);
+        printf("vrouves2: cannot read the game's data in %s (cpk install vrouves), or no memory\n", dir);
         return 1;
     }
     if (gfx_open(0) < 0) {

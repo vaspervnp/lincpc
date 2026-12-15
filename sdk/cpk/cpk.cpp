@@ -1,33 +1,33 @@
-// linpk.cpp - the package manager of LinCPC (pkmanager.md)
+// cpk.cpp - the package manager of LinCPC (pkmanager.md); linpk until 2026-12-15
 //
-//      linpk update                    fetch the list of packages of every source
-//      linpk install NAME ...          install them, and what they need
-//      linpk remove NAME ...           take their files away again (--purge: configuration too)
-//      linpk upgrade                   newer versions of everything installed
-//      linpk list [--installed] [WORD] what there is, or what is here; with WORD only the packages
+//      cpk update                    fetch the list of packages of every source
+//      cpk install NAME ...          install them, and what they need
+//      cpk remove NAME ...           take their files away again (--purge: configuration too)
+//      cpk upgrade                   newer versions of everything installed
+//      cpk list [--installed] [WORD] what there is, or what is here; with WORD only the packages
 //                                      whose name or description has it (a page at a time on a terminal)
-//      linpk search WORD               the same as list WORD
-//      linpk show NAME                 everything about one package
-//      linpk clean                     empty the download cache
-//      linpk source [add URL | del N]  the sources (/etc/linpk/sources)
+//      cpk search WORD               the same as list WORD
+//      cpk show NAME                 everything about one package
+//      cpk clean                     empty the download cache
+//      cpk source [add URL | del N]  the sources (/etc/cpk/sources)
 //
 //      -y      answer yes                -s SOURCE   only this source, for this command:
 //                                                    a directory (a disc: /media/fd0) or http://
 //
-//      on the PC:   tools/lcc.py sdk/linpk/linpk.cpp -o LINPK --pages 32
+//      on the PC:   tools/lcc.py sdk/cpk/cpk.cpp -o CPK --pages 32
 //
 // A source is a repository: http://host/repo/0.9.0/ (fetched with http.h, the M4 Board's
 // sockets) or a directory, file:/dir/ or /dir, such as a disc made by tools/mkrepo.py. It
 // holds INDEX, the packages one block each, INDEX.sum, and the package files (.lpk).
 //
-// What is installed is written down in /var/lib/linpk: status (a line per package: name,
+// What is installed is written down in /var/lib/cpk: status (a line per package: name,
 // version, what it needs) and NAME.list (its files, F path or C path for a configuration
 // file, and the Y lines that run before it is removed). INDEX.N is what `update` brought of
-// source N. Downloads go to /mnt/linpk/cache on the SD card, else to /tmp.
+// source N. Downloads go to /mnt/cpk/cache on the SD card, else to /tmp.
 //
 // A package is checked against the size and CRC-32 that INDEX gives before anything of it
 // is in place: its files are written as NAME~ first and renamed only when all is well.
-// CRC-32 catches a damaged transfer, not a forgery: linpk trusts its sources (pkmanager.md
+// CRC-32 catches a damaged transfer, not a forgery: cpk trusts its sources (pkmanager.md
 // section 6).
 #include <stdio.h>
 #include <string.h>
@@ -46,10 +46,10 @@
 #define COOKED 7
 #endif
 
-const char *g_sources = "/etc/linpk/sources";
-const char *g_lib = "/var/lib/linpk";
-const char *g_status = "/var/lib/linpk/status";
-const char *g_default = "# linpk: where packages come from, a line per repository; the first that has one wins\n"
+const char *g_sources = "/etc/cpk/sources";
+const char *g_lib = "/var/lib/cpk";
+const char *g_status = "/var/lib/cpk/status";
+const char *g_default = "# cpk: where packages come from, a line per repository; the first that has one wins\n"
                         "http://lincpc.revive8bit.com/repo/0.9.0/\n";
 enum { NSRC = 4, NTODO = 16 };
 #define PART 61440L                     // the pieces of a large package (a long: 61440 is no int)
@@ -122,7 +122,7 @@ void say_error(const char *what, int err)
 {
     char text[40];
     strerror_r(err, text, 40);
-    printf("linpk: %s: %s\n", what, text);
+    printf("cpk: %s: %s\n", what, text);
 }
 
 void put_long(long n)
@@ -318,7 +318,7 @@ void sources_load()
         return;
     Lines f(g_sources);
     if (!f.ok()) {                      // the first time: the file LinCPC comes with
-        mkdir("/etc/linpk", 0755);
+        mkdir("/etc/cpk", 0755);
         k = open(g_sources, O_WRONLY | O_CREAT | O_TRUNC, 0644);
         if (k >= 0) {
             write(k, g_default, strlen(g_default));
@@ -438,7 +438,7 @@ int no_index()                          // 1 (and says so) when there is nothing
             return 0;
         }
     }
-    printf("linpk: no list of packages: run linpk update first\n");
+    printf("cpk: no list of packages: run cpk update first\n");
     return 1;
 }
 
@@ -565,7 +565,7 @@ int fetch(const char *url, const char *to, long *len)  // 0, or says why not and
     long total = 0;
     r = http_open(&h, url);
     if (r != 200) {
-        printf("linpk: %s: %s\n", url, http_error(r));
+        printf("cpk: %s: %s\n", url, http_error(r));
         http_close(&h);
         return -1;
     }
@@ -587,7 +587,7 @@ int fetch(const char *url, const char *to, long *len)  // 0, or says why not and
     http_close(&h);
     if (n < 0 || (h.length >= 0 && total != h.length)) {
         if (n == -1)
-            printf("linpk: %s: the connection broke off\n", url);
+            printf("cpk: %s: the connection broke off\n", url);
         unlink(to);
         return -1;
     }
@@ -614,15 +614,15 @@ void cache_dir()                        // where downloads go: the SD card if th
     struct stat st;
     if (g_cache[0])
         return;
-    if (stat("/mnt/linpk/cache", &st) < 0) {
-        if (mkdir("/mnt/linpk", 0755) < 0 && stat("/mnt/linpk", &st) < 0) {
+    if (stat("/mnt/cpk/cache", &st) < 0) {
+        if (mkdir("/mnt/cpk", 0755) < 0 && stat("/mnt/cpk", &st) < 0) {
             run("/bin/mount", "/mnt");
-            mkdir("/mnt/linpk", 0755);
+            mkdir("/mnt/cpk", 0755);
         }
-        mkdir("/mnt/linpk/cache", 0755);
+        mkdir("/mnt/cpk/cache", 0755);
     }
-    if (writable("/mnt/linpk/cache"))
-        strcpy(g_cache, "/mnt/linpk/cache");
+    if (writable("/mnt/cpk/cache"))
+        strcpy(g_cache, "/mnt/cpk/cache");
     else if (writable("/mnt"))          // (a card on which no directory can be made: its top)
         strcpy(g_cache, "/mnt");
     else
@@ -633,7 +633,7 @@ void cache_dir()                        // where downloads go: the SD card if th
 int need_root()
 {
     if (geteuid()) {
-        printf("linpk: only root changes what is installed (sudo linpk ...)\n");
+        printf("cpk: only root changes what is installed (sudo cpk ...)\n");
         return 1;
     }
     return 0;
@@ -659,14 +659,14 @@ int machine_has(const char *req)        // 0, or says what is missing and 1
             sysinfo(SI_MEM, 0, info);
             if ((info[6] & 255) > 5)
                 continue;
-            printf("linpk: it needs a RAM expansion\n");
+            printf("cpk: it needs a RAM expansion\n");
         } else if (!strcmp(w, "m4") || !strcmp(w, "sf2")) {
             sysinfo(SI_HW, 0, info);
             if (info[w[0] == 'm' ? 0 : 1])
                 continue;
-            printf("linpk: it needs %s\n", w[0] == 'm' ? "an M4 Board" : "a SYMBiFACE II");
+            printf("cpk: it needs %s\n", w[0] == 'm' ? "an M4 Board" : "a SYMBiFACE II");
         } else
-            printf("linpk: it needs %s, which this linpk does not know\n", w);
+            printf("cpk: it needs %s, which this cpk does not know\n", w);
         return 1;
     }
     return 0;
@@ -732,7 +732,7 @@ int cmd_update()
         }
         crc_text(want);
         if (memcmp(g_line, want, 8)) {
-            printf("linpk: the list of packages is damaged (CRC %s, INDEX.sum says %s)\n", want, g_line);
+            printf("cpk: the list of packages is damaged (CRC %s, INDEX.sum says %s)\n", want, g_line);
             if (is_http(g_src[n]))
                 unlink(tmp);
             bad = 1;
@@ -840,7 +840,7 @@ int cmd_show(const char *name)
     if (no_index())
         return 1;
     if (!find(name, &p)) {
-        printf("linpk: no package %s\n", name);
+        printf("cpk: no package %s\n", name);
         return 1;
     }
     printf("Package: %s\nVersion: %s\n", p.name, p.ver);
@@ -872,11 +872,11 @@ int plan(const char *name, int asked, int depth)       // 0, or 1: it cannot be
         return 0;
     }
     if (depth > 8 || !find(name, &g_p)) {
-        printf("linpk: no package %s\n", name);
+        printf("cpk: no package %s\n", name);
         return 1;
     }
     if (g_p.req[0] && machine_has(g_p.req)) {
-        printf("linpk: %s cannot be installed here\n", name);
+        printf("cpk: %s cannot be installed here\n", name);
         return 1;
     }
     strcpy(needs, g_p.needs);
@@ -884,7 +884,7 @@ int plan(const char *name, int asked, int depth)       // 0, or 1: it cannot be
         if (plan(w, 0, depth + 1))
             return 1;
     if (g_ntodo == NTODO) {
-        printf("linpk: too many packages at once\n");
+        printf("cpk: too many packages at once\n");
         return 1;
     }
     strcpy(g_todo[g_ntodo++], name);
@@ -902,12 +902,12 @@ int unpack(Pkg *p, Reader *r)           // the files of the package into place: 
     unsigned mode, size, n;
     crc_start();
     if (r->get(buf, 6) != 6 || memcmp(buf, "LPK\1", 4)) {
-        printf("linpk: %s: not a package\n", p->name);
+        printf("cpk: %s: not a package\n", p->name);
         return 1;
     }
     n = (buf[4] & 255) | (buf[5] & 255) << 8;
     if (n >= 400) {
-        printf("linpk: %s: not a package\n", p->name);
+        printf("cpk: %s: not a package\n", p->name);
         return 1;
     }
     r->get(ctl, n);
@@ -955,7 +955,7 @@ int unpack(Pkg *p, Reader *r)           // the files of the package into place: 
             strcpy(names[nfile++], path);
             chmod(tmp, mode & 07777);
         } else {
-            printf("linpk: %s: more than %d files, or a path of 40 characters\n", p->name, NFILE);
+            printf("cpk: %s: more than %d files, or a path of 40 characters\n", p->name, NFILE);
             unlink(tmp);
             bad = 1;
         }
@@ -964,11 +964,11 @@ int unpack(Pkg *p, Reader *r)           // the files of the package into place: 
     }
     crc_text(crc);
     if (!bad && (r->bad || r->count() != p->size)) {
-        printf("linpk: %s: the package is shorter than INDEX says\n", p->name);
+        printf("cpk: %s: the package is shorter than INDEX says\n", p->name);
         bad = 1;
     }
     if (!bad && strcmp(crc, p->crc)) {
-        printf("linpk: %s: the package is damaged (CRC %s, INDEX says %s)\n", p->name, crc, p->crc);
+        printf("cpk: %s: the package is damaged (CRC %s, INDEX says %s)\n", p->name, crc, p->crc);
         bad = 1;
     }
     if (bad) {
@@ -1031,7 +1031,7 @@ int unpack(Pkg *p, Reader *r)           // the files of the package into place: 
                 strcpy(buf, "-c ");
                 strncpy0(buf + 3, g_line + 2, 120);
                 if (run("/bin/sh", buf))
-                    printf("linpk: %s: \"%s\" failed\n", p->name, g_line + 2);
+                    printf("cpk: %s: \"%s\" failed\n", p->name, g_line + 2);
             }
         }
         while (ctl[k] && ctl[k] != 10)
@@ -1152,7 +1152,7 @@ int cmd_remove(int argc, char **argv)
         return 1;
     for (k = 0; k < argc; k++) {
         if (!installed(argv[k], 0)) {
-            printf("linpk: %s is not installed\n", argv[k]);
+            printf("cpk: %s is not installed\n", argv[k]);
             return 1;
         }
         Lines f(g_status);              // nothing that stays may need it
@@ -1161,7 +1161,7 @@ int cmd_remove(int argc, char **argv)
             for (i = 0; i < argc && strcmp(w, argv[i]); i++)
                 ;
             if (i == argc && in_list(g_line + strlen(w), argv[k])) {
-                printf("linpk: %s is needed by %s\n", argv[k], w);
+                printf("cpk: %s is needed by %s\n", argv[k], w);
                 bad = 1;
             }
         }
@@ -1236,25 +1236,25 @@ int cmd_source(int argc, char **argv)
         return 1;
     if (!strcmp(argv[0], "add") && argc == 2) {
         if (g_nsrc == NSRC) {
-            printf("linpk: %d sources at most\n", NSRC);
+            printf("cpk: %d sources at most\n", NSRC);
             return 1;
         }
         if (strlen(argv[1]) > 68) {
-            printf("linpk: too long\n");
+            printf("cpk: too long\n");
             return 1;
         }
         strcpy(g_src[g_nsrc++], argv[1]);
     } else if (!strcmp(argv[0], "del") && argc == 2) {
         k = atoi(argv[1]) - 1;
         if (k < 0 || k >= g_nsrc) {
-            printf("linpk: there is no source %s\n", argv[1]);
+            printf("cpk: there is no source %s\n", argv[1]);
             return 1;
         }
         for (n = k; n < g_nsrc - 1; n++)
             strcpy(g_src[n], g_src[n + 1]);
         g_nsrc--;
     } else {
-        printf("usage: linpk source [add URL | del N]\n");
+        printf("usage: cpk source [add URL | del N]\n");
         return 1;
     }
     fd = open(g_sources, O_WRONLY | O_CREAT | O_TRUNC, 0644);
@@ -1270,15 +1270,36 @@ int cmd_source(int argc, char **argv)
         write(fd, "\n", 1);
     }
     close(fd);
-    printf("linpk update brings the lists of packages\n");
+    printf("cpk update brings the lists of packages\n");
     return 0;
 }
 
 void usage()
 {
-    printf("usage: linpk [-y] [-s SOURCE] update | install NAME... | remove [--purge] NAME...\n"
+    printf("usage: cpk [-y] [-s SOURCE] update | install NAME... | remove [--purge] NAME...\n"
            "             | upgrade | list [--installed] [WORD] | search WORD | show NAME | clean\n"
            "             | source [add URL | del N]\n");
+}
+
+// cpk was called linpk until 2026-12-15 (plan item 84). A system that had linpk keeps what it
+// knew: its directories get the new names, and the old program and its entry go (cpk is it now).
+void from_linpk()
+{
+    struct stat st;
+    char l[48];
+    if (geteuid() != 0 || stat("/var/lib/linpk", &st) < 0 || stat(g_lib, &st) >= 0)
+        return;
+    rename("/var/lib/linpk", g_lib);
+    if (stat("/etc/linpk", &st) >= 0 && stat("/etc/cpk", &st) < 0)
+        rename("/etc/linpk", "/etc/cpk");
+    if (installed("linpk", 0)) {
+        status_set("linpk", 0);
+        list_path("linpk", l);
+        unlink(l);
+        unlink("/usr/bin/linpk");
+        unlink("/usr/share/doc/linpk.txt");
+    }
+    printf("cpk: linpk's packages and sources are cpk's now (linpk is gone: cpk is its new name)\n");
 }
 
 int main(int argc, char **argv)
@@ -1287,6 +1308,7 @@ int main(int argc, char **argv)
     int n = 0, k, len;
     const char *cmd;
     stackguard();                       // (a stack that grew into the data would wreck the system)
+    from_linpk();
     for (k = 1; k < argc; k++) {
         if (!strcmp(argv[k], "-y"))
             g_yes = 1;
@@ -1298,7 +1320,7 @@ int main(int argc, char **argv)
             k++;
             len = strlen(argv[k]);
             if (len > 68) {
-                printf("linpk: the source is too long\n");
+                printf("cpk: the source is too long\n");
                 return 1;
             }
             strcpy(g_src[0], !memcmp(argv[k], "file:", 5) ? argv[k] + 5 : argv[k]);

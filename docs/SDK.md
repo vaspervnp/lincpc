@@ -23,7 +23,7 @@ tools/mksrc.py      puts the sample sources on a disc of their own and in a
                     directory for the M4's SD card (make src; docs/USAGE.md 14)
 ```
 
-It needs Python 3 and RASM, like the system itself. With a RAM expansion in the CPC you can also do without the PC: `cc`, a package for `linpk`, compiles C inside LinCPC.
+It needs Python 3 and RASM, like the system itself. With a RAM expansion in the CPC you can also do without the PC: `cc`, a package for `cpk`, compiles C inside LinCPC.
 
 ## 1. From source to a running program
 
@@ -303,10 +303,10 @@ plays the snake game of section 1, the C++ one and the C# one. The test looks at
 
 ## 8. cc: the compiler on the CPC
 
-`cc` compiles a C program, or a C++ program with classes, inside LinCPC: write it with `edit`, compile, run. It is the package `cc` ([LINPK.md](LINPK.md)), on the network and on the code disc. As root:
+`cc` compiles a C program, or a C++ program with classes, inside LinCPC: write it with `edit`, compile, run. It is the package `cc` ([CPK.md](CPK.md)), on the network and on the code disc. As root:
 
 ```
-root@lincpc:/root# linpk install cc                   (or, with the code disc in: linpk -s /media/fd0 install cc)
+root@lincpc:/root# cpk install cc                   (or, with the code disc in: cpk -s /media/fd0 install cc)
 cc 1.0 is installed
 ```
 

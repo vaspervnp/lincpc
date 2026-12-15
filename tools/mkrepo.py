@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Build the packages of LinCPC for linpk, its package manager (pkmanager.md).
+"""Build the packages of LinCPC for cpk, its package manager (pkmanager.md).
 
     tools/mkrepo.py --repo DIR                  every package, laid out for a web server:
                                                 DIR/INDEX, DIR/INDEX.sum, DIR/pkgs/NAME_VERSION.lpk
@@ -20,15 +20,15 @@ A package file (.lpk) is
     for every file:  its path ended by a 0, the mode (2 bytes), the size (3 bytes), the bytes
     a 0                         (an empty path: the end)
 A file of LinCPC holds 64K at most, so a package larger than PART bytes is cut into
-several files, NAME.lpk, NAME.lp1, NAME.lp2 ..., which linpk reads one after the other.
+several files, NAME.lpk, NAME.lp1, NAME.lp2 ..., which cpk reads one after the other.
 (On a floppy a file is whole records of 128 bytes and the #1A at the end of the last one
-is taken off when it is read: linpk knows how long each piece is and puts them back.)
+is taken off when it is read: cpk knows how long each piece is and puts them back.)
 
 INDEX has a block per package, an empty line between them:
     P name  V version  D description  N needs  Q machine  S size of the package (all its files)
     I bytes once installed  H its CRC-32 (8 hex digits)  F its files, from the repository
 INDEX.sum is the CRC-32 of INDEX. CRC-32 (zlib's) catches a damaged transfer; it is no
-protection against somebody who changes the files on purpose: linpk trusts the network
+protection against somebody who changes the files on purpose: cpk trusts the network
 (pkmanager.md section 6).
 """
 import os, re, sys, zlib
@@ -74,8 +74,12 @@ def cc_files():
 
 # name: (version, description, needs, machine, files, control lines)
 PACKAGES = {
-    "linpk": ("1.0", "The package manager: installs, upgrades and removes the packages of LinCPC",
-              "", "", lambda: prog(os.path.join(B, "linpk", "LINPK"), "/usr/bin/linpk"), []),
+    "cpk": ("1.0", "The package manager: installs, upgrades and removes the packages of LinCPC",
+            "", "", lambda: prog(os.path.join(B, "cpk", "CPK"), "/usr/bin/cpk"), []),
+    # (linpk was cpk's name until 2026-12-15: linpk upgrade on an older system brings cpk with this)
+    "linpk": ("2.0", "The package manager's old name: it is cpk now, and this brings it",
+              "cpk", "", lambda: [(os.path.join(ROOT, "sdk", "cpk", "linpk.txt"), "/usr/share/doc/linpk.txt", 0o644)],
+              []),
     "cc": ("1.0", "The C and C++ compiler that runs on the CPC, with its library and headers",
            "", "ram", cc_files, []),
     "code": ("1.0", "An editor for C++ and C# projects that builds, runs and debugs them (codemk rbuild where cdb)",
@@ -103,8 +107,8 @@ PACKAGES = {
              "", "ram", lambda: prog(os.path.join(B, "CURL"), "/usr/bin/curl"), []),
     "browse": ("1.2", "A web browser: searches with FrogFind, and reads any page through its reader",
                "", "ram", lambda: prog(os.path.join(B, "BROWSE"), "/usr/bin/browse"), []),
-    # (the X line in quotes: linpk runs it as sh -c LINE, and sh -c takes one word)
-    "mail": ("1.0", "Email: between the users of this system, and a real mailbox over IMAP and SMTP (with mailbridge)",
+    # (the X line in quotes: cpk runs it as sh -c LINE, and sh -c takes one word)
+    "mail": ("1.1", "Email: between the users of this system, and a real mailbox over IMAP and SMTP (with mailbridge)",
              "", "ram", lambda: prog(os.path.join(B, "MAIL"), "/usr/bin/mail"), ['X "/usr/bin/mail --setup"']),
     "hello": ("1.0", "The smallest program of the SDK",
               "", "", lambda: prog(os.path.join(B, "HELLO"), "/usr/bin/hello"), []),
@@ -151,7 +155,7 @@ def build(name):
     """The bytes of the package, and what its files take once installed."""
     files = PACKAGES[name][4]()
     if len(files) > 40:
-        sys.exit("mkrepo: %s: %d files, linpk takes 40 at most" % (name, len(files)))
+        sys.exit("mkrepo: %s: %d files, cpk takes 40 at most" % (name, len(files)))
     ctl = control(name).encode()
     out = bytearray(b"LPK\x01") + len(ctl).to_bytes(2, "little") + ctl
     total = 0

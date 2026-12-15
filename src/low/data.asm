@@ -47,6 +47,8 @@ pg_lc:          ds 1             ; pg_take_run: the free count and bank last tri
 pg_li:          ds 1
 pg_bf:          ds 1             ; and the best one this round
 pg_bc:          ds 1
+pg_sb:          ds 1             ; pg_take: the bank of the last single page,
+pg_sf:          ds 1             ; and its free pages after it
 nbanks:         ds 1
 ram_kb:         ds 2            ; total RAM in K
 pages_free:     ds 2

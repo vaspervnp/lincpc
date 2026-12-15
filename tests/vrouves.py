@@ -4,7 +4,7 @@
     python3 tests/vrouves.py           (or: make test-vrouves)
     python3 tests/vrouves.py cpp       vrouves2, the same game in C++ (sdk/vrouves2): the same checks
 
-The package comes from its own disc (dist/lincpc-vrouves.dsk) with linpk, as a user installs it,
+The package comes from its own disc (dist/lincpc-vrouves.dsk) with cpk, as a user installs it,
 and the game is played through its keys, the screen read back as bytes:
 
 - the title: the big title and the picture of the village drawn, L (Greek and back) and D (the
@@ -131,7 +131,7 @@ def main():
             subprocess.run(["iDSK", hsdisc, "-i", f, "-t", "2"], check=True, capture_output=True)
 
     s = cctest.login(os.path.join(ROOT, "dist", "lincpc.dsk"))
-    check("linpk installs vrouves from its disc", cctest.linpk(s, "vrouves", disc=DISC), s)
+    check("cpk installs vrouves from its disc", cctest.cpk(s, "vrouves", disc=DISC), s)
     ok = cctest.until(s, "ls /usr/share/vrouves/stage20.dat /usr/share/vrouves/tiles.dat", "lsd")
     check("the data in /usr/share/vrouves", ok, s)
     if CPP:                                     # vrouves2 itself, from the test's disc

@@ -6,19 +6,19 @@
 
 ## Installing
 
-`csc` is a package for `linpk` ([LINPK.md](LINPK.md)); it needs `cc`, which comes with it. As root:
+`csc` is a package for `cpk` ([CPK.md](CPK.md)); it needs `cc`, which comes with it. As root:
 
 ```
-root@lincpc:/root# linpk install csc                  (over the network: cc comes too)
+root@lincpc:/root# cpk install csc                  (over the network: cc comes too)
 ```
 
 or from the discs: `cc` from the code disc, then `csc` from its own disc, `dist/lincpc-csc.dsk`:
 
 ```
-root@lincpc:/root# linpk -s /media/fd0 install cc     (the code disc)
+root@lincpc:/root# cpk -s /media/fd0 install cc     (the code disc)
 root@lincpc:/root# umount /media/fd0                  (now the csc disc)
 root@lincpc:/root# mount /media/fd0
-root@lincpc:/root# linpk -s /media/fd0 install csc
+root@lincpc:/root# cpk -s /media/fd0 install csc
 csc 1.0 is installed
 ```
 

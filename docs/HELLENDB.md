@@ -23,10 +23,10 @@ It is one source for two machines (`sdk/hellendb`, 4200 lines of C++): `tools/lc
 
 ## 1. Installing
 
-HellenDB is the package `hellendb` for `linpk` ([LINPK.md](LINPK.md)), on the network and on its own disc, `dist/lincpc-hdb.dsk`. It needs a RAM expansion (it is five banks of code). As root:
+HellenDB is the package `hellendb` for `cpk` ([CPK.md](CPK.md)), on the network and on its own disc, `dist/lincpc-hdb.dsk`. It needs a RAM expansion (it is five banks of code). As root:
 
 ```
-root@lincpc:/root# linpk install hellendb              (or from its disc: linpk -s /media/fd0 install hellendb)
+root@lincpc:/root# cpk install hellendb              (or from its disc: cpk -s /media/fd0 install hellendb)
 2 to install: service 1.0 hellendb 1.1
 ```
 

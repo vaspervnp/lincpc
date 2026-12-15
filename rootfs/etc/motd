@@ -1,4 +1,4 @@
 Welcome to LinCPC - a Linux-like system for the Amstrad CPC 6128.
 Type "help" for the command list. Ctrl+f1..f6 switch consoles.
-linpk, as root: mount /mnt; cp /mnt/linpk /usr/bin;
-chmod 755 /usr/bin/linpk   (no SD card: /media/fd0 for /mnt)
+cpk, as root: mount /mnt; cp /mnt/cpk /usr/bin;
+chmod 755 /usr/bin/cpk   (no SD card: /media/fd0 for /mnt)

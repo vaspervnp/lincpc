@@ -133,7 +133,7 @@ def run(label):
                         "--pages", "6", "--no-map"], cwd=work, check=True, stdout=subprocess.DEVNULL)
         dsk = os.path.join(BUILD, "snd.dsk")
         shutil.copy(os.path.join(ROOT, "dist", "lincpc.dsk"), dsk)
-        cpctest.disc_remove(dsk, "FM", "NEOFETCH", "SERVICE", "LINPK")
+        cpctest.disc_remove(dsk, "FM", "NEOFETCH", "SERVICE", "CPK")
         cs = label != "128K"            # (C# wants a RAM expansion)
         files = ["SNDT"]
         if cs:

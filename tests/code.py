@@ -298,7 +298,7 @@ def emu():
         if not os.path.exists(os.path.join(ROOT, f)):
             sys.exit("FAIL: %s is missing: run make first" % f)
     os.makedirs(BUILD, exist_ok=True)
-    # the editor comes from the code disc, with linpk (and cc with it); the test's files are on a disc of
+    # the editor comes from the code disc, with cpk (and cc with it); the test's files are on a disc of
     # their own, which the editor also saves to
     dsk = os.path.join(BUILD, "code.dsk")
     if os.path.exists(dsk):
@@ -345,8 +345,8 @@ def emu():
     snake = open(os.path.join(ROOT, "sdk", "examples", "snake.cpp")).read()
 
     s = cctest.login(os.path.join(ROOT, "dist", "lincpc.dsk"))
-    ok = cctest.linpk(s, "code", disc=os.path.join(ROOT, "dist", "lincpc-code.dsk"), back=dsk)
-    check("linpk installs code, and cc that it needs, from the code disc",
+    ok = cctest.cpk(s, "code", disc=os.path.join(ROOT, "dist", "lincpc-code.dsk"), back=dsk)
+    check("cpk installs code, and cc that it needs, from the code disc",
           ok and cctest.until(s, "ls /usr/bin/cc /usr/bin/code; rm /usr/bin/cdb", "inst"), s.text)
     s.line("clear; cp /media/fd0/snake.cpp /root/snake.cpp; cp /media/fd0/big.txt /root/big.txt; echo copied")
     s.wait_for("copied", 3000)
@@ -582,10 +582,10 @@ def emu():
 
     # a C# project built here, by csc (from its own disc)
     if os.path.exists(os.path.join(ROOT, "dist", "lincpc-csc.dsk")):
-        ok = cctest.linpk(s, "csc", disc=os.path.join(ROOT, "dist", "lincpc-csc.dsk"))
-        check("linpk installs csc from its disc", ok, s.text)
-        cctest.until(s, "rm /usr/bin/linpk /root/big.txt", "rmlp")
-        # (csc's code alone takes 105K of RAM while it runs: linpk's 29K and the 40K text, checked
+        ok = cctest.cpk(s, "csc", disc=os.path.join(ROOT, "dist", "lincpc-csc.dsk"))
+        check("cpk installs csc from its disc", ok, s.text)
+        cctest.until(s, "rm /usr/bin/cpk /root/big.txt", "rmlp")
+        # (csc's code alone takes 105K of RAM while it runs: cpk's 31K and the 40K text, checked
         # long since, make room for it)
         s.line("clear; cd /root/p; code", settle=0)
         wait(lambda: where() is not None); idle()

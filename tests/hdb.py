@@ -638,11 +638,11 @@ def cpc():
         s.frames(10)
         return n / 50, any(l.startswith("rc=0") for l in s.screen())
 
-    j0 = s.word(s.sym["JIFFIES"])       # linpk from the system disc, then HellenDB's disc in, and its packages
-    ok = cctest.linpk(s, "hellendb", disc=dsk)
+    j0 = s.word(s.sym["JIFFIES"])       # cpk from the system disc, then HellenDB's disc in, and its packages
+    ok = cctest.cpk(s, "hellendb", disc=dsk)
     t = ((s.word(s.sym["JIFFIES"]) - j0) & 0xFFFF) / 50
     t2, ok2 = sh("hellendb -e 'select 6 * 7'", 3000)
-    if not check("linpk installs it and service from its disc (%.0f s; the program is in %s; it starts in %.1f s)"
+    if not check("cpk installs it and service from its disc (%.0f s; the program is in %s; it starts in %.1f s)"
                  % (t, "two files" if two else "one file", t2), ok and ok2 and "42" in s.text()):
         s.show("screen")
         return 1

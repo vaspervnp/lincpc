@@ -273,7 +273,7 @@ def run(asm):
             return
         dsk = os.path.join(BUILD, "crypto.dsk")
         shutil.copy(os.path.join(ROOT, "dist", "lincpc.dsk"), dsk)
-        cpctest.disc_remove(dsk, "FM", "NEOFETCH", "SERVICE", "LINPK")
+        cpctest.disc_remove(dsk, "FM", "NEOFETCH", "SERVICE", "CPK")
         subprocess.run(["iDSK", dsk, "-i", os.path.join(work, "CRYPT"), "-t", "2"], check=True,
                        stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
         s = cctest.login(dsk)

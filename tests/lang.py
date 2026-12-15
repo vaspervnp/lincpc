@@ -4,7 +4,7 @@
     python3 tests/lang.py               (or: make test-lang)
 
 The packages lang, lang-el, lang-we and lang-ce come from their disc (dist/lincpc-lang.dsk) with
-linpk, as a user installs them; installing a pack runs lang, which loads the module. Then:
+cpk, as a user installs them; installing a pack runs lang, which loads the module. Then:
 
 - UTF-8 from a file: Greek, Western and Central European letters and the euro sign, each cell
   checked against the glyph of its pack (build/lang/*.lp), byte for byte; again after the
@@ -118,8 +118,8 @@ def main():
 
     s = cctest.login(os.path.join(ROOT, "dist", "lincpc.dsk"))
     free0 = s.word(s.sym["PAGES_FREE"])
-    ok = cctest.linpk(s, "lang lang-el lang-we lang-ce", disc=DISC)
-    check("linpk installs lang and the three packs from their disc", ok, s)
+    ok = cctest.cpk(s, "lang lang-el lang-we lang-ce", disc=DISC)
+    check("cpk installs lang and the three packs from their disc", ok, s)
     ok = until_text(s, "lang -l", "ll")
     rows = s.screen()
     check("lang -l: greek latin1 latin2", ok and "greek" in rows and "latin1" in rows and "latin2" in rows, s)

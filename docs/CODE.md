@@ -12,11 +12,11 @@ It is written in C++ for the SDK ([SDK.md](SDK.md)): `sdk/code/code.cpp` and the
 
 ## Installing
 
-`code` (with `codemk`, `rbuild`, `where` and `cdb`) is the package `code` for `linpk` ([LINPK.md](LINPK.md)); it brings the package `cc`, the compiler it builds with. `make` (or `make code`) writes the code disc, `dist/lincpc-code.dsk`, which holds both. As root:
+`code` (with `codemk`, `rbuild`, `where` and `cdb`) is the package `code` for `cpk` ([CPK.md](CPK.md)); it brings the package `cc`, the compiler it builds with. `make` (or `make code`) writes the code disc, `dist/lincpc-code.dsk`, which holds both. As root:
 
 ```
-root@lincpc:/root# linpk install code                  (over the network)
-root@lincpc:/root# linpk -s /media/fd0 install code    (or with the code disc in the drive)
+root@lincpc:/root# cpk install code                  (over the network)
+root@lincpc:/root# cpk -s /media/fd0 install code    (or with the code disc in the drive)
 2 to install: cc 1.0 code 1.0
 ```
 

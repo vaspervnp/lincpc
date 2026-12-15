@@ -120,7 +120,7 @@ int allpacks(int list)
         for (int i = 0; i < k; i++)
             printf("%s\n", names[i]);
         if (!k)
-            printf("lang: no packs (linpk install lang-greek, lang-latin1, lang-latin2)\n");
+            printf("lang: no packs (cpk install lang-greek, lang-latin1, lang-latin2)\n");
         return 0;
     }
     if (!k)

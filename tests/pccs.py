@@ -170,7 +170,7 @@ def main():
                    cwd=work, check=True, stdout=subprocess.DEVNULL)
     dsk = os.path.join(BUILD, "draw.dsk")
     shutil.copy(os.path.join(ROOT, "dist", "lincpc.dsk"), dsk)
-    cpctest.disc_remove(dsk, "FM", "NEOFETCH", "SERVICE", "LINPK")
+    cpctest.disc_remove(dsk, "FM", "NEOFETCH", "SERVICE", "CPK")
     subprocess.run(["iDSK", dsk, "-i", os.path.join(work, "DRAW"), "-t", "2"], check=True,
                    stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
     s = cctest.login(dsk)

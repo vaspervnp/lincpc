@@ -11,7 +11,7 @@ and the program to its bin/; `global using` aliases send the program's File, Dir
 StreamReader, StreamWriter and Environment through LinCPC.Pc (sdk/cs/pc/Files.cs), so the paths it
 names are under the CPC's root, OUT/cpcroot, unless $LINCPC_ROOT says otherwise.
 
---data DIR=/usr/share/x copies the files of DIR there, in small letters as linpk installs them.
+--data DIR=/usr/share/x copies the files of DIR there, in small letters as cpk installs them.
 --rid publishes it for another system, with .NET inside (self-contained): OUT/RID/, to copy to that
 machine with its cpcroot. The sound is the system's own there (sdk/cs/pc/AudioOut.cs).
 --run runs it afterwards (with what follows --). The PC's dotnet is the one on the PATH, or

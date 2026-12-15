@@ -9,7 +9,7 @@
    turns tests/browse/*.html into text, which must be tests/browse/*.txt: paragraphs, wrapping,
    entities, UTF-8 (what the CPC shows badly becomes ASCII), comments longer than a tag, scripts
    and styles left out, links numbered (an empty one taken back), lists, tables, <pre>, forms.
-2. In the headless emulator linpk installs browse from the net disc (dist/lincpc-net.dsk), and
+2. In the headless emulator cpk installs browse from the net disc (dist/lincpc-net.dsk), and
    browse -dump turns the same page into the same text there; without a network it says so.
 3. In 1984 a server of this test plays FrogFind on the PC: a search form, results, an article in
    chunks, a redirect. browse runs over telnet (the terminal is read with a small VT100 of the
@@ -101,6 +101,7 @@ def headless():
     work = tempfile.mkdtemp(prefix="browse")
     dsk = os.path.join(work, "net.dsk")
     shutil.copy(net, dsk)
+    cpctest.disc_remove(dsk, "MAIL.LPK")       # (room for the pages: the test installs browse alone)
     shutil.copy(os.path.join(HERE, "page.html"), os.path.join(work, "PAGE.HTM"))
     open(os.path.join(work, "A.HTM"), "w").write('<html><body><p><a href="b.htm">To page B</a></p>' + "".join(
         "<p>Para P%04d of page A, with words enough to fill most of a line.</p>" % i for i in range(1, 260))
@@ -112,7 +113,7 @@ def headless():
     if cpctest.disc_free(dsk)[0] < 0:
         sys.exit("FAIL: the test disc is full")
     s = cctest.login(os.path.join(ROOT, "dist", "lincpc.dsk"))
-    check("linpk installs browse from the net disc", cctest.linpk(s, "browse", disc=dsk))
+    check("cpk installs browse from the net disc", cctest.cpk(s, "browse", disc=dsk))
     want = open(os.path.join(HERE, "page.txt")).read().replace("2. two.html", "2. /media/fd0/two.html")
     ok = cctest.until(s, "browse -dump /media/fd0/page.htm > /tmp/o", "dmp", 60000)
     cctest.until(s, "wc -c /tmp/o", "wc", 2000)

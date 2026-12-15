@@ -1,14 +1,14 @@
 #!/usr/bin/env python3
-r"""Serve the packages of LinCPC from this PC, for linpk (pkmanager.md).
+r"""Serve the packages of LinCPC from this PC, for cpk (pkmanager.md).
 
-    tools/linpkd.py [--bind ADDRESS] [--port N] [--dir DIR] [-q]
+    tools/cpkd.py [--bind ADDRESS] [--port N] [--dir DIR] [-q]
 
 What `make repo` built (dist/repo: 0.9.0/INDEX, INDEX.sum, pkgs/...) is served
-over HTTP/1.0, as linpk asks for it. In LinCPC, as root:
+over HTTP/1.0, as cpk asks for it. In LinCPC, as root:
 
-    linpk source add http://ADDRESS:8080/0.9.0/        (or: linpk -s http://... update)
-    linpk update
-    linpk install code
+    cpk source add http://ADDRESS:8080/0.9.0/        (or: cpk -s http://... update)
+    cpk update
+    cpk install code
 
   --bind ADDRESS   where to listen: 127.0.0.1 if nothing is said, which an
                    emulator on this PC reaches (Retro Virtual Machine's M4 Board
@@ -53,7 +53,7 @@ class Handler(socketserver.StreamRequestHandler):
         except OSError:
             return
         status, reason, body, what = answer(self.server.base, line)
-        head = "HTTP/1.0 %d %s\r\nServer: linpkd\r\nConnection: close\r\n" % (status, reason)
+        head = "HTTP/1.0 %d %s\r\nServer: cpkd\r\nConnection: close\r\n" % (status, reason)
         if body is not None:
             head += "Content-Type: application/octet-stream\r\nContent-Length: %d\r\n" % len(body)
         else:
@@ -74,7 +74,7 @@ class Server(socketserver.ThreadingTCPServer):
 
 
 def main():
-    ap = argparse.ArgumentParser(description="serve dist/repo to linpk")
+    ap = argparse.ArgumentParser(description="serve dist/repo to cpk")
     ap.add_argument("--bind", default="127.0.0.1")
     ap.add_argument("--port", type=int, default=8080)
     ap.add_argument("--dir", default=os.path.join(ROOT, "dist", "repo"))
@@ -82,10 +82,10 @@ def main():
     a = ap.parse_args()
     base = os.path.realpath(a.dir)
     if not os.path.isdir(base):
-        sys.exit("linpkd: %s is not there: make repo builds it" % base)
+        sys.exit("cpkd: %s is not there: make repo builds it" % base)
     srv = Server((a.bind, a.port), Handler)
     srv.base, srv.quiet = base, a.q
-    print("linpkd: %s on %s:%d" % (base, a.bind, a.port), flush=True)
+    print("cpkd: %s on %s:%d" % (base, a.bind, a.port), flush=True)
     try:
         srv.serve_forever()
     except KeyboardInterrupt:

@@ -5,7 +5,7 @@
 #    make dsk        Extended DSK image only
 #    make rom        ROM images only
 #    make src        the source disc dist/lincpc-src.dsk
-#    make repo       every package for linpk, laid out for a web server: dist/repo/0.9.0
+#    make repo       every package for cpk, laid out for a web server: dist/repo/0.9.0
 #    make check      list the DSK catalogue and the ROM headers
 #    make test       run tests/smoke.lcs against the DSK in the headless emulator
 #    make test-sdk   compile tests/sdk/*.cpp with tools/lcc.py and run them in LinCPC
@@ -28,7 +28,7 @@
 #    make test-gfx   a program takes the screen in Mode 1 and 0, draws, loses it and gets it back, gives it back
 #    make test-crypto  X25519, SHA-256, ChaCha20, Poly1305, AES, GHASH: right, and how long they take
 #    make test-snd   the sound (notes on the AY's three channels, the bell) and the joystick as cursor keys
-#    make test-linpk the package manager: install, remove, upgrade, refusals, from a disc and a damaged one
+#    make test-cpk the package manager: install, remove, upgrade, refusals, from a disc and a damaged one
 #    make test-vrouves  Let's Go for Vrouves: installed from its disc, played through its keys, its high scores
 #    make test-lang     other languages: the packs from their disc, UTF-8 on the screen, the layouts, the editors
 #    make lang          the language packages on a disc of their own (dist/lincpc-lang.dsk)
@@ -88,12 +88,12 @@ $(BUILD)/FM: sdk/include/lincpc.inc $(SDKSRC)
 	@mkdir -p $(BUILD)
 	$(PYTHON) tools/lcc.py sdk/examples/fm.cpp -o $(BUILD)/FM --pages 24
 
-# linpk, the package manager (sdk/linpk/linpk.cpp, pkmanager.md): on the boot
+# cpk, the package manager (sdk/cpk/cpk.cpp, pkmanager.md): on the boot
 # disc, from where root copies it to /usr/bin once; every other package comes
 # through it.
-$(BUILD)/linpk/LINPK: sdk/include/lincpc.inc $(SDKSRC)
-	@mkdir -p $(BUILD)/linpk
-	$(PYTHON) tools/lcc.py sdk/linpk/linpk.cpp -o $(BUILD)/linpk/LINPK --pages 32
+$(BUILD)/cpk/CPK: sdk/include/lincpc.inc $(SDKSRC)
+	@mkdir -p $(BUILD)/cpk
+	$(PYTHON) tools/lcc.py sdk/cpk/cpk.cpp -o $(BUILD)/cpk/CPK --pages 32
 
 $(BUILD)/NEOFETCH: sdk/include/lincpc.inc $(SDKSRC)
 	@mkdir -p $(BUILD)
@@ -176,7 +176,7 @@ $(CCDISC)/CC: sdk/include/lincpc.inc $(SDKSRC) tools/mklib.py tools/cpmtext.py
 dsk: $(DSK)
 # LINCPC.BAS is a three line ASCII BASIC program (-t 0) that loads and calls
 # the machine code loader, so RUN"LINCPC" keeps the disc ROM initialised.
-$(DSK): $(BUILD)/LCLOW.BIN $(BUILD)/LCLOAD.BIN $(BUILD)/HELLO $(BUILD)/FM $(BUILD)/NEOFETCH $(BUILD)/SERVICE $(BUILD)/MORE $(BUILD)/linpk/LINPK src/boot/LINCPC.BAS
+$(DSK): $(BUILD)/LCLOW.BIN $(BUILD)/LCLOAD.BIN $(BUILD)/HELLO $(BUILD)/FM $(BUILD)/NEOFETCH $(BUILD)/SERVICE $(BUILD)/MORE $(BUILD)/cpk/CPK src/boot/LINCPC.BAS
 	@mkdir -p $(DIST)
 	rm -f $(DSK)
 	$(IDSK) $(DSK) -n
@@ -193,15 +193,15 @@ $(DSK): $(BUILD)/LCLOW.BIN $(BUILD)/LCLOAD.BIN $(BUILD)/HELLO $(BUILD)/FM $(BUIL
 	$(IDSK) $(DSK) -i $(BUILD)/NEOFETCH   -t 2
 	$(IDSK) $(DSK) -i $(BUILD)/SERVICE    -t 2
 	$(IDSK) $(DSK) -i $(BUILD)/MORE       -t 2
-	$(IDSK) $(DSK) -i $(BUILD)/linpk/LINPK -t 2
+	$(IDSK) $(DSK) -i $(BUILD)/cpk/CPK -t 2
 	$(IDSK) $(DSK) -l
 
-# ---- 2b. the extra discs: repositories for linpk ----------------------------------
+# ---- 2b. the extra discs: repositories for cpk ----------------------------------
 # What does not fit on the boot disc comes as packages (tools/mkrepo.py,
 # pkmanager.md): each extra disc holds INDEX, INDEX.SUM and its packages, and
-# root installs from it with  linpk -s /media/fd0 install NAME.  "make repo"
-# lays all of them out for a web server (dist/repo/0.9.0, tools/linpkd.py),
-# which is what linpk fetches over the M4's network.
+# root installs from it with  cpk -s /media/fd0 install NAME.  "make repo"
+# lays all of them out for a web server (dist/repo/0.9.0, tools/cpkd.py),
+# which is what cpk fetches over the M4's network.
 #
 # The source disc: the package src (the sample programs, what cc on the CPC
 # compiles, into /usr/src) and the same files as they are, to copy one.
@@ -368,9 +368,9 @@ $(CSCDSK): $(BUILD)/csc/CSC $(BUILD)/csc/csc.rt tools/mkrepo.py
 	for f in $(BUILD)/cscdisc/*; do case $$f in *.map) continue;; esac; $(IDSK) $(CSCDSK) -i $$f -t 2 >/dev/null || exit 1; done
 	$(IDSK) $(CSCDSK) -l
 
-# Every package, for a web server: what linpk fetches. Copy dist/repo to the
+# Every package, for a web server: what cpk fetches. Copy dist/repo to the
 # site (lincpc.revive8bit.com/repo/0.9.0), or serve it from this PC with
-# tools/linpkd.py.
+# tools/cpkd.py.
 # ---- other languages in the console (plan item 48) -------------------------------
 # tools/mkfont.py makes a pack per language from WOFF2 fonts (fonts/, Press Start 2P), the
 # kernel's language module is src/lang/kmod.asm (tools/mklgmod.py: built twice, relocatable),
@@ -405,7 +405,7 @@ pc-comet: sdk/examples/comet.cs $(PCLIB)
 
 REPO := $(DIST)/repo/0.9.0
 repo: $(REPO)/INDEX
-$(REPO)/INDEX: $(BUILD)/linpk/LINPK $(CCDISC)/CC $(CODEPRG) $(BUILD)/csc/CSC $(BUILD)/csc/csc.rt $(HDBPROG) \
+$(REPO)/INDEX: $(BUILD)/cpk/CPK $(CCDISC)/CC $(CODEPRG) $(BUILD)/csc/CSC $(BUILD)/csc/csc.rt $(HDBPROG) \
                $(BUILD)/SERVICE $(BUILD)/MORE $(BUILD)/FM $(BUILD)/NEOFETCH $(BUILD)/HELLO $(GAMES) $(APPS) $(NETAPPS) $(SRCFILES) $(HDBSQL) tools/mkrepo.py \
                $(BUILD)/games/VROUVES $(wildcard sdk/vrouves/data/*.DAT) \
                $(BUILD)/lang/LANG $(BUILD)/lang/kmod.bin $(LANGPK)
@@ -533,8 +533,8 @@ test-trace: $(DSK) $(BUILD)/cpcemu576/libcpcheadless.so
 test-cdb: $(DSK) $(CODEDSK) $(BUILD)/cpcemu576/libcpcheadless.so
 	CPCEMU_DIR=$(BUILD)/cpcemu576 $(PYTHON) tests/cdb.py
 
-test-linpk: $(DSK) $(BUILD)/cpcemu576/libcpcheadless.so
-	CPCEMU_DIR=$(BUILD)/cpcemu576 $(PYTHON) tests/linpk.py
+test-cpk: $(DSK) $(BUILD)/cpcemu576/libcpcheadless.so
+	CPCEMU_DIR=$(BUILD)/cpcemu576 $(PYTHON) tests/cpk.py
 
 test-vrouves: $(DSK) $(VRDSK) $(BUILD)/games/VROUVES2 $(BUILD)/cpcemu576/libcpcheadless.so
 	CPCEMU_DIR=$(BUILD)/cpcemu576 $(PYTHON) tests/vrouves.py

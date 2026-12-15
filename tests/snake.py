@@ -420,10 +420,10 @@ def main():
     if cpctest.disc_free(dsk)[0] < 0:
         sys.exit("FAIL: the test disc is full")
     s = cctest.login(dsk)
-    ok = cctest.linpk(s, "snake snakecs")
+    ok = cctest.cpk(s, "snake snakecs")
     if "--cc" in sys.argv[1:]:                          # (the snake that cc made, over the package's)
         ok = ok and cctest.until(s, "cp /media/fd0/snakecc /usr/bin/snake", "cpcc")
-    check("linpk installs the games from the disc", ok, s)
+    check("cpk installs the games from the disc", ok, s)
     if "--cc" in sys.argv[1:]:
         best = play(s, "snake", 0, 1)
         others(s, "snake")

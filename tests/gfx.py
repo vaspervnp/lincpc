@@ -159,12 +159,11 @@ byte[] keys = new byte[10], press = new byte[20];
 int lost = 0, xs = 0;
 for (;;)
 {
-    if (Screen.Check())
-    {
-        lost++;
+    if (Screen.Check())                             // (no Wait() beside it: away at the wrong moment, the
+    {                                               // Wait() would sleep until the user came back and
+        lost++;                                     // take the news itself, and Check() not hear of it)
         scene.TouchAll();
     }
-    Screen.Wait();
     Keyboard.Read(press);                           // (first: a read takes the presses with it)
     Keyboard.Read(keys);
     if ((keys[(int)Key.Space >> 3] & (1 << ((int)Key.Space & 7))) != 0)
@@ -208,7 +207,7 @@ def run(label):
                         "--pages", "6", "--no-map"], cwd=work, check=True, stdout=subprocess.DEVNULL)
         dsk = os.path.join(BUILD, "gfx.dsk")
         shutil.copy(os.path.join(ROOT, "dist", "lincpc.dsk"), dsk)
-        cpctest.disc_remove(dsk, "FM", "NEOFETCH", "SERVICE", "LINPK")
+        cpctest.disc_remove(dsk, "FM", "NEOFETCH", "SERVICE", "CPK")
         open(os.path.join(work, "gfxcs.cs"), "w").write(PROGCS)
         subprocess.run([sys.executable, os.path.join(ROOT, "tools", "lcs.py"), "gfxcs.cs", "-o", "GFXCS"],
                        cwd=work, check=True, stdout=subprocess.DEVNULL)
