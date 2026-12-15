@@ -4106,48 +4106,115 @@ _gfx_scene:                           ;   char *list, char *dirty, char *buf)   
         add hl,sp                       ;   nothing). images: per image its offset (2 bytes, from `images`
         ld de,__scn                     ;   itself), w, h; the pictures after that table.
         ld bc,14                        ; list: 8 bytes a sprite: x, y, image (255: none), -, and as it was
-        ldir                            ;   drawn: x, y, image, -. dirty: a byte a cell, 1: draw it again.
+        ldir                            ;   drawn: x, y, image, -. dirty: a byte a cell, 1: draw it again (only 1).
         ld ix,(__scn)                   ; buf: a row of cells, cols * w * h bytes
         ld hl,(__scn)
         ld de,16
         add hl,de
         ld (__smk),hl                   ; the masks
+        ld a,(ix+4)                     ; tile w a power of two: its shifts + 1, for __scdivw
+        ld c,a
+        ld b,1
+.pw     srl c
+        jr c,.pw1
+        inc b
+        jr .pw
+.pw1    ld a,c
+        or a
+        jr z,.pw2
+        ld b,0                          ; (not a power of two: subtracted)
+.pw2    ld a,b
+        ld (__sdsh),a
+        ld l,(ix+4)                     ; w * h, when it is a byte: a tile's bytes in one multiplication
+        ld c,(ix+5)
+        call __scmul
+        ld a,h
+        or a
+        ld a,l
+        jr z,.wh
+        xor a
+.wh     ld (__swh),a
         ; ---- what moved: the cells under where it was and where it is ----
         ld a,(ix+6)
         or a
         jr z,.draw
         ld b,a
-        ld iy,(__scn+8)                 ; list
-.mv     ld a,(iy+0)
-        cp (iy+4)
+        ld hl,(__scn+8)                 ; list: HL at a slot's image, then at the image it was
+        inc hl                          ; drawn with (the most are empty in both: 72 cycles)
+        inc hl
+        ld de,4
+.mv     ld a,(hl)
+        add hl,de
+        cp (hl)
+        jr nz,.chk
+        inc a
+        jr z,.same
+.chk    push hl
+        pop iy                          ; IY: the slot + 6
+        ld a,(iy-6)
+        cp (iy-2)
         jr nz,.moved
-        ld a,(iy+1)
-        cp (iy+5)
+        ld a,(iy-5)
+        cp (iy-1)
         jr nz,.moved
-        ld a,(iy+2)
-        cp (iy+6)
+        ld a,(iy-4)
+        cp (iy+0)
         jr z,.same
 .moved  push bc
-        ld a,(iy+6)                     ; where it was
-        ld e,(iy+4)
-        ld d,(iy+5)
+        push hl
+        ld a,(iy+0)                     ; where it was
+        ld e,(iy-2)
+        ld d,(iy-1)
         call __scmark
-        ld a,(iy+2)                     ; where it is
-        ld e,(iy+0)
-        ld d,(iy+1)
+        ld a,(iy-4)                     ; where it is
+        ld e,(iy-6)
+        ld d,(iy-5)
         call __scmark
-        ld a,(iy+0)
-        ld (iy+4),a
-        ld a,(iy+1)
-        ld (iy+5),a
-        ld a,(iy+2)
-        ld (iy+6),a
+        ld a,(iy-6)
+        ld (iy-2),a
+        ld a,(iy-5)
+        ld (iy-1),a
+        ld a,(iy-4)
+        ld (iy+0),a
+        pop hl
         pop bc
-.same   ld de,8
-        add iy,de
+        ld de,4
+.same   add hl,de
         djnz .mv
+        ; ---- the sprites in use: each run looks at these (255: more than the list holds) ----
+.draw   ld c,0
+        ld a,(ix+6)
+        or a
+        jr z,.acnt
+        ld b,a
+        ld hl,(__scn+8)
+        inc hl
+        inc hl                          ; HL at a slot's image (47 cycles an empty one)
+        ld iy,__sal
+        ld de,8
+.act    ld a,(hl)
+        inc a
+        jr z,.anx
+        ld a,c
+        cp SC_ACT
+        jr nc,.full
+        inc c
+        dec hl
+        dec hl
+        ld (iy+0),l
+        ld (iy+1),h
+        inc hl
+        inc hl
+        inc iy
+        inc iy
+.anx    add hl,de
+        djnz .act
+        jr .acnt
+.full   ld c,255
+.acnt   ld a,c
+        ld (__sna),a
         ; ---- every run of dirty cells in a row: composed in buf, then on the screen ----
-.draw   ld hl,(__scn+10)                ; dirty
+        ld hl,(__scn+10)                ; dirty
         ld (__scd),hl
         xor a
         ld (__scr),a                    ; row
@@ -4164,13 +4231,14 @@ _gfx_scene:                           ;   char *list, char *dirty, char *buf)   
         ld a,(ix+2)
         sub b
         jr z,.rowend
-        ld b,a                          ; B: the cells left in the row
-        xor a
-.skip   cp (hl)                         ; the clean ones, quickly
-        jr nz,.found
-        inc hl
-        djnz .skip
-        jr .rowend
+        ld c,a                          ; the cells left in the row: the clean ones passed
+        ld b,0                          ; with cpir (a dirty cell is 1), 21 cycles a cell
+        ld a,1
+        cpir
+        jr nz,.rowend
+        dec hl
+        ld b,c                          ; B: the cells left, the dirty one first
+        inc b
 .found  ld a,(ix+2)                     ; a run: from here while dirty
         sub b
         ld (__sc0),a
@@ -4287,6 +4355,19 @@ __scmark:
 
 __scdivw:                               ; A = A / tile w
         push bc
+        ld c,a
+        ld a,(__sdsh)                   ; a power of two: shifted
+        or a
+        jr z,.sub
+        ld b,a
+        ld a,c
+        dec b
+        jr z,.sd
+.sh     srl a
+        djnz .sh
+.sd     pop bc
+        ret
+.sub    ld a,c
         ld c,(ix+4)
         jr __scdiv
 __scdivh:                               ; A = A / tile h
@@ -4340,7 +4421,13 @@ __screg:
         ld hl,(__scm)
         ld l,(hl)                       ; tile number * w * h: its bytes
         ld h,0
-        ld c,(ix+4)
+        ld a,(__swh)
+        or a
+        jr z,.twh
+        ld c,a
+        call __scmul
+        jr .tadr
+.twh    ld c,(ix+4)
         call __scmul
         ld c,(ix+5)
         ld e,l                          ; (n * w) * h
@@ -4349,7 +4436,7 @@ __screg:
         ld b,c
 .tm     add hl,de
         djnz .tm
-        ld de,(__scn+2)                 ; tiles
+.tadr   ld de,(__scn+2)                 ; tiles
         add hl,de
         ld de,(__scb)
         ld a,(ix+4)
@@ -4361,14 +4448,14 @@ __screg:
         ld a,(__scw+1)
         sbc a,0
         ld b,a
-        ld (__scwd),bc
+        ld (.t4s+1),bc                  ; (in the instruction: 10 cycles a line, not 20)
         ld a,(ix+5)
 .t4     ldi
         ldi
         ldi
         ldi
         ex de,hl
-        ld bc,(__scwd)
+.t4s    ld bc,0
         add hl,bc
         ex de,hl
         dec a
@@ -4398,7 +4485,7 @@ __screg:
         ld (__scb),hl
         pop af
         dec a
-        jr nz,.tile
+        jp nz,.tile
         ; the sprites over it, in the list's order
         ld a,(__sc0)                    ; the region: x0 .. x0 + W - 1, y0 .. y0 + h - 1
         ld l,a
@@ -4415,7 +4502,27 @@ __screg:
         ld a,(ix+6)
         or a
         jr z,.blit
+        ld a,(__sna)
+        cp 255
+        jr z,.all                       ; more than the list holds: all of them
+        or a
+        jr z,.blit
         ld b,a
+        ld hl,__sal
+.rs     ld e,(hl)
+        inc hl
+        ld d,(hl)
+        inc hl
+        push hl
+        push bc
+        push de
+        pop iy
+        call __scspr
+        pop bc
+        pop hl
+        djnz .rs
+        jr .blit
+.all    ld b,(ix+6)
         ld hl,(__scn+8)
         inc hl
         inc hl                          ; HL: the image of the sprite (255: none, the most)
@@ -4613,6 +4720,9 @@ __scspr:
         add hl,de
         ex de,hl                        ; DE = dst
         pop hl                          ; HL = src
+        exx
+        ld de,(__smk)                   ; DE' = the masks
+        exx
         ld a,(__syn)
         ld b,a
 .line   push bc
@@ -4624,19 +4734,18 @@ __scspr:
         inc hl
         or a
         jr z,.skip
-        push hl
         ld c,a
-        ld hl,(__smk)                   ; hdr + 16 + byte: its mask
-        add a,l
+        exx                             ; (A goes along) hdr + 16 + byte: its mask
         ld l,a
-        adc a,h
-        sub l
-        ld h,a
-        ld a,(de)
+        ld h,0
+        add hl,de
+        ld a,(hl)
+        exx
+        ex de,hl
         and (hl)
         or c
-        ld (de),a
-        pop hl
+        ld (hl),a
+        ex de,hl
 .skip   inc de
         djnz .byte
         pop de
@@ -4674,6 +4783,11 @@ __sxn:  ds 1
 __sy0:  ds 1
 __syn:  ds 1
 __smk:  ds 2
+__sdsh: ds 1                            ; tile w: its shifts + 1 (0: not a power of two)
+__swh:  ds 1                            ; w * h (0: more than a byte)
+__sna:  ds 1                            ; sprites in __sal (255: too many)
+SC_ACT  equ 80
+__sal:  ds 2 * SC_ACT                   ; the slots of the sprites in use, in the list's order
 endif
 
 ifused _gfx_glyphs                      ; void gfx_glyphs(int at, char *hdr, char *font, char *text, int n, char *buf,

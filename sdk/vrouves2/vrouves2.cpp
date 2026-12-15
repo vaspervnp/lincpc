@@ -31,6 +31,16 @@ void gfx_scene(char *hdr, char *tiles, char *map, char *images, char *list, char
 void gfx_glyphs(int at, char *hdr, char *font, char *text, int n, char *buf, int stride);
 char *gfx_unrle(char *src, char *end, char *dst, int room);
 
+#ifdef __LINCPC__
+/* what a wave runs every frame and for every invader, defender and shot: in part 0, beside the scene's
+   routines, so that they call each other with plain calls (a call into another part costs ~0.2 ms) */
+#pragma first tick wave_update spawn_tick road_of enemy_move enemy_step base_hit damage_enemy
+#pragma first crush_at tank_crush in_range find_target neighbour syn_find syn_dmg syn_update fire_*
+#pragma first spawn_proj tower_think knockback proj_step spawn_fx add_score pay banner_tick has TT
+#pragma first render can_build s_put s_hide s_touch s_flush sb rnd poll down hit on fire_hit
+#pragma first game_run music feed screen_check jif input cursor draw_hud hud_set sfx
+#endif
+
 int sb(int v)                           /* a byte as a signed one */
 {
     return v >= 128 ? v - 256 : v;
@@ -175,12 +185,10 @@ char anyKey, anyLast;
 
 void poll()
 {
-    int i;
-    char now = 0;
+    int *w = (int *)keys, now;
     gfx_keys(keys);
     gfx_press(keys + 10);
-    for (i = 0; i < 20; i++)
-        now |= keys[i];
+    now = w[0] | w[1] | w[2] | w[3] | w[4] | w[5] | w[6] | w[7] | w[8] | w[9];  /* (a loop of 20: 5 times as long) */
     anyKey = now || anyLast;
     anyLast = now != 0;
 }

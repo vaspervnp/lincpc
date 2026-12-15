@@ -413,12 +413,41 @@ def pack(sizes, caps):
     return parts
 
 
+def live(sec, incs):
+    """-> the units, data and bss without the routines nothing calls (functions of a header
+    that the program does not use, say): those reached from main, from the data (tables of
+    virtual functions), from the routines every part has, and from the library and start-up
+    code, which may name a routine of the program."""
+    units, data, bss, each = sec
+    home = {}
+    for i, u in enumerate(units):
+        for l in u:
+            m = LABEL.match(l)
+            if m:
+                home[m.group(1)] = i
+    roots = {"_main"} | words(data) | words(bss)
+    for u in each:
+        roots |= words(u)
+    for f in ("crt0.asm", "libc.asm", "libx.asm"):
+        for d in incs:
+            p = os.path.join(d, f)
+            if os.path.exists(p):
+                roots |= words(open(p, encoding="latin1").read().split("\n")) & set(home)
+                break
+    keep, todo = set(), {home[x] for x in roots if x in home}
+    while todo:
+        i = todo.pop()
+        keep.add(i)
+        todo |= {home[x] for x in words(units[i]) if x in home} - keep
+    return [u for i, u in enumerate(units) if i in keep], data, bss
+
+
 def several(text, pages, incs, tmp, split, farstack, listing):
     sec = sections(text)
     if not sec:
         die("the program is larger than %d bytes, and its source does not say how it "
             "can be divided (see the ;;unit lines in tools/mklx.py)" % PART_MAX)
-    prog = Parts(sec[0], sec[1], sec[2], incs, tmp, farstack, sec[3])
+    prog = Parts(*live(sec, incs), incs, tmp, farstack, sec[3])
     sizes, crt, lib, dsize = prog.measure()
     if split:
         caps = [split]

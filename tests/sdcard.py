@@ -9,7 +9,8 @@ The headless emulator of the other tests has no M4, so this one boots a copy of 
 as root again, which write what they see to the card; the test reads that and the PERM.SAV files
 (one in each directory that has records).
 
-What is checked: /usr is the card's /usr, made root's rwxr-xr-x at the first mount; /home is the
+What is checked: /usr is the card's /usr, made root's rwxr-xr-x at the first mount, with its bin
+(a new card has neither: the test's card starts without them, and cp puts more there); /home is the
 card's too, and cpc's home there is made at cpc's login (su -), cpc's, 0700; a program runs
 from the card; chmod and chown on the card are kept (PERM.SAV) and obeyed: a file of cpc's mode
 600, a directory of root's mode 700 whose files inherit it; mv of a file and of a directory, which
@@ -24,6 +25,9 @@ bad = 0
 
 T_SH = """echo == usr
 ls -l /usr
+cp /mnt/more /usr/bin
+cp /mnt/more /usr/bin/more2
+chmod 755 /usr/bin/more
 ls -l /usr/bin
 /usr/bin/more /etc/hostname
 echo more=$?
@@ -123,9 +127,8 @@ def main():
     exe = os.path.join(work, "1984.exe")
     os.chmod(exe, 0o755)
     sd = os.path.join(work, "sd")
-    os.makedirs(os.path.join(sd, "usr", "bin"))
-    for name in ("more", "more2"):
-        shutil.copy(os.path.join(ROOT, "build", "MORE"), os.path.join(sd, "usr", "bin", name))
+    os.makedirs(sd)                     # a new card: no usr, more on top as in the 1984 kit
+    shutil.copy(os.path.join(ROOT, "build", "MORE"), os.path.join(sd, "more"))
     for name, text in (("T.SH", T_SH), ("U.SH", U_SH), ("V.SH", V_SH)):
         open(os.path.join(sd, name), "w").write(text)
     win = subprocess.run(["wslpath", "-w", work], capture_output=True, text=True).stdout.strip()
@@ -143,6 +146,8 @@ def main():
     o1, o2, o3 = text("OUT.TXT"), text("OUT2.TXT"), text("OUT3.TXT")
     check("the scripts ran", "== done" in o1 and "== done" in o3, o1 + o2 + o3)
     check("/usr is the card's, root's rwxr-xr-x", "drwxr-xr-x   1 root     root" in o1 and " bin" in o1, o1)
+    check("a new card's /usr has bin, a directory: cp x /usr/bin goes into it",
+          os.path.isdir(os.path.join(sd, "usr", "bin")) and os.path.isfile(os.path.join(sd, "usr", "bin", "more")), o1)
     check("a program runs from the card", "lincpc\nmore=0" in o1, o1)
     check("chmod 775 is kept", "-rwxrwxr-x   1 root     root        1800" in o1, o1)
     check("mv of a file", "mv=0\nhello" in o1, o1)

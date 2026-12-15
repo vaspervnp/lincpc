@@ -576,9 +576,17 @@ m4_mnt: call m4_need
         ld (statbuf+ST_GID),hl
         ld hl,kabs+1
         call pm_put
-.done   ld hl,1
+.done   ld hl,kabs+1                    ; /usr: its bin too, which the card's
+        ld de,m4_usr                    ; folder would hide (programs are
+        call strcmp                     ; copied there: cp x /usr/bin made a
+        jr nz,.ok                       ; file "bin" on a new card)
+        ld hl,m4_ubin
+        call m4fs_mkdir                 ; (there already: an error, no matter)
+.ok     ld hl,1
         xor a
         ret
+m4_usr: db "usr",0
+m4_ubin: db "usr/bin",0
 
 ; m4_xopen - HL = a program on the card: open it for exec's loader -> A =
 ; board handle, statbuf = its owner and mode. CF=1 A=errno

@@ -249,6 +249,7 @@ class Source:
         self.elems = {}                 # #pragma element: functions f(p, long) done by a routine that takes p in BC
                                         # and the long in DEHL, or f(p) by one that takes p in HL: [the routine,
                                         # the function it calls (or none)]
+        self.first = []                 # #pragma first: functions (name, or start*) that go to the front of part 0
         self.speed = set()              # #pragma speed, #pragma loops: functions (name, or start*) that stay as they are
                                         # compiled, or whose loops do: ("speed" or "loops", name)
         self.linedirs = {}              # #line: path -> [(the line it is on, the file and line of the next one)]
@@ -323,6 +324,8 @@ class Source:
                         self.checks[rest.split()[1]] = rest.split()[2]
                     elif rest.split()[:1] == ["element"] and len(rest.split()) in (3, 4):
                         self.elems[rest.split()[1]] = rest.split()[2:]
+                    elif rest.split()[:1] == ["first"]:
+                        self.first += rest.split()[1:]
                     elif rest.split()[:1] in (["speed"], ["loops"]):
                         self.speed.update((rest.split()[0], x) for x in rest.split()[1:])
                 else:
@@ -458,6 +461,7 @@ class Compiler:
         self.checks = source.checks
         self.elems = source.elems
         self.speed = source.speed
+        self.first = source.first
         self.cleans = set()             # labels of the functions that take their arguments off the stack themselves
         self.share = 1                  # see compile_file
         self.nlabel = self.nstr = self.ntemp = 0
@@ -3685,6 +3689,31 @@ class Compiler:
             out.append("        jp " + seq[-1][5:] if tail else "        ret")
         return out
 
+    def hoist(self, code):
+        """#pragma first: the named functions before all others. The linker fills the parts in the
+        order of the source, so these share part 0 with the library and with each other, and calls
+        among them are near calls (a call into another part goes through the kernel: ~0.2 ms)."""
+        def wanted(label):
+            name = self.fnames.get(label, label.lstrip("_"))
+            return any(name == x or (x.endswith("*") and name.startswith(x[:-1])) for x in self.first)
+        head, units = [], []
+        for l in code:
+            if l in (";;unit", ";;each"):
+                units.append([l])
+            elif units:
+                units[-1].append(l)
+            else:
+                head.append(l)
+        def label(u):
+            for l in u[1:]:
+                m = re.match(r"^([A-Za-z_]\w*):", l)
+                if m:
+                    return m.group(1)
+            return ""
+        front = [u for u in units if u[0] == ";;unit" and wanted(label(u))]
+        rest = [u for u in units if not (u[0] == ";;unit" and wanted(label(u)))]
+        return head + [l for u in front + rest for l in u]
+
     @staticmethod
     def merge(code, data):
         """Functions that came out the same to the last byte are one function. Templates make such:
@@ -3744,6 +3773,8 @@ class Compiler:
         code, data = self.merge(self.reload(self.peephole(self.settle(self.code))), self.data)
         if self.share:
             code = self.outline(code, self.share > 1)
+        if self.first:
+            code = self.hoist(code)
         lines = ['        include "crt0.asm"', ""] + code + [";;data"] + data + list(self.strs.values()) + \
                 [";;libs", '        include "libx.asm"', '        include "libc.asm"', ";;bss"] + self.bss + [""]
         return "\n".join(lines)
