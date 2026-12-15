@@ -9,6 +9,7 @@ partial class Game
     const int PfY = 16, HudY1 = 184, HudY2 = 192, BannerY = PfY + 6 * 12;
     const int SlTower = 0, SlEnemy = 32, SlProj = 48, SlFx = 68, SlFlag = 76, SlCursor = 77, Slots = 78;
     public const int HudWave = 1, HudInfo = 2, HudStatus = 4, HudFunds = 8, HudHp = 16, HudTop = 32;
+    public const int HudScore = 64;                 // only the score's digits (a kill: not the whole top bar)
 
     Scene scene;
     readonly byte[] tiles;                          // (res.Tiles: the stage's tiles)
@@ -35,8 +36,35 @@ partial class Game
     }
 
     // ---- the stage, from start to end (game_run, end_game): false: ESC, back to the title ----
+#if RICH
+    int nTicks, nLoops, tStart;                     // (measuring, plan item 85: game turns and loops)
+#endif
+
     public bool Run()
     {
+#if RICH
+        {                                           // (24 defenders on the first free cells; the same wave each time)
+            int n = 0;
+            byte oc = curC, orr = curR, os = selType;
+            Funds = 30000;
+            res.Seed = 0xA5F3;
+            for (byte r = 0; r < Rows && n < 24; r++)
+                for (byte c = 0; c < Cols && n < 24; c++)
+                {
+                    curR = r;
+                    curC = c;
+                    selType = (byte)(1 + n % 3);
+                    if (CanBuild())
+                    {
+                        TryBuild();
+                        n++;
+                    }
+                }
+            curC = oc;
+            curR = orr;
+            selType = os;
+        }
+#endif
         DrawAll();
         res.Sfx(Sfx.Wave);
         MsgShow(res.StageId, Str.BCall);
@@ -57,7 +85,22 @@ partial class Game
             Poll();
             Input();
             if (Quit)
+            {
+#if RICH
+                System.IO.File.WriteAllText("/tmp/rich.txt", nTicks + " " + nLoops + " "
+                                            + (Environment.TickCount - tStart) / 20 + "\n");
+#endif
                 return false;
+            }
+#if RICH
+            if (waveState != 0 && nLoops == 0)
+            {
+                tStart = Environment.TickCount;
+                nTicks = 0;
+            }
+            if (waveState != 0)
+                nLoops++;
+#endif
             int now = Environment.TickCount, d = now - then;
             then = now;
             if (d < 0 || d > 400)                   // (the user was on another console)
@@ -382,14 +425,24 @@ partial class Game
 
     bool aff;                                       // could the selected defender be paid for, as shown
 
+    short hudAt;                                    // when the numbers were drawn last
+
     void Hud()
     {
-        if ((hud & HudFunds) != 0 && (Funds >= TT(selType, 0)) != aff)
-            hud |= HudInfo;
         if (hud == 0)
             return;
+        if ((hud & ~(HudFunds | HudScore)) == 0 && (short)(frames - hudAt) < 10)
+            return;                                 // (the score and the funds: five times a second at most)
+        if ((hud & HudFunds) != 0 && (Funds >= TT(selType, 0)) != aff)
+            hud |= HudInfo;
+        hudAt = frames;
         byte h = hud;
         hud = 0;
+        if ((h & (HudScore | HudTop)) == HudScore && !msgOn)
+        {
+            res.SetInk(5, 0);
+            res.ScoreDigits(0, 8, Score);
+        }
         if ((h & HudTop) != 0)
         {
             if (msgOn)

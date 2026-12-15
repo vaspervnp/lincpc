@@ -358,6 +358,15 @@ class Res
         Number(col + n + 5 + n2, y, Lives, 1, true);
     }
 
+    public void ScoreDigits(int col, int y, int points) // only the score's digits (a kill: plan item 85)
+    {
+        int at = 0;
+        if (Lang != 0)
+            for (int k = 0; k < 2; k++)
+                at += LineLength(score, at) + 1;
+        Number(col + LineLength(score, at), y, points, 5, true);
+    }
+
     public void Percent(int col, int y, int factor)     // the neighbour bonus: +50%, +20%, -20%, -50%
     {
         num[0] = (byte)(factor >= 17 ? Glyph.Plus : Glyph.Minus);

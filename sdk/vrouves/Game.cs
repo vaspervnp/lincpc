@@ -137,14 +137,29 @@ partial class Game
     // ---- one tick (game_tick) ----
     void Tick()
     {
+#if RICH
+        nTicks++;
+#endif
         budget = 4;
         WaveUpdate();
         for (byte i = 0; i < enTop; i++)
             if (eType[i] != 0)
                 EnemyMove(i);
-        for (byte j = 0; j < twTop; j++)
-            if (tType[j] != 0)
+        for (byte j = 0; j < twTop; j++)    // (one that only waits, or whose turn to look has not
+            if (tType[j] != 0)              // come, is passed here: no call; plan item 85)
+            {
+                if (tDis[j] == 0)
+                {
+                    if (tCd[j] != 0)
+                    {
+                        tCd[j]--;
+                        continue;
+                    }
+                    if (budget == 0)
+                        continue;
+                }
                 TowerThink(j);
+            }
         for (byte p = 0; p < prTop; p++)
             if (pType[p] != 0)
                 ProjStep(p);
@@ -396,7 +411,7 @@ partial class Game
         enCount--;
         SpawnFx(t == Tank ? FxBoom : FxPoof, eX[i], eY[i]);
         res.Sfx(Sfx.Die);
-        HudSet(HudFunds | HudTop);
+        HudSet(HudFunds | HudScore);
     }
 
     void TankCrush(byte i)                  // tanks dent the cauldrons next to their cell
@@ -441,12 +456,13 @@ partial class Game
             return;
         budget--;
         byte t = tType[j];
-        trRange = TT(t, 1);
+        int row = (t - 1) * 8;              // (its row of the table, read in line)
+        trRange = TTab[row + 1];
         trRange2 = (short)(trRange * trRange);
-        trCd = TT(t, 2);
-        trDmg = SynDmg(j, TT(t, 3));
-        trFlags = TT(t, 4);
-        trProj = TT(t, 5);
+        trCd = TTab[row + 2];
+        trDmg = SynDmg(j, TTab[row + 3]);
+        trFlags = TTab[row + 4];
+        trProj = TTab[row + 5];
         if (!FindTarget(j))
         {
             tCd[j] = 4;                     // nobody in reach: look again later
@@ -455,7 +471,7 @@ partial class Game
         if (priestStage)
             Bless(j);
         tCd[j] = (byte)trCd;
-        res.Sfx(TT(t, 6));
+        res.Sfx(TTab[row + 6]);
         switch (t)
         {
             case Yiayia: FireYiayia(j); return;

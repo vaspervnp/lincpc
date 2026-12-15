@@ -30,6 +30,7 @@
 void gfx_scene(char *hdr, char *tiles, char *map, char *images, char *list, char *dirty, char *buf);
 void gfx_glyphs(int at, char *hdr, char *font, char *text, int n, char *buf, int stride);
 char *gfx_unrle(char *src, char *end, char *dst, int room);
+void bytes_down(char *p, int n);        /* every byte that is not 0, one less (libc.asm) */
 
 #ifdef __LINCPC__
 /* what a wave runs every frame and for every invader, defender and shot: in part 0, beside the scene's
@@ -563,6 +564,7 @@ int enTop, twTop, prTop, fxTop;         /* the slots in use stop below these */
 #define HUD_FUNDS 8
 #define HUD_HP 16
 #define HUD_TOP 32
+#define HUD_SCORE 64                    /* only the score's digits (a kill: not the whole top bar) */
 int hud;
 char banOn, msgOn;
 int ban1, ban2, msg1, msg2;
@@ -579,7 +581,19 @@ void banner_clear();
 void redraw_cell(int c, int r);
 
 int has(int t) { return (unlock & (1 << (t - 1))) != 0; }
-int TT(int t, int k) { return TTab[(t - 1) * 8 + k]; }
+char *ttRow[10];                        /* each type's row of TTab (tt_init) */
+int tyR2[10];                           /* each type's range, squared: worked out once */
+int TT(int t, int k) { return ttRow[t][k]; }
+
+void tt_init()                          /* (once, at the start) */
+{
+    int i;
+    for (i = 1; i < 10; i++) {
+        ttRow[i] = TTab + (i - 1) * 8;
+        tyR2[i] = TT(i, 1) * TT(i, 1);
+    }
+}
+int nDis;                               /* defenders put out (tDis) */
 
 void stage_texts(Dat *d)
 {
@@ -656,6 +670,9 @@ int game_init(int stage, unsigned sc)   /* 1: the stage is there */
     enTop = twTop = prTop = fxTop = 0;
     memset(eType, 0, MAX_EN);
     memset(tType, 0, MAX_TW);
+    memset(tCd, 0, MAX_TW);
+    memset(tDis, 0, MAX_TW);
+    nDis = 0;
     memset(pType, 0, MAX_PR);
     memset(fType, 0, MAX_FX);
     hud = 0;
@@ -902,7 +919,7 @@ void damage_enemy(int i, int dmg, int ignore)       /* ignore: the armour does n
     enCount--;
     spawn_fx(t == TANK ? FX_BOOM : FX_POOF, eX[i], eY[i]);
     sfx(Sfx_Die);
-    hud_set(HUD_FUNDS | HUD_TOP);
+    hud_set(HUD_FUNDS | HUD_SCORE);
 }
 
 void crush_at(int c, int r)
@@ -917,6 +934,7 @@ void crush_at(int c, int r)
     if (tType[j] != CAULDRON || tDis[j] != 0)
         return;
     tDis[j] = 125;
+    nDis++;
     redraw_cell(c, r);
     sfx(Sfx_Crush);
 }
@@ -960,7 +978,7 @@ int in_range(int i, int j)              /* a circle in cells: a byte counts 3, a
     int dx = eX[i] + 2 - tCx[j], dy;
     if (dx < 0)
         dx = -dx;
-    dx *= 3;
+    dx = dx + dx + dx;
     if (dx > trRange)
         return 0;
     dy = eY[i] + 6 - tCy[j];
@@ -1101,33 +1119,33 @@ void spawn_proj(int type, int dmg, int flag, int i, int j)
 void tower_think(int j)
 {
     int t, dmg, flag;
+    char *row;
     if (tDis[j] != 0) {
-        if (--tDis[j] == 0)
+        if (--tDis[j] == 0) {
+            nDis--;
             redraw_cell(tCol[j], tRow[j]);
-        return;
-    }
-    if (tCd[j] != 0) {
-        tCd[j]--;
+        }
         return;
     }
     if (budget == 0)                    /* only a few look for a target in a tick */
         return;
     budget--;
     t = tType[j];
-    trRange = TT(t, 1);
-    trRange2 = trRange * trRange;
-    trCd = TT(t, 2);
-    trDmg = syn_dmg(j, TT(t, 3));
-    trFlags = TT(t, 4);
-    trProj = TT(t, 5);
+    row = ttRow[t];                     /* (its row of the table, read in line) */
+    trRange = row[1];
+    trRange2 = tyR2[t];
+    trCd = row[2];
+    trDmg = syn_dmg(j, row[3]);
+    trFlags = row[4];
+    trProj = row[5];
     if (!find_target(j)) {
-        tCd[j] = 4;                     /* nobody in reach: look again later */
+        tCd[j] = 5;                     /* nobody in reach: look again later (4 ticks: tick counts this one) */
         return;
     }
     if (priestStage && tType[j] != PRIEST && neighbour(tCol[j], tRow[j], PRIEST))
         trCd >>= 1;                     /* a Priest next door: the wait halves */
-    tCd[j] = trCd;
-    sfx(TT(t, 6));
+    tCd[j] = trCd + 1;                  /* (+1: tick counts this one down at once) */
+    sfx(row[6]);
     switch (t) {
     case YIAYIA: fire_yiayia(j); return;
     case CAULDRON: fire_cauldron(j); return;
@@ -1289,17 +1307,42 @@ void banner_tick()                      /* the announcement goes after a while *
 }
 
 /* ---- one tick (game_tick) ---- */
+#ifdef RICH
+unsigned nTicks, nLoops, tStart;        /* (measuring: game turns and loops, from N on) */
+#endif
+
 void tick()
 {
+#ifdef RICH
+    nTicks++;
+#endif
     int i;
+    char *tc;
     budget = 4;
     wave_update();
     for (i = 0; i < enTop; i++)
         if (eType[i] != 0)
             enemy_move(i);
-    for (i = 0; i < twTop; i++)
-        if (tType[i] != 0)
+    /* the defenders: only those whose wait is over think (memchr finds them, in the C library's
+       assembly), then every wait is one less at once; a loop over all of them in C cost ~500 cycles
+       a defender a tick (plan item 85) */
+    tc = tCd;
+    while (budget > 0 && tc < tCd + twTop && (tc = memchr(tc, 0, tCd + twTop - tc)) != 0) {
+        i = tc - tCd;
+        if (tType[i] != 0 && tDis[i] == 0)
             tower_think(i);
+        tc++;
+    }
+    if (nDis)                           /* (a Cauldron put out by a tank: its own count) */
+        for (i = 0; i < twTop; i++)
+            if (tDis[i] != 0) {
+                if (tType[i] == 0) {
+                    tDis[i] = 0;
+                    nDis--;
+                } else
+                    tower_think(i);
+            }
+    bytes_down(tCd, twTop);
     for (i = 0; i < prTop; i++)
         if (pType[i] != 0)
             proj_step(i);
@@ -1451,15 +1494,29 @@ void draw_all()                         /* at the start, and when the screen was
     say(24, HUD_Y1, Str_SHp);
 }
 
+unsigned hudAt;                         /* when the numbers were drawn last */
+
 void draw_hud()
 {
     int h, v, t, f;
-    if ((hud & HUD_FUNDS) != 0 && (funds >= TT(selType, 0)) != aff)
-        hud |= HUD_INFO;
     if (hud == 0)
         return;
+    if ((hud & ~(HUD_FUNDS | HUD_SCORE)) == 0 && frames - hudAt < 10)
+        return;                         /* (the score and the funds: five times a second at most) */
+    if ((hud & HUD_FUNDS) != 0 && (funds >= TT(selType, 0)) != aff)
+        hud |= HUD_INFO;
+    hudAt = frames;
     h = hud;
     hud = 0;
+    if ((h & (HUD_SCORE | HUD_TOP)) == HUD_SCORE && !msgOn) {
+        char *st = scoreTxt;            /* the digits after "SCORE " */
+        if (lang != 0) {
+            st += line_len(st) + 1;
+            st += line_len(st) + 1;
+        }
+        font_pens(5, 0);
+        number(line_len(st), 8, score, 5, 1);
+    }
     if ((h & HUD_TOP) != 0) {
         if (msgOn) {
             fill(0, 0, 80, 16, 6);
@@ -1617,6 +1674,26 @@ int game_run()
 {
     unsigned then, now, d;
     int due = 0, half = 0, i, wait;
+#ifdef RICH
+    {                                   /* (for measuring: RICH defenders built on the first free cells) */
+        int r, c, n = 0, oc = curC, orr = curR, os = selType;
+        funds = 30000;
+        seed = 0xA5F3;                  /* (the same wave every time) */
+        for (r = 0; r < ROWS && n < RICH; r++)
+            for (c = 0; c < COLS && n < RICH; c++) {
+                curR = r;
+                curC = c;
+                selType = 1 + n % 3;
+                if (can_build()) {
+                    try_build();
+                    n++;
+                }
+            }
+        curC = oc;
+        curR = orr;
+        selType = os;
+    }
+#endif
     draw_all();
     sfx(Sfx_Wave);
     msg_show(STAGE_ID, Str_BCall);
@@ -1631,8 +1708,38 @@ int game_run()
         music();
         poll();
         input();
-        if (quit)
+        if (quit) {
+#ifdef RICH
+            {
+                char b[24];
+                unsigned v[3];
+                int fd = open("/tmp/rich.txt", O_WRONLY | O_CREAT | O_TRUNC, 0644), k, n = 0, m;
+                v[0] = nTicks;
+                v[1] = nLoops;
+                v[2] = jif() - tStart;
+                for (k = 0; k < 3; k++) {
+                    char d[6];
+                    m = 0;
+                    do {
+                        d[m++] = '0' + v[k] % 10;
+                        v[k] /= 10;
+                    } while (v[k]);
+                    while (m)
+                        b[n++] = d[--m];
+                    b[n++] = k < 2 ? ' ' : '\n';
+                }
+                write(fd, b, n);
+                close(fd);
+            }
+#endif
             return 0;
+        }
+#ifdef RICH
+        if (waveState != 0 && !nLoops)
+            tStart = jif(), nTicks = 0;
+        if (waveState != 0)
+            nLoops++;
+#endif
         now = jif();                    /* a tick every 2 frames (40 ms), three at most for a drawing */
         d = now - then;
         then = now;
@@ -2126,6 +2233,7 @@ int main(int argc, char **argv)
     font_init();
     scene_init();
     set_pens();
+    tt_init();
     title_init();
 #ifdef HSTEST
     title_scored(9999);                 /* (lcc -D HSTEST, for the tests: as if a game had just scored 9999) */

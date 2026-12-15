@@ -1401,6 +1401,38 @@ _memset:
 .end    pop hl
         ret
 endif
+ifused _memchr                          ; char *memchr(const char *s, int c, int n)
+_memchr:
+        call __a3                       ; L = c, BC = n
+        ld a,b
+        or c
+        jr z,.no
+        ld a,l
+        pop de                          ; (the way back)
+        pop hl                          ; s
+        push hl
+        push de
+        cpir                            ; (21 cycles a byte)
+        jr nz,.no
+        dec hl
+        ret
+.no     ld hl,0
+        ret
+endif
+ifused _bytes_down                      ; void bytes_down(char *p, int n): every byte of the n that is not 0
+_bytes_down:                            ; one less (a game's waits counted down at once)
+        call __p2                       ; HL = p, DE = n
+.l      ld a,d
+        or e
+        ret z
+        ld a,(hl)
+        or a
+        jr z,.n
+        dec (hl)
+.n      inc hl
+        dec de
+        jr .l
+endif
 ifused _atoi                            ; int atoi(const char *s)
 _atoi:  pop de
         pop hl
@@ -4134,10 +4166,15 @@ _gfx_scene:                           ;   char *list, char *dirty, char *buf)   
         jr z,.wh
         xor a
 .wh     ld (__swh),a
-        ; ---- what moved: the cells under where it was and where it is ----
+        ; ---- one pass over the slots: what moved (the cells under where it was and where it is), and
+        ; the list of the sprites in use, each with its first line and the one below it, which a run
+        ; looks at instead of every slot (255: more than the list holds) ----
+        ld c,0
+        ld hl,__sal
+        ld (__salp),hl
         ld a,(ix+6)
         or a
-        jr z,.draw
+        jp z,.acnt
         ld b,a
         ld hl,(__scn+8)                 ; list: HL at a slot's image, then at the image it was
         inc hl                          ; drawn with (the most are empty in both: 72 cycles)
@@ -4148,7 +4185,28 @@ _gfx_scene:                           ;   char *list, char *dirty, char *buf)   
         cp (hl)
         jr nz,.chk
         inc a
-        jr z,.same
+        jp z,.same                      ; empty, and was
+        dec hl                          ; the same image: in the same place? (the most in use are:
+        ld a,(hl)                       ; a game's defenders; no IY, ~90 cycles)
+        dec hl
+        dec hl
+        dec hl
+        dec hl                          ; +1: y now, against the y it was drawn at (+5)
+        cp (hl)
+        jr nz,.chk1
+        dec hl                          ; +0: x now
+        ld a,(hl)
+        add hl,de                       ; +4: the x it was drawn at
+        cp (hl)
+        inc hl
+        inc hl                          ; +6
+        jr z,.use
+        jr .chk
+.chk1   inc hl
+        inc hl
+        inc hl
+        inc hl
+        inc hl                          ; +6
 .chk    push hl
         pop iy                          ; IY: the slot + 6
         ld a,(iy-6)
@@ -4159,7 +4217,7 @@ _gfx_scene:                           ;   char *list, char *dirty, char *buf)   
         jr nz,.moved
         ld a,(iy-4)
         cp (iy+0)
-        jr z,.same
+        jr z,.use
 .moved  push bc
         push hl
         ld a,(iy+0)                     ; where it was
@@ -4178,39 +4236,62 @@ _gfx_scene:                           ;   char *list, char *dirty, char *buf)   
         ld (iy+0),a
         pop hl
         pop bc
-        ld de,4
-.same   add hl,de
-        djnz .mv
-        ; ---- the sprites in use: each run looks at these (255: more than the list holds) ----
-.draw   ld c,0
-        ld a,(ix+6)
-        or a
-        jr z,.acnt
-        ld b,a
-        ld hl,(__scn+8)
-        inc hl
-        inc hl                          ; HL at a slot's image (47 cycles an empty one)
-        ld iy,__sal
-        ld de,8
-.act    ld a,(hl)
+.use    dec hl                          ; HL at the slot + 6: in use now? into the list
+        dec hl
+        dec hl
+        dec hl                          ; +2: its image
+        ld a,(hl)
         inc a
-        jr z,.anx
+        jr z,.use6
         ld a,c
         cp SC_ACT
         jr nc,.full
         inc c
-        dec hl
-        dec hl
-        ld (iy+0),l
-        ld (iy+1),h
+        push hl
+        push bc
+        ld c,(hl)                       ; C: the image
+        dec hl                          ; +1
+        ld b,(hl)                       ; B: y0
+        dec hl                          ; the slot
+        ex de,hl
+        ld hl,(__salp)
+        ld (hl),e
+        inc hl
+        ld (hl),d
+        inc hl
+        ld (hl),b
+        inc hl
+        push hl
+        ld l,c                          ; its image's h
+        ld h,0
+        add hl,hl
+        add hl,hl
+        ld de,(__scn+6)
+        add hl,de
         inc hl
         inc hl
-        inc iy
-        inc iy
-.anx    add hl,de
-        djnz .act
+        inc hl
+        ld a,b
+        add a,(hl)                      ; y1 = y0 + h (past the screen: 255)
+        jr nc,.y1
+        ld a,255
+.y1     pop hl
+        ld (hl),a
+        inc hl
+        ld (__salp),hl
+        pop bc
+        pop hl
+.use6   inc hl                          ; back at +6
+        inc hl
+        inc hl
+        inc hl
+.same0  ld de,4
+.same   add hl,de
+        dec b
+        jp nz,.mv
         jr .acnt
 .full   ld c,255
+        jr .use6
 .acnt   ld a,c
         ld (__sna),a
         ; ---- every run of dirty cells in a row: composed in buf, then on the screen ----
@@ -4508,10 +4589,25 @@ __screg:
         or a
         jr z,.blit
         ld b,a
+        ld a,(__sry)                    ; the region's lines: C = its first, and the one below it in
+        ld c,a                          ; the instruction
+        add a,(ix+5)
+        jr nc,.rl
+        ld a,255
+.rl     ld (.rlim+1),a
         ld hl,__sal
-.rs     ld e,(hl)
+.rs     ld e,(hl)                       ; a sprite whose lines miss the region's is passed at once
         inc hl
         ld d,(hl)
+        inc hl
+        ld a,(hl)                       ; y0 < region's end
+        inc hl
+.rlim   cp 0
+        jr nc,.rno
+        ld a,(hl)                       ; y1 > region's start
+        cp c
+        jr c,.rno
+        jr z,.rno
         inc hl
         push hl
         push bc
@@ -4520,6 +4616,9 @@ __screg:
         call __scspr
         pop bc
         pop hl
+        djnz .rs
+        jr .blit
+.rno    inc hl
         djnz .rs
         jr .blit
 .all    ld b,(ix+6)
@@ -4787,7 +4886,8 @@ __sdsh: ds 1                            ; tile w: its shifts + 1 (0: not a power
 __swh:  ds 1                            ; w * h (0: more than a byte)
 __sna:  ds 1                            ; sprites in __sal (255: too many)
 SC_ACT  equ 80
-__sal:  ds 2 * SC_ACT                   ; the slots of the sprites in use, in the list's order
+__sal:  ds 4 * SC_ACT                   ; the sprites in use, in the list's order: slot, y0, y1
+__salp: ds 2
 endif
 
 ifused _gfx_glyphs                      ; void gfx_glyphs(int at, char *hdr, char *font, char *text, int n, char *buf,

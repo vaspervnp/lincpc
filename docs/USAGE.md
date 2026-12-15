@@ -602,6 +602,7 @@ It takes the whole screen in Mode 0 and needs a RAM expansion; the program is 94
 | a page of the title (RIGHT) | 0.5-0.8 s | 0.4-0.65 s |
 | stage 1 on the screen (SPACE) | 1.94 s | 0.84 s |
 | pictures in 10 s of the first wave | 174-204 | 282-289 |
+| with 24 defenders: game turns a second (full speed 25), pictures in 36 s | 18.4, 172 | 22.6, 526 |
 
 The drawing itself is the same assembly in both (the scene, the font, the pictures: the C library's); what C++ saves is the work around it: no checks of every array index, no collector, calls without a runtime between. The C# game counts in bytes and shorts, as the CPC game does, so that `lcs` works its numbers out in 16 bits too ([CSHARP.md](CSHARP.md), section 8): before that it drew 149-180 pictures in those 10 s. A stage spends most of its time in the scene's assembly and the kernel; the game's own C# is about a quarter of it. Both keep the high scores in the same `~/.vrouves`.
 

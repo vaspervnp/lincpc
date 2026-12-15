@@ -116,9 +116,9 @@ PACKAGES = {
               "", "", lambda: prog(os.path.join(B, "games", "COMET"), "/usr/bin/comet"), []),
     "cometcs": ("1.1", "Catch the stars, dodge the rocks: a game in Mode 0, in C#",
                 "", "ram", lambda: prog(os.path.join(B, "games", "COMETCS"), "/usr/bin/cometcs"), []),
-    "vrouves": ("1.0", "Let's Go for Vrouves: a tower defence in the village of Zoniana, Crete, in C#",
+    "vrouves": ("1.1", "Let's Go for Vrouves: a tower defence in the village of Zoniana, Crete, in C#",
                 "", "ram", vrouves, []),
-    "vrouves2": ("1.0", "Let's Go for Vrouves in C++: the same game, smaller and faster (vrouves2)",
+    "vrouves2": ("1.1", "Let's Go for Vrouves in C++: the same game, smaller and faster (vrouves2)",
                  "vrouves", "ram", lambda: prog(os.path.join(B, "games", "VROUVES2"), "/usr/bin/vrouves2"), []),
     "lang": ("1.0", "Other languages in the console: UTF-8, and the module the language packs need (lang)",
              "", "ram", lambda: prog(os.path.join(B, "lang", "LANG"), "/usr/bin/lang")
