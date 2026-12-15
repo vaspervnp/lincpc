@@ -12,6 +12,7 @@
 #define COOKED 7
 #define TIOCGTTY 7
 #define SI_TERM 2
+#define SI_MEM 0
 static int lseek(int fd, unsigned p) { return (int)lseek(fd, (off_t)p, SEEK_SET); }
 static int ttymode(int, int) { return 0; }
 static int netinfo(char *b) { b[0] = 3; return 0; }
@@ -38,7 +39,23 @@ static int socktimeout(int s, unsigned t)
     setsockopt(s, SOL_SOCKET, SO_RCVTIMEO, &tv, sizeof tv);
     return 0;
 }
-static int sysinfo(int, int, char *) { return -1; }
+static int sysinfo(int what, int, char *b)      /* SI_MEM: the free memory that BROWSE_FREE_K says */
+{
+    if (what != 0 || !getenv("BROWSE_FREE_K"))
+        return -1;
+    unsigned pages = (unsigned)atoi(getenv("BROWSE_FREE_K")) * 4;
+    memset(b, 0, 16);
+    b[8] = pages & 255;
+    b[9] = pages >> 8;
+    return 0;
+}
+static int pc_open(const char *p, int f, int m)  /* the files opened, on stderr when BROWSE_LOG is set */
+{
+    if (getenv("BROWSE_LOG") && !strstr(p, "/tmp/brw"))
+        fprintf(stderr, "open %s\n", p);
+    return open(p, f, m);
+}
+#define open pc_open
 static long jiffies() { struct timeval tv; gettimeofday(&tv, 0); return tv.tv_sec * 50L + tv.tv_usec / 20000; }
 static void msleep(int ms) { usleep(ms * 1000); }
 static void stackguard() {}

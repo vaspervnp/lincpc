@@ -65,6 +65,29 @@ def on_pc():
                        timeout=60)
     check("on the PC, links of 230-400 characters: the status line shows the chosen one",
           r.returncode == 0 and not r.stderr and b"/news?a=" in r.stdout, r.stderr.decode("utf-8", "replace")[:2000])
+    # a page used while it loads (plan item 83), and Back from the page kept (plan item 82): A is long,
+    # its first link goes to B. DOWN and RETURN come while A loads: they choose the link and stop A;
+    # LEFT comes back to A as far as it had come, from the files kept (A is not read again); END shows
+    # that its end never came. With too little memory free A is read again.
+    pa, pb = os.path.join(work, "a.html"), os.path.join(work, "b.html")
+    open(pa, "w").write('<html><body><p><a href="b.html">To page B</a></p>' + "".join(
+        "<p>Para P%04d of page A, with words enough to fill most of a line of the screen.</p>" % i
+        for i in range(1, 400)) + "<p>THE END OF A</p></body></html>")
+    open(pb, "w").write("<html><body><h1>Story B</h1><p>Page B is short.</p></body></html>")
+    keys = b"\x1b[B\r\x1b[D\x1b[Fq"
+    env = dict(os.environ, BROWSE_LOG="1", BROWSE_FREE_K="600")
+    r = subprocess.run([exe, pa], input=keys, stdout=subprocess.PIPE, stderr=subprocess.PIPE, timeout=60, env=env)
+    err, out = r.stderr.decode(), r.stdout.decode("utf-8", "replace")
+    opened = [l for l in err.splitlines() if l.startswith("open ")]
+    check("on the PC, keys while a page loads: RETURN on its first link stops it and goes there",
+          r.returncode == 0 and "Story B" in out and "AddressSanitizer" not in err and "P0001" in out
+          and "THE END OF A" not in out, (err[:2000], out[-1500:]))
+    check("Back with 600K free: the page left was kept, not read again",
+          opened[-2:] == ["open " + pa, "open " + pb] and opened.count("open " + pa) == 2, opened)  # (main looks once)
+    env["BROWSE_FREE_K"] = "300"
+    r = subprocess.run([exe, pa], input=keys, stdout=subprocess.PIPE, stderr=subprocess.PIPE, timeout=60, env=env)
+    opened = [l for l in r.stderr.decode().splitlines() if l.startswith("open ")]
+    check("with 300K free: read again", opened[-3:] == ["open " + pa, "open " + pb, "open " + pa], opened)
     shutil.rmtree(work)
 
 
@@ -79,8 +102,13 @@ def headless():
     dsk = os.path.join(work, "net.dsk")
     shutil.copy(net, dsk)
     shutil.copy(os.path.join(HERE, "page.html"), os.path.join(work, "PAGE.HTM"))
-    subprocess.run(["iDSK", dsk, "-i", os.path.join(work, "PAGE.HTM"), "-t", "2"],
-                   stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, check=True)
+    open(os.path.join(work, "A.HTM"), "w").write('<html><body><p><a href="b.htm">To page B</a></p>' + "".join(
+        "<p>Para P%04d of page A, with words enough to fill most of a line.</p>" % i for i in range(1, 260))
+        + "<p>THE END OF A</p></body></html>")
+    open(os.path.join(work, "B.HTM"), "w").write("<html><body><h1>Story B</h1><p>Page B is short.</p></body></html>")
+    for f in ("PAGE.HTM", "A.HTM", "B.HTM"):
+        subprocess.run(["iDSK", dsk, "-i", os.path.join(work, f), "-t", "2"],
+                       stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, check=True)
     if cpctest.disc_free(dsk)[0] < 0:
         sys.exit("FAIL: the test disc is full")
     s = cctest.login(os.path.join(ROOT, "dist", "lincpc.dsk"))
@@ -106,6 +134,26 @@ def headless():
           and any(l.startswith("nonet=1") for l in s.screen()), "\n".join(s.screen()))
     cctest.until(s, "browse -h", "help", 3000)
     check("browse -h", any("FrogFind" in l for l in s.screen()), "\n".join(s.screen()))
+    # a page used while it loads (plan item 83): A takes about 20 seconds; DOWN chooses its link
+    # once the first screen is there, RETURN stops A and goes to B
+    s.line("clear; browse /media/fd0/a.htm; echo bq=$?", settle=0)
+    ok = s.wait_for("P0010", 3000)
+    check("the first screen of a page while the rest loads", ok and not s.wait_for("THE END OF A", 1),
+          "\n".join(s.screen()))
+    s.press(cpctest.K_DOWN)
+    s.frames(100)
+    s.type("\r")
+    t0 = 0
+    ok = False
+    for t0 in range(0, 500, 10):
+        s.frames(10)
+        if any("Story B" in l for l in s.screen()):
+            ok = True
+            break
+    check("while it loads: DOWN, RETURN: page B in %.1f s (A would have taken ~20 s more)" % (t0 / 50), ok,
+          "\n".join(s.screen()))
+    s.type("q")
+    cctest.until(s, "true", "after", 2000)
 
 
 # ---- 3. in 1984, on the network ----

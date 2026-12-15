@@ -101,7 +101,7 @@ PACKAGES = {
                  "", "ram", lambda: prog(os.path.join(B, "EDITMDCS"), "/usr/bin/editmdcs"), []),
     "curl": ("1.0", "curl, as Linux has it, over plain HTTP: -o -O -L -d -H -X -T -i -I -f -w ...",
              "", "ram", lambda: prog(os.path.join(B, "CURL"), "/usr/bin/curl"), []),
-    "browse": ("1.1", "A web browser: searches with FrogFind, and reads any page through its reader",
+    "browse": ("1.2", "A web browser: searches with FrogFind, and reads any page through its reader",
                "", "ram", lambda: prog(os.path.join(B, "BROWSE"), "/usr/bin/browse"), []),
     # (the X line in quotes: linpk runs it as sh -c LINE, and sh -c takes one word)
     "mail": ("1.0", "Email: between the users of this system, and a real mailbox over IMAP and SMTP (with mailbridge)",

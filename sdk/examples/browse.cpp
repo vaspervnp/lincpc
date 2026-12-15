@@ -13,6 +13,10 @@
 // RIGHT follows the link, LEFT or DEL goes back, s searches, g goes to an address, a number
 // chooses link N, = shows the addresses, r loads the page again, h FrogFind, q quits.
 //
+// While a page loads, UP/DOWN/SPACE/- move about what has come; RETURN on a link, or another key,
+// stops the loading (ESC only stops it). With more than 500K free, the page left for another is kept
+// for one Back at once (plan items 82, 83).
+//
 // A page is read as it comes and only what is shown is kept: its lines in /tmp (the RAM file
 // system, which is not saved), its links and their addresses in another file. A link is shown with
 // its number, [12]Like this; the chosen one inverse. Forms that use GET work: a text field is
@@ -234,6 +238,7 @@ void end_line()
     lines[nlines++] = tsize;
     twrite(line, llen);
     twrite("\n", 1);
+    lines[nlines] = tsize;              // (the end of the last line: the page is drawn while it loads)
     blank = llen ? 0 : blank + 1;
     llen = lcol = 0;
 }
@@ -1092,6 +1097,13 @@ int rline(char *l, int size)            // a line of the head: its length, -1 at
 
 void status(const char *s);
 void draw();
+void show_status();
+int key_now();
+void down();
+void up();
+void first_link();
+int pending = -1;                       // a key read already, for the next key()
+int moved;                              // keys moved about the page while it loaded
 int top;                                // the first line shown
 int sel = -1;                           // the chosen link
 int shown;                              // the page's first screen is on the screen while it loads
@@ -1223,6 +1235,198 @@ int body_byte()                         // the body's next byte, -1 at its end
     return rbyte();
 }
 
+// ---- the page left, kept for Back (plan item 82): its files renamed, its tables in a third ----
+char tname0[26], lname0[26], sname0[26];
+char c_url[256];
+int cached;                             // the files of c_url are there
+int cache_next;                         // the page being left now may be kept
+
+unsigned free_k()                       // free memory, as free and the status bar count it
+{
+    char b[64];
+    if (sysinfo(SI_MEM, 0, b) < 0)
+        return 0;
+    return ((b[8] & 255) | (b[9] & 255) << 8) >> 2;
+}
+
+void wr(int fd, const void *p, int n) { write(fd, (const char *)p, n); }
+void rd(int fd, void *p, int n) { read(fd, (char *)p, n); }
+
+void cache_files(int fd, int saving)    // the page's tables, into the file or out of it
+{
+    if (saving) {
+        wr(fd, &nlines, sizeof nlines);
+        wr(fd, &nlinks, sizeof nlinks);
+        wr(fd, &nforms, sizeof nforms);
+    } else {
+        rd(fd, &nlines, sizeof nlines);
+        rd(fd, &nlinks, sizeof nlinks);
+        rd(fd, &nforms, sizeof nforms);
+    }
+    if (saving) {
+        wr(fd, lines, (nlines + 1) * sizeof lines[0]);
+        wr(fd, lk_off, nlinks * sizeof lk_off[0]);
+        wr(fd, lk_line, nlinks * sizeof lk_line[0]);
+        wr(fd, lk_eline, nlinks * sizeof lk_eline[0]);
+        wr(fd, lk_col, nlinks);
+        wr(fd, lk_ecol, nlinks);
+        wr(fd, lk_kind, nlinks);
+        wr(fd, lk_form, nlinks);
+        wr(fd, f_action, nforms * sizeof f_action[0]);
+        wr(fd, f_hidden, nforms * sizeof f_hidden[0]);
+        wr(fd, title, sizeof title);
+        wr(fd, base, sizeof base);
+        wr(fd, &cut, sizeof cut);
+        wr(fd, &tsize, sizeof tsize);
+        wr(fd, &lsize, sizeof lsize);
+    } else {
+        rd(fd, lines, (nlines + 1) * sizeof lines[0]);
+        rd(fd, lk_off, nlinks * sizeof lk_off[0]);
+        rd(fd, lk_line, nlinks * sizeof lk_line[0]);
+        rd(fd, lk_eline, nlinks * sizeof lk_eline[0]);
+        rd(fd, lk_col, nlinks);
+        rd(fd, lk_ecol, nlinks);
+        rd(fd, lk_kind, nlinks);
+        rd(fd, lk_form, nlinks);
+        rd(fd, f_action, nforms * sizeof f_action[0]);
+        rd(fd, f_hidden, nforms * sizeof f_hidden[0]);
+        rd(fd, title, sizeof title);
+        rd(fd, base, sizeof base);
+        rd(fd, &cut, sizeof cut);
+        rd(fd, &tsize, sizeof tsize);
+        rd(fd, &lsize, sizeof lsize);
+    }
+}
+
+void cache_drop()
+{
+    if (!cached)
+        return;
+    unlink(tname0);
+    unlink(lname0);
+    unlink(sname0);
+    cached = 0;
+}
+
+// the page shown, before a new one takes its files: kept when there is memory enough (more than 500K
+// free, and the page with its tables at most 200K)
+void cache_save()
+{
+    int fd;
+    if (!cache_next || dump || !url[0] || tfd < 0)
+        return;
+    cache_next = 0;
+    cache_drop();
+    if (free_k() <= 500 || (long)tsize + lsize + 8000 > 200000L)
+        return;
+    wflush(tfd, tbuf, &tn);
+    wflush(lfd, lbuf, &ln);
+    close(tfd);
+    close(lfd);
+    tfd = lfd = -1;
+    if (rename(tname, tname0) < 0 || rename(lname, lname0) < 0) {
+        unlink(tname0);
+        return;
+    }
+    fd = open(sname0, O_WRONLY | O_CREAT | O_TRUNC, 0600);
+    if (fd < 0) {
+        unlink(tname0);
+        unlink(lname0);
+        return;
+    }
+    cache_files(fd, 1);
+    close(fd);
+    copyn(c_url, url, sizeof c_url);
+    cached = 1;
+}
+
+int cache_back(const char *u)           // Back to the page kept: 1 if it was there
+{
+    int fd;
+    if (!cached || strcmp(u, c_url))
+        return 0;
+    fd = open(sname0, O_RDONLY, 0);
+    if (fd < 0) {
+        cache_drop();
+        return 0;
+    }
+    if (tfd >= 0)
+        close(tfd);
+    if (lfd >= 0)
+        close(lfd);
+    unlink(tname);
+    unlink(lname);
+    rename(tname0, tname);
+    rename(lname0, lname);
+    cache_files(fd, 0);
+    close(fd);
+    unlink(sname0);
+    cached = 0;
+    tfd = open(tname, O_RDWR, 0);
+    lfd = open(lname, O_RDWR, 0);
+    tn = ln = 0;
+    copyn(url, c_url, sizeof url);
+    shown_ok = 0;
+    moved = 0;
+    msg[0] = 0;
+    return 1;
+}
+
+// ---- a key while the page loads (plan item 83): the screen moves about what has come, and loading
+// goes on; RETURN on a link (or any other key) stops it, and the key is done as it always is ----
+int loading_key()                       // 1: stop loading
+{
+    int k;
+    if (dump)
+        return 0;
+    if (!shown) {                       // nothing on the screen yet: ESC stops, another key waits
+        if (pending >= 0)
+            return 0;
+        k = key_now();
+        if (k == K_ESC || k == 27) {
+            copyn(msg, "Stopped: the rest of the page did not come", sizeof msg);
+            return 1;
+        }
+        if (k != -2)
+            pending = k;
+        return 0;
+    }
+    if (pending >= 0) {
+        k = pending;
+        pending = -1;
+    } else
+        k = key_now();
+    if (k == -2)
+        return 0;
+    if (k == K_ESC || k == 27) {
+        copyn(msg, "Stopped: the rest of the page did not come", sizeof msg);
+        return 1;
+    }
+    if (k == K_DOWN || k == 9)
+        down();
+    else if (k == K_UP)
+        up();
+    else if (k == ' ' || k == K_PGDN) {
+        if (top + H < nlines)
+            top += H - 1;
+        first_link();
+    } else if (k == '-' || k == K_PGUP) {
+        top -= H - 1;
+        if (top < 0)
+            top = 0;
+        first_link();
+    } else {
+        pending = k;
+        copyn(msg, "Stopped: the rest of the page did not come", sizeof msg);
+        return 1;
+    }
+    moved = 1;
+    draw();
+    lseek(tfd, tsize);                  // (draw read the file: back to its end for what comes)
+    show_status();
+    return 0;
+}
+
 // ---- loading a page ----
 int lfile = -1;                         // a local file being read
 char scr[3072];                         // the screen's text; a file's pieces while it loads
@@ -1275,18 +1479,23 @@ int load(const char *u0)
             addn(msg, u, sizeof msg);
             return -1;
         }
+        cache_save();
         start_page();
         copyn(base, u, sizeof base);
+        copyn(url, u, sizeof url);
         n = strlen(u);
         plain = n > 4 && (!strcmp(u + n - 4, ".txt") || !strcmp(u + n - 3, ".md"));
         shown = 0;
+        moved = 0;
+        msg[0] = 0;
         while ((n = read(lfile, scr, 1024)) > 0) {
             feed(scr, n);
             early();
+            if (loading_key())
+                break;
         }
         close(lfile);
         end_page();
-        copyn(url, u, sizeof url);
         return 0;
     }
     for (tries = 0;; tries++) {
@@ -1309,12 +1518,16 @@ int load(const char *u0)
         }
         break;
     }
+    cache_save();
     start_page();
     shown = 0;
+    moved = 0;
+    msg[0] = 0;
     copyn(base, u, sizeof base);
     copyn(url, u, sizeof url);
     keep_key(u);
     char fb[128];
+    int stop = 0;
     n = 0;
     while ((c = body_byte()) >= 0) {
         fb[n++] = c;
@@ -1323,6 +1536,10 @@ int load(const char *u0)
         feed(fb, n);
         early();
         n = 0;
+        if (loading_key()) {
+            stop = 1;
+            break;
+        }
         got += sizeof fb;
         if (!(got & 1023) && !dump) {
             copyn(t, "Loading: ", sizeof t);
@@ -1331,11 +1548,13 @@ int load(const char *u0)
             status(t);
         }
     }
-    feed(fb, n);
+    if (!stop)
+        feed(fb, n);
     close(sock);
     sock = -1;
     end_page();
-    msg[0] = 0;
+    if (stop)
+        return 0;
     if (code >= 400) {
         copyn(msg, "The server says ", sizeof msg);
         num(msg + strlen(msg), code);
@@ -1490,7 +1709,6 @@ void show_status()
 }
 
 // ---- keys ----
-int pending = -1;
 
 int next_byte(char *c)                  // in an ESC sequence: the next byte, if it comes within 0.5 s
 {
@@ -1503,10 +1721,12 @@ int next_byte(char *c)                  // in an ESC sequence: the next byte, if
     return 0;
 }
 
+int key_rest(char c);
+
 int key()
 {
     char c;
-    int k = K_ESC, n = 0, got;
+    int k;
     oflush();
     if (pending >= 0) {
         k = pending;
@@ -1515,6 +1735,23 @@ int key()
     }
     if (read(0, &c, 1) <= 0)
         return -1;
+    return key_rest(c);
+}
+
+int key_now()                           // a key if one was pressed, -2 if not (while a page loads)
+{
+    char c;
+    int n;
+    oflush();
+    ttymode(0, NDELAY);
+    n = read(0, &c, 1);
+    ttymode(0, RAW);
+    return n > 0 ? key_rest(c) : -2;
+}
+
+int key_rest(char c)                    // the key that starts with byte c (ESC: the rest of it)
+{
+    int k = K_ESC, n = 0, got;
     if (c != 27)
         return c & 255;
     ttymode(0, NDELAY);
@@ -1624,14 +1861,18 @@ int go(const char *u)                   // a new page, the one shown kept in the
     char t[256];
     copyn(t, u, sizeof t);
     push();
+    cache_next = 1;                     // (the page left may be kept for Back)
     if (load(t) < 0) {
+        cache_next = 0;
         nhist--;
         if (url[0] && tfd >= 0)
             ;                           // the old page is still in its files only if load failed early
         return -1;
     }
-    top = 0;
-    sel = -1;
+    if (!moved) {                       // (unless keys moved about it while it loaded)
+        top = 0;
+        sel = -1;
+    }
     first_link();
     return 0;
 }
@@ -1643,7 +1884,9 @@ void back()
         return;
     }
     nhist--;
-    if (load(h_url[nhist]) == 0) {
+    if (cache_back(h_url[nhist]) || load(h_url[nhist]) == 0) {
+        if (moved)
+            return;
         top = h_top[nhist];
         if (top >= nlines)
             top = 0;
@@ -1790,8 +2033,14 @@ int main(int argc, char **argv)
     copyn(tname, "/tmp/brw", sizeof tname);
     addn(tname, t, sizeof tname);
     copyn(lname, tname, sizeof lname);
+    copyn(sname0, tname, sizeof sname0);
     addn(tname, "t", sizeof tname);
     addn(lname, "l", sizeof lname);
+    addn(sname0, "s0", sizeof sname0);
+    copyn(tname0, tname, sizeof tname0);
+    addn(tname0, "0", sizeof tname0);
+    copyn(lname0, lname, sizeof lname0);
+    addn(lname0, "0", sizeof lname0);
     copyn(start, FROG, sizeof start);
     if (a < argc && !strcmp(argv[a], "-dump")) {
         dump = 1;
@@ -1937,5 +2186,6 @@ int main(int argc, char **argv)
         close(lfd);
     unlink(tname);
     unlink(lname);
+    cache_drop();
     return 0;
 }
