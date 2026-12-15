@@ -23,7 +23,7 @@ unsigned g_size[NMAX];
 char g_dir[NMAX];                       // 1: a directory
 int g_n, g_top, g_sel = -1;
 char g_path[64];
-int g_win, g_grid, g_where, g_info;
+int g_win, g_grid, g_where, g_info, g_bar;
 
 void unum(unsigned v, char *t)          // v in decimal
 {
@@ -91,9 +91,10 @@ void show()
         t[COLS] = 0;
         if (i < g_n) {
             int n = strlen(g_name[i]);
-            memcpy(t + 1, g_name[i], n);
+            t[0] = icon_char(g_dir[i] ? ICON_FOLDER : ICON_FILE);
+            memcpy(t + 3, g_name[i], n);
             if (g_dir[i])
-                t[1 + n] = '/';
+                t[3 + n] = '/';
             else {
                 char num[8];
                 if (g_size[i] == 65535)
@@ -106,6 +107,7 @@ void show()
         grid_put(g_win, g_grid, r, 0, t);
     }
     grid_mark(g_win, g_grid, g_sel >= g_top && g_sel < g_top + ROWS ? g_sel - g_top : -1);
+    scroll_set(g_win, g_bar, g_top, g_n, ROWS);
     ctl_text(g_win, g_where, g_path);
     char info[24];
     strcpy(info, "");
@@ -171,12 +173,14 @@ int main(int argc, char **argv)
         printf("deskfiles: no desktop runs (startx)\n");
         return 1;
     }
-    g_win = win_new("Files", 10, 4, COLS + 2, 28 + ROWS * 7 + 10);
-    g_where = ctl_label(g_win, 1, 2, "");
+    g_win = win_new("Files", 10, 4, COLS + 5, 28 + ROWS * 7 + 10);
+    ctl_icon(g_win, 1, 2, ICON_FOLDER);
+    g_where = ctl_label(g_win, 4, 2, "");
     int up = ctl_button(g_win, 1, 12, 10, "Parent");
     int home = ctl_button(g_win, 12, 12, 8, "Home");
     int open_b = ctl_button(g_win, 21, 12, 8, "Open");
     g_grid = ctl_grid(g_win, 1, 27, COLS, ROWS);
+    g_bar = ctl_scroll(g_win, COLS + 2, 27, ROWS * 7);
     g_info = ctl_label(g_win, 1, 28 + ROWS * 7, "");
     win_show(g_win);
     if (argc > 1)
@@ -200,6 +204,15 @@ int main(int argc, char **argv)
                 go(h);
             } else if (e.ctl == open_b)
                 open_sel();
+        } else if (e.kind == EV_SCROLL) {
+            int top = g_top + (e.key == SCROLL_UP ? -1 : e.key == SCROLL_DOWN ? 1
+                               : e.key == SCROLL_PAGEUP ? -(ROWS - 1) : ROWS - 1);
+            if (top > g_n - ROWS) top = g_n - ROWS;
+            if (top < 0) top = 0;
+            if (top != g_top) {
+                g_top = top;
+                show();
+            }
         } else if (e.kind == EV_GRID) {
             int i = g_top + e.key;
             if (i == g_sel)

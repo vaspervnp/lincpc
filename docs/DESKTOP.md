@@ -14,7 +14,7 @@ cpc@lincpc:/home/cpc$ startx
 - **The start menu**: the programs installed for the desktop (`/usr/share/desk/apps`, in the order of their names): **About this CPC** (the system, its memory, how long it has been up), **Files**, **Hello** (the example), **Notepad**, **Settings**, **Tasks** (what runs, and End for the one chosen), **Terminal**, and **Leave the desktop**, which ends it: every program is told, and the console comes back in Mode 2, where the shell that ran `startx` goes on.
 - **Terminal** (`deskterm`): your shell in a window of 80x24, with everything a console has: line editing, cursor keys, CTRL+C, `edit`, `top`. `exit` closes the window; its `x` hangs up what still runs in it. `deskterm program arguments` runs another program in one.
 - **Notepad** (`desknote [file]`): a text file of up to 3000 bytes. Type into the page; RETURN makes a new line, DEL rubs out the character before the cursor, CLR the one under it, the cursor keys move, a click puts the cursor there. The field at the top holds the file's name (from your home directory unless it starts with `/`): RETURN there opens it. The **File** menu: New, Open (type the name, RETURN), Save (CTRL+S too; with no name it asks for one), Quit (twice, if the text was not saved).
-- **Files** (`deskfiles [directory]`): the directory, directories first with a `/`, files with their size. A click chooses a line, a second click (or Open, or RETURN) opens it: a directory is shown, a file opens in Notepad. Parent goes up (DEL too), Home to your home; the cursor keys move the choice.
+- **Files** (`deskfiles [directory]`): the directory, directories first with a folder icon and a `/`, files with a file icon and their size, a scroll bar beside them. A click chooses a line, a second click (or Open, or RETURN) opens it: a directory is shown, a file opens in Notepad. Parent goes up (DEL too), Home to your home; the cursor keys move the choice.
 - **Windows**: click one to bring it to the front, drag its title bar to move it, `x` on the right asks its program to close it. A window may have a menu bar under its title: a click on a title drops its menu, a click on an item chooses it, a click anywhere else closes it.
 - **The pointer**: the SYMBiFACE II's mouse, or the cursor keys and the joystick; the left button, COPY or fire click. A click is not lost when the desktop is busy drawing: the kernel remembers that the button went down.
 - **The keyboard** goes to the window in front: into its field, if it has one (a click on another field moves it there; DEL rubs out, RETURN hands the text to the program), else to its program. ESC closes the start menu.
@@ -52,20 +52,42 @@ int main() {
 }
 ```
 
+**Icons and scroll bars.** The desktop has 20 icons of 8x7 pixels in its four pens (`ICON_UP`, `ICON_DOWN`, `ICON_LEFT`, `ICON_RIGHT`, `ICON_CLOSE`, `ICON_FOLDER`, `ICON_FILE`, `ICON_TERMINAL`, `ICON_NOTEPAD`, `ICON_SETTINGS`, `ICON_TASKS`, `ICON_INFO`, `ICON_HELLO`, `ICON_OK`, `ICON_WARN`, `ICON_DISK`, `ICON_HOME`, `ICON_LEAVE`, `ICON_WINDOW`, `ICON_PLAY`; drawn in `tools/mkicons.py`). It uses them itself: the close box, the arrows of scroll bars, the start menu (a third line in a program's file in `/usr/share/desk/apps` names its icon: `terminal`, `folder`, `info` ...). A program shows one with `ctl_icon(win, x, y, icon)` (a click is `EV_CLICK`), or puts `icon_char(icon)` into the text of a grid (two cells wide: a space after it) or first in a list's line. `ctl_scroll(win, x, y, h)` is a scroll bar, 2 columns wide: its arrows and its track give `EV_SCROLL` with `e.key` `SCROLL_UP`, `SCROLL_DOWN`, `SCROLL_PAGEUP` or `SCROLL_PAGEDOWN`; the program moves and says where it is with `scroll_set(win, bar, top, total, shown)`, which places the thumb. A list with more lines than it shows has a scroll bar of its own, which the desktop works by itself (the arrows a line, the track a page). Notepad and Files have one.
+
 Other controls: `ctl_grid(win, x, y, cols, rows)`, cells of text the program writes (80x25 at most, six on the desktop at once; cells of 4x7 pixels): `grid_put(win, grid, row, col, text)` (56 characters a call; bit 7 of a character is inverse video), `grid_cursor` (row -1: none), `grid_mark` (a row shown chosen, -1: none), `grid_scroll(win, grid, n)` (up n rows) and `grid_clear`; a click on it gives `EV_GRID` (`e.key` the row, `e.col` the column), and the keys typed in its window come to the program (`EV_KEY`: `e.text` holds all the keys of the turn; a cursor key is `ESC [ A`, `B`, `C` or `D`). `win_menu(win, "File|Open|Save|Quit")` gives the window a menu (four at most, before `win_show`): a choice is `EV_MENU`, `e.ctl` the menu (0 the first), `e.key` the item. `win_keys(win, field)` sends what is typed to a field, `win_keys(win, 0)` to the program. `desk_join(pages)` is `desk_open` with a larger mailbox (each page four messages): a program that gets many keys wants 2. `ctl_field(win, x, y, w, text)`, a line to type in (32 characters; RETURN gives `EV_ENTER` with its text in `e.text`), and `ctl_list(win, x, y, w, rows)`, lines to choose from (24 at most, filled with `list_add` and emptied with `list_clear`; a click gives `EV_SELECT` with the line in `e.key`; arrows on its right scroll it when there are more lines than rows). A key typed in a window without a field comes as `EV_KEY` (`e.key`). `desk_reload()` has the desktop read `~/.deskrc` again. A window holds 10 controls.
 
 Places and widths are in columns of 4 pixels across (a character of the desktop's 4×8 font) and in lines down; a window's controls are placed from under its title bar, and a window first appears where the screen is on the desktop. The program does not draw: it says what its window holds (`ctl_label`, `ctl_button`, `ctl_text` to change a text), and the desktop draws it, presses its buttons and draws it again whenever needed. What comes back is what happened: `EV_CLICK` (`e.ctl` of `e.win`), `EV_CLOSE` (the window's `x`), and `EV_QUIT` when the desktop ends. `sdk/desk/hello.cpp` is the example (`deskhello`); `about.cpp`, `settings.cpp`, `tasks.cpp`, `term.cpp`, `notepad.cpp` and `files.cpp` beside it are the desktop's own programs.
+
+**From C#**: `using LinCPC.Desktop;` ([CSHARP.md](CSHARP.md), section 5) has the same in C#'s manner: `Desk.Open()`, `new Window(title, x, y, width, height)` with `Label`, `Button`, `Field`, `List`, `Grid`, `IconAt`, `ScrollBar` (`SetScroll`, `EventKind.Scroll` with `Scrolling.Up` ...) and `Menu`, `Desk.IconChar(Icon.Folder)` for an icon in a text, `Show()`, and `Desk.Wait()`, which gives an `Event` (`Kind`, `Window`, `Control`, `Key`, `Column`, `Text`). `sdk/desk/hellocs.cs` is the example (`deskhellocs`, from Terminal); it uses all of the library.
+
+```csharp
+using LinCPC.Desktop;
+
+if (!Desk.Open()) return;
+var w = new Window("Hello", 20, 30, 34, 50);
+int ok = w.Button(18, 24, 12, "OK");
+w.Label(2, 6, "Hello from C#");
+w.Show();
+for (;;)
+{
+    Event e = Desk.Wait();
+    if (e.Kind == EventKind.Quit || e.Kind == EventKind.Close) break;
+    if (e.Kind == EventKind.Click && e.Control == ok) break;
+}
+w.Close();
+Desk.Close();
+```
 
 A program appears in the start menu through a file in `/usr/share/desk/apps`: its name on the first line, the program and its arguments on the second.
 
 ## How it works
 
 - **The kernel's desktop module** (`src/desk/kmod.asm`, system call 61): mailboxes for messages of up to 62 bytes between the desktop and its programs, and whole banks for the desktop's picture, and one more, the text bank, for what grids and menus hold. It is loaded like the language module, into pages of the pool, so a machine without it loses nothing.
-- **Memory**: `desk` takes 84 of the 127 pages that all processes share (21K: its tables, the bands it draws in, its stack); each program on the desktop 8 to 26 more (Notepad the most, Terminal 14 and the shell in it). So a handful of programs run on it at once.
+- **Memory**: `desk` takes 86 of the 127 pages that all processes share (21K: its tables, the bands it draws in, its stack); each program on the desktop 8 to 26 more (Notepad the most, Terminal 14 and the shell in it). So a handful of programs run on it at once.
 - **Terminal** runs the shell on a remote terminal of yours (`ptyopen` in `unistd.h`: a pts with no screen of its own, the kind `telnetd` serves), reads what programs write to it (`ptyread`) and types the keys into it (`ioctl(fd, TIOCSTI, c)`); it keeps the 80x24 cells and the ANSI sequences of the consoles, and sends the desktop only the columns of each row that changed, and a scroll as one message.
 - **`desk`**, the display server (`sdk/desk/desk.cpp`): holds the screen (`gfx`), reads the mouse (`GFX_MOUSE`, `gfx_mouse` in `gfx.h`) and the keys, draws everything into the picture in bands built in its memory, and copies what the screen shows to it with its own routines (`sdk/desk/pic.asm`), which run from its memory in HIGH because the picture, the screen and its own code are all seen through the same window.
 - **`startx`** (`sdk/desk/startx.cpp`) checks the memory, runs `desk` and gives the picture's banks back after it, also if it crashed.
 
 ## Testing it
 
-`make test-desk` (on a 1MB emulator, `build/cpcemu1m`, which `tools/cpcemu576.sh 1m` builds): the module, `startx`, the start menu, a program's window and a click on its button, typing into its field, scrolling the larger desktop and back, Tasks and a line chosen in its list, Settings saving `~/.deskrc`, About closed by a key, a command in Terminal and `exit`, typing into Notepad, its File menu and Save, Files listing the home directory and opening the saved file in Notepad, Leave the desktop, and the memory free again. The grids' text is read back from the screen with the desktop's font. The headless emulator has no mouse: the test writes what the mouse would give into the kernel's variables.
+`make test-desk` (on a 1MB emulator, `build/cpcemu1m`, which `tools/cpcemu576.sh 1m` builds): the module, `startx`, the start menu, a program's window and a click on its button, typing into its field, scrolling the larger desktop and back, Tasks and a line chosen in its list, Settings saving `~/.deskrc`, About closed by a key, the start menu's icons (byte for byte), a command in Terminal and `exit`, typing into Notepad, its File menu and Save, Files listing the home directory and opening the saved file in Notepad, a C# program started in Terminal (its window, a click, a field, an icon control, its menu, a list's scroll bar, a scroll bar control), Files' icons, Leave the desktop, and the memory free again. The grids' text is read back from the screen with the desktop's font. The headless emulator has no mouse: the test writes what the mouse would give into the kernel's variables.

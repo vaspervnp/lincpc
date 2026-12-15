@@ -24,6 +24,7 @@
 #include <lincpc.h>
 #include "pic.h"
 #include "font4.h"
+#include "icons.h"
 
 int desk_sys(int op, const void *p, int de, int bc);
 int desk_call(int address, int a, int b, int c, int d, int e);
@@ -248,7 +249,9 @@ int setup_pic()
 enum { NW = 12, NC = 10, TH = 10, MH = 9 };    // windows, controls in one, the title bar's lines,
                                                 // the menu bar's
 enum { W_FREE, W_HIDDEN, W_SHOWN, W_MENU };
-enum { C_LABEL = 1, C_BUTTON, C_FIELD, C_LIST, C_GRID };
+enum { C_LABEL = 1, C_BUTTON, C_FIELD, C_LIST, C_GRID, C_ICON, C_SCROLL };
+enum { I_UP, I_DOWN, I_LEFT, I_RIGHT, I_CLOSE, I_FOLDER, I_FILE, I_TERMINAL, I_NOTEPAD, I_SETTINGS,
+       I_TASKS, I_INFO, I_HELLO, I_OK, I_WARN, I_DISK, I_HOME, I_LEAVE, I_WINDOW, I_PLAY };
 enum { TXT = 34, LMAX = 24, ITW = 22, NLB = 4 };    // a text; a list's items, their width; lists at once
 struct Ctl {
     char kind, id, x, y, w, down;       // down: a button held; a list's or a grid's rows
@@ -381,6 +384,8 @@ void bframe(int x, int y, int w, int h)  // a black line around a rectangle
     bcol(x + w - 1, y, h, 0xEE, 0x10);
 }
 
+void bicon(int x, int y, int k);
+
 // a grid: the rows that meet the band, from the text bank, by pic.asm's text
 char g_row[82];
 
@@ -400,6 +405,9 @@ void draw_grid(Ctl *c, int x, int y)
         char *tab = r == c->sel ? g_gtab + 16 : g_gtab;
         desk_call(g_pic + 15, (int)(g_band + (ry + r0 - by) * bw + x + c0 - bx), (int)g_row,
                   (c1 - c0) | r0 << 8, bw | r1 << 8, (int)tab);
+        for (int i = 0; i < c1 - c0; i++)       // characters 1-31: icons, two cells wide
+            if (g_row[i] > 0 && g_row[i] < 32)
+                bicon(x + c0 + i, ry, g_row[i] - 1);
         int cc = c->n;
         if (r == c->top && cc >= c0 && cc < c1) {       // the cursor: the character inverted
             g_row[0] = g_row[cc - c0] ^ 0x80;
@@ -407,6 +415,70 @@ void draw_grid(Ctl *c, int x, int y)
                       1 | r0 << 8, bw | r1 << 8, (int)tab);
         }
     }
+}
+
+// icon k (8x7, icons.h) at x, y: its pixels over what is there
+void bicon(int x, int y, int k)
+{
+    if (k < 0 || k >= NICON)
+        return;
+    const unsigned char *d = icons + k * 14, *m = icon_mask + k * 14;
+    for (int r = 0; r < 7; r++, d += 2, m += 2) {
+        int yy = y + r;
+        if (yy < by || yy >= by + bh)
+            continue;
+        char *p = g_band + (yy - by) * bw + x - bx;
+        if (x >= bx && x < bx + bw)
+            p[0] = (p[0] & ~m[0]) | d[0];
+        if (x + 1 >= bx && x + 1 < bx + bw)
+            p[1] = (p[1] & ~m[1]) | d[1];
+    }
+}
+
+// a scroll bar, 2 columns wide and h lines high: the up and down arrows, the track, and on it
+// the thumb, for `shown` of `total` lines from `top`
+int bar_thumb(int h, int top, int total, int shown, int *len)   // the thumb's line in the bar
+{
+    int th = h - 16;
+    if (th <= 0 || total <= shown || total <= 0) {
+        *len = 0;
+        return 0;
+    }
+    int n = (int)((long)th * shown / total);
+    if (n < 3) n = 3;
+    if (n > th) n = th;
+    *len = n;
+    int t = top > total - shown ? total - shown : top;
+    return 8 + (int)((long)(th - n) * t / (total - shown));
+}
+
+void draw_bar(int x, int y, int h, int top, int total, int shown)
+{
+    bfill(x, y, 2, h, P0);
+    int len, at = bar_thumb(h, top, total, shown, &len);
+    if (len)
+        bfill(x, y + at, 2, len, P2);
+    bicon(x, y + 1, I_UP);
+    bicon(x, y + h - 8, I_DOWN);
+    bfill(x, y + 8, 2, 1, P1);
+    bfill(x, y + h - 9, 2, 1, P1);
+    bcol(x, y, h, 0x77, 0x80);          // a line on its left
+}
+
+// where a click on a bar of h lines is, y from its top: 1 up, 2 down, 3 a page up, 4 a page down
+int bar_hit(int y, int h, int top, int total, int shown)
+{
+    if (y < 8)
+        return 1;
+    if (y >= h - 8)
+        return 2;
+    int len, at = bar_thumb(h, top, total, shown, &len);
+    return y < at ? 3 : y >= at + len ? 4 : 0;
+}
+
+int get16(const char *p)
+{
+    return (p[0] & 255) | (p[1] & 255) << 8;
 }
 
 void draw_ctl(Win *w, int k)
@@ -428,6 +500,13 @@ void draw_ctl(Win *w, int k)
             n = c->w - 2;
         pens(1, c->down ? 2 : 0);
         btext(x + (c->w - n) / 2, y + 2, c->text, n);
+    } else if (c->kind == C_ICON) {
+        if (c->down)
+            bfill(x, y, 2, 7, P2);
+        bicon(x, y, c->n);
+    } else if (c->kind == C_SCROLL) {
+        draw_bar(x, y, c->down, get16(c->text), get16(c->text + 2), get16(c->text + 4));
+        bframe(x, y, 2, c->down);
     } else if (c->kind == C_FIELD) {
         bfill(x, y, c->w, 12, P0);
         bframe(x, y, c->w, 12);
@@ -447,14 +526,15 @@ void draw_ctl(Win *w, int k)
             if (at == c->sel)
                 bfill(x + 1, yy, tw, 9, P2);
             pens(1, at == c->sel ? 2 : 0);
-            btext(x + 1, yy + 1, item(c, at), tw);
+            char *t = item(c, at);
+            if (t[0] > 0 && t[0] < 32) {        // an icon first
+                bicon(x + 1, yy + 1, t[0] - 1);
+                btext(x + 4, yy + 1, t + 1, tw - 3);
+            } else
+                btext(x + 1, yy + 1, t, tw);
         }
-        if (more) {                     // the arrows that scroll it
-            bcol(x + c->w - 3, y, h, 0xEE, 0x10);
-            pens(1, 0);
-            btext(x + c->w - 2, y + 1, "^", 1);
-            btext(x + c->w - 2, y + h - 9, "v", 1);
-        }
+        if (more)                       // its scroll bar
+            draw_bar(x + c->w - 3, y + 1, h - 2, c->top, c->n, rows);
     }
 }
 
@@ -484,7 +564,11 @@ void draw_win(int i)
                 bfill(w->x + 1, w->y + 2 + 10 * k, w->w - 2, 10, P2);
                 pens(1, 2);
             }
-            btext(w->x + 2, w->y + 3 + 10 * k, c->text, w->w - 3);
+            if (c->n) {                 // an icon before it
+                bicon(w->x + 1, w->y + 3 + 10 * k, c->n - 1);
+                btext(w->x + 4, w->y + 3 + 10 * k, c->text, w->w - 5);
+            } else
+                btext(w->x + 2, w->y + 3 + 10 * k, c->text, w->w - 3);
             pens(1, 0);
         }
         return;
@@ -493,9 +577,8 @@ void draw_win(int i)
     bfill(w->x, w->y, w->w, TH, act ? P2 : P3);
     pens(act ? 1 : 0, act ? 2 : 3);
     btext(w->x + 2, w->y + 1, w->title, w->w - 7);
-    bfill(w->x + w->w - 4, w->y + 1, 3, 8, P0);              // the close box
-    pens(1, 0);
-    btext(w->x + w->w - 3, w->y + 1, "x", 1);
+    bfill(w->x + w->w - 3, w->y + 1, 2, 8, P0);              // the close box
+    bicon(w->x + w->w - 3, w->y + 2, I_CLOSE);
     bfill(w->x, w->y + TH, w->w, w->h - TH, P0);
     bframe(w->x, w->y, w->w, w->h);
     bfill(w->x, w->y + TH - 1, w->w, 1, P1);
@@ -772,7 +855,7 @@ void tell(int pid, int kind, int a, int b, int v, const char *text)
 int ctl_h(Ctl *c)                       // a control's height in lines
 {
     return c->kind == C_LIST ? c->down * 9 + 2 : c->kind == C_GRID ? c->down * 7
-           : c->kind == C_LABEL ? 8 : 12;
+           : c->kind == C_SCROLL ? c->down : c->kind == C_ICON ? 7 : c->kind == C_LABEL ? 8 : 12;
 }
 
 void redraw_ctl(int i, int k)
@@ -924,13 +1007,13 @@ void message(char *m, int n)
             redraw_win(i);
         return;
     }
-    if (k == 'L' || k == 'B' || k == 'F' || k == 'I' || k == 'G') {
+    if (k == 'L' || k == 'B' || k == 'F' || k == 'I' || k == 'G' || k == 'N' || k == 'Y') {
         if (w->nctl == NC)
             return;
         Ctl *c = &w->ctl[w->nctl];
         memset(c, 0, sizeof(Ctl));
         c->kind = k == 'L' ? C_LABEL : k == 'B' ? C_BUTTON : k == 'F' ? C_FIELD
-                  : k == 'G' ? C_GRID : C_LIST;
+                  : k == 'G' ? C_GRID : k == 'N' ? C_ICON : k == 'Y' ? C_SCROLL : C_LIST;
         c->id = m[3];
         c->x = m[4];
         c->y = m[5];
@@ -945,6 +1028,12 @@ void message(char *m, int n)
             g_lbown[b] = 1;
             c->lb = b;
             c->down = m[7];
+        } else if (k == 'N') {          // an icon: its number
+            c->n = c->w;
+            c->w = 2;
+        } else if (k == 'Y') {          // a scroll bar: its height in lines
+            c->down = c->w < 24 ? 24 : c->w;
+            c->w = 2;
         } else if (k == 'G') {          // cols (w) x rows: its text in a slot of the text bank
             int b;
             for (b = 0; b < NG && g_gown[b]; b++)
@@ -1014,6 +1103,11 @@ void message(char *m, int n)
         w->dirty |= 1 << j;
         return;
     }
+    if (j < w->nctl && k == 'J' && w->ctl[j].kind == C_SCROLL) {      // top, total, shown
+        memcpy(w->ctl[j].text, m + 4, 6);
+        w->dirty |= 1 << j;
+        return;
+    }
     if (j < w->nctl && (k == 'T' || k == 'A' || k == 'Z')) {
         Ctl *c = &w->ctl[j];
         if (k == 'T')
@@ -1038,7 +1132,30 @@ void message(char *m, int n)
 // ---- the start menu -----------------------------------------------------------------------
 char g_aname[9][26];                    // a name, a program and its arguments
 char g_acmd[9][40];
+char g_aicon[9];                        // its icon + 1 (0: none), from a third line
 int g_napps;
+// the icons' names, for the third line of a program's file in /usr/share/desk/apps
+const char *g_inames = " up down left right close folder file terminal notepad settings tasks info hello"
+                       " ok warn disk home leave window play ";
+
+int icon_named(char *n)                 // icon + 1, 0 none
+{
+    char w[16];
+    int len = strlen(n);
+    if (!len || len > 13)
+        return 0;
+    w[0] = ' ';
+    strcpy(w + 1, n);
+    strcat(w, " ");
+    int k = 0;                          // the words of g_inames, counted from 1
+    for (const char *p = g_inames; *p; p++)
+        if (*p == ' ' && p[1]) {
+            k++;
+            if (!memcmp(p, w, len + 2))
+                return k;
+        }
+    return 0;
+}
 
 void read_apps()
 {
@@ -1063,16 +1180,24 @@ void read_apps()
             continue;
         *nl = 0;
         char *e = strchr(nl + 1, '\n');
-        if (e)
+        int icon = 0;
+        if (e) {
             *e = 0;
+            char *f = strchr(e + 1, '\n');
+            if (f)
+                *f = 0;
+            icon = icon_named(e + 1);
+        }
         int at = g_napps;               // in the order of their names
         while (at > 0 && strcmp(g_aname[at - 1], b) > 0) {
             strcpy(g_aname[at], g_aname[at - 1]);
             strcpy(g_acmd[at], g_acmd[at - 1]);
+            g_aicon[at] = g_aicon[at - 1];
             at--;
         }
         scpy(g_aname[at], b, 26);
         scpy(g_acmd[at], nl + 1, 40);
+        g_aicon[at] = icon;
         g_napps++;
     }
     if (d >= 0)
@@ -1108,10 +1233,13 @@ void menu_open()                        // the start menu
     read_apps();
     Win *w = &g_win[i];
     w->nctl = g_napps + 1;
-    for (int k = 0; k < g_napps; k++)
+    for (int k = 0; k < g_napps; k++) {
         strcpy(w->ctl[k].text, g_aname[k]);
+        w->ctl[k].n = g_aicon[k];
+    }
     strcpy(w->ctl[g_napps].text, "Leave the desktop");
-    w->w = 22;
+    w->ctl[g_napps].n = I_LEAVE + 1;
+    w->w = 24;
     w->h = 10 * w->nctl + 4;
     w->x = x0;
     w->y = y0 + VH - w->h;
@@ -1252,10 +1380,10 @@ void click(int down)
             Win *w = &g_win[g_press];
             Ctl *c = &w->ctl[g_pctl];
             c->down = 0;
-            redraw(w->x + c->x, ctop(w) + c->y, c->w, 12);
+            redraw(w->x + c->x, ctop(w) + c->y, c->w, ctl_h(c));
             int x = x0 + sx, y = y0 + sy;
             if (hit(x, y) == g_press && x >= w->x + c->x && x < w->x + c->x + c->w
-                && y >= ctop(w) + c->y && y < ctop(w) + c->y + 12)
+                && y >= ctop(w) + c->y && y < ctop(w) + c->y + ctl_h(c))
                 tell(w->pid, 'c', w->cid, c->id, 0, 0);
             g_press = -1;
         }
@@ -1349,14 +1477,23 @@ void click(int down)
             at[0] = (x - cx) + 1;
             at[1] = 0;
             tell(w->pid, 'g', w->cid, c->id, (y - cy) / 7, at);
-        } else if (c->kind == C_BUTTON) {
+        } else if (c->kind == C_SCROLL) {      // the program is told what is asked: up, down, a page
+            int a = bar_hit(y - cy, c->down, get16(c->text), get16(c->text + 2), get16(c->text + 4));
+            if (a)
+                tell(w->pid, 'y', w->cid, c->id, a, 0);
+        } else if (c->kind == C_BUTTON || c->kind == C_ICON) {
             c->down = 1;
             g_press = i;
             g_pctl = k;
             redraw_ctl(i, k);
         } else if (c->kind == C_FIELD)          // typing goes there now
-            keys_to(i, k); else if (c->n > c->down && x >= cx + c->w - 3) {     // a list's arrows
-            int top = c->top + (y < cy + ctl_h(c) / 2 ? -c->down + 1 : c->down - 1);
+            keys_to(i, k);
+        else if (c->n > c->down && x >= cx + c->w - 3) {       // a list's scroll bar
+            int a = bar_hit(y - cy - 1, ctl_h(c) - 2, c->top, c->n, c->down);
+            if (!a)
+                return;
+            int page = c->down > 1 ? c->down - 1 : 1;
+            int top = c->top + (a == 1 ? -1 : a == 2 ? 1 : a == 3 ? -page : page);
             if (top > c->n - c->down)
                 top = c->n - c->down;
             if (top < 0)

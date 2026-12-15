@@ -31,7 +31,19 @@
 
 int desk_sys(int op, const void *p, int de, int bc);
 
-enum { EV_NONE, EV_CLICK, EV_CLOSE, EV_KEY, EV_QUIT, EV_ENTER, EV_SELECT, EV_MENU, EV_GRID };
+enum { EV_NONE, EV_CLICK, EV_CLOSE, EV_KEY, EV_QUIT, EV_ENTER, EV_SELECT, EV_MENU, EV_GRID, EV_SCROLL };
+enum { SCROLL_UP = 1, SCROLL_DOWN, SCROLL_PAGEUP, SCROLL_PAGEDOWN };   /* what EV_SCROLL asks (key) */
+
+/* the desktop's icons, 8x7 pixels (tools/mkicons.py): ctl_icon shows one; in the text of a grid
+   or a list line, the character icon_char(icon) is that icon (two cells wide in a grid: put a
+   space after it; first in a list line) */
+enum { ICON_UP, ICON_DOWN, ICON_LEFT, ICON_RIGHT, ICON_CLOSE, ICON_FOLDER, ICON_FILE, ICON_TERMINAL,
+       ICON_NOTEPAD, ICON_SETTINGS, ICON_TASKS, ICON_INFO, ICON_HELLO, ICON_OK, ICON_WARN, ICON_DISK,
+       ICON_HOME, ICON_LEAVE, ICON_WINDOW, ICON_PLAY };
+char icon_char(int icon)
+{
+    return icon + 1;
+}
 struct DeskEvent {
     int kind;                           /* EV_CLICK: button ctl of win; EV_CLOSE: win is to be closed;
                                            EV_KEY: keys typed in win (no field takes them): the first in
@@ -39,7 +51,10 @@ struct DeskEvent {
                                            EV_ENTER: RETURN in field ctl, its text in text; EV_SELECT:
                                            line key of list ctl chosen; EV_MENU: item key of menu ctl
                                            (0: the first of win_menu); EV_GRID: a click on grid ctl, at
-                                           row key, column col; EV_QUIT: the desktop ends */
+                                           row key, column col; EV_SCROLL: scroll bar ctl asks key
+                                           (SCROLL_UP, SCROLL_DOWN, SCROLL_PAGEUP, SCROLL_PAGEDOWN): the
+                                           program moves and says so with scroll_set; EV_QUIT: the
+                                           desktop ends */
     int win, ctl, key, col;
     char text[60];
 };
@@ -78,10 +93,11 @@ void desk_close(void)
     desk_sys(5, 0, 0, 0);
 }
 
-int desk_text(int at, const char *s)     /* s into desk_msg from at, with its 0: the length */
+int desk_text(int at, const char *s)     /* s into desk_msg from at, with its 0: the length
+                                           (62 bytes at most, what the module takes: s is cut short) */
 {
     int n = 0;
-    while (s[n] && at + n < 63) {
+    while (s[n] && at + n < 61) {
         desk_msg[at + n] = s[n];
         n++;
     }
@@ -171,7 +187,7 @@ void list_clear(int win, int ctl)
 }
 
 /* a menu on the window's menu bar (4 at most, before win_show): its title and items, each
-   after a |, 57 characters in all: "File|Open|Save|Quit". A choice comes as EV_MENU. */
+   after a |, 59 characters in all: "File|Open|Save|Quit". A choice comes as EV_MENU. */
 void win_menu(int win, const char *menu)
 {
     desk_msg[0] = 'M';
@@ -241,6 +257,34 @@ void win_keys(int win, int ctl)          /* what is typed goes to field ctl; 0: 
     desk_send(3);
 }
 
+/* an icon (ICON_...), 2 columns by 7 lines: a click on it is EV_CLICK, as a button's */
+int ctl_icon(int win, int x, int y, int icon)
+{
+    return desk_ctl('N', win, x, y, icon, "");
+}
+
+/* a scroll bar, 2 columns wide and h lines high (24 or more): its arrows and track give
+   EV_SCROLL; scroll_set says where the program is */
+int ctl_scroll(int win, int x, int y, int h)
+{
+    return desk_ctl('Y', win, x, y, h, "");
+}
+
+/* `shown` of `total` lines are seen, from line `top`: the thumb's place and size */
+void scroll_set(int win, int ctl, int top, int total, int shown)
+{
+    desk_msg[0] = 'J';
+    desk_msg[1] = win;
+    desk_msg[2] = ctl;
+    desk_msg[3] = top;
+    desk_msg[4] = top >> 8;
+    desk_msg[5] = total;
+    desk_msg[6] = total >> 8;
+    desk_msg[7] = shown;
+    desk_msg[8] = shown >> 8;
+    desk_send(9);
+}
+
 void desk_reload(void)                  /* the desktop reads ~/.deskrc again (Settings) */
 {
     desk_msg[0] = 'P';
@@ -303,7 +347,8 @@ int desk_event(struct DeskEvent *e, int ticks)
         else if (m[1] == 'g') {
             e->kind = EV_GRID;
             e->col = (m[5] & 255) - 1;
-        }
+        } else if (m[1] == 'y')
+            e->kind = EV_SCROLL;
         else if (m[1] == 'Q') {
             e->kind = EV_QUIT;
             return -1;

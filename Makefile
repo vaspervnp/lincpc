@@ -401,17 +401,21 @@ lang: $(LANGDSK)
 # 4x8 font come in as headers. The package desk; desk -k (at boot, /etc/rc) loads the module.
 DESKPRG := $(BUILD)/desk/DESK $(BUILD)/desk/STARTX $(BUILD)/desk/DESKHI $(BUILD)/desk/DESKABT \
            $(BUILD)/desk/DESKSET $(BUILD)/desk/DESKTSK $(BUILD)/desk/DESKTERM $(BUILD)/desk/DESKNOTE \
-           $(BUILD)/desk/DESKFILE $(BUILD)/desk/kmod.bin
+           $(BUILD)/desk/DESKFILE $(BUILD)/desk/DESKHICS $(BUILD)/desk/kmod.bin
 $(BUILD)/desk/kmod.bin: $(BUILD)/LCLOW.BIN src/desk/kmod.asm tools/mklgmod.py
 	$(PYTHON) tools/mklgmod.py desk
 $(BUILD)/desk/pic.h: sdk/desk/pic.asm tools/mkblob.py
 	@mkdir -p $(BUILD)/desk
 	$(PYTHON) tools/mkblob.py sdk/desk/pic.asm $@ pic
+$(BUILD)/desk/icons.h: tools/mkicons.py
+	@mkdir -p $(BUILD)/desk
+	$(PYTHON) tools/mkicons.py $@
 $(BUILD)/desk/font4.h: tools/mkfont4.py
 	@mkdir -p $(BUILD)/desk
 	$(PYTHON) tools/mkfont4.py $@
-$(BUILD)/desk/DESK: sdk/include/lincpc.inc $(SDKSRC) sdk/desk/desk.cpp $(BUILD)/desk/pic.h $(BUILD)/desk/font4.h
-	$(PYTHON) tools/lcc.py sdk/desk/desk.cpp -o $@ -I $(BUILD)/desk --pages 84
+$(BUILD)/desk/DESK: sdk/include/lincpc.inc $(SDKSRC) sdk/desk/desk.cpp $(BUILD)/desk/pic.h $(BUILD)/desk/font4.h \
+                   $(BUILD)/desk/icons.h
+	$(PYTHON) tools/lcc.py sdk/desk/desk.cpp -o $@ -I $(BUILD)/desk --pages 86
 $(BUILD)/desk/STARTX: sdk/include/lincpc.inc $(SDKSRC) sdk/desk/startx.cpp
 	@mkdir -p $(BUILD)/desk
 	$(PYTHON) tools/lcc.py sdk/desk/startx.cpp -o $@
@@ -436,6 +440,10 @@ $(BUILD)/desk/DESKNOTE: sdk/include/lincpc.inc $(SDKSRC) sdk/desk/notepad.cpp sd
 $(BUILD)/desk/DESKFILE: sdk/include/lincpc.inc $(SDKSRC) sdk/desk/files.cpp sdk/desk/util.h sdk/include/desk.h
 	@mkdir -p $(BUILD)/desk
 	$(PYTHON) tools/lcc.py sdk/desk/files.cpp -o $@ --pages 16
+$(BUILD)/desk/DESKHICS: sdk/include/lincpc.inc $(SDKSRC) sdk/desk/hellocs.cs sdk/cs/lib/LinCPC.Desktop.cs \
+                       sdk/cs/lib/deskcs.h sdk/include/desk.h tools/lcs.py $(wildcard tools/cs/*.py)
+	@mkdir -p $(BUILD)/desk
+	$(PYTHON) tools/lcs.py sdk/desk/hellocs.cs -o $@ --pages 20
 desk: $(DESKPRG)
 
 # ---- LinCPC's C# on the PC (plan item 49) ----------------------------------------

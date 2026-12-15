@@ -26,7 +26,9 @@ int g_naming;                           // RETURN in the name: 0 opens it, 1 sav
                                         // it although the text was changed
 char g_shown[ROWS][COLS + 1];           // what the desktop shows
 int g_ocl = -1, g_occ = -1;
-int g_win, g_grid, g_name, g_status;
+int g_win, g_grid, g_name, g_status, g_bar;
+int g_follow = 1;                       // the view goes where the cursor is (not after the scroll bar)
+int g_btop = -1, g_blines = -1;         // what the scroll bar was told
 char g_path[64];
 
 int line_start(int line)                // where a line begins (the end if there are fewer)
@@ -60,13 +62,24 @@ void status(const char *s)
     ctl_text(g_win, g_status, s);
 }
 
+int lines()                             // how many lines the text has
+{
+    int n = 1;
+    for (char *p = strchr(g_text, '\n'); p; p = strchr(p + 1, '\n'))
+        n++;
+    return n;
+}
+
 void show()                             // the lines that changed, and the cursor
 {
     int col, line = cur_line(&col);
-    if (line < g_top) g_top = line;
-    if (line >= g_top + ROWS) g_top = line - ROWS + 1;
-    if (col < g_left) g_left = col;
-    if (col >= g_left + COLS) g_left = col - COLS + 1;
+    if (g_follow) {
+        if (line < g_top) g_top = line;
+        if (line >= g_top + ROWS) g_top = line - ROWS + 1;
+        if (col < g_left) g_left = col;
+        if (col >= g_left + COLS) g_left = col - COLS + 1;
+    }
+    g_follow = 1;
     char t[COLS + 1];
     int at = line_start(g_top);
     for (int r = 0; r < ROWS; r++) {
@@ -84,10 +97,17 @@ void show()                             // the lines that changed, and the curso
             grid_put(g_win, g_grid, r, 0, t);
         }
     }
-    if (line - g_top != g_ocl || col - g_left != g_occ) {
-        g_ocl = line - g_top;
+    int cl = line - g_top >= 0 && line - g_top < ROWS ? line - g_top : -1;
+    if (cl != g_ocl || col - g_left != g_occ) {
+        g_ocl = cl;
         g_occ = col - g_left;
         grid_cursor(g_win, g_grid, g_ocl, g_occ);
+    }
+    int n = lines();
+    if (n != g_blines || g_top != g_btop) {     // the scroll bar
+        g_blines = n;
+        g_btop = g_top;
+        scroll_set(g_win, g_bar, g_top, n, ROWS);
     }
 }
 
@@ -233,9 +253,10 @@ int main(int argc, char **argv)
         printf("desknote: no desktop runs (startx)\n");
         return 1;
     }
-    g_win = win_new("Notepad", 6, 8, COLS + 2, 14 + ROWS * 7 + 11);
+    g_win = win_new("Notepad", 6, 8, COLS + 5, 14 + ROWS * 7 + 11);
     win_menu(g_win, "File|New|Open|Save|Quit");
     g_grid = ctl_grid(g_win, 1, 14, COLS, ROWS);
+    g_bar = ctl_scroll(g_win, COLS + 2, 14, ROWS * 7);
     ctl_label(g_win, 1, 2, "File:");
     g_name = ctl_field(g_win, 7, 0, COLS - 6, "");
     g_status = ctl_label(g_win, 1, 14 + ROWS * 7 + 2, "");
@@ -273,6 +294,16 @@ int main(int argc, char **argv)
             int end = n ? n - g_text : g_len;
             if (at <= g_len) {
                 g_cur = at + g_left + e.col < end ? at + g_left + e.col : end;
+                show();
+            }
+        } else if (e.kind == EV_SCROLL) {       // the view moves, the cursor stays
+            int n = lines(), top = g_top;
+            top += e.key == SCROLL_UP ? -1 : e.key == SCROLL_DOWN ? 1 : e.key == SCROLL_PAGEUP ? -(ROWS - 1) : ROWS - 1;
+            if (top > n - ROWS) top = n - ROWS;
+            if (top < 0) top = 0;
+            if (top != g_top) {
+                g_top = top;
+                g_follow = 0;
                 show();
             }
         } else if (e.kind == EV_MENU) {

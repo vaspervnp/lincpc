@@ -44,13 +44,17 @@ def build():
                    check=True, stdout=subprocess.DEVNULL)
     subprocess.run([py, "tools/mkfont4.py", "build/desk/font4.h"], cwd=ROOT, check=True,
                    stdout=subprocess.DEVNULL)
-    for src, out, pages in (("sdk/desk/desk.cpp", "DESK", "84"), ("sdk/desk/startx.cpp", "STARTX", "4"),
+    subprocess.run([py, "tools/mkicons.py", "build/desk/icons.h"], cwd=ROOT, check=True,
+                   stdout=subprocess.DEVNULL)
+    for src, out, pages in (("sdk/desk/desk.cpp", "DESK", "86"), ("sdk/desk/startx.cpp", "STARTX", "4"),
                             ("sdk/desk/hello.cpp", "DESKHI", "8"), ("sdk/desk/about.cpp", "DESKABT", "10"),
                             ("sdk/desk/settings.cpp", "DESKSET", "10"), ("sdk/desk/tasks.cpp", "DESKTSK", "10"),
                             ("sdk/desk/term.cpp", "DESKTERM", "14"), ("sdk/desk/notepad.cpp", "DESKNOTE", "26"),
                             ("sdk/desk/files.cpp", "DESKFILE", "16")):
         subprocess.run([py, "tools/lcc.py", src, "-o", os.path.join(BUILD, out), "-I", "build/desk",
                         "--pages", pages], cwd=ROOT, check=True, stdout=subprocess.DEVNULL)
+    subprocess.run([py, "tools/lcs.py", "sdk/desk/hellocs.cs", "-o", os.path.join(BUILD, "DESKHICS"), "--pages",
+                    "20"], cwd=ROOT, check=True, stdout=subprocess.DEVNULL)
     shutil.copy(os.path.join(BUILD, "kmod.bin"), os.path.join(BUILD, "DESKMOD"))
 
 
@@ -63,7 +67,7 @@ def main():
     shutil.copy(os.path.join(ROOT, "dist", "lincpc.dsk"), dsk)
     cpctest.disc_remove(dsk, "FM", "NEOFETCH", "SERVICE", "CPK")
     for f in ("DESKMOD", "DESK", "STARTX", "DESKHI", "DESKABT", "DESKSET", "DESKTSK", "DESKTERM", "DESKNOTE",
-              "DESKFILE"):
+              "DESKFILE", "DESKHICS"):
         subprocess.run(["iDSK", dsk, "-i", os.path.join(BUILD, f), "-t", "2"], check=True,
                        stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
     s = cctest.login(dsk)
@@ -80,17 +84,21 @@ def main():
                            "chmod 755 /usr/bin/deskabout /usr/bin/desksettings", "chmod 755 /usr/bin/desktasks",
                            "cp /media/fd0/deskterm /usr/bin/deskterm", "cp /media/fd0/desknote /usr/bin/desknote",
                            "cp /media/fd0/deskfile /usr/bin/deskfiles", "chmod 755 /usr/bin/deskterm",
-                           "chmod 755 /usr/bin/desknote /usr/bin/deskfiles"]):
+                           "chmod 755 /usr/bin/desknote /usr/bin/deskfiles",
+                           "cp /media/fd0/deskhics /usr/bin/deskhellocs", "chmod 755 /usr/bin/deskhellocs"]):
         r = until(s, c, "i%d" % i)
         ok = ok and (r or i < 2)
     check("installed", ok, s.text)
     ok = until(s, "echo Hello > /usr/share/desk/apps/hello", "a1")
     ok = ok and until(s, "echo /usr/bin/deskhi >> /usr/share/desk/apps/hello", "a2")
+    ok = ok and until(s, "echo hello >> /usr/share/desk/apps/hello", "a3")
     for i, (f, n, c) in enumerate((("about", "'About this CPC'", "deskabout"), ("settings", "Settings", "desksettings"),
                                    ("tasks", "Tasks", "desktasks"), ("terminal", "Terminal", "deskterm"),
                                    ("notepad", "Notepad", "desknote"), ("files", "Files", "deskfiles"))):
         ok = ok and until(s, "echo %s > /usr/share/desk/apps/%s" % (n, f), "b%d" % i)
         ok = ok and until(s, "echo /usr/bin/%s >> /usr/share/desk/apps/%s" % (c, f), "c%d" % i)
+        ok = ok and until(s, "echo %s >> /usr/share/desk/apps/%s" % (
+            {"about": "info", "files": "folder"}.get(f, f), f), "d%d" % i)
     check("the entries of the start menu", ok, s.text)
     check("startx before the module: it says so",
           not until(s, "startx", "sx") and "module is not loaded" in s.text(), s.text)
@@ -162,7 +170,13 @@ def main():
             if p == (x, y):
                 return
             mouse(x - p[0], p[1] - y)
-            s.frames(10)
+            last = p                    # until it has taken all of it: the same place twice (else a
+            for _ in range(60):         # second move would be added to what it has not taken yet)
+                s.frames(8)
+                q = where()
+                if q == last and q != p:
+                    break
+                last = q
 
     def press(x, y):
         point(x, y)
@@ -182,6 +196,18 @@ def main():
     ram = s.screen_ram()
     check("the start menu opens over the taskbar: the button black now", ram[at(2, 191)] == 0xF0,
           lambda: hex(ram[at(2, 191)]))
+    icon = [ram[at(1, 189 - 84 + 3 + 10 * k + r)] for k in range(8) for r in range(7)]
+    check("its lines have icons (the third line of their files)", all(any(icon[k * 7:k * 7 + 7]) for k in range(8)),
+          lambda: icon)
+    isrc = open(os.path.join(ROOT, "build", "desk", "icons.h")).read()
+    idata = [int(v) for v in re.findall(r"\d+", isrc.split("icons[", 1)[1].split("{", 1)[1].split("}", 1)[0])]
+
+    def icon_at(k):                     # the 14 bytes of the menu's line k, where its icon goes
+        return [ram[at(x, 189 - 84 + 3 + 10 * k + r)] for r in range(7) for x in (1, 2)]
+
+    check("the icons named: About's is info, Terminal's terminal",
+          icon_at(0) == idata[11 * 14:12 * 14] and icon_at(6) == idata[7 * 14:8 * 14],
+          lambda: (icon_at(0), idata[11 * 14:12 * 14]))
     press(8, 195)                       # and closes again
     def item(k):                        # the start menu's line k (About, Files, Hello, Notepad, Settings,
         press(8, 195)                   # Tasks, Terminal, Leave)
@@ -207,6 +233,24 @@ def main():
     def grid_text(xb, y, cols):
         ram = s.screen_ram()
         return "".join(font.get(cells(ram, xb + c, y), "?") for c in range(cols))
+
+    font8 = {}                          # the same for text of the 4x8 font (labels, lists): rows 0-7
+    for c in range(95):
+        font8.setdefault(tuple(nums[c * 8 + r] >> 5 for r in range(8)), chr(32 + c))
+
+    def line_text(xb, y, n):
+        ram = s.screen_ram()
+        out = ""
+        for c in range(n):
+            rows = []
+            for r in range(8):
+                b, v = ram[at(xb + c, y + r)], 0
+                for p in (0, 1, 2):
+                    if (b >> (7 - p)) & 1 and not (b >> (3 - p)) & 1:
+                        v |= 4 >> p
+                rows.append(v)
+            out += font8.get(tuple(rows), "?")
+        return out
 
     item(2)                             # Hello
     for _ in range(40):
@@ -312,6 +356,66 @@ def main():
     shot("echo")
     check("a command typed in it runs: its output on the next row",
           "hi from the grid" in grid_text(0, 17, 40), lambda: (grid_text(0, 10, 40), grid_text(0, 17, 40)))
+    # a C# program started in Terminal: its window at (30, 40), a menu bar, its grid at line 71
+    s.type("deskhellocs")
+    s.press(0x0D)
+    for _ in range(60):
+        s.frames(25)
+        if grid_text(32, 71, 20).startswith("Hello from C#"):
+            break
+    shot("csharp")
+    check("C# (LinCPC.Desktop): a window from Terminal, its grid written",
+          grid_text(32, 71, 20).startswith("Hello from C#"), lambda: grid_text(32, 71, 20))
+    press((30 + 2 + 5) * 4, 59 + 76 + 6)            # Count
+    for _ in range(20):
+        s.frames(25)
+        if grid_text(32, 78, 20).startswith("Clicks: 1"):
+            break
+    check("a click on its button reaches the C# program", grid_text(32, 78, 20).startswith("Clicks: 1"),
+          lambda: grid_text(32, 78, 20))
+    s.type("Ana")
+    s.press(0x0D)
+    for _ in range(20):
+        s.frames(25)
+        if grid_text(32, 85, 20).startswith("Hello, Ana"):
+            break
+    check("typing into its field, RETURN: EventKind.Enter with the text", grid_text(32, 85, 20).startswith("Hello, Ana"),
+          lambda: grid_text(32, 85, 20))
+    press((30 + 14) * 4 + 4, 59 + 78 + 3)          # its icon: a click
+    for _ in range(20):
+        s.frames(25)
+        if "the icon" in grid_text(32, 85, 20):
+            break
+    check("an icon control: a click reaches the program, an icon in its grid",
+          "the icon" in grid_text(32, 85, 20) and grid_text(32, 85, 2) != "  ", lambda: grid_text(32, 85, 20))
+    press(33 * 4, 40 + 10 + 4)                      # its Demo menu: Fill the list
+    s.frames(60)
+    press(34 * 4, 40 + 10 + 9 - 1 + 2 + 4)
+    for _ in range(20):
+        s.frames(25)
+        if line_text(33, 122, 5).startswith("Two"):
+            break
+    shot("csmenu")
+    check("the list filled from the menu: an icon before its first line", line_text(33, 122, 5).startswith("Two")
+          and line_text(36, 113, 5)[1:3] == "ne", lambda: (line_text(36, 113, 5), line_text(33, 122, 5)))
+    press(49 * 4 + 4, 126)                          # the list's scroll bar: down
+    s.frames(100)
+    shot("listbar")
+    check("the list's scroll bar: its down arrow scrolls it", line_text(33, 113, 5).startswith("Two"),
+          lambda: line_text(33, 113, 5))
+    press((30 + 34) * 4 + 4, 59 + 12 + 20)          # the scroll bar control: down
+    for _ in range(20):
+        s.frames(25)
+        if grid_text(32, 71, 20).startswith("Clicks: 1"):
+            break
+    check("a scroll bar control: EventKind.Scroll, the program scrolls its grid",
+          grid_text(32, 71, 20).startswith("Clicks: 1"), lambda: grid_text(32, 71, 20))
+    press((30 + 26 + 5) * 4, 59 + 76 + 6)           # OK: it ends, and says so in Terminal
+    for _ in range(40):
+        s.frames(25)
+        if "closed" in grid_text(0, 31, 60):
+            break
+    check("OK ends it, back in Terminal", "window 1 closed" in grid_text(0, 31, 60), lambda: grid_text(0, 31, 60))
     s.type("exit")
     s.press(0x0D)
     s.frames(300)
@@ -361,6 +465,7 @@ def main():
     rows = [grid_text(11, 41 + 7 * r, 40) for r in range(8)]
     row = [r for r, t in enumerate(rows) if "note.txt" in t]
     check("Files: the home directory, with the file Notepad saved", row != [], lambda: rows)
+    check("each line with an icon", row != [] and rows[row[0]][:2] != "  ", lambda: rows)
     if row:
         y = 41 + 7 * row[0] + 3
         press(13 * 4, y)
@@ -371,14 +476,14 @@ def main():
         press(13 * 4, y)                # again: Notepad opens it
         for _ in range(30):
             s.frames(25)
-            if grid_text(7, 41, 20).startswith("Hello notepad"):
+            if grid_text(7, 41, 20)[1:].startswith("ello notepad"):
                 break
-        shot("opened")
-        check("a second click opens it in Notepad", grid_text(7, 41, 20).startswith("Hello notepad"),
+        shot("opened")                  # (its first cell is the cursor, inverted)
+        check("a second click opens it in Notepad", grid_text(7, 41, 20)[1:].startswith("ello notepad"),
               lambda: grid_text(7, 41, 20))
         menu(3)
         s.frames(200)
-    press((10 + 42 - 3) * 4, 8)         # Files' close box
+    press((10 + 45 - 3) * 4, 8)         # Files' close box
     s.frames(150)
     item(7)                             # Leave the desktop
     for _ in range(40):
