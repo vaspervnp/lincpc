@@ -492,7 +492,7 @@ def logins(port):
     check("an unknown database at login is refused", ok)
 
 
-# ---- MySQL Workbench: two connections at once, and what it asks ----
+# ---- MySQL Workbench: two connections at once, and what it asks; more clients ----
 
 def workbench(port):
     """What MySQL Workbench 8.0 sends, read in its source (library/cdbc/src/driver_manager.cpp,
@@ -549,31 +549,37 @@ def workbench(port):
           and ed.query("USE `t`")[0] == "ok" and len(ed.query("SELECT * FROM t.people LIMIT 0, 1000")[2]) == n
           and aux.query("select database()")[2] == [(None,)])
 
-    try:                                # a third: on Linux it waits at the socket that listens; on the M4
-        third = socket.create_connection(("127.0.0.1", port), timeout=1)   # nobody listens, it is refused
-        try:
-            third.recv(1)
-            waits = False
-        except socket.timeout:
-            waits = True
-    except ConnectionRefusedError:
-        third, waits = None, True
-    aux.s.close()                       # (gone without a word)
+    third = Client(port)                # a third beside the two (plan item 91): logged in and answered,
+    ok = third.query("select 6 * 7")[2] == [(42,)]          # turn by turn with the others
+    ok = ok and aux.query("select database()")[2] == [(None,)] and third.query("select 1")[2] == [(1,)]
+    check("a third client comes in beside the two, each answered in turn", ok)
+    more = []                           # up to sixteen (on the PC; on LinCPC the M4's four sockets),
+    try:                                # each logged in (the server answers a login to its end)
+        for _ in range(13):
+            more.append(Client(port))
+        full = all(m.query("select 2")[2] == [(2,)] for m in more)
+    except (Refused, OSError, EOFError):
+        full = False
+    late = socket.create_connection(("127.0.0.1", port), timeout=1)   # the seventeenth waits at the socket
+    try:                                # that listens
+        late.settimeout(1)
+        late.recv(1)
+        waits = False
+    except socket.timeout:
+        waits = True
+    third.s.close()                     # (gone without a word)
     came = False
-    for _ in range(20):
-        try:
-            if third is None:
-                third = socket.create_connection(("127.0.0.1", port), timeout=1)
-            third.settimeout(10)
-            came = len(third.recv(1)) == 1  # (the greeting)
-            break
-        except ConnectionRefusedError:
-            time.sleep(0.5)
-        except socket.timeout:
-            break
-    if third:
-        third.close()
-    check("a third client waits until one of the two has gone, then comes in", waits and came)
+    try:
+        late.settimeout(10)
+        came = len(late.recv(1)) == 1   # (the greeting)
+    except socket.timeout:
+        pass
+    late.close()
+    for m in more:
+        m.s.close()
+    check("sixteen at once; the seventeenth waits until one has gone, then comes in", full and waits and came,
+          "%s %s %s" % (full, waits, came))
+    aux.s.close()
     check("and the one that stayed is still answered, its database still chosen",
           ed.query("select database()")[2] == [("t",)] and ed.query("select count(*) from people")[2] == [(n,)])
     ed.close()

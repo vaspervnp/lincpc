@@ -59,6 +59,9 @@ D An editor for C++ and C# projects, with builds and the line where a program fa
 N where                         what it needs (other packages), on one line
 Q ram m4                        what it needs of the machine: ram (a RAM expansion), m4 (an
                                 M4 Board), sf2 (a SYMBiFACE II)
+K term                          its kind: term, programs of the terminal; desk, programs of the
+                                desktop (it puts an entry into /usr/share/desk/apps). The app
+                                manager, deskapps, shows it; cpk passes over it
 S 58210                         the size of the package (all its pieces)
 I 61440                         the memory its files take once installed
 H 3f1a09c2                      CRC-32 of the package

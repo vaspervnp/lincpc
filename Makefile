@@ -229,7 +229,7 @@ HDBSRC  := $(wildcard sdk/hellendb/*)
 HDBPROG := $(BUILD)/hdb/HELLENDB
 HDBDSK  := $(DIST)/lincpc-hdb.dsk
 HDBSQL  := tests/hdb/shop.sql
-$(HDBPROG): sdk/include/lincpc.inc $(SDKSRC)
+$(HDBPROG): sdk/include/lincpc.inc $(SDKSRC) $(HDBSRC)
 	@mkdir -p $(BUILD)/hdb
 	$(PYTHON) tools/lcc.py sdk/hellendb/hellendb.cpp -o $(HDBPROG) --pages 32
 hdb: $(HDBDSK)
@@ -401,7 +401,7 @@ lang: $(LANGDSK)
 # 4x8 font come in as headers. The package desk; desk -k (at boot, /etc/rc) loads the module.
 DESKPRG := $(BUILD)/desk/DESK $(BUILD)/desk/STARTX $(BUILD)/desk/DESKHI $(BUILD)/desk/DESKABT \
            $(BUILD)/desk/DESKSET $(BUILD)/desk/DESKTSK $(BUILD)/desk/DESKTERM $(BUILD)/desk/DESKNOTE \
-           $(BUILD)/desk/DESKFILE $(BUILD)/desk/DESKHICS $(BUILD)/desk/kmod.bin
+           $(BUILD)/desk/DESKFILE $(BUILD)/desk/DESKHICS $(BUILD)/desk/DESKAPPS $(BUILD)/desk/kmod.bin
 $(BUILD)/desk/kmod.bin: $(BUILD)/LCLOW.BIN src/desk/kmod.asm tools/mklgmod.py
 	$(PYTHON) tools/mklgmod.py desk
 $(BUILD)/desk/pic.h: sdk/desk/pic.asm tools/mkblob.py
@@ -444,6 +444,16 @@ $(BUILD)/desk/DESKHICS: sdk/include/lincpc.inc $(SDKSRC) sdk/desk/hellocs.cs sdk
                        sdk/cs/lib/deskcs.h sdk/include/desk.h tools/lcs.py $(wildcard tools/cs/*.py)
 	@mkdir -p $(BUILD)/desk
 	$(PYTHON) tools/lcs.py sdk/desk/hellocs.cs -o $@ --pages 20
+$(BUILD)/desk/DESKAPPS: sdk/include/lincpc.inc $(SDKSRC) sdk/desk/appman.cpp sdk/include/desk.h
+	@mkdir -p $(BUILD)/desk
+	$(PYTHON) tools/lcc.py sdk/desk/appman.cpp -o $@ --pages 20
+# HellenDB Workbench (plan item 90): the package workbench
+$(BUILD)/WORKBNCH: sdk/include/lincpc.inc $(SDKSRC) sdk/hellendb/workbench.cs sdk/cs/lib/LinCPC.Desktop.cs \
+                   sdk/cs/lib/deskcs.h sdk/include/desk.h tools/lcs.py $(wildcard tools/cs/*.py)
+	$(PYTHON) tools/lcs.py sdk/hellendb/workbench.cs -o $@ --pages 32
+test-workbench: $(DSK) $(HDBDSK) $(BUILD)/cpcemu1m/libcpcheadless.so $(BUILD)/desk/kmod.bin
+	CPCEMU_DIR=$(BUILD)/cpcemu1m $(PYTHON) tests/workbench.py
+
 desk: $(DESKPRG)
 
 # ---- LinCPC's C# on the PC (plan item 49) ----------------------------------------
@@ -461,7 +471,8 @@ repo: $(REPO)/INDEX
 $(REPO)/INDEX: $(BUILD)/cpk/CPK $(CCDISC)/CC $(CODEPRG) $(BUILD)/csc/CSC $(BUILD)/csc/csc.rt $(HDBPROG) \
                $(BUILD)/SERVICE $(BUILD)/MORE $(BUILD)/FM $(BUILD)/NEOFETCH $(BUILD)/HELLO $(GAMES) $(APPS) $(NETAPPS) $(SRCFILES) $(HDBSQL) tools/mkrepo.py \
                $(BUILD)/games/VROUVES $(wildcard sdk/vrouves/data/*.DAT) \
-               $(BUILD)/lang/LANG $(BUILD)/lang/kmod.bin $(LANGPK) $(DESKPRG) $(wildcard sdk/desk/apps/*)
+               $(BUILD)/lang/LANG $(BUILD)/lang/kmod.bin $(LANGPK) $(DESKPRG) $(wildcard sdk/desk/apps/*) \
+               $(BUILD)/WORKBNCH sdk/hellendb/workbench.app
 	$(PYTHON) tools/mkrepo.py --repo $(REPO)
 
 # ---- 3. ROM images ---------------------------------------------------------------
@@ -603,6 +614,9 @@ test-editmd: $(DSK) $(APPDSK) $(BUILD)/cpcemu576/libcpcheadless.so
 test-mail: $(DSK) $(NETDSK) $(BUILD)/cpcemu576/libcpcheadless.so
 	CPCEMU_DIR=$(BUILD)/cpcemu576 $(PYTHON) tests/mail.py
 # the desktop: the module, startx, a program's window through desk.h, scrolling, leaving (576K)
+test-apps: $(DSK) $(BUILD)/cpcemu1m/libcpcheadless.so $(BUILD)/cpk/CPK $(BUILD)/desk/kmod.bin
+	CPCEMU_DIR=$(BUILD)/cpcemu1m $(PYTHON) tests/apps.py
+
 test-desk: $(DSK) $(BUILD)/cpcemu1m/libcpcheadless.so
 	CPCEMU_DIR=$(BUILD)/cpcemu1m $(PYTHON) tests/desk.py
 

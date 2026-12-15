@@ -88,7 +88,7 @@ PACKAGES = {
     "csc": ("1.0", "The C# compiler that runs on the CPC, and its runtime",
             "cc", "ram", lambda: prog(os.path.join(B, "csc", "CSC"), "/usr/bin/csc")
             + [(os.path.join(B, "csc", "csc.rt"), "/usr/lib/csc.rt", 0o644)], []),
-    "hellendb": ("1.1", "HellenDB, an SQL database that MySQL clients reach over the network, with an example",
+    "hellendb": ("1.2", "HellenDB, an SQL database that MySQL clients reach over the network, with an example",
                  "service", "ram", lambda: prog(os.path.join(B, "hdb", "HELLENDB"), "/usr/bin/hellendb")
                  + [(os.path.join(ROOT, "tests", "hdb", "shop.sql"), "/usr/share/hellendb/shop.sql", 0o644)], []),
     "service": ("1.0", "Starts, stops and lists services (/etc/svctab)",
@@ -137,7 +137,7 @@ PACKAGES = {
                 "lang", "ram", lambda: [(os.path.join(B, "lang", "latin2.lp"), "/usr/share/lang/latin2.lp", 0o644)],
                 ["X lang"]),
     # (desk -k loads the kernel's desktop module now, and adds itself to /etc/rc for the next boots)
-    "desk": ("1.2", "A graphical desktop for 1MB of RAM and more: startx, windows, a start menu, Terminal, Files, Notepad (desk)",
+    "desk": ("1.3", "A graphical desktop for 1MB of RAM and more: startx, windows, a start menu, Terminal, Files, Notepad, Apps (desk)",
              "", "ram", lambda: prog(os.path.join(B, "desk", "DESK"), "/usr/bin/desk")
              + prog(os.path.join(B, "desk", "STARTX"), "/usr/bin/startx")
              + prog(os.path.join(B, "desk", "DESKHI"), "/usr/bin/deskhello")
@@ -148,10 +148,16 @@ PACKAGES = {
              + prog(os.path.join(B, "desk", "DESKNOTE"), "/usr/bin/desknote")
              + prog(os.path.join(B, "desk", "DESKFILE"), "/usr/bin/deskfiles")
              + prog(os.path.join(B, "desk", "DESKHICS"), "/usr/bin/deskhellocs")
+             + prog(os.path.join(B, "desk", "DESKAPPS"), "/usr/bin/deskapps")
              + [(os.path.join(B, "desk", "kmod.bin"), "/usr/lib/desk/kmod.bin", 0o644)]
              + [(os.path.join(ROOT, "sdk", "desk", "apps", f), "/usr/share/desk/apps/" + f, 0o644)
-                for f in ("about", "hello", "settings", "tasks")],
+                for f in sorted(os.listdir(os.path.join(ROOT, "sdk", "desk", "apps")))],
              ['X "/usr/bin/desk -k"']),
+    "workbench": ("1.0", "HellenDB Workbench: the databases of HellenDB on the desktop, their tables, SQL (workbench)",
+                  "hellendb desk", "ram",
+                  lambda: prog(os.path.join(B, "WORKBNCH"), "/usr/bin/workbench")
+                  + [(os.path.join(ROOT, "sdk", "hellendb", "workbench.app"), "/usr/share/desk/apps/workbench", 0o644)],
+                  []),
     "src": ("1.0", "The sample sources of the SDK, for cc, in /usr/src",
             "", "", srcs, []),
 }
@@ -222,6 +228,13 @@ def clean(d):
             os.remove(p)
 
 
+def kind(name):
+    """K desk: the package brings programs of the desktop (an entry of its start menu); K term: of
+    the terminal. The app manager (deskapps) shows it; cpk passes over lines it does not know."""
+    dests = [d for _, d, _ in PACKAGES[name][4]()]
+    return "desk" if any(d.startswith("/usr/share/desk/apps/") for d in dests) else "term"
+
+
 def block(name, data, inst, files):
     ver, desc, needs, machine, _, _ = PACKAGES[name]
     lines = ["P " + name, "V " + ver, "D " + desc]
@@ -229,6 +242,7 @@ def block(name, data, inst, files):
         lines.append("N " + needs)
     if machine:
         lines.append("Q " + machine)
+    lines += ["K " + kind(name)]
     lines += ["S %d" % len(data), "I %d" % inst, "H " + crc(data), "F " + " ".join(files)]
     return "\n".join(lines) + "\n"
 

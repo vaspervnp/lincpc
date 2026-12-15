@@ -3,7 +3,7 @@
 // command line clients and the connectors of most languages.
 //
 // Everything travels in packets: 3 bytes of length, a number that counts up
-// within one question and its answer, then the bytes. Two clients are
+// within one question and its answer, then the bytes. Several clients are
 // served at a time, a packet and its answer at a time (serve, below).
 #include "hdb.h"
 
@@ -350,13 +350,21 @@ static int request(NetOut *out)         // a packet from the client, answered: -
     return 0;
 }
 
-// Two clients at a time: MySQL Workbench comes with two connections and
-// keeps both. While nobody is there, accept waits in the system; while
-// somebody is, the server takes turns: a new client at the socket that
-// listens again, a client that has sent a packet; and when nothing happens
-// it naps, the longer the longer nothing happens (20 ms to 0.64 s), so that
-// a sleeping server costs the others little.
-enum { NCONN = 2 };
+// Several clients at a time (MySQL Workbench alone comes with two
+// connections and keeps both). While nobody is there, accept waits in the
+// system; while somebody is, the server takes turns: a new client at the
+// socket that listens again, a client that has sent a packet; and when
+// nothing happens it naps, the longer the longer nothing happens (20 ms to
+// 0.64 s), so that a sleeping server costs the others little.
+// On LinCPC a client is a socket of the M4 Board, which has four for all
+// the processes: four clients when nothing else has one (the socket that
+// listened becomes the connection, and with none free the server listens
+// again when one has gone). On the PC sixteen.
+#ifdef __LINCPC__
+enum { NCONN = 4 };
+#else
+enum { NCONN = 16 };
+#endif
 struct Conn {
     int fd;                             // -1: a free place
     int in;                             // logged in

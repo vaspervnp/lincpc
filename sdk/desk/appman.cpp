@@ -1,0 +1,501 @@
+// appman.cpp - Apps: the packages of LinCPC in a window of the desktop (plan item 89)
+//
+//      deskapps
+//
+//      on the PC:   tools/lcc.py sdk/desk/appman.cpp -o DESKAPPS --pages 20
+//
+// The list is what the sources of /etc/cpk/sources offer (their INDEX, as cpk reads it) and what
+// is installed (/var/lib/cpk/status): each package with an icon for its kind (K desk: programs
+// of the desktop, an entry in the start menu; K term: of the terminal), its version, whether it
+// is installed or has a newer version, and its description. Refresh runs `cpk update`, Install,
+// Remove and Upgrade all run cpk on the package chosen (or on all): cpk does the work, here, on a
+// remote terminal of this user's (as Terminal runs the shell), so what it says shows below the
+// list; as root it runs as it is, else through sudo, whose password is typed into the window.
+// Show chooses what the list has: all, the terminal's, the desktop's, what is installed.
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <unistd.h>
+#include <fcntl.h>
+#include <lincpc.h>
+#include <desk.h>
+
+enum { NP = 40, COLS = 70, ROWS = 12, OUTR = 5 };
+struct App {
+    char name[16], ver[10], iver[10];   // iver: the version installed, "" none
+    char kind;                          // 'd' the desktop's, 't' the terminal's
+    char desc[32];
+};
+App g_app[NP];
+int g_n;
+char g_view[NP];                        // the packages the list shows (Show)
+int g_nv, g_top, g_sel = -1, g_filter;
+int g_win, g_list, g_bar, g_info, g_status, g_out, g_show;
+const char *g_fname[4] = {"Show: All", "Show: Terminal", "Show: Desktop", "Show: Installed"};
+
+// ---- reading the lists -----------------------------------------------------------------------
+char g_rb[256];
+int g_rn, g_rat, g_rfd;
+
+int line(char *to, int n)               // the next line of g_rfd: 1, 0 at the end
+{
+    int k = 0, any = 0;
+    for (;;) {
+        if (g_rat == g_rn) {
+            g_rn = read(g_rfd, g_rb, 256);
+            g_rat = 0;
+            if (g_rn <= 0) {
+                g_rn = 0;
+                to[k] = 0;
+                return any;
+            }
+        }
+        char c = g_rb[g_rat++];
+        any = 1;
+        if (c == '\n' || c == 26) {     // (#1A: the end of a CP/M text)
+            to[k] = 0;
+            if (c == 26)
+                g_rn = g_rat = 0;
+            return 1;
+        }
+        if (k < n - 1)
+            to[k++] = c;
+    }
+}
+
+int ropen(const char *path)
+{
+    g_rfd = open(path, O_RDONLY, 0);
+    g_rn = g_rat = 0;
+    return g_rfd >= 0;
+}
+
+int find_app(const char *name)
+{
+    for (int i = 0; i < g_n; i++)
+        if (!strcmp(g_app[i].name, name))
+            return i;
+    return -1;
+}
+
+void cpy(char *to, const char *s, int n)
+{
+    int i = 0;
+    while (s[i] && i < n - 1) {
+        to[i] = s[i];
+        i++;
+    }
+    to[i] = 0;
+}
+
+// the INDEX of source n of /etc/cpk/sources, as cpk finds it: a directory's own, or what
+// `cpk update` brought of a web source (/var/lib/cpk/INDEX.n); 0 when there is no source n
+int index_path(int n, char *out)
+{
+    char l[80];
+    int k = 0;
+    if (!ropen("/etc/cpk/sources"))
+        return 0;
+    while (line(l, 80)) {
+        char *p = l;
+        while (*p == ' ')
+            p++;
+        if (!*p || *p == '#')
+            continue;
+        if (k++ < n)
+            continue;
+        close(g_rfd);
+        if (!memcmp(p, "file:", 5))
+            p += 5;
+        int e = strlen(p);
+        while (e && p[e - 1] == ' ')
+            p[--e] = 0;
+        if (!memcmp(p, "http://", 7)) {
+            strcpy(out, "/var/lib/cpk/INDEX.0");
+            out[19] = '0' + n;
+        } else if (e < 70) {
+            strcpy(out, p);
+            if (p[e - 1] != '/')
+                strcat(out, "/");
+            strcat(out, "INDEX");
+        } else
+            out[0] = 0;
+        return 1;
+    }
+    close(g_rfd);
+    return 0;
+}
+
+void read_lists()
+{
+    char l[112], path[80];
+    g_n = 0;
+    for (int src = 0; src < 4 && index_path(src, path); src++) {
+        if (!ropen(path))
+            continue;
+        App a;
+        memset(&a, 0, sizeof(App));
+        int more = 1;
+        while (more) {
+            more = line(l, 112);
+            if ((!more || !l[0]) && a.name[0]) {        // the end of a block
+                if (find_app(a.name) < 0 && g_n < NP)  // (the first source that has it wins)
+                    g_app[g_n++] = a;
+                memset(&a, 0, sizeof(App));
+                continue;
+            }
+            if (l[1] != ' ')
+                continue;
+            if (l[0] == 'P')
+                cpy(a.name, l + 2, 16);
+            else if (l[0] == 'V')
+                cpy(a.ver, l + 2, 10);
+            else if (l[0] == 'D')
+                cpy(a.desc, l + 2, 32);
+            else if (l[0] == 'K')
+                a.kind = l[2];
+        }
+        close(g_rfd);
+    }
+    if (ropen("/var/lib/cpk/status")) {         // what is installed: "name version ..."
+        while (line(l, 112)) {
+            char *sp = strchr(l, ' ');
+            if (!sp || !l[0])
+                continue;
+            *sp = 0;
+            char *v = sp + 1;
+            char *e = strchr(v, ' ');
+            if (e)
+                *e = 0;
+            int i = find_app(l);
+            if (i < 0 && g_n < NP) {            // installed from somewhere the lists do not know
+                i = g_n++;
+                memset(&g_app[i], 0, sizeof(App));
+                cpy(g_app[i].name, l, 16);
+            }
+            if (i >= 0)
+                cpy(g_app[i].iver, v, 10);
+        }
+        close(g_rfd);
+    }
+}
+
+// the whole description of a package, from the lists
+void full_desc(const char *name, char *to, int n)
+{
+    char l[112], path[80];
+    to[0] = 0;
+    for (int src = 0; src < 4 && index_path(src, path); src++) {
+        if (!ropen(path))
+            continue;
+        int mine = 0;
+        while (line(l, 112)) {
+            if (l[0] == 'P' && l[1] == ' ')
+                mine = !strcmp(l + 2, name);
+            else if (mine && l[0] == 'D' && l[1] == ' ') {
+                cpy(to, l + 2, n);
+                close(g_rfd);
+                return;
+            }
+        }
+        close(g_rfd);
+    }
+}
+
+// ---- the window ------------------------------------------------------------------------------
+int wanted(App *a)
+{
+    return g_filter == 0 || (g_filter == 1 && a->kind != 'd') || (g_filter == 2 && a->kind == 'd')
+           || (g_filter == 3 && a->iver[0]);
+}
+
+void put_text(char *t, int at, const char *s, int n)    // s into t from at, n at most
+{
+    for (int i = 0; i < n && s[i]; i++)
+        t[at + i] = s[i];
+}
+
+void put_row(int grid, int r, char *t)  // a row of COLS: two messages (56 characters a message)
+{
+    char c = t[56];
+    t[56] = 0;
+    grid_put(g_win, grid, r, 0, t);
+    t[56] = c;
+    grid_put(g_win, grid, r, 56, t + 56);
+}
+
+void show_info()                        // the chosen package: its whole description
+{
+    char d[104], t[COLS + 1];
+    memset(t, ' ', COLS);
+    t[COLS] = 0;
+    if (g_sel >= 0) {
+        App *a = &g_app[g_view[g_sel]];
+        full_desc(a->name, d, 104);
+        if (!d[0])
+            strcpy(d, a->desc);
+        put_text(t, 0, d, COLS);
+        put_row(g_info, 0, t);
+        memset(t, ' ', COLS);
+        if ((int)strlen(d) > COLS)
+            put_text(t, 0, d + COLS, COLS);
+    } else
+        put_row(g_info, 0, t);
+    put_row(g_info, 1, t);
+}
+
+void show_list()
+{
+    g_nv = 0;
+    for (int i = 0; i < g_n; i++)
+        if (wanted(&g_app[i]))
+            g_view[g_nv++] = i;
+    if (g_sel >= g_nv)
+        g_sel = -1;
+    if (g_top > g_nv - ROWS) g_top = g_nv - ROWS;
+    if (g_top < 0) g_top = 0;
+    char t[COLS + 1];
+    for (int r = 0; r < ROWS; r++) {
+        memset(t, ' ', COLS);
+        t[COLS] = 0;
+        int k = g_top + r;
+        if (k < g_nv) {
+            App *a = &g_app[g_view[k]];
+            t[0] = icon_char(a->kind == 'd' ? ICON_WINDOW : ICON_TERMINAL);
+            put_text(t, 3, a->name, 13);
+            put_text(t, 17, a->ver, 8);
+            if (a->iver[0] && a->ver[0] && strcmp(a->iver, a->ver)) {
+                t[26] = icon_char(ICON_UP);
+                put_text(t, 29, "update", 9);
+            } else if (a->iver[0]) {
+                t[26] = icon_char(ICON_OK);
+                put_text(t, 29, "here", 9);
+            }
+            put_text(t, 38, a->desc, COLS - 38);
+        }
+        put_row(g_list, r, t);
+    }
+    grid_mark(g_win, g_list, g_sel >= g_top && g_sel < g_top + ROWS ? g_sel - g_top : -1);
+    scroll_set(g_win, g_bar, g_top, g_nv, ROWS);
+    char s[48];
+    strcpy(s, "");
+    itoa(g_nv, s);
+    strcat(s, g_nv == 1 ? " package" : " packages");
+    if (!g_n)
+        strcpy(s, "No list yet: Refresh fetches it");
+    ctl_text(g_win, g_status, s);
+    show_info();
+}
+
+// ---- cpk on a remote terminal -------------------------------------------------------------------
+char g_cell[OUTR][COLS];
+int g_ox, g_oesc, g_odirty;
+int g_pid, g_pts = -1, g_fd = -1;
+
+void out_put(int c)
+{
+    if (g_oesc) {                       // an escape sequence: up to its last letter
+        if (c != '[' && c != ';' && c != '?' && (c < '0' || c > '9'))
+            g_oesc = 0;
+        return;
+    }
+    if (c == 27)
+        g_oesc = 1;
+    else if (c == 13)
+        g_ox = 0;
+    else if (c == 8) {
+        if (g_ox)
+            g_ox--;
+    } else if (c == 10 || (c >= 32 && c < 127 && g_ox >= COLS)) {
+        memmove(g_cell[0], g_cell[1], (OUTR - 1) * COLS);
+        memset(g_cell[OUTR - 1], ' ', COLS);
+        grid_scroll(g_win, g_out, 1);
+        g_odirty = (g_odirty >> 1) | 1 << (OUTR - 1);
+        g_ox = 0;
+        if (c != 10)
+            out_put(c);
+    } else if (c >= 32 && c < 127) {
+        g_cell[OUTR - 1][g_ox++] = c;
+        g_odirty |= 1 << (OUTR - 1);
+    }
+}
+
+void out_flush()
+{
+    char t[57];
+    for (int r = 0; r < OUTR; r++)
+        if (g_odirty & 1 << r)
+            for (int x = 0; x < COLS; x += 56) {
+                int n = COLS - x < 56 ? COLS - x : 56;
+                memcpy(t, g_cell[r] + x, n);
+                t[n] = 0;
+                grid_put(g_win, g_out, r, x, t);
+            }
+    g_odirty = 0;
+}
+
+int exists(const char *path)
+{
+    struct stat st;
+    return stat(path, &st) == 0;
+}
+
+void run(const char *what, const char *name)   // cpk what [name]: -y, through sudo unless root
+{
+    if (g_pid) {
+        ctl_text(g_win, g_status, "Busy: cpk is still at work");
+        return;
+    }
+    char cpk[16], prog[16], args[64];
+    strcpy(cpk, exists("/usr/bin/cpk") ? "/usr/bin/cpk" : "/bin/cpk");
+    args[0] = 0;
+    if (geteuid()) {                    // sudo asks for the password in the window
+        strcpy(prog, exists("/bin/sudo") ? "/bin/sudo" : "/usr/bin/sudo");
+        strcpy(args, cpk);
+        strcat(args, " ");
+    } else
+        strcpy(prog, cpk);
+    strcat(args, what);
+    if (name) {
+        strcat(args, " ");
+        strcat(args, name);
+    }
+    g_pts = ptyopen();
+    if (g_pts < 0) {
+        ctl_text(g_win, g_status, "No terminal is free for cpk");
+        return;
+    }
+    char dev[12];
+    strcpy(dev, "/dev/pts0");
+    dev[8] = '0' + g_pts;
+    g_fd = open(dev, O_RDWR, 0);
+    char fds[4];
+    fds[0] = fds[1] = fds[2] = g_fd;
+    fds[3] = 1;
+    g_pid = g_fd < 0 ? -1 : spawnfd(prog, args, fds);
+    if (g_pid < 0) {
+        g_pid = 0;
+        if (g_fd >= 0)
+            close(g_fd);
+        ptyclose(g_pts);
+        ctl_text(g_win, g_status, "cpk does not start");
+        return;
+    }
+    out_put(10);
+    out_put('>');
+    out_put(' ');
+    for (const char *p = what; *p; p++)
+        out_put(*p);
+    if (name) {
+        out_put(' ');
+        for (const char *p = name; *p; p++)
+            out_put(*p);
+    }
+    out_put(10);
+    out_flush();
+    ctl_text(g_win, g_status, geteuid() ? "cpk at work (sudo: type your password here)" : "cpk at work");
+}
+
+void pump()                             // what cpk wrote; its end
+{
+    char buf[128];
+    int got = 0;
+    for (int i = 0; i < 4; i++) {
+        int n = ptyread(g_fd, buf, 128);
+        if (n <= 0)
+            break;
+        for (int j = 0; j < n; j++)
+            out_put(buf[j] & 255);
+        got += n;
+    }
+    if (got)
+        out_flush();
+    else if (waitpid(g_pid, WNOHANG) != 0) {    // done: the lists again
+        close(g_fd);
+        ptyclose(g_pts);
+        g_pid = 0;
+        g_fd = -1;
+        read_lists();
+        show_list();
+        ctl_text(g_win, g_status, "Done");
+    }
+}
+
+int main()
+{
+    if (desk_join(2) < 0) {
+        printf("deskapps: no desktop runs (startx)\n");
+        return 1;
+    }
+    g_win = win_new("Apps", 2, 4, COLS + 5, 162);
+    int refresh = ctl_button(g_win, 1, 0, 10, "Refresh");
+    int install = ctl_button(g_win, 12, 0, 10, "Install");
+    int remove = ctl_button(g_win, 23, 0, 10, "Remove");
+    int upgrade = ctl_button(g_win, 34, 0, 14, "Upgrade all");
+    g_show = ctl_button(g_win, 50, 0, 20, g_fname[0]);
+    g_list = ctl_grid(g_win, 1, 14, COLS, ROWS);
+    g_bar = ctl_scroll(g_win, COLS + 2, 14, ROWS * 7);
+    g_info = ctl_grid(g_win, 1, 100, COLS, 2);
+    g_status = ctl_label(g_win, 1, 116, "");
+    g_out = ctl_grid(g_win, 1, 126, COLS, OUTR);
+    memset(g_cell, ' ', OUTR * COLS);
+    grid_cursor(g_win, g_out, -1, 0);
+    win_show(g_win);
+    read_lists();
+    show_list();
+    struct DeskEvent e;
+    for (;;) {
+        int k = desk_event(&e, g_pid ? 2 : -1);
+        if (k < 0 || (k > 0 && e.kind == EV_CLOSE))
+            break;
+        if (g_pid)
+            pump();
+        if (k <= 0)
+            continue;
+        if (e.kind == EV_CLICK) {
+            const char *name = g_sel >= 0 ? g_app[g_view[g_sel]].name : 0;
+            if (e.ctl == refresh)
+                run("update", 0);
+            else if (e.ctl == upgrade)
+                run("-y upgrade", 0);
+            else if ((e.ctl == install || e.ctl == remove) && !name)
+                ctl_text(g_win, g_status, "Choose a package first");
+            else if (e.ctl == install)
+                run("-y install", name);
+            else if (e.ctl == remove)
+                run("-y remove", name);
+            else if (e.ctl == g_show) {
+                g_filter = (g_filter + 1) & 3;
+                ctl_text(g_win, g_show, g_fname[g_filter]);
+                g_sel = -1;
+                g_top = 0;
+                show_list();
+            }
+        } else if (e.kind == EV_GRID && e.ctl == g_list) {
+            int i = g_top + e.key;
+            if (i < g_nv) {
+                g_sel = i;
+                grid_mark(g_win, g_list, e.key);
+                show_info();
+            }
+        } else if (e.kind == EV_SCROLL) {
+            int top = g_top + (e.key == SCROLL_UP ? -1 : e.key == SCROLL_DOWN ? 1
+                               : e.key == SCROLL_PAGEUP ? -(ROWS - 1) : ROWS - 1);
+            if (top > g_nv - ROWS) top = g_nv - ROWS;
+            if (top < 0) top = 0;
+            if (top != g_top) {
+                g_top = top;
+                show_list();
+            }
+        } else if (e.kind == EV_KEY && g_pid)   // (a password for sudo)
+            for (char *p = e.text; *p; p++)
+                ioctl(g_fd, TIOCSTI, *p & 255);
+    }
+    if (g_pid) {
+        close(g_fd);
+        ptyclose(g_pts);
+    }
+    win_close(g_win);
+    desk_close();
+    return 0;
+}

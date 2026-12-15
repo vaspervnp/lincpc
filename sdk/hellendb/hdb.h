@@ -239,6 +239,6 @@ void run(char *sql, Out *out);          // all of it: read, do, answer
 int user_hash(const char *name, char *hash);    // 1 and the 20 bytes, 0: no password, -1: no such user
 
 // ---- proto.cpp ----
-void serve(int port);                   // answer clients on that port, two at a time, for ever
+void serve(int port);                   // answer clients on that port, several at a time, for ever
 
 #endif

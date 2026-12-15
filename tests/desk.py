@@ -170,11 +170,13 @@ def main():
             if p == (x, y):
                 return
             mouse(x - p[0], p[1] - y)
-            last = p                    # until it has taken all of it: the same place twice (else a
-            for _ in range(60):         # second move would be added to what it has not taken yet)
+            moved = False               # until desk has taken all of it: it moved, then the same place
+            last = p                    # twice (a second move added to what it has not taken yet
+            for _ in range(150):        # would go too far, against an edge, and scroll)
                 s.frames(8)
                 q = where()
-                if q == last and q != p:
+                moved = moved or q != p
+                if moved and q == last:
                     break
                 last = q
 

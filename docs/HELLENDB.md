@@ -27,7 +27,7 @@ HellenDB is the package `hellendb` for `cpk` ([CPK.md](CPK.md)), on the network 
 
 ```
 root@lincpc:/root# cpk install hellendb              (or from its disc: cpk -s /media/fd0 install hellendb)
-2 to install: service 1.0 hellendb 1.1
+2 to install: service 1.0 hellendb 1.2
 ```
 
 It puts `hellendb` in `/usr/bin` (67K, more than a file of LinCPC holds: `hellendb` and `hellendb.1` beside it), and the example `/usr/share/hellendb/shop.sql`. It brings the package `service`, the command that starts it as a service. `/usr/bin` is part of what LinCPC saves, so this is done once.
@@ -58,7 +58,7 @@ root@lincpc:/root# service hellendb stop
 hellendb: stopped
 ```
 
-That is `hellendb -s` started without a terminal (see "Services" in [USAGE.md](USAGE.md)); what it has to say is in `/var/log/hellendb.log`. To have it at every boot, put the line `service hellendb start` in `/etc/rc`. It answers two clients at a time, a statement of one, then of the other (MySQL Workbench comes with two connections and keeps both); a third gets through when one of them has gone. `-p` chooses another port.
+That is `hellendb -s` started without a terminal (see "Services" in [USAGE.md](USAGE.md)); what it has to say is in `/var/log/hellendb.log`. To have it at every boot, put the line `service hellendb start` in `/etc/rc`. It answers several clients at a time, a statement of one, then of the next (MySQL Workbench alone comes with two connections and keeps both): on LinCPC as many as the M4 Board has sockets free, which is four when nothing else uses one (`telnetd` takes one), on the PC sixteen; one more gets through when one of them has gone. `-p` chooses another port.
 
 From the PC, with the address `ifconfig` shows on the CPC:
 
@@ -81,6 +81,16 @@ DROP USER anna;
 Users are for logging in only: whoever is in may do everything. Passwords are kept as MariaDB keeps them for `mysql_native_password` (SHA-1 of SHA-1), in the file `hdb.users` of the data directory, and are checked without crossing the network; everything else does cross it as it is, statements and answers. Use it on a network you trust.
 
 **Memory beside the service.** The program takes 32 of the 127 pages of memory that all processes of LinCPC share on a CPC with a RAM expansion; `init` and a shell take 8, and some 87 are left: the editor (32), `cc` (44), a C# program or the small tools (`ls`, `ps`, `cat`, `service` ..., 2 or 3 pages each) run beside it, and a program that needs more lies over the sleeping service's pages, which wait in the pool until it answers again. (Before the screen moved to base RAM page 1 there were 64 pages, and only the small tools fitted.) While nobody is connected the service sleeps in the system; while a client is, it looks at its clients and for a second one, at the longest every 0.64 s when nothing happens, and each time a program that lies over its pages gives them back for a moment: a client left connected slows such a program down.
+
+## 3a. HellenDB Workbench
+
+On LinCPC's desktop (`startx`, [DESKTOP.md](DESKTOP.md)) HellenDB has a window of its own: the package `workbench` (`cpk install workbench`, or Install in Apps), which brings `hellendb` too. Its entry in the start menu is **HellenDB Workbench**.
+
+On the left the databases and, under them, the tables of the one chosen: a click on a database uses it, a click on a table shows its rows (`SELECT * FROM table LIMIT 100`). On the right, the statement: type it into its line (DEL rubs out, the cursor keys move, a click puts the cursor there) and RETURN runs it. The answer comes below, the names of the columns in inverse, each column as wide as what it holds (20 characters at most), with a scroll bar and arrows that move it across; 200 rows at most are shown. The status line says how many rows there were, or the error, which the grid also shows whole. The menus: **Database** (Refresh, Quit) and **Query** (Run, Clear, Tables, Databases).
+
+It is a C# program (`sdk/hellendb/workbench.cs`, `LinCPC.Desktop`). It runs `hellendb` beside it, through two pipes: one hellendb for all the statements, so its 67K are loaded once, at the start. That is the local data directory, `/var/lib/hellendb`, the one `hellendb` at the keyboard and the service use (`workbench -d directory` for another). As with a second `hellendb` at the keyboard, stop the service first (`service hellendb stop`): two programs writing the same tables at once would spoil them. Not yet: a server elsewhere on the network, and editing rows in the grid (an `UPDATE` typed does it).
+
+`make test-workbench` installs it as a user would (hellendb with `cpk` from its disc) and goes through it on the desktop in the 1MB emulator.
 
 ## 4. Where the data is
 
@@ -128,7 +138,7 @@ It is strict, as MariaDB is in its strict mode: a value that does not fit its co
 | a `SELECT` | 2 tables, 16 columns in the answer, 4 columns to sort or group by, 4 of `COUNT SUM MIN MAX` |
 | an expression | 64 parts in a statement, brackets 10 deep, 24 operators on top of each other |
 | sorting | 500 to 750 rows, fewer the longer a row is (`ERROR 1038: Out of sort memory`); without `ORDER BY` and `GROUP BY` any number |
-| clients | two at a time |
+| clients | four at a time on LinCPC (the M4 Board's four sockets, less what other programs use), sixteen on the PC |
 
 **How fast**: a statement on a small table takes 0.1 to 0.6 seconds over the network (Retro Virtual Machine, M4 add-on); the 36 statements of `SHOP.SQL` take 20 seconds at the keyboard, three of them for loading the program. There are no indexes: `WHERE` reads the whole table, a join reads the second table once for every row of the first.
 
@@ -150,7 +160,7 @@ The same source, with `sdk/hellendb/pf_linux.cpp` underneath instead of `pf_linc
 | `store.cpp` | tables as files: a 16-byte header, 20 bytes a column, then rows of one size (a byte "in use", two of NULL bits, the columns) |
 | `sql.cpp` | reads a statement into a small tree (no memory is allocated: 64 nodes, the text itself holds the names) |
 | `exec.cpp` | does it: scans, joins by nested loops, sorts row numbers and reads the rows again, groups after sorting |
-| `proto.cpp` | MariaDB's protocol: handshake, `mysql_native_password`, text result sets; two clients by turns |
+| `proto.cpp` | MariaDB's protocol: handshake, `mysql_native_password`, text result sets; several clients by turns |
 | `sha1.cpp` | SHA-1, for the passwords |
 | `hellendb.cpp` | the terminal: boxes, tabs, the shell, `main` |
 | `pf_lincpc.cpp`, `pf_linux.cpp` | files, directories, the terminal, sockets |
@@ -172,4 +182,4 @@ Tried in 1984 (the 1985 fork, which has the M4's server sockets; its Linux build
 
 Tried by hand in Retro Virtual Machine with the M4 add-on, because nothing else here has a network: installed from the SD card; `service hellendb start`; the `mysql` client of MySQL 8.0 on Windows connecting, `SHOW`, `DESCRIBE`, `SELECT`s, an error; a password set and then a wrong one, none and the right one; a second user with a database named at login; a client that hangs up in the middle of a packet; stop and start; the line in `/etc/rc`, `sync`, a reset: the service up before anyone logs in, the data and the password still there; and a telnet session (`telnetd 2323`) open while a client asks the database, both answered, each still there after the other has gone. That last one failed at first: the kernel kept the socket a process waits for in one place for all processes, so two services waiting at once both woke for the client of one. It is fixed in the kernel (`sock_nap` in `src/k2/m4.asm`).
 
-**Not tested**: real hardware; the `mariadb` client (only `mysql` was at hand); MySQL Workbench itself (its questions were read in its source, and the tests replay them), and other graphical clients (HeidiSQL, DBeaver ask the server many things at connect that HellenDB may refuse); two clients at once on a real M4 or in Retro Virtual Machine (if their board cannot listen again while a connection is open, the second client is refused and the first goes on as before); tables near 64K and what happens when the RAM file system is full in the middle of a statement; two machines exchanging table files.
+**Not tested**: real hardware; the `mariadb` client (only `mysql` was at hand); MySQL Workbench itself (its questions were read in its source, and the tests replay them), and other graphical clients (HeidiSQL, DBeaver ask the server many things at connect that HellenDB may refuse); several clients at once on a real M4 or in Retro Virtual Machine (if their board cannot listen again while a connection is open, the second client is refused and the first goes on as before); tables near 64K and what happens when the RAM file system is full in the middle of a statement; two machines exchanging table files.
