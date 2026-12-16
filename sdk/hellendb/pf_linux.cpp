@@ -11,6 +11,8 @@
 #include <netinet/in.h>
 #include <netinet/tcp.h>
 #include <poll.h>
+#include <netdb.h>
+#include <termios.h>
 #include "hdb.h"
 
 #define PF_DATA "hdbdata"               // where the databases are when nothing else is said
@@ -164,3 +166,44 @@ int pf_send(int c, const char *buf, int n)
 }
 
 void pf_hangup(int c) { close(c); }
+
+int pf_connect(const char *host, int port)
+{
+    struct addrinfo want, *got, *a;
+    char sport[8];
+    int s = -1;
+    signal(SIGPIPE, SIG_IGN);
+    memset(&want, 0, sizeof(want));
+    want.ai_family = AF_INET;
+    want.ai_socktype = SOCK_STREAM;
+    snprintf(sport, sizeof(sport), "%d", port);
+    if (getaddrinfo(host, sport, &want, &got) != 0)
+        return -1;
+    for (a = got; a; a = a->ai_next) {
+        s = socket(a->ai_family, a->ai_socktype, 0);
+        if (s >= 0 && connect(s, a->ai_addr, a->ai_addrlen) == 0)
+            break;
+        if (s >= 0)
+            close(s);
+        s = -1;
+    }
+    freeaddrinfo(got);
+    return s;
+}
+
+void pf_getpass(const char *prompt, char *buf, int size)
+{
+    struct termios t, quiet;
+    int tty = isatty(0) && tcgetattr(0, &t) == 0;
+    if (tty) {
+        quiet = t;
+        quiet.c_lflag &= ~ECHO;
+        tcsetattr(0, TCSANOW, &quiet);
+    }
+    if (pf_getline(prompt, buf, size) < 0)
+        buf[0] = 0;
+    if (tty) {
+        tcsetattr(0, TCSANOW, &t);
+        puts("");
+    }
+}

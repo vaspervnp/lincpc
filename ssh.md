@@ -92,8 +92,8 @@ That leaves 147 s (measured) for the multiplication that cannot be done in advan
 - A C++ program in several parts (plan item 17), a service (item 22), one session at a time on a remote terminal, as `telnetd` does it. About 25 to 30K of code: the cryptography of `sdk/crypto` with its assembly parts, the packet layer, the key exchange, password login, one channel with a pty. About 40 pages of private memory, with packets limited to a few K: the server announces a small maximum packet size, which RFC 4254 allows.
 - Order of work:
   1. ~~the assembly parts of section 4, each against `tests/crypto.py`~~ (done 2026-12-13);
-  2. Ed25519 signing (SHA-512 is there) and arithmetic mod L, checked against `cryptography`;
-  3. AES-GCM in assembly;
+  2. ~~Ed25519 signing (SHA-512 is there) and arithmetic mod L, checked against `cryptography`~~ (done 2026-12-16: `sdk/crypto/ed25519.h`; RFC 8032's test 2 and a signature with a nonce prepared from 64 given bytes, in `tests/crypto.py`. Measured: the public key 203 s, once; a nonce, r and R = rB, 199 s, prepared while the server is idle; the signature at the login, from the prepared nonce, 6.3 s);
+  3. ~~AES-GCM in assembly~~ (done 2026-12-16: `_aes128_blka` and `_ghash_mula` in the C library, with `AES_ASM` in `aes.h`. AES-128: the rounds unrolled, the S-box and the table of x · 2 each in a page of its own, MixColumns as a' = b ⊕ c ⊕ d ⊕ 2(a ⊕ b), so no sum of the column is kept: 10 ms a block instead of 128. GHASH: Shoup's method, a table of the 16 multiples of H made once a key (`ghash_table`, 304 bytes), Z shifted 4 bits along its 16 bytes by RRD: 17 ms instead of 790. A block of 16 bytes encrypted and authenticated: 27 ms, about 590 bytes a second. Then (plan item 92) GHASH by a table of 256 multiples of H, 4.6K a key, `_ghash_mul8a`: 7 ms, so 17 ms a block, about 940 bytes a second);
   4. the protocol, tested against OpenSSH on the PC, through the M4 add-on of Retro Virtual Machine, whose listening sockets reach the host;
   5. then Bitvise.
 

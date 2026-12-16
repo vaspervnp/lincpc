@@ -5,7 +5,7 @@
 //      desk [-s]               the desktop itself; startx runs it (-s: the size of the screen,
 //                              not the larger desktop of ~/.deskrc)
 //
-//      on the PC:   tools/lcc.py sdk/desk/desk.cpp -o DESK -I build/desk --pages 64
+//      on the PC:   tools/lcc.py sdk/desk/desk.cpp -o DESK -I build/desk --pages 86
 //
 // Mode 1, four pens: pale yellow inside windows (pen 0), black (1), orange (2) for the active
 // title and the selection, bright blue (3) for the desktop. The whole desktop is a picture kept in
@@ -177,9 +177,12 @@ int load(int force)
 enum { P0 = 0x00, P1 = 0xF0, P2 = 0x0F, P3 = 0xFF };    // a byte of four pixels of pen 0-3
 enum { VW = 80, VH = 189, TBY = 189, TBH = 11 };       // the screen above the taskbar, the taskbar
 int DW, DH, LPB, STRIDE;                // the desktop: columns, lines; lines a bank; bytes a line
-char g_bank[10];                        // the picture's banks and the text bank, the screen's,
+char g_bank[16];                        // the picture's banks, the text bank, the windows', the screen's,
                                         // &bank_set, &cur_bank
 int g_tbank;                            // the text bank: what grids and menus hold
+enum { NWB = 4 };                       // banks for the windows' own pictures, at most
+char g_wb[NWB];
+int g_nwb;
 int g_pic;                              // the routines (pic.asm) in memory
 int x0, y0;                             // where the screen is on the desktop (columns, lines)
 int g_shown = 1;                        // the picture is on the screen (not another console)
@@ -232,6 +235,9 @@ int setup_pic()
         q[pic_rel[i]] += a >> 8;
     int nb = DH / LPB + 1;              // (the last: the text bank)
     g_tbank = g_bank[nb - 1] & 255;
+    for (int i = 0; i < g_nwb; i++)     // then the windows' pictures'
+        g_wb[i] = g_bank[nb + i];
+    nb += g_nwb;
     q[18] = g_bank[nb + 1];             // &bank_set
     q[19] = g_bank[nb + 2];
     q[20] = g_bank[nb + 3];             // &cur_bank
@@ -271,6 +277,8 @@ struct Win {
     int x, y, w, h;
     char title[26];
     Ctl ctl[NC];
+    char pb;                            // its own picture: in bank g_wb[pb - 1] at pat; 0 none
+    int pat;
 };
 Win g_win[NW];
 char g_items[NLB * LMAX * ITW];         // the lines of the lists, a block of LMAX for each
@@ -600,6 +608,112 @@ void draw_win(int i)
         draw_ctl(w, k);
 }
 
+// ---- each window's own picture (desktop.md section 10) -------------------------------------
+// A shown window that fits a bank (16128 bytes) gets a picture of its own in the banks after the
+// text bank, when the module could give those (desk asks for them while 256K and more stay free).
+// Its controls are drawn into it, and the desktop's picture is made of copies of the windows'
+// pictures, so a window brought to the front or moved costs copies, not drawing. When the banks are
+// full, the windows furthest back give theirs up first; a window without one is drawn from its
+// description, as before.
+enum { PB_END = 0x7F00 };
+
+void set_stride(int s)                  // the line of the picture pic.asm copies to or from
+{
+    char *q = (char *)g_pic;
+    q[23] = s;
+    q[24] = s >> 8;
+}
+
+// (ints are 16 bits: #7904 + 14596 is negative, so the sums are kept under #7F00 by asking
+// how much room is left, never adding past it)
+int pic_fit(int b, int size)            // a place in bank b for size bytes, 0 none
+{
+    int at = 0x4000, moved = 1;
+    while (moved) {
+        if (size > PB_END - at)
+            return 0;
+        moved = 0;
+        for (int i = 0; i < NW; i++) {
+            Win *w = &g_win[i];
+            if (w->pb != b + 1)
+                continue;
+            int e = w->pat + w->w * w->h;
+            if (w->pat < at + size && e > at) {
+                at = e;
+                moved = 1;
+            }
+        }
+    }
+    return at;
+}
+
+int pic_get(int i)                      // window i's picture: 1 it has one, 2 a new one, 0 none
+{
+    Win *w = &g_win[i];
+    if (w->pb)
+        return 1;
+    if (!g_nwb || w->state != W_SHOWN || w->h > 16128 / w->w)
+        return 0;
+    int size = w->w * w->h;
+    for (;;) {
+        for (int b = 0; b < g_nwb; b++) {
+            int at = pic_fit(b, size);
+            if (at) {
+                w->pb = b + 1;
+                w->pat = at;
+                return 2;
+            }
+        }
+        int v = -1;                     // no room: the one furthest back gives its up
+        for (int k = 0; k < g_nz && v < 0; k++)
+            if (g_z[k] != i && g_win[g_z[k]].pb)
+                v = g_z[k];
+        if (v < 0)
+            return 0;
+        g_win[v].pb = 0;
+    }
+}
+
+// the part x, y, w, h of window i drawn into its picture, in bands
+void paint(int i, int x, int y, int ww, int hh)
+{
+    Win *w = &g_win[i];
+    if (x < w->x) { ww -= w->x - x; x = w->x; }
+    if (y < w->y) { hh -= w->y - y; y = w->y; }
+    if (x + ww > w->x + w->w) ww = w->x + w->w - x;
+    if (y + hh > w->y + w->h) hh = w->y + w->h - y;
+    if (ww <= 0 || hh <= 0)
+        return;
+    int lines = BUFSZ / ww;
+    if (lines > 200)
+        lines = 200;
+    for (int yy = y; yy < y + hh; yy += lines) {
+        bx = x;
+        by = yy;
+        bw = ww;
+        bh = y + hh - yy < lines ? y + hh - yy : lines;
+        draw_win(i);
+        set_stride(w->w);
+        pput(g_wb[w->pb - 1], w->pat + (by - w->y) * w->w + (bx - w->x), g_band, bw, bh);
+        set_stride(STRIDE);
+    }
+}
+
+// window i's picture into the band, where they meet
+void wcopy(int i)
+{
+    Win *w = &g_win[i];
+    int x = w->x > bx ? w->x : bx, y = w->y > by ? w->y : by;
+    int x1 = w->x + w->w < bx + bw ? w->x + w->w : bx + bw;
+    int y1 = w->y + w->h < by + bh ? w->y + w->h : by + bh;
+    if (x >= x1 || y >= y1)
+        return;
+    set_stride(w->w);
+    desk_call(g_pic + 12, g_wb[w->pb - 1], w->pat + (y - w->y) * w->w + (x - w->x),
+              (int)(g_band + (y - by) * bw + (x - bx)), (x1 - x) | bw << 8, y1 - y);
+    set_stride(STRIDE);
+}
+
 // ---- a rectangle of the desktop, drawn into the picture and shown -------------------------
 int g_ptr_on;
 void ptr_hide();
@@ -639,6 +753,8 @@ void redraw(int x, int y, int w, int h)
     if (w <= 0 || h <= 0)
         return;
     int lines = BUFSZ / w;
+    if (lines > 200)
+        lines = 200;
     for (int yy = y; yy < y + h; yy += lines) {
         bx = x;
         by = yy;
@@ -647,9 +763,15 @@ void redraw(int x, int y, int w, int h)
         char *p = g_band;
         for (int r = 0; r < bh; r++, p += bw)       // the desktop: blue, dotted with black
             memset(p, (by + r) & 1 ? 0xF5 : 0xFA, bw);
-        for (int k = 0; k < g_nz; k++)
-            if (g_win[g_z[k]].state >= W_SHOWN)
-                draw_win(g_z[k]);
+        for (int k = 0; k < g_nz; k++) {
+            int j = g_z[k];
+            if (g_win[j].state < W_SHOWN)
+                continue;
+            if (g_win[j].pb)
+                wcopy(j);
+            else
+                draw_win(j);
+        }
         int ly = by;
         p = g_band;
         for (int n = bh; n > 0;) {
@@ -665,10 +787,25 @@ void redraw(int x, int y, int w, int h)
     show(x, y, w, h);
 }
 
+// window i drawn again whole: into its own picture, if it can have one, and the desktop's
 void redraw_win(int i)
 {
     Win *w = &g_win[i];
+    if (pic_get(i))
+        paint(i, w->x, w->y, w->w, w->h);
     redraw(w->x, w->y, w->w, w->h);
+}
+
+// a part of window i changed
+void redraw_in(int i, int x, int y, int ww, int hh)
+{
+    Win *w = &g_win[i];
+    int got = pic_get(i);
+    if (got == 2)                       // (a new picture: all of it)
+        paint(i, w->x, w->y, w->w, w->h);
+    else if (got)
+        paint(i, x, y, ww, hh);
+    redraw(x, y, ww, hh);
 }
 
 // ---- the taskbar --------------------------------------------------------------------------
@@ -867,11 +1004,11 @@ void redraw_ctl(int i, int k)
         c->text[0] = 255;
         c->text[1] = 0;
         if (r0 <= r1 && w->state == W_SHOWN)
-            redraw(w->x + c->x, ctop(w) + c->y + r0 * 7, c->w, (r1 - r0 + 1) * 7);
+            redraw_in(i, w->x + c->x, ctop(w) + c->y + r0 * 7, c->w, (r1 - r0 + 1) * 7);
         return;
     }
     if (w->state == W_SHOWN)
-        redraw(w->x + c->x, ctop(w) + c->y, c->kind == C_LABEL ? w->w - c->x : c->w, ctl_h(c));
+        redraw_in(i, w->x + c->x, ctop(w) + c->y, c->kind == C_LABEL ? w->w - c->x : c->w, ctl_h(c));
 }
 
 void grid_dirty(Ctl *c, int r0, int r1)  // rows r0 to r1 of a grid to be drawn again
@@ -897,7 +1034,7 @@ void focus(int i)
     if (i >= 0)
         z_top(i);
     if (old >= 0 && old != i && g_win[old].state == W_SHOWN)
-        redraw(g_win[old].x, g_win[old].y, g_win[old].w, TH);
+        redraw_in(old, g_win[old].x, g_win[old].y, g_win[old].w, TH);
     if (i >= 0)
         redraw_win(i);
     taskbar();
@@ -917,6 +1054,7 @@ void close_win(int i)
         else if (w->ctl[k].kind == C_GRID)
             g_gown[w->ctl[k].lb] = 0;
     w->state = W_FREE;
+    w->pb = 0;
     z_out(i);
     if (g_focus == i)
         g_focus = -1;
@@ -1002,6 +1140,7 @@ void message(char *m, int n)
         if (!w->nmenu++) {
             w->h += MH;
             if (w->y + w->h > DH) w->y = DH - w->h;
+            w->pb = 0;                  // (a picture of the new size)
         }
         if (w->state == W_SHOWN)
             redraw_win(i);
@@ -1373,14 +1512,14 @@ void click(int down)
             w->x = nx;
             w->y = ny;
             redraw(ox, oy, w->w, w->h);
-            redraw_win(g_drag);
+            redraw(w->x, w->y, w->w, w->h);       // (its picture is as it was)
             g_drag = -1;
         }
         if (g_press >= 0) {
             Win *w = &g_win[g_press];
             Ctl *c = &w->ctl[g_pctl];
             c->down = 0;
-            redraw(w->x + c->x, ctop(w) + c->y, c->w, ctl_h(c));
+            redraw_in(g_press, w->x + c->x, ctop(w) + c->y, c->w, ctl_h(c));
             int x = x0 + sx, y = y0 + sy;
             if (hit(x, y) == g_press && x >= w->x + c->x && x < w->x + c->x + c->w
                 && y >= ctop(w) + c->y && y < ctop(w) + c->y + ctl_h(c))
@@ -1595,6 +1734,15 @@ void clock_text()
     g_clock[5] = 0;
 }
 
+int win_banks(int nb)                   // banks for the windows' pictures that leave 256K free
+{
+    char mem[64];                       // (here, not in main: main's frame stays all the time)
+    if (sysinfo(SI_MEM, 0, mem) < 0)
+        return 0;
+    int n = ((((mem[4] & 255) | (mem[5] & 255) << 8) >> 2) - 256 - nb * 16) / 16;
+    return n > NWB ? NWB : n < 0 ? 0 : n;
+}
+
 int main(int argc, char **argv)
 {
     int small = 0;
@@ -1615,11 +1763,14 @@ int main(int argc, char **argv)
         printf("desk: no desktop module (desk -k as root, with 1MB of RAM)\n");
         return 1;
     }
-    if (desk_sys(9, g_bank, 0, (DH / LPB + 1) << 8) < 0) {
-        printf("desk: no memory for the desktop's picture (%d banks)\n", DH / LPB + 1);
-        desk_sys(5, 0, 0, 0);
-        return 1;
-    }
+    int nb = DH / LPB + 1;              // the picture's banks and the text bank, and for the
+    g_nwb = win_banks(nb);              // windows' pictures as many as leave 256K free
+    while (desk_sys(9, g_bank, 0, (nb + g_nwb) << 8) < 0)
+        if (!g_nwb--) {
+            printf("desk: no memory for the desktop's picture (%d banks)\n", nb);
+            desk_sys(5, 0, 0, 0);
+            return 1;
+        }
     desk_sys(8, 0, 0, 1);
     if (setup_pic()) {
         leave();

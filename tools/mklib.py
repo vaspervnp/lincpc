@@ -36,11 +36,12 @@ PC_ONLY = ["__leave1", "__leave2", "__leave3", "__leave4", "__leaven", "__enter0
            "_gfx_open", "_gfx_close", "_gfx_inks", "_gfx_keys", "_gfx_scroll", "_gfx_wait", "_gfx_press", "_gfx_state",
            "_gfx_blit", "_gfx_blitm", "_gfx_save", "_gfx_fill", "_gfx_copy", "__gfxp", "__gfx4",     # (nor for games)
            "_lang_sys",                 # (only lang loads the language module)
+           "_romread",                  # (only cpkrom reads the ROMs)
            "_desk_sys", "_desk_call", "_gfx_mouse",   # (nor the desktop's module and the mouse)
            "_ptyopen", "_ptyclose", "_ptyread", "_waitpid",     # (nor its terminal)
            "_snd_play", "_snd_stop", "_snd_busy", "_snd_close", "__sndc",
            "_fe_mula", "_fe_sqra", "__fep", "_fe_adda", "_fe_suba", "__fe3",  # (nor for the cryptography of an sshd)
-           "_sha256_blka", "_sha512_blka",
+           "_sha256_blka", "_sha512_blka", "_aes128_blka", "_ghash_mula", "_ghash_mul8a",
            "_gfx_scene", "_gfx_glyphs", "_gfx_unrle",  # (nor for LinCPC.Graphics' scenes, fonts, pictures)
            "__cse1", "__cse2", "__cse4", "__cse8", "__csch", "__cslat", "__csladd"]  # (nor for C#: they call its runtime)
 # what cc1 calls for cout and cin (sdk/cc/cc0.c: first[])

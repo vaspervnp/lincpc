@@ -11,6 +11,9 @@
 #     tools/cpcemu576.sh 1m       build/cpcemu1m: a second 512K on port #7Exx (the port's
 #                                 A10-A8 pick the segment, as bank_set does), 1088K in all:
 #                                 what the desktop wants (tests/desk.py)
+#
+# Both have a ROM board too, as a SYMBiFACE II's: cpcemu_set_rom(h, slot, data) puts 16K in an upper
+# ROM slot 0-31 (tests/romboot.py boots LinCPC from its ROMs that way).
 set -e
 cd "$(dirname "$0")/.."
 src=${CPCEMU_SRC:-$HOME/cpcemu}
@@ -64,9 +67,26 @@ patch(dst + "/chips/systems/cpc.h", [
      "    const int i2 = _CPC_BANK(2);\n"
      "    const int i3 = _CPC_BANK(3);\n") % (8 * segs - 1)),
 ])
+patch(dst + "/chips/systems/cpc.h", [
+    ("uint8_t rom_amsdos[0x4000];", "uint8_t rom_amsdos[0x4000];\n    uint8_t* rom_board[32];      /* a ROM board's slots (NULL: the CPC's own) */"),
+    ("rom1_ptr = (rom_select == 7) ? sys->rom_amsdos : sys->rom_basic;",
+     "rom1_ptr = sys->rom_board[rom_select & 31] ? sys->rom_board[rom_select & 31]\n"
+     "                 : (rom_select == 7) ? sys->rom_amsdos : sys->rom_basic;"),
+])
 patch(dst + "/cpcheadless.c", [
     ("if (bank < 0 || bank > 7) return NULL;", "if (bank < 0 || bank > %d) return NULL;" % (nbanks - 1)),
 ])
+s = open(dst + "/cpcheadless.c").read()
+s += """
+// a ROM board: 16K into upper ROM slot 0-31
+void cpcemu_set_rom(void* h, int slot, const uint8_t* data) {
+    cpc_t* sys = &((emu_t*)h)->cpc;
+    if (slot < 0 || slot > 31) return;
+    if (!sys->rom_board[slot]) sys->rom_board[slot] = malloc(0x4000);
+    memcpy(sys->rom_board[slot], data, 0x4000);
+}
+"""
+open(dst + "/cpcheadless.c", "w").write(s)
 PY
 gcc -O2 -shared -fPIC -o "$dst/libcpcheadless.so" "$dst/cpcheadless.c" -lm
 echo "built $dst/libcpcheadless.so"

@@ -64,7 +64,7 @@ def main():
 
     dsk = os.path.join(BUILD, "apps.dsk")
     shutil.copy(os.path.join(ROOT, "dist", "lincpc.dsk"), dsk)
-    cpctest.disc_remove(dsk, "FM", "NEOFETCH", "SERVICE")
+    cpctest.disc_remove(dsk, "FM", "NEOFETCH", "SERVICE", "MORE", "HELLO")     # (room for desk)
     repo = os.path.join(work, "repo")
     mkrepo.PACKAGES.clear()
     mkrepo.PACKAGES.update({

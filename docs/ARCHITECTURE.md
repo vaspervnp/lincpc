@@ -79,7 +79,7 @@ A program larger than a bank comes as several *parts*, and `ld_load` gives each 
 | 9 write | 20 chown | 31 uptime | 42 listen | 53 seek |
 | 10 dup2 | 21 readdir | 32 ioctl | 43 accept | 54 sync |
 
-and 55 reboot, 56 swap, 57 ptrace, 58 gfx, 59 snd, 60 lang, 61 desk.
+and 55 reboot, 56 swap, 57 ptrace, 58 gfx, 59 snd, 60 lang, 61 desk, 62 romread (`k2/rom.asm`, in user bank 1 like gfx: the bytes of an upper ROM, for `/etc/cpkrom`).
 
 ## 3. Display, consoles and desktops
 

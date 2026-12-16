@@ -6,7 +6,7 @@
 #    a CPC 6128 with 576K (the SYMBiFACE II's 512K; MEMORY=4160 for the 4MB
 #    of a Yarek board, which needs the 1985 fork of 1984), the M4 Board (SD card
 #    folder, TCP/IP), the SYMBiFACE II's real-time clock and PS/2 mouse,
-#    and the ROM board with LinCPC's five ROMs in slots 1-5.
+#    and the ROM board with LinCPC's five ROMs in slots 1-5, cpk's two in 8 and 9.
 #
 #    tools/mk1984.sh /path/to/1984          (or EMU1984=/path/to/1984)
 #    MEMORY=4160 tools/mk1984.sh /path/to/1985-build
@@ -19,7 +19,7 @@
 #                        disc in drive A all the same, as /media/fd0)
 #    LinCPC-disc.bat     LinCPC from the floppy disks/lincpc.dsk: RUN"LINCPC"
 #    disks/              lincpc.dsk and the package discs that make built
-#    rom/                LINCPC.ROM LCK1 LCK2 LCU1 LCU2
+#    rom/                LINCPC.ROM LCK1 LCK2 LCU1 LCU2, LCP1 LCP2 (cpk)
 #    sd/                 the M4's SD card (/mnt in LinCPC): cpk itself, the
 #                        packages for cpk -s /mnt/repo/0.9.0, the discs' files
 #    1984.exe ... roms/  the emulator
@@ -47,7 +47,7 @@ for f in OS_6128.ROM BASIC_1.1.ROM AMSDOS.ROM M4ROM.ROM; do
     [ -f "$EMU/roms/$f" ] || { echo "no roms/$f in $EMU" >&2; exit 1; }
 done
 [ -f "$DIST/lincpc.dsk" ] && [ -f "$ROOT/build/cpk/CPK" ] && [ -f "$ROOT/build/MORE" ] || { echo "no dist/lincpc.dsk - run make dsk first" >&2; exit 1; }
-for f in LINCPC LCK1 LCK2 LCU1 LCU2; do
+for f in LINCPC LCK1 LCK2 LCU1 LCU2 LCP1 LCP2; do
     [ -f "$DIST/rom/$f.ROM" ] || { echo "no dist/rom/$f.ROM - run make rom first" >&2; exit 1; }
 done
 
@@ -60,10 +60,10 @@ for f in "$EMU"/*.dll; do [ -f "$f" ] && cp "$f" "$OUT/"; done
 for f in OS_6128.ROM BASIC_1.1.ROM AMSDOS.ROM M4ROM.ROM; do cp "$EMU/roms/$f" "$OUT/roms/"; done
 
 # LinCPC: the ROMs, the discs, the SD card
-for f in LINCPC LCK1 LCK2 LCU1 LCU2; do cp "$DIST/rom/$f.ROM" "$OUT/rom/"; done
+for f in LINCPC LCK1 LCK2 LCU1 LCU2 LCP1 LCP2; do cp "$DIST/rom/$f.ROM" "$OUT/rom/"; done
 for f in "$DIST"/lincpc*.dsk; do cp "$f" "$OUT/disks/"; done
 [ -d "$DIST/repo" ] && cp -r "$DIST/repo" "$OUT/sd/repo"
-cp "$ROOT/build/cpk/CPK" "$OUT/sd/cpk"     # for /usr/bin: the ROM boot has no disc
+cp "$ROOT/build/cpk/CPK" "$OUT/sd/cpk"     # (for the disc boot: the ROM boot has it from LCP1 and LCP2)
 cp "$ROOT/build/MORE" "$OUT/sd/more"             # (more, the same way)
 if [ -d "$DIST/sd" ]; then
     for d in "$DIST"/sd/*; do [ -e "$d" ] && cp -r "$d" "$OUT/sd/"; done
@@ -121,9 +121,9 @@ BAT
 
 {
     printf '%s\n' '@echo off'
-    printf '%s\n' "rem LinCPC in 1984: from the ROMs in slots 1-5 (|LINCPC), the boot disc in drive A for /media/fd0. CPC 6128, ${MEMORY}K, M4 (sd), SYMBiFACE II RTC and mouse"
+    printf '%s\n' "rem LinCPC in 1984: from the ROMs in slots 1-5, 8 and 9 (|LINCPC), the boot disc in drive A for /media/fd0. CPC 6128, ${MEMORY}K, M4 (sd), SYMBiFACE II RTC and mouse"
     conf
-    printf '%s\n' 'start "" 1984.exe --config="%~dp0lincpc.conf" --rom-slot=1:"%~dp0rom\LINCPC.ROM" --rom-slot=2:"%~dp0rom\LCK1.ROM" --rom-slot=3:"%~dp0rom\LCK2.ROM" --rom-slot=4:"%~dp0rom\LCU1.ROM" --rom-slot=5:"%~dp0rom\LCU2.ROM" --disk-a="%~dp0disks\lincpc.dsk" --paste="|lincpc\n" %*'
+    printf '%s\n' 'start "" 1984.exe --config="%~dp0lincpc.conf" --rom-slot=1:"%~dp0rom\LINCPC.ROM" --rom-slot=2:"%~dp0rom\LCK1.ROM" --rom-slot=3:"%~dp0rom\LCK2.ROM" --rom-slot=4:"%~dp0rom\LCU1.ROM" --rom-slot=5:"%~dp0rom\LCU2.ROM" --rom-slot=8:"%~dp0rom\LCP1.ROM" --rom-slot=9:"%~dp0rom\LCP2.ROM" --disk-a="%~dp0disks\lincpc.dsk" --paste="|lincpc\n" %*'
 } | crlf > "$OUT/LinCPC.bat"
 
 {
@@ -152,12 +152,15 @@ The emulated hardware, what LinCPC finds at boot:
                      on that port of this PC (Windows may ask once whether
                      1984.exe may be reached from the network)
   SYMBiFACE II      real-time clock (the date is the PC's) and PS/2 mouse
-  ROM board          LinCPC's five ROMs in slots 1-5 (rom\)
+  ROM board          LinCPC's five ROMs in slots 1-5, cpk's two in 8 and 9
+                     (rom\)
 
 Accounts:  root / lincpc     cpc / amstrad (may use sudo)     guest / guest
 
-cpk, the package manager, is not installed at first (it is 30K, too much
-for a CPC without a RAM expansion). Once, as root (or with sudo as cpc):
+cpk, the package manager, comes from its two ROMs: at the first boot from
+them LinCPC writes it to /usr/bin/cpk (on the card), so  cpk update  works at
+once. Booted from the disc (LinCPC-disc.bat) it is not installed at first;
+once, as root (or with sudo as cpc):
   mount /mnt
   cp /mnt/cpk /usr/bin; chmod 755 /usr/bin/cpk
 (cpk was called linpk until 15 December 2026: a system with linpk gets cpk

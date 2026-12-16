@@ -31,7 +31,7 @@ pens 25 0 15 2
 step 16
 ```
 
-The whole desktop is kept as a picture in memory (three whole 16K banks for the larger one), so scrolling, coming back from a console and a menu that closes copy it, they do not draw it again.
+The whole desktop is kept as a picture in memory (three whole 16K banks for the larger one), so scrolling, coming back from a console and a menu that closes copy it, they do not draw it again. Each window has a picture of its own too, while there is room: up to four more banks, as many as leave 256K of RAM free (all four with 1MB). A window is drawn into its own picture, and the desktop's picture is made of copies of the windows' pictures, so bringing a window to the front or moving it copies, it does not draw. A window larger than a bank (16128 bytes: 80 columns by 200 lines, say), or one whose picture had to give way to a window in front when the banks were full, is drawn from its description as before.
 
 ## A program with windows
 
@@ -84,7 +84,7 @@ A program appears in the start menu through a file in `/usr/share/desk/apps`: it
 
 ## How it works
 
-- **The kernel's desktop module** (`src/desk/kmod.asm`, system call 61): mailboxes for messages of up to 62 bytes between the desktop and its programs, and whole banks for the desktop's picture, and one more, the text bank, for what grids and menus hold. It is loaded like the language module, into pages of the pool, so a machine without it loses nothing.
+- **The kernel's desktop module** (`src/desk/kmod.asm`, system call 61): mailboxes for messages of up to 62 bytes between the desktop and its programs, and whole banks for the desktop's picture, one more, the text bank, for what grids and menus hold, and up to four for the windows' own pictures (eight in all). It is loaded like the language module, into pages of the pool, so a machine without it loses nothing.
 - **Memory**: `desk` takes 86 of the 127 pages that all processes share (21K: its tables, the bands it draws in, its stack); each program on the desktop 8 to 26 more (Notepad the most, Terminal 14 and the shell in it). So a handful of programs run on it at once.
 - **Terminal** runs the shell on a remote terminal of yours (`ptyopen` in `unistd.h`: a pts with no screen of its own, the kind `telnetd` serves), reads what programs write to it (`ptyread`) and types the keys into it (`ioctl(fd, TIOCSTI, c)`); it keeps the 80x24 cells and the ANSI sequences of the consoles, and sends the desktop only the columns of each row that changed, and a scroll as one message.
 - **`desk`**, the display server (`sdk/desk/desk.cpp`): holds the screen (`gfx`), reads the mouse (`GFX_MOUSE`, `gfx_mouse` in `gfx.h`) and the keys, draws everything into the picture in bands built in its memory, and copies what the screen shows to it with its own routines (`sdk/desk/pic.asm`), which run from its memory in HIGH because the picture, the screen and its own code are all seen through the same window.

@@ -132,6 +132,7 @@
 #define NR_SND          59    
 #define NR_LANG         60    
 #define NR_DESK         61    
+#define NR_ROMREAD      62    
 #define GFX_OPEN        0       /* C = mode: the screen is the caller's, blank */
 #define GFX_CLOSE       1       /* back to the console, in Mode 2 */
 #define GFX_INKS        2       /* HL = 17 bytes: pens 0-15 and border, colours 0-26 */

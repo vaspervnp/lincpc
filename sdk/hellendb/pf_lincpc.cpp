@@ -1,6 +1,7 @@
 // pf_lincpc.cpp - HellenDB on LinCPC: the system underneath
 #include <unistd.h>
 #include <errno.h>
+#include <lincpc.h>
 #include "hdb.h"
 
 #define PF_DATA "/var/lib/hellendb"     // where the databases are when nothing else is said
@@ -147,3 +148,39 @@ int pf_send(int c, const char *buf, int n)
 }
 
 void pf_hangup(int c) { close(c); }
+
+int pf_connect(const char *host, int port)      // through the M4 Board
+{
+    char a[4];
+    int i = 0, n = 0, s;
+    const char *p;
+    for (p = host; *p && i < 4; p++)    // a.b.c.d, or a name for the name server
+        if (*p >= '0' && *p <= '9')
+            n = n * 10 + *p - '0';
+        else if (*p == '.') {
+            a[i++] = n;
+            n = 0;
+        } else
+            break;
+    if (*p || i != 3) {
+        if (resolve(host, a) < 0)
+            return -1;
+    } else
+        a[3] = n;
+    s = socket(SOCK_STREAM);
+    if (s < 0)
+        return -1;
+    if (connect(s, a, port) < 0) {
+        close(s);
+        return -1;
+    }
+    return s;
+}
+
+void pf_getpass(const char *prompt, char *buf, int size)        // shown as *
+{
+    ttymode(0, COOKED | 1 << TL_MASK);
+    if (pf_getline(prompt, buf, size) < 0)
+        buf[0] = 0;
+    ttymode(0, COOKED);
+}

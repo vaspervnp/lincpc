@@ -14,7 +14,9 @@ times each piece on the CPC with jiffies() (50ths of a second):
   - SHA-256 over 6400 bytes (100 blocks), SHA-512 over the same (50 blocks of 128);
   - ChaCha20 (OpenSSH's form: 64-bit nonce and counter), 20 blocks of 64 bytes;
   - Poly1305 over 320 bytes (20 blocks of 16);
-  - AES-128, 20 blocks, and GHASH (GCM's multiplication), 20 times: the other way to encrypt.
+  - AES-128, 20 blocks, and GHASH (GCM's multiplication), 20 times, bit by bit and by a table of H
+    (4 bits at a time): the other way to encrypt;
+  - Ed25519: RFC 8032's key and signature, and a signature with a nonce prepared in advance.
 It runs in the 576K emulator. The times are what ssh.md reasons from.
 """
 import os, shutil, subprocess, sys, tempfile
@@ -30,6 +32,7 @@ POINT = "e6db6867583030db3594c1a424b15f7c726624ec26b3353b10a903a6d0ab1c4c"
 ALICE = "77076d0a7318a57d3c16c17251b26645df4c2f87ebc0992ab177fba51db92c2a"
 KEY = bytes(range(32))
 NONCE = bytes(range(100, 108))
+EDSEED = "4ccd089b28ff96da9db6c346ec114e0f5b8a319f35aba624da8cf6ed4fb8a6fb"     # RFC 8032 7.1, test 2 (message 72)
 
 PROG = r"""#include <stdio.h>
 #include <unistd.h>
@@ -38,8 +41,9 @@ PROG = r"""#include <stdio.h>
 #include "sha512.h"
 #include "chacha.h"
 #include "aes.h"
+#include "ed25519.h"
 
-unsigned char a[32], b[32], out[64], buf[320];
+unsigned char a[32], b[32], out[64], buf[320], g8raw[4624 + 255];
 
 void hex(char *what, unsigned char *p, int n)
 {
@@ -76,7 +80,35 @@ void took(char *what, int n)
     printf("time %s %u %u %d\n", what, (unsigned)(d >> 16), (unsigned)d, n);
 }
 
-int main()
+void ed_part()                          /* crypt ed: Ed25519 alone */
+{
+    unsigned char sd[32], ka[32], pre[32], pub[32], sig[64], rnd[64], r[32], R[32], msg[1];
+    int i;
+    from_hex(sd, "%EDSEED%");
+    clock_on();
+    ed25519_key(ka, pre, pub, sd);
+    took("edkey", 1);
+    hex("edpub", pub, 32);
+    msg[0] = 0x72;
+    clock_on();
+    ed25519_sign(sig, msg, 1, ka, pre, pub);
+    took("edsign", 1);
+    hex("edsigr", sig, 32);
+    hex("edsigs", sig + 32, 32);
+    for (i = 0; i < 64; i++)
+        rnd[i] = i * 5 + 1;
+    clock_on();
+    ed25519_nonce(r, R, rnd);
+    took("ednonce", 1);
+    clock_on();
+    ed25519_finish(sig, R, r, msg, 1, ka, pub);
+    took("edfinish", 1);
+    hex("edfinr", sig, 32);
+    hex("edfins", sig + 32, 32);
+    printf("ed done\n");
+}
+
+int main(int argc, char **argv)
 {
     fe x, y;
     struct sha256 s;
@@ -86,6 +118,10 @@ int main()
         key[i] = i;
     for (i = 0; i < 8; i++)
         nonce[i] = 100 + i;
+    if (argc > 1) {
+        ed_part();
+        return 0;
+    }
     printf("crypto ready\n");
 
     from_hex(a, "%SCALAR%");
@@ -166,6 +202,28 @@ int main()
             ghash_mul(blk, h);
         took("ghash", 20);
         hex("ghash", blk, 16);
+        {
+            unsigned char tab[304];
+            for (i = 0; i < 16; i++)
+                blk[i] = 200 - i;
+            ghash_table(tab, h);
+            clock_on();
+            for (i = 0; i < 20; i++)
+                ghash_mul4(blk, tab);
+            took("ghash4", 20);
+            hex("ghash4", blk, 16);
+        }
+        {
+            unsigned char *t8 = (unsigned char *)(((unsigned)g8raw + 255) & 0xFF00);
+            for (i = 0; i < 16; i++)
+                blk[i] = 200 - i;
+            ghash_table8(t8, h);
+            clock_on();
+            for (i = 0; i < 20; i++)
+                ghash_mul8(blk, t8);
+            took("ghash8", 20);
+            hex("ghash8", blk, 16);
+        }
     }
 
     clock_on();
@@ -246,12 +304,56 @@ def reference():
     xx = int.from_bytes(bytes(200 - i for i in range(16)), "big")
     for _ in range(20):
         xx = gmul(xx, hh)
-    want["ghash"] = xx.to_bytes(16, "big").hex()
+    want["ghash"] = want["ghash4"] = want["ghash8"] = xx.to_bytes(16, "big").hex()
     priv = X25519PrivateKey.from_private_bytes(bytes.fromhex(SCALAR))
     want["x25519"] = priv.exchange(X25519PublicKey.from_public_bytes(bytes.fromhex(POINT))).hex()
     alice = X25519PrivateKey.from_private_bytes(bytes.fromhex(ALICE))
     from cryptography.hazmat.primitives import serialization
+    want.update(ed_reference())
     want["public"] = alice.public_key().public_bytes(serialization.Encoding.Raw, serialization.PublicFormat.Raw).hex()
+    return want
+
+
+def ed_reference():
+    """Ed25519 by cryptography (RFC 8032), and the signature with a nonce from 64 given bytes in plain Python."""
+    from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
+    from cryptography.hazmat.primitives import serialization
+    import hashlib
+    seed = bytes.fromhex(EDSEED)
+    k = Ed25519PrivateKey.from_private_bytes(seed)
+    pub = k.public_key().public_bytes(serialization.Encoding.Raw, serialization.PublicFormat.Raw)
+    sig = k.sign(b"\x72")
+    want = {"edpub": pub.hex(), "edsigr": sig[:32].hex(), "edsigs": sig[32:].hex()}
+    p, L = 2 ** 255 - 19, 2 ** 252 + 27742317777372353535851937790883648493
+    d = -121665 * pow(121666, p - 2, p) % p
+    def add(P, Q):
+        (x1, y1), (x2, y2) = P, Q
+        t = d * x1 * x2 * y1 * y2 % p
+        return ((x1 * y2 + x2 * y1) * pow(1 + t, p - 2, p) % p, (y1 * y2 + x1 * x2) * pow(1 - t, p - 2, p) % p)
+    def mul(n, P):
+        R = (0, 1)
+        while n:
+            if n & 1:
+                R = add(R, P)
+            P, n = add(P, P), n >> 1
+        return R
+    by = 4 * pow(5, p - 2, p) % p
+    u, v = (by * by - 1) % p, (d * by * by + 1) % p
+    x2 = u * pow(v, p - 2, p) % p
+    bx = pow(x2, (p + 3) // 8, p)
+    if (bx * bx - x2) % p:
+        bx = bx * pow(2, (p - 1) // 4, p) % p
+    if bx & 1:
+        bx = p - bx
+    def enc(P):
+        return (P[1] | (P[0] & 1) << 255).to_bytes(32, "little")
+    a = int.from_bytes(hashlib.sha512(seed).digest()[:32], "little")
+    a = (a & ~7 & ((1 << 255) - 1)) | (1 << 254)
+    assert enc(mul(a, (bx, by))) == pub
+    r = int.from_bytes(bytes((i * 5 + 1) & 255 for i in range(64)), "little") % L
+    R = enc(mul(r, (bx, by)))
+    h = int.from_bytes(hashlib.sha512(R + pub + b"\x72").digest(), "little") % L
+    want["edfinr"], want["edfins"] = R.hex(), ((r + h * a) % L).to_bytes(32, "little").hex()
     return want
 
 
@@ -260,12 +362,12 @@ def run(asm):
     import cc as cctest
     work = tempfile.mkdtemp(prefix="cryptotest")
     try:
-        src = PROG.replace("%SCALAR%", SCALAR).replace("%POINT%", POINT).replace("%ALICE%", ALICE)
+        src = PROG.replace("%EDSEED%", EDSEED).replace("%SCALAR%", SCALAR).replace("%POINT%", POINT).replace("%ALICE%", ALICE)
         if asm:
-            src = "#define FE_MUL_ASM\n#define SHA_ASM\n" + src
+            src = "#define FE_MUL_ASM\n#define SHA_ASM\n#define AES_ASM\n" + src
         open(os.path.join(work, "crypt.cpp"), "w").write(src)
         r = subprocess.run([sys.executable, os.path.join(ROOT, "tools", "lcc.py"), "crypt.cpp", "-o", "CRYPT",
-                            "--pages", "40", "--no-map", "-I", os.path.join(ROOT, "sdk", "crypto")],
+                            "--pages", "64", "--no-map", "-I", os.path.join(ROOT, "sdk", "crypto")],
                            cwd=work, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
         print(r.stdout.strip().splitlines()[-1])
         if r.returncode:
@@ -281,7 +383,7 @@ def run(asm):
         s.line("clear; crypt > /tmp/c.out; echo mark_a=$?", settle=0)
         ok = s.wait_for("mark_a=0", frames=200000, step=500)    # (not "mark_a=": the command line has it)
         text = ""
-        for cmd in ("head -n 17 /tmp/c.out", "tail -n 9 /tmp/c.out"):  # (more than a screen; tail reads 512 bytes)
+        for cmd in ("head -n 17 /tmp/c.out", "tail -n 13 /tmp/c.out"):  # (more than a screen; tail reads 512 bytes)
             s.line("clear; " + cmd, settle=0)
             s.frames(300)
             text += s.text() + "\n"
@@ -292,14 +394,31 @@ def run(asm):
                 got[w[0]] = w[1]
             elif len(w) == 5 and w[0] == "time":
                 times[w[1]] = (int(w[2]) * 65536 + int(w[3]), int(w[4]))
+        s.line("clear; crypt ed > /tmp/e.out; echo mark_e=$?", settle=0)
+        oke = s.wait_for("mark_e=0", frames=400000, step=500)
+        s.line("clear; cat /tmp/e.out", settle=0)
+        s.frames(300)
+        text += "\n" + s.text() + "\n"
+        for l in s.text().splitlines():
+            w = l.split()
+            if len(w) == 2:
+                got[w[0]] = w[1]
+            elif len(w) == 5 and w[0] == "time":
+                times[w[1]] = (int(w[2]) * 65536 + int(w[3]), int(w[4]))
         check("the program ran to its end", ok and "x25519" in got, text)
+        check("crypt ed ran to its end", oke and "edfins" in got, text)
         want = reference()
         for k, what in (("femul", "fe_mul: 200 products mod 2^255-19"), ("femul24", "fe_mul: 200 products by a24"),
                         ("fesqr", "fe_sqr: 200 squares"), ("sha256", "SHA-256 of 6400 bytes"),
                         ("sha512a", "SHA-512 of the same"), ("sha512b", "and the rest of it"),
                         ("chacha", "ChaCha20 (OpenSSH's 64-bit nonce and counter)"), ("chacha2", "and the rest of the block"), ("poly1305", "Poly1305"), ("aes128", "AES-128, 20 blocks one after the other"),
                         ("ghash", "GHASH: 20 products in GF(2^128)"),
-                        ("x25519", "X25519: RFC 7748, 5.2"), ("public", "X25519 of the base point: RFC 7748, 6.1")):
+                        ("ghash4", "GHASH by a table of H, 4 bits at a time (Shoup): the same 20"),
+                        ("ghash8", "and by one of 8 bits at a time"),
+                        ("x25519", "X25519: RFC 7748, 5.2"), ("public", "X25519 of the base point: RFC 7748, 6.1"),
+                        ("edpub", "Ed25519: the public key of RFC 8032 7.1, test 2"),
+                        ("edsigr", "Ed25519: its signature of 72, R"), ("edsigs", "and S"),
+                        ("edfinr", "Ed25519 with a nonce prepared from 64 bytes: R"), ("edfins", "and S")):
             check(what, got.get(k) == want[k], lambda k=k: "got  %s\nwant %s" % (got.get(k), want[k]))
         print("times on the CPC (4 MHz, %s):" % ("fe_mul and SHA in assembly" if asm else "all C++"))
         for k, (j, n) in times.items():

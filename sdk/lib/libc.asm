@@ -715,6 +715,28 @@ _lang_sys:                              ;   system call 60, the language module 
         jp c,__err
         ret
 endif
+ifused _romread                         ; int romread(int slot, unsigned addr, void *buf, int n)
+_romread:                               ;   n (1-128) bytes of upper ROM slot at addr (#C000-#FFFF): n, or -1
+        ld hl,2
+        add hl,sp
+        ld a,(hl)
+        inc hl
+        inc hl
+        ld e,(hl)
+        inc hl
+        ld d,(hl)
+        inc hl
+        push de
+        ld e,(hl)
+        inc hl
+        ld d,(hl)
+        inc hl
+        ld c,(hl)
+        pop hl
+        SYS NR_ROMREAD
+        jp c,__err
+        ret
+endif
 ifused _desk_sys                        ; int desk_sys(int op, const void *p, int de, int bc)
 _desk_sys:                              ;   system call 61, the desktop's module (desk.h): HL, or -1
         ld hl,2
@@ -5272,4 +5294,588 @@ _gfx_unrle:                             ; LinCPC.Graphics.Rle: one line of a run
 .full   pop hl
         ret
 __ura:  ds 8
+endif
+ifused _aes128_blka                     ; void aes128_blka(unsigned char *rk, unsigned char *in, unsigned char *out,
+_aes128_blka:                           ;   unsigned char *tab)   one AES-128 block (aes.h): rk the 176 bytes of
+        push ix                         ;   round keys, tab a page with the S-box and the next one with x * 2 in
+        push iy                         ;   GF(2^8). The state in __aes_s, SubBytes and ShiftRows into __aes_t,
+        ld hl,6                         ;   MixColumns there by columns (a' = b^c^d^2(a^b) ...: no sum of all
+        add hl,sp                       ;   four), the round key back into __aes_s; about 5 ms a block
+        ld e,(hl)
+        inc hl
+        ld d,(hl)
+        inc hl
+        push de
+        pop ix                          ; IX = the round keys
+        ld e,(hl)
+        inc hl
+        ld d,(hl)
+        inc hl
+        push de                         ; in
+        ld e,(hl)
+        inc hl
+        ld d,(hl)
+        inc hl
+        ld (__aes_o),de                 ; out
+        inc hl
+        ld a,(hl)
+        ld (__aes_p),a                  ; the S-box's page
+        pop hl
+        ld de,__aes_s
+        ld b,16
+.k0     ld a,(hl)                       ; the first round key
+        xor (ix+0)
+        ld (de),a
+        inc hl
+        inc de
+        inc ix
+        djnz .k0
+        ld a,10
+        ld (__aes_n),a
+.round  ld a,(__aes_p)                  ; SubBytes and ShiftRows
+        ld h,a
+        ld a,(__aes_s+0)
+        ld l,a
+        ld a,(hl)
+        ld (__aes_t+0),a
+        ld a,(__aes_s+5)
+        ld l,a
+        ld a,(hl)
+        ld (__aes_t+1),a
+        ld a,(__aes_s+10)
+        ld l,a
+        ld a,(hl)
+        ld (__aes_t+2),a
+        ld a,(__aes_s+15)
+        ld l,a
+        ld a,(hl)
+        ld (__aes_t+3),a
+        ld a,(__aes_s+4)
+        ld l,a
+        ld a,(hl)
+        ld (__aes_t+4),a
+        ld a,(__aes_s+9)
+        ld l,a
+        ld a,(hl)
+        ld (__aes_t+5),a
+        ld a,(__aes_s+14)
+        ld l,a
+        ld a,(hl)
+        ld (__aes_t+6),a
+        ld a,(__aes_s+3)
+        ld l,a
+        ld a,(hl)
+        ld (__aes_t+7),a
+        ld a,(__aes_s+8)
+        ld l,a
+        ld a,(hl)
+        ld (__aes_t+8),a
+        ld a,(__aes_s+13)
+        ld l,a
+        ld a,(hl)
+        ld (__aes_t+9),a
+        ld a,(__aes_s+2)
+        ld l,a
+        ld a,(hl)
+        ld (__aes_t+10),a
+        ld a,(__aes_s+7)
+        ld l,a
+        ld a,(hl)
+        ld (__aes_t+11),a
+        ld a,(__aes_s+12)
+        ld l,a
+        ld a,(hl)
+        ld (__aes_t+12),a
+        ld a,(__aes_s+1)
+        ld l,a
+        ld a,(hl)
+        ld (__aes_t+13),a
+        ld a,(__aes_s+6)
+        ld l,a
+        ld a,(hl)
+        ld (__aes_t+14),a
+        ld a,(__aes_s+11)
+        ld l,a
+        ld a,(hl)
+        ld (__aes_t+15),a
+        ld a,(__aes_n)
+        dec a
+        jr z,.key                       ; (the last round has no MixColumns)
+        inc h                           ; x * 2
+        ld iy,__aes_t
+        ld a,4
+.col    ld (__aes_c),a
+        ld b,(iy+0)
+        ld c,(iy+1)
+        ld d,(iy+2)
+        ld e,(iy+3)
+        ld a,b
+        xor c
+        ld l,a
+        ld a,(hl)
+        xor c
+        xor d
+        xor e
+        ld (iy+0),a
+        ld a,c
+        xor d
+        ld l,a
+        ld a,(hl)
+        xor b
+        xor d
+        xor e
+        ld (iy+1),a
+        ld a,d
+        xor e
+        ld l,a
+        ld a,(hl)
+        xor b
+        xor c
+        xor e
+        ld (iy+2),a
+        ld a,e
+        xor b
+        ld l,a
+        ld a,(hl)
+        xor b
+        xor c
+        xor d
+        ld (iy+3),a
+        inc iy
+        inc iy
+        inc iy
+        inc iy
+        ld a,(__aes_c)
+        dec a
+        jr nz,.col
+.key
+        ld a,(__aes_t+0)
+        xor (ix+0)
+        ld (__aes_s+0),a
+        ld a,(__aes_t+1)
+        xor (ix+1)
+        ld (__aes_s+1),a
+        ld a,(__aes_t+2)
+        xor (ix+2)
+        ld (__aes_s+2),a
+        ld a,(__aes_t+3)
+        xor (ix+3)
+        ld (__aes_s+3),a
+        ld a,(__aes_t+4)
+        xor (ix+4)
+        ld (__aes_s+4),a
+        ld a,(__aes_t+5)
+        xor (ix+5)
+        ld (__aes_s+5),a
+        ld a,(__aes_t+6)
+        xor (ix+6)
+        ld (__aes_s+6),a
+        ld a,(__aes_t+7)
+        xor (ix+7)
+        ld (__aes_s+7),a
+        ld a,(__aes_t+8)
+        xor (ix+8)
+        ld (__aes_s+8),a
+        ld a,(__aes_t+9)
+        xor (ix+9)
+        ld (__aes_s+9),a
+        ld a,(__aes_t+10)
+        xor (ix+10)
+        ld (__aes_s+10),a
+        ld a,(__aes_t+11)
+        xor (ix+11)
+        ld (__aes_s+11),a
+        ld a,(__aes_t+12)
+        xor (ix+12)
+        ld (__aes_s+12),a
+        ld a,(__aes_t+13)
+        xor (ix+13)
+        ld (__aes_s+13),a
+        ld a,(__aes_t+14)
+        xor (ix+14)
+        ld (__aes_s+14),a
+        ld a,(__aes_t+15)
+        xor (ix+15)
+        ld (__aes_s+15),a
+        ld de,16
+        add ix,de
+        ld hl,__aes_n
+        dec (hl)
+        jp nz,.round
+        ld hl,__aes_s
+        ld de,(__aes_o)
+        ld bc,16
+        ldir
+        pop iy
+        pop ix
+        ret
+__aes_s: ds 16
+__aes_t: ds 16
+__aes_o: dw 0
+__aes_p: db 0
+__aes_n: db 0
+__aes_c: db 0
+endif
+ifused _ghash_mula                      ; void ghash_mula(unsigned char *x, unsigned char *tab)   x = x * H in
+_ghash_mula:                            ;   GCM's GF(2^128), by Shoup's 4 bits at a time (aes.h's ghash_table:
+        push ix                         ;   tab is the 16 multiples of H, 16 bytes each, then 16 words of the
+        ld hl,4                         ;   reduction, high byte first, then 16 bytes for Z). From x's last
+        add hl,sp                       ;   byte to its first, low nibble then high: Z >> 4 (RRD along the 16
+        ld e,(hl)                       ;   bytes), what fell out reduced into Z's first two, Z ^= M[nibble]
+        inc hl
+        ld d,(hl)
+        inc hl
+        ld (__gh_x),de
+        ld e,(hl)
+        inc hl
+        ld d,(hl)
+        push de
+        pop ix                          ; IX = tab
+        ld hl,288
+        add hl,de
+        ld (__gh_z),hl
+        ld b,16
+        xor a
+.clr    ld (hl),a
+        inc hl
+        djnz .clr
+        ld hl,(__gh_x)
+        ld de,15
+        add hl,de
+        ld (__gh_p),hl                  ; the byte of x, from the last
+        ld a,16
+        ld (__gh_n),a
+.byte   ld hl,(__gh_p)
+        ld a,(hl)
+        and 15
+        call .nib
+        ld hl,(__gh_p)
+        ld a,(hl)
+        rrca
+        rrca
+        rrca
+        rrca
+        and 15
+        call .nib
+        ld hl,(__gh_p)
+        dec hl
+        ld (__gh_p),hl
+        ld hl,__gh_n
+        dec (hl)
+        jr nz,.byte
+        ld hl,(__gh_z)
+        ld de,(__gh_x)
+        ld bc,16
+        ldir
+        pop ix
+        ret
+.nib    add a,a                         ; A = the nibble: M[A] is at tab + 16 A
+        add a,a
+        add a,a
+        add a,a
+        ld (__gh_m),a
+        ld hl,(__gh_z)                  ; Z >> 4
+        xor a
+        rrd
+        inc hl
+        rrd
+        inc hl
+        rrd
+        inc hl
+        rrd
+        inc hl
+        rrd
+        inc hl
+        rrd
+        inc hl
+        rrd
+        inc hl
+        rrd
+        inc hl
+        rrd
+        inc hl
+        rrd
+        inc hl
+        rrd
+        inc hl
+        rrd
+        inc hl
+        rrd
+        inc hl
+        rrd
+        inc hl
+        rrd
+        inc hl
+        rrd
+        add a,a                         ; what fell out: its word of the reduction, into Z[0], Z[1]
+        ld e,a
+        ld d,0
+        push ix
+        pop hl
+        inc h                           ; tab + 256
+        add hl,de
+        ld de,(__gh_z)
+        ld a,(de)
+        xor (hl)
+        ld (de),a
+        inc hl
+        inc de
+        ld a,(de)
+        xor (hl)
+        ld (de),a
+        dec de
+        ld a,(__gh_m)                   ; Z ^= M[nibble]
+        push ix
+        pop hl
+        add a,l
+        ld l,a
+        jr nc,.m
+        inc h
+.m
+        ld a,(de)
+        xor (hl)
+        ld (de),a
+        inc hl
+        inc de
+        ld a,(de)
+        xor (hl)
+        ld (de),a
+        inc hl
+        inc de
+        ld a,(de)
+        xor (hl)
+        ld (de),a
+        inc hl
+        inc de
+        ld a,(de)
+        xor (hl)
+        ld (de),a
+        inc hl
+        inc de
+        ld a,(de)
+        xor (hl)
+        ld (de),a
+        inc hl
+        inc de
+        ld a,(de)
+        xor (hl)
+        ld (de),a
+        inc hl
+        inc de
+        ld a,(de)
+        xor (hl)
+        ld (de),a
+        inc hl
+        inc de
+        ld a,(de)
+        xor (hl)
+        ld (de),a
+        inc hl
+        inc de
+        ld a,(de)
+        xor (hl)
+        ld (de),a
+        inc hl
+        inc de
+        ld a,(de)
+        xor (hl)
+        ld (de),a
+        inc hl
+        inc de
+        ld a,(de)
+        xor (hl)
+        ld (de),a
+        inc hl
+        inc de
+        ld a,(de)
+        xor (hl)
+        ld (de),a
+        inc hl
+        inc de
+        ld a,(de)
+        xor (hl)
+        ld (de),a
+        inc hl
+        inc de
+        ld a,(de)
+        xor (hl)
+        ld (de),a
+        inc hl
+        inc de
+        ld a,(de)
+        xor (hl)
+        ld (de),a
+        inc hl
+        inc de
+        ld a,(de)
+        xor (hl)
+        ld (de),a
+        ret
+__gh_x: dw 0
+__gh_z: dw 0
+__gh_p: dw 0
+__gh_n: db 0
+__gh_m: db 0
+endif
+ifused _ghash_mul8a                     ; void ghash_mul8a(unsigned char *x, unsigned char *tab)   x = x * H by
+_ghash_mul8a:                           ;   Shoup's 8 bits at a time (aes.h's ghash_table8): tab at the start of
+        ld hl,2                         ;   a page, the 256 multiples of H (16 pages), the reduction's high and
+        add hl,sp                       ;   low bytes (a page each), then Z. From x's last byte to its first:
+        ld e,(hl)                       ;   Z >> 8 (LDDR), the byte that fell out reduced into Z[0], Z[1],
+        inc hl                          ;   Z ^= M[the byte]
+        ld d,(hl)
+        inc hl
+        ld (__g8_x),de
+        inc hl
+        ld a,(hl)
+        ld (__g8_t),a                   ; tab's page
+        add a,18
+        ld h,a
+        ld l,0
+        ld (__g8_z),hl
+        ld b,16
+        xor a
+.clr    ld (hl),a
+        inc l
+        djnz .clr
+        ld hl,15
+        add hl,de
+        ld (__g8_p),hl                  ; x's last byte
+        ld a,16
+        ld (__g8_n),a
+.byte   ld hl,(__g8_z)
+        ld l,15
+        ld a,(hl)                       ; what falls out
+        ld (__g8_r),a
+        ld d,h
+        ld e,l
+        dec l
+        ld bc,15
+        lddr                            ; Z[15..1] = Z[14..0]: DE ends at Z[0]
+        ld a,(__g8_t)
+        add a,16
+        ld h,a
+        ld a,(__g8_r)
+        ld l,a
+        ld a,(hl)
+        ld (de),a                       ; Z[0] = the reduction's high byte
+        inc h
+        inc e
+        ld a,(de)
+        xor (hl)
+        ld (de),a                       ; Z[1] ^= its low byte
+        ld hl,(__g8_p)                  ; M[x's byte]: page t + byte / 16, byte * 16 in it
+        ld a,(hl)
+        ld c,a
+        rrca
+        rrca
+        rrca
+        rrca
+        and 15
+        ld b,a
+        ld a,(__g8_t)
+        add a,b
+        ld d,a
+        ld a,c
+        add a,a
+        add a,a
+        add a,a
+        add a,a
+        ld e,a
+        ld hl,(__g8_z)
+        ld a,(de)
+        xor (hl)
+        ld (hl),a
+        inc l
+        inc e
+        ld a,(de)
+        xor (hl)
+        ld (hl),a
+        inc l
+        inc e
+        ld a,(de)
+        xor (hl)
+        ld (hl),a
+        inc l
+        inc e
+        ld a,(de)
+        xor (hl)
+        ld (hl),a
+        inc l
+        inc e
+        ld a,(de)
+        xor (hl)
+        ld (hl),a
+        inc l
+        inc e
+        ld a,(de)
+        xor (hl)
+        ld (hl),a
+        inc l
+        inc e
+        ld a,(de)
+        xor (hl)
+        ld (hl),a
+        inc l
+        inc e
+        ld a,(de)
+        xor (hl)
+        ld (hl),a
+        inc l
+        inc e
+        ld a,(de)
+        xor (hl)
+        ld (hl),a
+        inc l
+        inc e
+        ld a,(de)
+        xor (hl)
+        ld (hl),a
+        inc l
+        inc e
+        ld a,(de)
+        xor (hl)
+        ld (hl),a
+        inc l
+        inc e
+        ld a,(de)
+        xor (hl)
+        ld (hl),a
+        inc l
+        inc e
+        ld a,(de)
+        xor (hl)
+        ld (hl),a
+        inc l
+        inc e
+        ld a,(de)
+        xor (hl)
+        ld (hl),a
+        inc l
+        inc e
+        ld a,(de)
+        xor (hl)
+        ld (hl),a
+        inc l
+        inc e
+        ld a,(de)
+        xor (hl)
+        ld (hl),a
+        ld hl,(__g8_p)
+        dec hl
+        ld (__g8_p),hl
+        ld hl,__g8_n
+        dec (hl)
+        jp nz,.byte
+        ld hl,(__g8_z)
+        ld de,(__g8_x)
+        ld bc,16
+        ldir
+        ret
+__g8_x: dw 0
+__g8_z: dw 0
+__g8_p: dw 0
+__g8_t: db 0
+__g8_n: db 0
+__g8_r: db 0
 endif

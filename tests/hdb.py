@@ -21,7 +21,7 @@ from its own disc (dist/lincpc-hdb.dsk) as a user would; then the service
 command. The headless emulator has no network, so no client connects there:
 that is tried in Retro Virtual Machine, by hand (docs).
 """
-import glob, hashlib, os, shutil, socket, sqlite3, struct, subprocess, sys, tempfile, time
+import glob, hashlib, os, re, shutil, socket, sqlite3, struct, subprocess, sys, tempfile, time
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 SRC = os.path.join(ROOT, "sdk", "hellendb")
@@ -606,6 +606,58 @@ def terminal(exe):
                     break
 
 
+# ---- hellendb as a client (plan item 76) ----
+
+def client(exe):
+    """The same scripts through hellendb -h, a client of a server: the same answers, as the terminal
+    gives them; and a password asked for, an error's status, a server that is not there."""
+    for sql in sorted(glob.glob(os.path.join(TESTS, "*.sql"))):
+        want = open(sql[:-4] + ".out").read()
+        with tempfile.TemporaryDirectory() as data:
+            srv = Server(exe, data)
+            try:
+                boxes = ["-t"] if sql.endswith("-t.sql") else []
+                got = subprocess.run([exe, "-h", "127.0.0.1", "-P", str(srv.port)] + boxes, stdin=open(sql),
+                                     stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, timeout=120).stdout
+            finally:
+                srv.stop()
+        # (a client sends a statement without its ; as mysql does: the error of a syntax quotes it so)
+        want = re.sub(r";' at line", "' at line", want)
+        ok = got == want
+        check("hellendb -h server < %s: what the terminal gives" % os.path.basename(sql), ok)
+        if not ok:
+            open(os.path.join(BUILD, os.path.basename(sql)[:-4] + ".client"), "w").write(got)
+            w, g = want.split("\n"), got.split("\n")
+            for i in range(max(len(w), len(g))):
+                a, b = (w[i] if i < len(w) else None), (g[i] if i < len(g) else None)
+                if a != b:
+                    print("      line %d wanted: %r\n      line %d got:    %r" % (i + 1, a, i + 1, b))
+                    break
+    with tempfile.TemporaryDirectory() as data:
+        srv = Server(exe, data)
+        try:
+            run = lambda *a, **k: subprocess.run([exe, "-h", "127.0.0.1", "-P", str(srv.port)] + list(a),
+                                                 stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True,
+                                                 timeout=30, **k)
+            r = run("-e", "select nope")
+            check("a client's error: MariaDB's text, status 1", r.returncode == 1 and "ERROR 1054" in r.stdout,
+                  r.stdout)
+            run("-e", "SET PASSWORD = PASSWORD('amstrad')")
+            r1 = run("-e", "select 1")
+            r2 = run("-pamstrad", "-e", "select user()")
+            r3 = run("-p", "-e", "select 7", input="amstrad\n")
+            check("a password: refused without it, -psecret, -p and typed",
+                  "ERROR 1045" in r1.stdout and "root@%" in r2.stdout and "7" in r3.stdout,
+                  r1.stdout + r2.stdout + r3.stdout)
+            r = run("-pamstrad", "nosuchdb", "-e", "select 1")
+            check("a database named at login that is not there: its error", "ERROR 1049" in r.stdout, r.stdout)
+        finally:
+            srv.stop()
+    r = subprocess.run([exe, "-h", "127.0.0.1", "-P", "1", "-e", "select 1"], stdout=subprocess.PIPE,
+                       stderr=subprocess.STDOUT, text=True, timeout=30)
+    check("no server there: it says so", r.returncode == 1 and "cannot connect" in r.stdout, r.stdout)
+
+
 # ---- the same on the CPC ----
 
 def cpc():
@@ -652,6 +704,9 @@ def cpc():
                  % (t, "two files" if two else "one file", t2), ok and ok2 and "42" in s.text()):
         s.show("screen")
         return 1
+    t, ok = sh("hellendb -h 10.0.0.1 -e 'select 1'", 3000)  # a client, with no network here
+    check("as a client without a network: it says it cannot connect", not ok and "cannot connect" in s.text(),
+          s.text)
     for i, sql in enumerate(scripts):
         name = os.path.basename(sql)[:-4]
         short = name[:8]                # (what the disc calls it)
@@ -725,6 +780,7 @@ def main():
         check("the server ran clean (address and undefined behaviour checks)", "ERROR" not in out and "runtime error" not in out,
               out[-600:])
     terminal(exe)
+    client(exe)
     return 1 if bad else 0
 
 

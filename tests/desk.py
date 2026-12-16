@@ -66,10 +66,18 @@ def main():
     dsk = os.path.join(BUILD, "desk.dsk")
     shutil.copy(os.path.join(ROOT, "dist", "lincpc.dsk"), dsk)
     cpctest.disc_remove(dsk, "FM", "NEOFETCH", "SERVICE", "CPK")
-    for f in ("DESKMOD", "DESK", "STARTX", "DESKHI", "DESKABT", "DESKSET", "DESKTSK", "DESKTERM", "DESKNOTE",
-              "DESKFILE", "DESKHICS"):
-        subprocess.run(["iDSK", dsk, "-i", os.path.join(BUILD, f), "-t", "2"], check=True,
-                       stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    dsk2 = os.path.join(BUILD, "desk2.dsk")     # (the boot disc has no room for them all: a second one)
+    if os.path.exists(dsk2):
+        os.remove(dsk2)
+    subprocess.run(["iDSK", "desk2.dsk", "-n"], cwd=BUILD, check=True, stdout=subprocess.DEVNULL,
+                   stderr=subprocess.DEVNULL)
+    for disc, files in ((dsk, ("DESKMOD", "DESK", "STARTX", "DESKHI", "DESKABT", "DESKSET", "DESKTSK", "DESKTERM")),
+                        (dsk2, ("DESKNOTE", "DESKFILE", "DESKHICS"))):
+        for f in files:                 # (iDSK with cwd set: it mangles long paths)
+            subprocess.run(["iDSK", os.path.basename(disc), "-i", f, "-t", "2"], cwd=BUILD, check=True,
+                           stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        if cpctest.disc_free(disc)[0] < 0:
+            sys.exit("FAIL: the test disc %s is full" % disc)
     s = cctest.login(dsk)
     until = cctest.until
     sym = s.sym
@@ -82,10 +90,14 @@ def main():
                            "cp /media/fd0/deskset /usr/bin/desksettings", "cp /media/fd0/desktsk /usr/bin/desktasks",
                            "chmod 755 /usr/bin/desk /usr/bin/startx", "chmod 755 /usr/bin/deskhi",
                            "chmod 755 /usr/bin/deskabout /usr/bin/desksettings", "chmod 755 /usr/bin/desktasks",
-                           "cp /media/fd0/deskterm /usr/bin/deskterm", "cp /media/fd0/desknote /usr/bin/desknote",
-                           "cp /media/fd0/deskfile /usr/bin/deskfiles", "chmod 755 /usr/bin/deskterm",
+                           "cp /media/fd0/deskterm /usr/bin/deskterm", "chmod 755 /usr/bin/deskterm", "disc2",
+                           "cp /media/fd0/desknote /usr/bin/desknote",
+                           "cp /media/fd0/deskfile /usr/bin/deskfiles",
                            "chmod 755 /usr/bin/desknote /usr/bin/deskfiles",
                            "cp /media/fd0/deskhics /usr/bin/deskhellocs", "chmod 755 /usr/bin/deskhellocs"]):
+        if c == "disc2":
+            cctest.swap(s, dsk2)
+            continue
         r = until(s, c, "i%d" % i)
         ok = ok and (r or i < 2)
     check("installed", ok, s.text)
@@ -264,6 +276,9 @@ def main():
     ram = s.screen_ram()
     shot("hello")
     check("the program's window: an orange title bar", ram[at(40, 31)] == 0x0F, lambda: hex(ram[at(40, 31)]))
+    where()
+    nwb = s.word(data[0] + syms["g_nwb"]) if data[0] is not None else None
+    check("with 1MB the windows have pictures of their own: four banks for them (%s)" % nwb, nwb == 4)
     check("its label, inside the pale window", ram[at(22, 48)] != 0x00 and ram[at(45, 48)] == 0x00,
           lambda: (hex(ram[at(22, 48)]), hex(ram[at(45, 48)])))
     check("the taskbar has a button for it, black (it has the keyboard)", ram[at(18, 192)] == 0xF0,
@@ -366,6 +381,8 @@ def main():
         if grid_text(32, 71, 20).startswith("Hello from C#"):
             break
     shot("csharp")
+    if not grid_text(32, 71, 20).startswith("Hello from C#"):
+        print("terminal rows:", [grid_text(0, 10 + 7 * r, 80) for r in range(8)])
     check("C# (LinCPC.Desktop): a window from Terminal, its grid written",
           grid_text(32, 71, 20).startswith("Hello from C#"), lambda: grid_text(32, 71, 20))
     press((30 + 2 + 5) * 4, 59 + 76 + 6)            # Count

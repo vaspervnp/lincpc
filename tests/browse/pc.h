@@ -45,8 +45,9 @@ static int sysinfo(int what, int, char *b)      /* SI_MEM: the free memory that 
         return -1;
     unsigned pages = (unsigned)atoi(getenv("BROWSE_FREE_K")) * 4;
     memset(b, 0, 16);
-    b[8] = pages & 255;
-    b[9] = pages >> 8;
+    b[4] = pages & 255;                         /* +4: free pool pages, as the kernel puts them */
+    b[5] = pages >> 8;
+    b[8] = 3;                                   /* +8: processes (what browse 1.2 read by mistake) */
     return 0;
 }
 static int pc_open(const char *p, int f, int m)  /* the files opened, on stderr when BROWSE_LOG is set */

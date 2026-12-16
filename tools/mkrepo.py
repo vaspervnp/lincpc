@@ -88,7 +88,7 @@ PACKAGES = {
     "csc": ("1.0", "The C# compiler that runs on the CPC, and its runtime",
             "cc", "ram", lambda: prog(os.path.join(B, "csc", "CSC"), "/usr/bin/csc")
             + [(os.path.join(B, "csc", "csc.rt"), "/usr/lib/csc.rt", 0o644)], []),
-    "hellendb": ("1.2", "HellenDB, an SQL database that MySQL clients reach over the network, with an example",
+    "hellendb": ("1.3", "HellenDB, an SQL database that MySQL clients reach over the network, with an example",
                  "service", "ram", lambda: prog(os.path.join(B, "hdb", "HELLENDB"), "/usr/bin/hellendb")
                  + [(os.path.join(ROOT, "tests", "hdb", "shop.sql"), "/usr/share/hellendb/shop.sql", 0o644)], []),
     "service": ("1.0", "Starts, stops and lists services (/etc/svctab)",
@@ -105,7 +105,7 @@ PACKAGES = {
                  "", "ram", lambda: prog(os.path.join(B, "EDITMDCS"), "/usr/bin/editmdcs"), []),
     "curl": ("1.0", "curl, as Linux has it, over plain HTTP: -o -O -L -d -H -X -T -i -I -f -w ...",
              "", "ram", lambda: prog(os.path.join(B, "CURL"), "/usr/bin/curl"), []),
-    "browse": ("1.2", "A web browser: searches with FrogFind, and reads any page through its reader",
+    "browse": ("1.3", "A web browser: searches with FrogFind, and reads any page through its reader",
                "", "ram", lambda: prog(os.path.join(B, "BROWSE"), "/usr/bin/browse"), []),
     # (the X line in quotes: cpk runs it as sh -c LINE, and sh -c takes one word)
     "mail": ("1.1", "Email: between the users of this system, and a real mailbox over IMAP and SMTP (with mailbridge)",
@@ -137,7 +137,7 @@ PACKAGES = {
                 "lang", "ram", lambda: [(os.path.join(B, "lang", "latin2.lp"), "/usr/share/lang/latin2.lp", 0o644)],
                 ["X lang"]),
     # (desk -k loads the kernel's desktop module now, and adds itself to /etc/rc for the next boots)
-    "desk": ("1.3", "A graphical desktop for 1MB of RAM and more: startx, windows, a start menu, Terminal, Files, Notepad, Apps (desk)",
+    "desk": ("1.4", "A graphical desktop for 1MB of RAM and more: startx, windows, a start menu, Terminal, Files, Notepad, Apps (desk)",
              "", "ram", lambda: prog(os.path.join(B, "desk", "DESK"), "/usr/bin/desk")
              + prog(os.path.join(B, "desk", "STARTX"), "/usr/bin/startx")
              + prog(os.path.join(B, "desk", "DESKHI"), "/usr/bin/deskhello")

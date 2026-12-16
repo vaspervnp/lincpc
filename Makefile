@@ -27,6 +27,7 @@
 #    make test-cdb   the debugger: sessions of cdb on C++ (one part and three) and on C#
 #    make test-gfx   a program takes the screen in Mode 1 and 0, draws, loses it and gets it back, gives it back
 #    make test-crypto  X25519, SHA-256, ChaCha20, Poly1305, AES, GHASH: right, and how long they take
+#    make test-romboot  LinCPC from its ROMs on a ROM board, and cpk out of the ROMs LCP1 and LCP2
 #    make test-snd   the sound (notes on the AY's three channels, the bell) and the joystick as cursor keys
 #    make test-cpk the package manager: install, remove, upgrade, refusals, from a disc and a damaged one
 #    make test-vrouves  Let's Go for Vrouves: installed from its disc, played through its keys, its high scores
@@ -61,7 +62,7 @@ all: dsk rom src hdb games apps net code csc repo
 # and the seed root file system; SAVE directives in src/lincpc.asm write the
 # images. tools/fixjr.py reruns RASM, widening JR to JP where RASM reports an
 # out-of-range relative jump, until the build is clean.
-$(BUILD)/LCLOW.BIN: $(SRC) tools/fixjr.py
+$(BUILD)/LCLOW.BIN: $(SRC) tools/fixjr.py $(BUILD)/CPKROM
 	@mkdir -p $(BUILD)
 	$(PYTHON) tools/fixjr.py
 	$(RASM) src/lincpc.asm -o $(BUILD)/lincpc -s
@@ -105,6 +106,10 @@ $(BUILD)/SERVICE: sdk/include/lincpc.inc $(SDKSRC)
 	$(PYTHON) tools/lcc.py sdk/examples/service.cpp -o $(BUILD)/SERVICE
 
 # more, a screen at a time (ps | more): on the boot disc, and the package more
+# cpkrom, in the seed root file system as /etc/cpkrom: cpk out of the ROMs LCP1 and LCP2
+$(BUILD)/CPKROM: sdk/include/lincpc.inc $(SDKSRC) sdk/examples/cpkrom.cpp
+	@mkdir -p $(BUILD)
+	$(PYTHON) tools/lcc.py sdk/examples/cpkrom.cpp -o $(BUILD)/CPKROM
 $(BUILD)/MORE: sdk/include/lincpc.inc $(SDKSRC) sdk/examples/more.cpp
 	@mkdir -p $(BUILD)
 	$(PYTHON) tools/lcc.py sdk/examples/more.cpp -o $(BUILD)/MORE
@@ -481,11 +486,12 @@ $(REPO)/INDEX: $(BUILD)/cpk/CPK $(CCDISC)/CC $(CODEPRG) $(BUILD)/csc/CSC $(BUILD
 ROMS := $(DIST)/rom/LINCPC.ROM
 ROMDSK := $(DIST)/lincpc-rom.dsk
 rom: $(ROMS)
-$(ROMS): $(BUILD)/LCLOW.BIN src/rom/stub.asm src/rom/roms.asm
+$(ROMS): $(BUILD)/LCLOW.BIN $(BUILD)/cpk/CPK src/rom/stub.asm src/rom/roms.asm src/rom/install.asm src/boot/ROMINST.BAS
 	@mkdir -p $(DIST)/rom
 	$(RASM) src/rom/stub.asm -o $(BUILD)/romstub
 	$(RASM) src/rom/roms.asm -o $(BUILD)/roms
 	$(RASM) src/rom/install.asm -o $(BUILD)/rominst
+	@$(PYTHON) -c "import sys; a, b, c = (open(f, 'rb').read() for f in sys.argv[1:]); n, m = a[8] | a[9] << 8, b[8] | b[9] << 8; sys.exit(0 if a[16:16 + n] + b[16:16 + m] == c else 'LCP1 + LCP2 are not cpk')" $(DIST)/rom/LCP1.ROM $(DIST)/rom/LCP2.ROM $(BUILD)/cpk/CPK
 	@ls -l $(DIST)/rom
 # A second disc carries the ROM files and ROMINST.BAS, which writes them into
 # SYMBiFACE II ROM slots 1-5:  RUN"ROMINST", reset, |LINCPC
@@ -498,6 +504,8 @@ $(ROMS): $(BUILD)/LCLOW.BIN src/rom/stub.asm src/rom/roms.asm
 	$(IDSK) $(ROMDSK) -i $(DIST)/rom/LCK2.ROM -t 1 -c 4000
 	$(IDSK) $(ROMDSK) -i $(DIST)/rom/LCU1.ROM -t 1 -c 4000
 	$(IDSK) $(ROMDSK) -i $(DIST)/rom/LCU2.ROM -t 1 -c 4000
+	$(IDSK) $(ROMDSK) -i $(DIST)/rom/LCP1.ROM -t 1 -c 4000
+	$(IDSK) $(ROMDSK) -i $(DIST)/rom/LCP2.ROM -t 1 -c 4000
 	$(IDSK) $(ROMDSK) -l
 
 check: $(DSK) $(ROMS)
@@ -520,7 +528,7 @@ test-parts: $(DSK) $(BUILD)/cpcemu576/libcpcheadless.so
 # the real thing, cc compiling inside LinCPC. A plain 128K machine has no room
 # for either, so both use a copy of the emulator with a 512K RAM expansion
 # (tools/cpcemu576.sh builds it from the one in ~/cpcemu).
-$(BUILD)/cpcemu576/libcpcheadless.so:
+$(BUILD)/cpcemu576/libcpcheadless.so: tools/cpcemu576.sh
 	tools/cpcemu576.sh
 $(BUILD)/cpcemu1m/libcpcheadless.so: tools/cpcemu576.sh
 	tools/cpcemu576.sh 1m
@@ -647,6 +655,9 @@ test-crypto: $(DSK) $(BUILD)/cpcemu576/libcpcheadless.so
 
 # The sound and the joystick: the AY's registers read frame by frame while a
 # program plays, with a RAM expansion and without one.
+test-romboot: $(DSK) $(ROMS) $(BUILD)/cpcemu576/libcpcheadless.so
+	CPCEMU_DIR=$(BUILD)/cpcemu576 $(PYTHON) tests/romboot.py
+
 test-snd: $(DSK) $(BUILD)/cpcemu576/libcpcheadless.so
 	CPCEMU_DIR=$(BUILD)/cpcemu576 $(PYTHON) tests/snd.py 576K
 	$(PYTHON) tests/snd.py 128K
@@ -674,4 +685,4 @@ clean:
 	rm -rf $(DIST)
 
 .PHONY: all dsk rom src hdb games apps sprites hellendb check test test-sh test-csspeed test-sdk test-parts test-cc test-cc-native test-fm \
-	test-hdb test-hdb-cpc test-neofetch test-service test-cs test-snake test-code test-csc test-where test-areas test-trace test-cdb test-gfx test-snd test-crypto test-vrouves test-editmd test-curl test-browse test-mail test-desk test-lang test-pccs pc-vrouves pc-comet lang desk code csc net sdk clean rvm win1984
+	test-hdb test-hdb-cpc test-neofetch test-service test-cs test-snake test-code test-csc test-where test-areas test-trace test-cdb test-gfx test-snd test-romboot test-crypto test-vrouves test-editmd test-curl test-browse test-mail test-desk test-lang test-pccs pc-vrouves pc-comet lang desk code csc net sdk clean rvm win1984

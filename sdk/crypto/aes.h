@@ -4,12 +4,26 @@
        aes128_key(rk, key);             // 176 bytes of round keys from a 16 byte key
        aes128_block(rk, in, out);       // one block of 16 bytes
        ghash_mul(x, h);                 // x = x * h in GF(2^128), as GCM defines it
+       ghash_table(tab, h);             // or: 304 bytes for h, once a key,
+       ghash_mul4(x, tab);              // and x = x * h by them, 4 bits at a time (Shoup)
+       ghash_table8(tab8, h);           // or 4624 bytes at the start of a page,
+       ghash_mul8(x, tab8);             // 8 bits at a time: twice as fast again
 
-   Everything is bytes: what a Z80 is quick at, unlike ChaCha20's and Poly1305's 32-bit words. */
+   Everything is bytes: what a Z80 is quick at, unlike ChaCha20's and Poly1305's 32-bit words.
+   With AES_ASM defined, a block is the C library's _aes128_blka and ghash_mul4 its _ghash_mula
+   (libc.asm); the S-box then sits at the start of a page, the table of x * 2 in the next one. */
 #ifndef AES_H
 #define AES_H
 
+#ifdef AES_ASM
+unsigned char aes_tabs[255 + 512];
+unsigned char *aes_sbox;
+void aes128_blka(unsigned char *rk, unsigned char *in, unsigned char *out, unsigned char *tab);
+void ghash_mula(unsigned char *x, unsigned char *tab);
+void ghash_mul8a(unsigned char *x, unsigned char *tab);
+#else
 unsigned char aes_sbox[256];
+#endif
 
 unsigned char aes_xt(unsigned char x)  /* x * 2 in GF(2^8) */
 {
@@ -19,8 +33,17 @@ unsigned char aes_xt(unsigned char x)  /* x * 2 in GF(2^8) */
 void aes_init()                         /* the S-box, from the inverses and the affine map */
 {
     unsigned char p = 1, q = 1, x;
+#ifdef AES_ASM
+    int i;
+    if (aes_sbox)
+        return;
+    aes_sbox = (unsigned char *)(((unsigned)aes_tabs + 255) & 0xFF00);
+    for (i = 0; i < 256; i++)
+        aes_sbox[256 + i] = (i << 1) ^ (i & 128 ? 0x1B : 0);
+#else
     if (aes_sbox[0])
         return;
+#endif
     do {
         p = p ^ (p << 1) ^ (p & 128 ? 0x1B : 0);        /* p * 3 */
         q ^= q << 1; q ^= q << 2; q ^= q << 4;          /* q / 3 */
@@ -53,6 +76,10 @@ void aes128_key(unsigned char *rk, unsigned char *key)
 
 void aes128_block(unsigned char *rk, unsigned char *in, unsigned char *out)
 {
+#ifdef AES_ASM
+    aes128_blka(rk, in, out, aes_sbox);
+}
+#else
     unsigned char s[16], t[16], a, b, c, d, e;
     int r, i;
     for (i = 0; i < 16; i++)
@@ -75,6 +102,7 @@ void aes128_block(unsigned char *rk, unsigned char *in, unsigned char *out)
     for (i = 0; i < 16; i++)
         out[i] = s[i];
 }
+#endif
 
 /* x = x * h in GCM's GF(2^128): bit 0 is the top bit of byte 0; a shift right, 0xE1 into the top */
 void ghash_mul(unsigned char *x, unsigned char *h)
@@ -99,6 +127,122 @@ void ghash_mul(unsigned char *x, unsigned char *h)
         }
     for (i = 0; i < 16; i++)
         x[i] = z[i];
+}
+
+/* the table for ghash_mul4: M[n] = n * h for the 16 nibbles n (M[8] is h; halving shifts right and
+   folds 0xE1 in), the words that reduce the 4 bits a shift right drops, and room for the sum */
+unsigned ghash_last4[16] = {0x0000, 0x1c20, 0x3840, 0x2460, 0x7080, 0x6ca0, 0x48c0, 0x54e0,
+                            0xe100, 0xfd20, 0xd940, 0xc560, 0x9180, 0x8da0, 0xa9c0, 0xb5e0};
+
+void ghash_half(unsigned char *r, unsigned char *v)   /* r = v / x: one shift right */
+{
+    unsigned char c = v[15] & 1;
+    int k;
+    for (k = 15; k > 0; k--)
+        r[k] = (v[k] >> 1) | (v[k - 1] << 7);
+    r[0] = v[0] >> 1;
+    if (c)
+        r[0] ^= 0xE1;
+}
+
+void ghash_table(unsigned char *tab, unsigned char *h)
+{
+    int i, j, k;
+    for (k = 0; k < 16; k++) {
+        tab[k] = 0;
+        tab[128 + k] = h[k];
+    }
+    ghash_half(tab + 64, tab + 128);
+    ghash_half(tab + 32, tab + 64);
+    ghash_half(tab + 16, tab + 32);
+    for (i = 2; i <= 8; i += i)
+        for (j = 1; j < i; j++)
+            for (k = 0; k < 16; k++)
+                tab[16 * (i + j) + k] = tab[16 * i + k] ^ tab[16 * j + k];
+    for (i = 0; i < 16; i++) {
+        tab[256 + 2 * i] = ghash_last4[i] >> 8;
+        tab[257 + 2 * i] = ghash_last4[i];
+    }
+}
+
+/* x = x * h by the table of h: from the last byte to the first, low nibble and then high,
+   Z = Z >> 4 (the 4 bits that drop reduced into Z's first two bytes), Z ^= M[nibble] */
+void ghash_mul4(unsigned char *x, unsigned char *tab)
+{
+#ifdef AES_ASM
+    ghash_mula(x, tab);
+#else
+    unsigned char *z = tab + 288, *m;
+    int i, k, n, half, rem;
+    for (k = 0; k < 16; k++)
+        z[k] = 0;
+    for (i = 15; i >= 0; i--)
+        for (half = 0; half < 2; half++) {
+            n = half ? x[i] >> 4 : x[i] & 15;
+            rem = z[15] & 15;
+            for (k = 15; k > 0; k--)
+                z[k] = (z[k] >> 4) | (z[k - 1] << 4);
+            z[0] = z[0] >> 4;
+            z[0] ^= tab[256 + 2 * rem];
+            z[1] ^= tab[257 + 2 * rem];
+            m = tab + 16 * n;
+            for (k = 0; k < 16; k++)
+                z[k] ^= m[k];
+        }
+    for (k = 0; k < 16; k++)
+        x[k] = z[k];
+#endif
+}
+
+/* 8 bits at a time: tab at the start of a page, 4624 bytes: M[n] = n * h for the 256 bytes n
+   (pages 0-15), the reduction of the byte a shift by 8 drops (its high bytes in page 16, low bytes
+   in page 17: each bit k of it folds 0xE100 >> (7 - k) in), Z */
+void ghash_table8(unsigned char *tab, unsigned char *h)
+{
+    int i, j, k;
+    unsigned v;
+    for (k = 0; k < 16; k++) {
+        tab[k] = 0;
+        tab[2048 + k] = h[k];
+    }
+    for (i = 64; i; i = i >> 1)
+        ghash_half(tab + 16 * i, tab + 32 * i);
+    for (i = 2; i < 256; i += i)
+        for (j = 1; j < i; j++)
+            for (k = 0; k < 16; k++)
+                tab[16 * (i + j) + k] = tab[16 * i + k] ^ tab[16 * j + k];
+    for (i = 0; i < 256; i++) {
+        v = 0;
+        for (k = 0; k < 8; k++)
+            if ((i >> k) & 1)
+                v = v ^ (0xE100 >> (7 - k));
+        tab[4096 + i] = v >> 8;
+        tab[4352 + i] = v;
+    }
+}
+
+void ghash_mul8(unsigned char *x, unsigned char *tab)
+{
+#ifdef AES_ASM
+    ghash_mul8a(x, tab);
+#else
+    unsigned char *z = tab + 4608, *m;
+    int i, k, rem;
+    for (k = 0; k < 16; k++)
+        z[k] = 0;
+    for (i = 15; i >= 0; i--) {
+        rem = z[15];
+        for (k = 15; k > 0; k--)
+            z[k] = z[k - 1];
+        z[0] = tab[4096 + rem];
+        z[1] ^= tab[4352 + rem];
+        m = tab + 16 * x[i];
+        for (k = 0; k < 16; k++)
+            z[k] ^= m[k];
+    }
+    for (k = 0; k < 16; k++)
+        x[k] = z[k];
+#endif
 }
 
 #endif

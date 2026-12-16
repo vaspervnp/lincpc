@@ -299,7 +299,9 @@ The session is an ordinary one on its own terminal (`pts/N`, 80x24): the shell's
 
 ## 10. ROM boot (SYMBiFACE II)
 
-Insert `dist/lincpc-rom.dsk` (or enter it on the M4's SD card) and type `RUN"ROMINST"`. It writes `LINCPC.ROM` and the four code ROMs into slots 1–5. After a reset the CPC announces ` LinCPC 0.9 ROM - type |LINCPC to boot`, and `|LINCPC` starts the system without touching a disc. On other ROM boards, load the five files from `dist/rom/` into any free slots with the board's own tools; if a code ROM is missing, `|LINCPC` stops with a red border.
+Insert `dist/lincpc-rom.dsk` (or enter it on the M4's SD card) and type `RUN"ROMINST"`. It writes `LINCPC.ROM` and the four code ROMs into slots 1–5, and the two ROMs of `cpk` into slots 8 and 9 (6 is the M4's, 7 AMSDOS'). After a reset the CPC announces ` LinCPC 0.9 ROM - type |LINCPC to boot`, and `|LINCPC` starts the system without touching a disc. On other ROM boards, load the seven files from `dist/rom/` into any free slots with the board's own tools; if a code ROM is missing, `|LINCPC` stops with a red border.
+
+**cpk from the ROMs.** The package manager is 32K, too much beside the kernel in the boot ROM, so it has two ROMs of its own, `LCP1.ROM` and `LCP2.ROM`, found by their signatures in any slot. At boot `/etc/rc` runs `/etc/cpkrom -b`: when `/usr/bin/cpk` is not there, it writes it from the ROMs (system call 62 reads a ROM, 128 bytes at a time), so `cpk update` works at the first login. With an M4 Board `/usr` is the SD card and this happens once; without one, `/usr/bin/cpk` is in RAM and is written at every boot. `/etc/cpkrom` by hand writes it again (after `cpk` was removed, say). A system without the two ROMs (a disc boot, or a ROM board with only the five) has no use for `cpkrom`: it deletes itself at the first boot and gives its memory back.
 
 ## 11. Discs
 
@@ -494,7 +496,7 @@ HellenDB answers a part of MariaDB's SQL, at the keyboard and over the network. 
 
 ```
 root@lincpc:/root# cpk install hellendb              (or from its disc: cpk -s /media/fd0 install hellendb)
-2 to install: service 1.0 hellendb 1.2
+2 to install: service 1.0 hellendb 1.3
 root@lincpc:/root# hellendb
 HellenDB 10.6.0-HellenDB-0.1. Statements end with ;  quit leaves.
 
@@ -528,7 +530,7 @@ With an M4 Board, `service hellendb start` makes it a server on port 3306, and t
 pc> mysql -h 192.168.1.50 -u root -t -e "select * from shop.items"
 ```
 
-Give `root` a password before that (`SET PASSWORD = PASSWORD('...');`): a fresh HellenDB asks for none. What it knows of SQL, its limits (tables of 64K, four clients at a time, no second `hellendb` while the service runs, the Workbench's included) and how it is built and tested are in [HELLENDB.md](HELLENDB.md).
+`hellendb -h host` is a client of such a server, as `mysql` is, from another CPC too ([HELLENDB.md](HELLENDB.md), "As a client"). Give `root` a password before that (`SET PASSWORD = PASSWORD('...');`): a fresh HellenDB asks for none. What it knows of SQL, its limits (tables of 64K, four clients at a time, no second `hellendb` while the service runs, the Workbench's included) and how it is built and tested are in [HELLENDB.md](HELLENDB.md).
 
 ## 17. neofetch
 
@@ -630,7 +632,7 @@ cpc@lincpc:/home/cpc$ code notes.txt        (any file)
 
 ## 20. Packages: cpk
 
-The software that is not part of the system image comes as packages: `cc`, `code`, `csc`, `hellendb`, `service`, `src`, `editmd`, the games. `cpk` installs them over the M4's network, like `apt-get`, or from the extra discs, which are repositories. Copy it from the SD card once, as root (the boot disc has it too: `/media/fd0` for `/mnt`), then:
+The software that is not part of the system image comes as packages: `cc`, `code`, `csc`, `hellendb`, `service`, `src`, `editmd`, the games. `cpk` installs them over the M4's network, like `apt-get`, or from the extra discs, which are repositories. Booted from the ROMs with `LCP1` and `LCP2`, it is in `/usr/bin` already (section 10). Otherwise copy it from the SD card once, as root (the boot disc has it too: `/media/fd0` for `/mnt`), then:
 
 ```
 root@lincpc:/root# mount /mnt; cp /mnt/cpk /usr/bin/cpk; chmod 755 /usr/bin/cpk

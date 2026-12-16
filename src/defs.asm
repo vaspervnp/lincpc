@@ -23,7 +23,7 @@ BANK_SIG        equ #7FFE       ; bank detection signature
 CODE_LIMIT      equ #7F00       ; code banks may use #4000-#7EFF
 LOW_SIZE        equ #2400       ; stored part of the kernel core (code+const)
 INITRD_PAGE     equ 0           ; the loader leaves the seed root file system
-INITRD_PAGES    equ 14          ; at the start of base RAM page 1 (bank 0);
+INITRD_PAGES    equ 19          ; at the start of base RAM page 1 (bank 0);
                                 ; kinit may move it to the pool (seed_pg)
 
 ; ---- Gate Array -------------------------------------------------------------
@@ -350,7 +350,8 @@ NR_GFX         equ 58
 NR_SND         equ 59
 NR_LANG        equ 60
 NR_DESK        equ 61
-NSYS            equ 62
+NR_ROMREAD     equ 62
+NSYS            equ 63
 
 ; system call 61, the desktop's module (k2/disp.asm sys_desk, src/desk/kmod.asm)
 DESK_PAGES      equ 0           ; root: B pages for the module -> HL = their window address

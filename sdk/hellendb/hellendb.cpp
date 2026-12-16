@@ -4,6 +4,8 @@
 //                                                  (-t: answers in boxes also when they go to a file)
 //      hellendb [-d directory] -e "statement"      one statement
 //      hellendb [-d directory] -s [-p port]        a server for MariaDB clients (port 3306)
+//      hellendb -h host [-P port] [-u user] [-p[password]] [-t] [database | -e "statement"]
+//                                                  a client: the statements go to a server (client.cpp)
 //
 // On LinCPC:  tools/lcc.py sdk/hellendb/hellendb.cpp -o HELLENDB --pages 40
 // On Linux:   g++ -funsigned-char -o hellendb sdk/hellendb/hellendb.cpp
@@ -206,6 +208,8 @@ static void answer(char *sql, int boxes)
     }
 }
 
+#include "client.cpp"
+
 static void shell(int boxes)            // statements from the terminal or from a file: each ends with ;
 {
     char prompt[40];
@@ -242,7 +246,13 @@ static void shell(int boxes)            // statements from the terminal or from 
         if (len == 0)
             continue;
         if (g_sqlbuf[len - 1] == ';') {
-            answer(g_sqlbuf, tty || boxes);
+            if (c_fd < 0)
+                answer(g_sqlbuf, tty || boxes);
+            else {
+                g_sqlbuf[len - 1] = 0;  // (a server wants no ;)
+                if (c_answer(g_sqlbuf, tty || boxes) < 0)
+                    break;
+            }
             len = 0;
         } else if (len >= SQLMAX - 2) {
             puts("ERROR: a statement may have 640 characters");
@@ -271,11 +281,16 @@ int main(int argc, char **argv)
     char use[NAMELEN + 12];
     const char *one = 0;
     const char *db = 0;
+    const char *host = 0;
+    const char *user = "root";
+    char password[40];
+    int ask = 0;
     int server = 0;
     int boxes = 0;
     int port = 3306;
     int i;
     strcpy(g_data, PF_DATA);
+    password[0] = 0;
     for (i = 1; i < argc; i++) {
         if (strcmp(argv[i], "-s") == 0)
             server = 1;
@@ -283,16 +298,42 @@ int main(int argc, char **argv)
             boxes = 1;
         else if (strcmp(argv[i], "-d") == 0 && i + 1 < argc && strlen(argv[i + 1]) < PATHLEN - 2 * NAMELEN - 4)
             strcpy(g_data, argv[++i]);
-        else if (strcmp(argv[i], "-p") == 0 && i + 1 < argc)
+        else if (strcmp(argv[i], "-p") == 0 && i + 1 < argc && argv[i + 1][0] >= '0' && argv[i + 1][0] <= '9')
+            port = atoi(argv[++i]);     // (the server's port; -P too)
+        else if (strcmp(argv[i], "-P") == 0 && i + 1 < argc)
             port = atoi(argv[++i]);
+        else if (strcmp(argv[i], "-p") == 0)
+            ask = 1;                    // a client's password: asked for
+        else if (argv[i][0] == '-' && argv[i][1] == 'p' && strlen(argv[i]) < 40)
+            strcpy(password, argv[i] + 2);      // -psecret, as mysql has it
+        else if (strcmp(argv[i], "-h") == 0 && i + 1 < argc)
+            host = argv[++i];
+        else if (strcmp(argv[i], "-u") == 0 && i + 1 < argc)
+            user = argv[++i];
         else if (strcmp(argv[i], "-e") == 0 && i + 1 < argc)
             one = argv[++i];
         else if (argv[i][0] != '-' && strlen(argv[i]) <= NAMELEN)
             db = argv[i];
         else {
-            puts("usage: hellendb [-d directory] [-t] [database | -e \"statement\" | -s [-p port]]");
+            puts("usage: hellendb [-d directory] [-t] [database | -e \"statement\" | -s [-p port]]\n"
+                 "       hellendb -h host [-P port] [-u user] [-p[password]] [-t] [database | -e \"statement\"]");
             return 2;
         }
+    }
+    if (host) {                         // a client of a server elsewhere
+        if (ask)
+            pf_getpass("Enter password: ", password, 40);
+        if (c_login(host, port, user, password, db) < 0)
+            return 1;
+        if (one) {
+            strcpy(g_sqlbuf, one);
+            i = c_answer(g_sqlbuf, boxes || pf_isatty());
+        } else {
+            shell(boxes);
+            i = 0;
+        }
+        c_quit();
+        return i ? 1 : 0;
     }
     g_tab[0].fd = -1;
     g_tab[1].fd = -1;

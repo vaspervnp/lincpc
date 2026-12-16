@@ -21,7 +21,9 @@
         jp p_put                        ; +3 put(bank, at, from, w, h): memory (HIGH) to the picture
         jp p_fill                       ; +6 fill(bank, at, byte, w, h): a rectangle of the picture
         jp p_move                       ; +9 move(at, from, w, h, back): screen to screen
-        jp p_get                        ; +12 get(bank, from, to, n): n bytes of a bank to memory
+        jp p_get                        ; +12 get(bank, from, to, n, 0): n bytes of a bank to memory;
+                                        ;   get(bank, from, to, n + 256 * s, h): h lines of n, the
+                                        ;   bank's p_strd apart, to lines s apart
         jp p_text                       ; +15 text(at, s, n + 256 * r0, bw + 256 * r1, tab): glyphs
 p_bset: dw 0                            ; +18 the address of bank_set (desk fills it in)
 p_curb: dw 0                            ; +20 that of cur_bank
@@ -244,8 +246,28 @@ p_get:  push ix
         ld h,(ix+3)
         ld e,(ix+4)
         ld d,(ix+5)
+        ld a,(ix+8)
+        or a
+        jr nz,.rect
         ld bc,(p_w)
         ldir
+        jp p_done
+.rect   ld b,a                          ; a rectangle: a window's picture into a band
+.line   push bc
+        push hl
+        push de
+        ld bc,(p_w)
+        ldir
+        pop hl
+        ld c,(ix+7)
+        ld b,0
+        add hl,bc
+        ex de,hl
+        pop hl
+        ld bc,(p_strd)
+        add hl,bc
+        pop bc
+        djnz .line
         jp p_done
 
 ; text(at, s, n + 256 * r0, bw + 256 * r1, tab): n characters of s as glyphs of a grid, 4x7 a

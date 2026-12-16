@@ -76,6 +76,7 @@ k2_end:
         include "k2/gfx.asm"                    ; kernel code: bank 2 has no room
         include "k2/snd.asm"
         include "k2/place.asm"                  ; kernel code: where process areas go
+        include "k2/rom.asm"                    ; kernel code: reading the upper ROMs
 u1_end:
         print "U1 bytes: ",u1_end-WIN_BASE
         assert u1_end <= CODE_LIMIT, "user bank 1 is full"

@@ -15,7 +15,7 @@ CAS_IN_DIRECT   equ #BC83
 TXT_OUTPUT      equ #BB5A
 
 CAS_BUFFER      equ #8800       ; 2K work buffer for the firmware
-STAGE_ROOT      equ #9000       ; seed root file system, 3.5K
+STAGE_ROOT      equ #9000       ; seed root file system, 4.75K (INITRD_PAGES)
 STAGE_LOW       equ #4000       ; kernel core, in base RAM page 1
 
         org #8000
@@ -67,7 +67,7 @@ start:
         ldir
         ld hl,STAGE_ROOT
         ld de,#4000
-        ld bc,#0E00
+        ld bc,#1300                     ; INITRD_PAGES * 256
         ldir
         xor a
         ld (#0004),a                    ; boot source: disc

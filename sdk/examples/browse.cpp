@@ -1246,7 +1246,7 @@ unsigned free_k()                       // free memory, as free and the status b
     char b[64];
     if (sysinfo(SI_MEM, 0, b) < 0)
         return 0;
-    return ((b[8] & 255) | (b[9] & 255) << 8) >> 2;
+    return ((b[4] & 255) | (b[5] & 255) << 8) >> 2;   // +4: free pages (1.2 read +8, the processes)
 }
 
 void wr(int fd, const void *p, int n) { write(fd, (const char *)p, n); }

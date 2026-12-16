@@ -27,7 +27,7 @@ HellenDB is the package `hellendb` for `cpk` ([CPK.md](CPK.md)), on the network 
 
 ```
 root@lincpc:/root# cpk install hellendb              (or from its disc: cpk -s /media/fd0 install hellendb)
-2 to install: service 1.0 hellendb 1.2
+2 to install: service 1.0 hellendb 1.3
 ```
 
 It puts `hellendb` in `/usr/bin` (67K, more than a file of LinCPC holds: `hellendb` and `hellendb.1` beside it), and the example `/usr/share/hellendb/shop.sql`. It brings the package `service`, the command that starts it as a service. `/usr/bin` is part of what LinCPC saves, so this is done once.
@@ -45,6 +45,20 @@ hellendb [-d directory] [-t] [database | -e "statement" | -s [-p port]]
 When its input is not a terminal it reads statements from it and prints the answers bare, columns separated by tabs, as `mysql -B` does: `hellendb < script.sql > answers.txt`. `-t` draws the boxes there too.
 
 `-d` names the directory the databases are in. Without it that is `/var/lib/hellendb`, which is made when it is not there.
+
+### As a client
+
+`hellendb -h host` sends the statements to a server elsewhere instead, HellenDB on another CPC or on the PC, or a MariaDB or MySQL, and shows the answers in the same boxes, as the `mysql` client does:
+
+```
+hellendb -h host [-P port] [-u user] [-p[password]] [-t] [database | -e "statement"]
+
+root@lincpc:/root# hellendb -h 192.168.1.60 -p shop
+Enter password: *******
+HellenDB [shop]> select * from items;
+```
+
+`-P` is the port (3306), `-u` the user (`root`), `-psecret` the password, `-p` alone asks for it (shown as `*`); a database named at the end is used from the login on. It logs in with `mysql_native_password`, so the password itself does not cross the network; the statements and the answers do, as they are. Everything at the keyboard works as above, files of statements too; a statement whose answer is a box is sent twice, once for the widths of its columns. It needs the M4 Board's network (one of its four sockets); without it, `hellendb: cannot connect`.
 
 ## 3. As a service
 
@@ -163,6 +177,7 @@ The same source, with `sdk/hellendb/pf_linux.cpp` underneath instead of `pf_linc
 | `proto.cpp` | MariaDB's protocol: handshake, `mysql_native_password`, text result sets; several clients by turns |
 | `sha1.cpp` | SHA-1, for the passwords |
 | `hellendb.cpp` | the terminal: boxes, tabs, the shell, `main` |
+| `client.cpp` | the client (`-h`): the other side of the protocol, the same boxes |
 | `pf_lincpc.cpp`, `pf_linux.cpp` | files, directories, the terminal, sockets |
 
 No `malloc`: a statement works in fixed buffers and a 1600-byte arena that is emptied for the next one. On LinCPC the program is five parts in five RAM banks, 67K in two files (65K in one before it served two clients and answered MySQL Workbench; 69K in two before the compiler learned to share repeated code), with 6.7K of data and 1.4K of stack in 32 pages of private memory. Getting it down to that from 48 pages is why `tools/lcc.py` now leaves strings in the code's banks where it can (see "Programs larger than a bank" in [SDK.md](SDK.md)). The stack is why expressions have limits: what calls itself checks `stackroom()` first and answers `ERROR 1436` instead of running out.

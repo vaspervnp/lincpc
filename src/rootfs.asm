@@ -91,6 +91,9 @@ rf16_e:
         RFILE "/etc/login.defs",#1A4,0,0,rf14_e-rf14_s     ; 0644
 rf14_s: incbin "../rootfs/etc/login.defs"
 rf14_e:
+        RFILE "/etc/cpkrom",#1ED,0,0,rf17_e-rf17_s     ; 0755: cpk out of the ROMs
+rf17_s: incbin "../build/CPKROM"
+rf17_e:
         RFILE "/etc/skel/.profile",#1A4,0,0,rf13_e-rf13_s     ; 0644
 rf13_s: incbin "../rootfs/etc/skel/.profile"
 rf13_e:

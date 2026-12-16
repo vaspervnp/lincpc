@@ -120,6 +120,8 @@ void pf_nap(int n);                             // sleep n times 20 ms
 int pf_recv(int c, char *buf, int n);           // up to n bytes; 0 or less: the client is gone
 int pf_send(int c, const char *buf, int n);
 void pf_hangup(int c);
+int pf_connect(const char *host, int port);     // a connection to a server (a name or a.b.c.d), or -1
+void pf_getpass(const char *prompt, char *buf, int size);      // a typed password, not shown
 
 // ---- util.cpp ----
 extern int g_errno;                             // what went wrong with the statement at hand, 0: nothing
