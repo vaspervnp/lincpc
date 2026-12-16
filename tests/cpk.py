@@ -17,7 +17,7 @@ mkrepo's functions:
         tone 1.1    a new tone.conf and no old.txt
         tpieces     64K: two pieces, the first of which ends in #1A, which a floppy takes away
 
-What is checked: list, search, show; install with what a package needs, in order;
+What is checked: list, search, show (with what kind its programs are); install with what a package needs, in order;
 "already the newest version"; remove refused while another package needs it; a
 machine that lacks what a package needs; a damaged package leaves nothing behind;
 upgrade keeps a configuration file that root changed (and writes .new beside it) and
@@ -127,6 +127,8 @@ def main():
         check("cpk comes from the boot disc", ok, screen)
         ok = until(s, "cpk -s /media/fd0 list", "l1")
         check("list: the four packages of the disc", ok and all(n + " 1.0" in screen() for n in v1), screen)
+        check("list: what their programs are (B lines of INDEX): tone's of the terminal, ttwo has none",
+              ok and "tone 1.0 (terminal)" in screen() and "ttwo 1.0 (" not in screen(), screen)
         ok = until(s, "cpk -s /media/fd0 search second", "l2")
         check("search: by a word of the description", ok and "ttwo 1.0" in screen() and "tone 1.0" not in screen(),
               screen)
@@ -137,8 +139,11 @@ def main():
         check("list WORD: or whose description has it", ok and "tbad 1.0" in screen()
               and "tbig 1.0" not in screen(), screen)
         ok = until(s, "cpk -s /media/fd0 show ttwo", "l3")
-        check("show: what it needs, its size, that it is not installed",
-              ok and "Needs: tone" in screen() and "Installed: no" in screen(), screen)
+        check("show: what it needs, its size, that it is not installed, no programs",
+              ok and "Needs: tone" in screen() and "Installed: no" in screen() and "Programs: -" in screen(),
+              screen)
+        ok = until(s, "cpk -s /media/fd0 show tone", "l3b")
+        check("show: its programs, each with its kind", ok and "Programs: tone (terminal)" in screen(), screen)
 
         ok = until(s, "cpk -y -s /media/fd0 install ttwo", "i1", 30000)
         t = screen()

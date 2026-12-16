@@ -643,6 +643,17 @@ root@lincpc:/root# cpk list --installed
 root@lincpc:/root# cpk remove csc
 ```
 
+`cpk list` says after each package's name and version what its programs are: `(terminal)`, `(desktop)` for those of the desktop ([DESKTOP.md](DESKTOP.md)), or `(desktop, terminal)`; nothing for a package without programs, such as a language pack. `cpk show NAME` has a `Programs:` line with each program and its kind:
+
+```
+root@lincpc:/root# cpk list desk
+desk 1.5 (desktop, terminal) [installed]
+  A graphical desktop for 1MB of RAM and more: startx, windows, a start menu, ...
+root@lincpc:/root# cpk show workbench
+...
+Programs: workbench (desktop)
+```
+
 [CPK.md](CPK.md) has every command, the discs and what is on them, and how to serve the packages from your PC (`make repo`, `tools/cpkd.py`).
 
 ## 21. Other languages

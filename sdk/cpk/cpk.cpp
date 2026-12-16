@@ -6,8 +6,9 @@
 //      cpk upgrade                   newer versions of everything installed
 //      cpk list [--installed] [WORD] what there is, or what is here; with WORD only the packages
 //                                      whose name or description has it (a page at a time on a terminal)
+//                                      and what its programs are: (terminal), (desktop) or both
 //      cpk search WORD               the same as list WORD
-//      cpk show NAME                 everything about one package
+//      cpk show NAME                 everything about one package, with its programs
 //      cpk clean                     empty the download cache
 //      cpk source [add URL | del N]  the sources (/etc/cpk/sources)
 //
@@ -378,7 +379,14 @@ struct Pkg {
     char crc[10];
     char files[96];
     int src;
+    char kinds;                         // its programs (B lines): 1 the terminal's, 2 the desktop's
 };
+
+int is_desk(const char *v)              // a B line's program of the desktop: "B name desk": 1, else 0
+{
+    int n = strlen(v);
+    return n > 5 && !strcmp(v + n - 5, " desk");
+}
 
 int pkg_next(Lines *f, Pkg *p)          // the next block: 1, 0 at the end of the file
 {
@@ -405,6 +413,7 @@ int pkg_next(Lines *f, Pkg *p)          // the next block: 1, 0 at the end of th
         case 'I': p->inst = atol(v); break;
         case 'H': strncpy0(p->crc, v, 10); break;
         case 'F': strncpy0(p->files, v, 96); break;
+        case 'B': p->kinds |= is_desk(v) + 1; break;
         }
     }
     return any;
@@ -791,6 +800,26 @@ int page_lines(int n)                   // room for n lines more: 0 when the rea
     return 1;
 }
 
+const char *g_kname[4] = {"", " (terminal)", " (desktop)", " (desktop, terminal)"};
+
+void put_programs(Pkg *p)               // show: its programs (B lines), each with its kind
+{
+    char path[80], w[16];
+    const char *sep = " ";
+    int mine = 0;
+    index_path(p->src, path);
+    Lines f(path);
+    printf("Programs:");
+    while (f.next(g_line, 160))
+        if (g_line[1] == ' ' && g_line[0] == 'P')
+            mine = !strcmp(g_line + 2, p->name);
+        else if (mine && g_line[1] == ' ' && g_line[0] == 'B' && word(g_line + 2, 0, w, 16)) {
+            printf("%s%s%s", sep, w, g_kname[is_desk(g_line) + 1]);
+            sep = ", ";
+        }
+    printf(*sep == ' ' ? " -\n" : "\n");
+}
+
 int cmd_list(int argc, char **argv)
 {
     char path[80], v[12];
@@ -824,7 +853,7 @@ int cmd_list(int argc, char **argv)
             len = strlen(p.desc) + 2;       // (a description longer than a line takes two)
             if (!page_lines(1 + (len + g_cols - 1) / g_cols))
                 return 0;
-            printf("%s %s", p.name, p.ver);
+            printf("%s %s%s", p.name, p.ver, g_kname[p.kinds & 3]);
             if (installed(p.name, v))
                 printf(strcmp(v, p.ver) ? " [installed: %s]" : " [installed]", v);
             printf("\n  %s\n", p.desc);
@@ -849,7 +878,9 @@ int cmd_show(const char *name)
     put_k(p.size);
     printf(" to fetch, ");
     put_k(p.inst);
-    printf(" installed\nSource: %s\nDescription: %s\n", g_src[p.src], p.desc);
+    printf(" installed\n");
+    put_programs(&p);
+    printf("Source: %s\nDescription: %s\n", g_src[p.src], p.desc);
     return 0;
 }
 

@@ -74,7 +74,7 @@ def cc_files():
 
 # name: (version, description, needs, machine, files, control lines)
 PACKAGES = {
-    "cpk": ("1.0", "The package manager: installs, upgrades and removes the packages of LinCPC",
+    "cpk": ("1.1", "The package manager: installs, upgrades and removes the packages of LinCPC",
             "", "", lambda: prog(os.path.join(B, "cpk", "CPK"), "/usr/bin/cpk"), []),
     # (linpk was cpk's name until 2026-12-15: linpk upgrade on an older system brings cpk with this)
     "linpk": ("2.0", "The package manager's old name: it is cpk now, and this brings it",
@@ -137,7 +137,7 @@ PACKAGES = {
                 "lang", "ram", lambda: [(os.path.join(B, "lang", "latin2.lp"), "/usr/share/lang/latin2.lp", 0o644)],
                 ["X lang"]),
     # (desk -k loads the kernel's desktop module now, and adds itself to /etc/rc for the next boots)
-    "desk": ("1.4", "A graphical desktop for 1MB of RAM and more: startx, windows, a start menu, Terminal, Files, Notepad, Apps (desk)",
+    "desk": ("1.5", "A graphical desktop for 1MB of RAM and more: startx, windows, a start menu, Terminal, Files, Notepad, Apps (desk)",
              "", "ram", lambda: prog(os.path.join(B, "desk", "DESK"), "/usr/bin/desk")
              + prog(os.path.join(B, "desk", "STARTX"), "/usr/bin/startx")
              + prog(os.path.join(B, "desk", "DESKHI"), "/usr/bin/deskhello")
@@ -228,11 +228,33 @@ def clean(d):
             os.remove(p)
 
 
+# programs of the desktop that have no entry in the start menu (the others are found by theirs)
+DESKTOP = {"/usr/bin/deskhellocs"}
+BINS = ("/bin/", "/sbin/", "/usr/bin/", "/usr/sbin/")
+
+
+def programs(name):
+    """The package's programs, each with its kind: (name, "desk") for a program of the desktop (one
+    that an entry of the start menu runs, /usr/share/desk/apps, or of DESKTOP), (name, "term") for
+    one of the terminal. INDEX gives them as B lines, which Apps (deskapps) and cpk list and show."""
+    files = PACKAGES[name][4]()
+    menu = set()
+    for src, d, _ in files:
+        if d.startswith("/usr/share/desk/apps/"):
+            run = open(src, "rb").read().decode(errors="replace").split("\n")
+            if len(run) > 1 and run[1].split():
+                menu.add(run[1].split()[0])
+    out = []
+    for _, d, mode in files:
+        if mode & 0o111 and d.startswith(BINS) and "/" not in d[d.index("bin/") + 4:] and not d.endswith(".1"):
+            out.append((os.path.basename(d), "desk" if d in menu or d in DESKTOP else "term"))
+    return out
+
+
 def kind(name):
-    """K desk: the package brings programs of the desktop (an entry of its start menu); K term: of
-    the terminal. The app manager (deskapps) shows it; cpk passes over lines it does not know."""
-    dests = [d for _, d, _ in PACKAGES[name][4]()]
-    return "desk" if any(d.startswith("/usr/share/desk/apps/") for d in dests) else "term"
+    """K desk: the package brings programs of the desktop; K term: not (the package as a whole, for
+    the Apps of desk 1.4, which knew no B lines). cpk passes over lines it does not know."""
+    return "desk" if any(k == "desk" for _, k in programs(name)) else "term"
 
 
 def block(name, data, inst, files):
@@ -242,7 +264,7 @@ def block(name, data, inst, files):
         lines.append("N " + needs)
     if machine:
         lines.append("Q " + machine)
-    lines += ["K " + kind(name)]
+    lines += ["K " + kind(name)] + ["B %s %s" % p for p in programs(name)]
     lines += ["S %d" % len(data), "I %d" % inst, "H " + crc(data), "F " + " ".join(files)]
     return "\n".join(lines) + "\n"
 

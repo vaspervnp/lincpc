@@ -5,11 +5,12 @@
 
 In the 1MB emulator (build/cpcemu1m), as root. The boot disc holds the desktop, cpk and a
 repository of two packages of the test's own (tools/mkrepo.py's functions): `tone`, a program of
-the terminal, and `tdesk`, one of the desktop (an entry for the start menu: K desk in INDEX).
+the terminal, and `tdesk`, one of the desktop (an entry for the start menu: K desk and B tdesk desk
+in INDEX).
 /etc/cpk/sources names the disc. What is checked: the window before any list; Refresh runs
 `cpk update` and the list shows both, each with the icon of its kind; Install puts `tone` in and
 the list says so; Show: Terminal, Desktop, Installed, All; Remove takes it away; `tdesk`
-installed brings its entry of the start menu.
+installed brings its entry of the start menu; under the list its programs, each with its icon.
 """
 import os, re, shutil, subprocess, sys, tempfile
 
@@ -78,6 +79,8 @@ def main():
     mkrepo.main()
     index = open(os.path.join(repo, "INDEX"), "rb").read().decode(errors="replace")
     check("mkrepo: the kinds in INDEX (K desk, K term)", "K desk" in index and "K term" in index, index)
+    check("mkrepo: each program with its kind (B tone term, B tdesk desk)",
+          "B tone term" in index and "B tdesk desk" in index, index)
     files = [os.path.join(repo, f) for f in sorted(os.listdir(repo))]
     shutil.copy(os.path.join(ROOT, "build", "desk", "kmod.bin"), os.path.join(D, "DESKMOD"))
     files += [os.path.join(D, f) for f in ("DESKMOD", "DESK", "STARTX", "DESKAPPS")]
@@ -218,8 +221,9 @@ def main():
             out += font8.get(tuple(rows), "?")
         return out
 
-    # the window at (2, 4): its buttons on line 14, the list's grid at (3, 28), 12 rows of 7;
-    # the status line at line 130, cpk's output at line 140
+    # the window at (2, 4): its buttons on line 14, the list's grid at (3, 28), 12 rows of 7; the
+    # chosen package's description and programs at line 114, 4 rows; the status line at line 144,
+    # cpk's output at line 154, 4 rows
     X, TOP = 2, 4 + 10
     LX, LY = X + 1, TOP + 14
 
@@ -232,7 +236,7 @@ def main():
         return [grid_text(LX, LY + 7 * r, 70) for r in range(6)]
 
     def status():
-        return line_text(LX, TOP + 116, 40)
+        return line_text(LX, TOP + 130, 40)
 
     def cpk_button(col, w, what):       # a button that runs cpk: again if the click was lost
         for attempt in range(2):
@@ -279,7 +283,7 @@ def main():
 
     r = rows()
     check("Refresh: cpk update, then both packages in the list", ok and row_of("tone") >= 0
-          and row_of("tdesk") >= 0, lambda: (r, grid_text(LX, TOP + 126 + 28, 70)))
+          and row_of("tdesk") >= 0, lambda: (r, grid_text(LX, TOP + 140 + 21, 70)))
 
     def icon_at(k):
         ram = s.screen_ram()
@@ -295,7 +299,7 @@ def main():
     shot("installed")
     to = row_of("tone")
     check("Install: cpk installs it, the list says it is here", ok and to >= 0 and "ere" in rows()[to],
-          lambda: (rows(), grid_text(LX, TOP + 126 + 28, 70)))
+          lambda: (rows(), grid_text(LX, TOP + 140 + 21, 70)))
 
     def show_next():
         button(50, 20)
@@ -326,6 +330,11 @@ def main():
     desc = grid_text(LX, TOP + 100, 70) + grid_text(LX, TOP + 107, 70)
     check("its whole description under the list, on two lines", "has an entry in the start menu" in desc
           or "has an entry in the start" in desc, lambda: desc)
+    progs = grid_text(LX, TOP + 114, 70)
+    ram = s.screen_ram()
+    picon = [ram[at(LX + x, TOP + 114 + r)] for r in range(7) for x in (0, 1)]
+    check("its programs under it: tdesk, with the icon of the desktop", "tdesk" in progs
+          and picon == idata[18 * 14:19 * 14], lambda: progs)
     press(8, 195)                       # the start menu has its entry now: Apps, TDesk, Leave
     s.frames(100)
     shot("menu")

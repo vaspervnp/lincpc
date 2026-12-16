@@ -5,13 +5,16 @@
 //      on the PC:   tools/lcc.py sdk/desk/appman.cpp -o DESKAPPS --pages 20
 //
 // The list is what the sources of /etc/cpk/sources offer (their INDEX, as cpk reads it) and what
-// is installed (/var/lib/cpk/status): each package with an icon for its kind (K desk: programs
-// of the desktop, an entry in the start menu; K term: of the terminal), its version, whether it
-// is installed or has a newer version, and its description. Refresh runs `cpk update`, Install,
+// is installed (/var/lib/cpk/status): each package with an icon for the kinds of its programs
+// (INDEX's B lines, a program each: "B name desk" of the desktop, "B name term" of the terminal; a
+// window, a terminal, or both), its version, whether it is installed or has a newer version, and
+// its description; under the list the chosen package's whole description and its programs, each
+// with its icon. (An INDEX without B lines: the package's K line.) Refresh runs `cpk update`, Install,
 // Remove and Upgrade all run cpk on the package chosen (or on all): cpk does the work, here, on a
 // remote terminal of this user's (as Terminal runs the shell), so what it says shows below the
 // list; as root it runs as it is, else through sudo, whose password is typed into the window.
-// Show chooses what the list has: all, the terminal's, the desktop's, what is installed.
+// Show chooses what the list has: all, those with programs of the terminal, those with programs
+// of the desktop, what is installed.
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -20,10 +23,10 @@
 #include <lincpc.h>
 #include <desk.h>
 
-enum { NP = 40, COLS = 70, ROWS = 12, OUTR = 5 };
+enum { NP = 40, COLS = 70, ROWS = 12, OUTR = 4, INFOR = 4 };
 struct App {
     char name[16], ver[10], iver[10];   // iver: the version installed, "" none
-    char kind;                          // 'd' the desktop's, 't' the terminal's
+    char kind;                          // its programs: 1 the terminal's, 2 the desktop's, 3 both
     char desc[32];
 };
 App g_app[NP];
@@ -68,6 +71,12 @@ int ropen(const char *path)
     g_rfd = open(path, O_RDONLY, 0);
     g_rn = g_rat = 0;
     return g_rfd >= 0;
+}
+
+int is_desk(const char *l)              // a B line's program of the desktop: "B name desk"
+{
+    int n = strlen(l);
+    return n > 5 && !strcmp(l + n - 5, " desk");
 }
 
 int find_app(const char *name)
@@ -135,13 +144,16 @@ void read_lists()
             continue;
         App a;
         memset(&a, 0, sizeof(App));
-        int more = 1;
+        int more = 1, k = 0;            // k: the K line's kind, for an INDEX without B lines
         while (more) {
             more = line(l, 112);
             if ((!more || !l[0]) && a.name[0]) {        // the end of a block
+                if (!a.kind)
+                    a.kind = k;
                 if (find_app(a.name) < 0 && g_n < NP)  // (the first source that has it wins)
                     g_app[g_n++] = a;
                 memset(&a, 0, sizeof(App));
+                k = 0;
                 continue;
             }
             if (l[1] != ' ')
@@ -153,7 +165,9 @@ void read_lists()
             else if (l[0] == 'D')
                 cpy(a.desc, l + 2, 32);
             else if (l[0] == 'K')
-                a.kind = l[2];
+                k = l[2] == 'd' ? 2 : 1;
+            else if (l[0] == 'B')
+                a.kind |= is_desk(l) ? 2 : 1;
         }
         close(g_rfd);
     }
@@ -180,32 +194,47 @@ void read_lists()
     }
 }
 
-// the whole description of a package, from the lists
-void full_desc(const char *name, char *to, int n)
+// the whole description of a package, and its programs, from the lists (the first source that
+// has it): progs gets them as the info grid's last two rows show them (2 * COLS characters, blank
+// where there is none), each with the icon of its kind; a name does not go over two rows
+void full_desc(const char *name, char *to, int n, char *progs)
 {
     char l[112], path[80];
     to[0] = 0;
+    memset(progs, ' ', 2 * COLS);
     for (int src = 0; src < 4 && index_path(src, path); src++) {
         if (!ropen(path))
             continue;
-        int mine = 0;
+        int mine = 0, found = 0, k = 0;     // k: where the next program goes
         while (line(l, 112)) {
-            if (l[0] == 'P' && l[1] == ' ')
-                mine = !strcmp(l + 2, name);
-            else if (mine && l[0] == 'D' && l[1] == ' ') {
+            if (l[0] == 'P' && l[1] == ' ') {
+                if (found)
+                    break;
+                mine = found = !strcmp(l + 2, name);
+            } else if (mine && l[0] == 'D' && l[1] == ' ')
                 cpy(to, l + 2, n);
-                close(g_rfd);
-                return;
+            else if (mine && l[0] == 'B' && l[1] == ' ') {
+                char *e = strchr(l + 2, ' ');
+                int w = e ? e - (l + 2) : strlen(l + 2);
+                if (k < COLS && k % COLS + w + 3 > COLS)
+                    k = COLS;               // (the second row)
+                if (k % COLS + w + 3 > COLS || k >= 2 * COLS)
+                    continue;               // (no room: more than two rows have)
+                progs[k] = icon_char(is_desk(l) ? ICON_WINDOW : ICON_TERMINAL);
+                memcpy(progs + k + 3, l + 2, w);    // (the icon is two cells wide)
+                k += w + 4;
             }
         }
         close(g_rfd);
+        if (found)
+            return;
     }
 }
 
 // ---- the window ------------------------------------------------------------------------------
 int wanted(App *a)
 {
-    return g_filter == 0 || (g_filter == 1 && a->kind != 'd') || (g_filter == 2 && a->kind == 'd')
+    return g_filter == 0 || (g_filter == 1 && (a->kind & 1)) || (g_filter == 2 && (a->kind & 2))
            || (g_filter == 3 && a->iver[0]);
 }
 
@@ -224,14 +253,16 @@ void put_row(int grid, int r, char *t)  // a row of COLS: two messages (56 chara
     grid_put(g_win, grid, r, 56, t + 56);
 }
 
-void show_info()                        // the chosen package: its whole description
+void show_info()                        // the chosen package: its whole description, its programs
 {
-    char d[104], t[COLS + 1];
+    char d[104], t[COLS + 1], pr[2 * COLS + 1];
     memset(t, ' ', COLS);
     t[COLS] = 0;
+    memset(pr, ' ', 2 * COLS);
+    pr[2 * COLS] = 0;
     if (g_sel >= 0) {
         App *a = &g_app[g_view[g_sel]];
-        full_desc(a->name, d, 104);
+        full_desc(a->name, d, 104, pr);
         if (!d[0])
             strcpy(d, a->desc);
         put_text(t, 0, d, COLS);
@@ -242,6 +273,11 @@ void show_info()                        // the chosen package: its whole descrip
     } else
         put_row(g_info, 0, t);
     put_row(g_info, 1, t);
+    char c = pr[COLS];                  // (the programs: two rows)
+    pr[COLS] = 0;
+    put_row(g_info, 2, pr);
+    pr[COLS] = c;
+    put_row(g_info, 3, pr + COLS);
 }
 
 void show_list()
@@ -261,8 +297,11 @@ void show_list()
         int k = g_top + r;
         if (k < g_nv) {
             App *a = &g_app[g_view[k]];
-            t[0] = icon_char(a->kind == 'd' ? ICON_WINDOW : ICON_TERMINAL);
-            put_text(t, 3, a->name, 13);
+            if (a->kind & 2)            // its programs: the desktop's, the terminal's, or both
+                t[0] = icon_char(ICON_WINDOW);
+            if (a->kind & 1)
+                t[a->kind & 2] = icon_char(ICON_TERMINAL);
+            put_text(t, 5, a->name, 12);
             put_text(t, 17, a->ver, 8);
             if (a->iver[0] && a->ver[0] && strcmp(a->iver, a->ver)) {
                 t[26] = icon_char(ICON_UP);
@@ -427,7 +466,7 @@ int main()
         printf("deskapps: no desktop runs (startx)\n");
         return 1;
     }
-    g_win = win_new("Apps", 2, 4, COLS + 5, 162);
+    g_win = win_new("Apps", 2, 4, COLS + 5, 141 + 7 * OUTR);       // (above the taskbar)
     int refresh = ctl_button(g_win, 1, 0, 10, "Refresh");
     int install = ctl_button(g_win, 12, 0, 10, "Install");
     int remove = ctl_button(g_win, 23, 0, 10, "Remove");
@@ -435,9 +474,9 @@ int main()
     g_show = ctl_button(g_win, 50, 0, 20, g_fname[0]);
     g_list = ctl_grid(g_win, 1, 14, COLS, ROWS);
     g_bar = ctl_scroll(g_win, COLS + 2, 14, ROWS * 7);
-    g_info = ctl_grid(g_win, 1, 100, COLS, 2);
-    g_status = ctl_label(g_win, 1, 116, "");
-    g_out = ctl_grid(g_win, 1, 126, COLS, OUTR);
+    g_info = ctl_grid(g_win, 1, 100, COLS, INFOR);     // its description, its programs
+    g_status = ctl_label(g_win, 1, 102 + 7 * INFOR, "");
+    g_out = ctl_grid(g_win, 1, 112 + 7 * INFOR, COLS, OUTR);
     memset(g_cell, ' ', OUTR * COLS);
     grid_cursor(g_win, g_out, -1, 0);
     win_show(g_win);

@@ -59,14 +59,21 @@ D An editor for C++ and C# projects, with builds and the line where a program fa
 N where                         what it needs (other packages), on one line
 Q ram m4                        what it needs of the machine: ram (a RAM expansion), m4 (an
                                 M4 Board), sf2 (a SYMBiFACE II)
-K term                          its kind: term, programs of the terminal; desk, programs of the
-                                desktop (it puts an entry into /usr/share/desk/apps). The app
-                                manager, deskapps, shows it; cpk passes over it
+K term                          its kind as a whole: desk if any of its programs is the
+                                desktop's, else term (for the Apps of desk 1.4, which knew no
+                                B lines)
+B code term                     a program of the package and its kind, a line each (plan item
+B codemk term                   93): term, one of the terminal; desk, one of the desktop (an entry
+                                of the start menu, /usr/share/desk/apps, runs it). cpk list puts
+                                (terminal), (desktop) or both after the name, cpk show has a
+                                Programs line; Apps shows an icon each
 S 58210                         the size of the package (all its pieces)
 I 61440                         the memory its files take once installed
 H 3f1a09c2                      CRC-32 of the package
 F pkgs/code_1.0.lpk pkgs/code_1.0.lp1   its pieces, from the repository's directory
 ```
+
+`tools/mkrepo.py` writes the `B` lines: a program is a file it installs into a `bin` or `sbin` directory with the execute bits (not a program's second part, `NAME.1`), and it is the desktop's when the second line of a start-menu entry of the same package (`/usr/share/desk/apps/NAME`) runs it, or when `mkrepo.py`'s `DESKTOP` names it (`deskhellocs`, which has no entry). A package without programs, such as a language pack, has no `B` line. Old versions of `cpk` pass over the lines they do not know.
 
 `cpk` checks `Q` against `sysinfo(SI_HW)` and `SI_MEM`. It refuses, and says why, to install HellenDB on a CPC without a RAM expansion.
 
