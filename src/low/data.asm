@@ -105,6 +105,8 @@ kev_tail:       ds 1
 kev_buf:        ds 32
 mouse_on:       ds 1
 mouse_evt:      ds 1
+in_wake:        ds 2            ; the channel the desktop sleeps on for its messages (src/desk/kmod.asm):
+                                ; the mouse wakes it too (gx_macc, k1/proc.asm), 0 none
 mouse_dx:       ds 1
 mouse_dy:       ds 1
 mouse_btn:      ds 1

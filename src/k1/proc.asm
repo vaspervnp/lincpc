@@ -1227,7 +1227,11 @@ gx_macc:
         ld a,e
         call .add
         ld (gx_my),hl
-        ret
+        ld hl,(in_wake)                 ; the desktop asleep for its messages: up, the
+        ld a,h                          ; pointer moves at once
+        or l
+        ret z
+        jp wakeup
 .add    ld c,a
         rla
         sbc a,a

@@ -74,7 +74,7 @@ def cc_files():
 
 # name: (version, description, needs, machine, files, control lines)
 PACKAGES = {
-    "cpk": ("1.1", "The package manager: installs, upgrades and removes the packages of LinCPC",
+    "cpk": ("1.2", "The package manager: installs, upgrades and removes the packages of LinCPC",
             "", "", lambda: prog(os.path.join(B, "cpk", "CPK"), "/usr/bin/cpk"), []),
     # (linpk was cpk's name until 2026-12-15: linpk upgrade on an older system brings cpk with this)
     "linpk": ("2.0", "The package manager's old name: it is cpk now, and this brings it",
@@ -128,7 +128,7 @@ PACKAGES = {
                 "", "ram", vrouves, []),
     "vrouves2": ("1.1", "Let's Go for Vrouves in C++: the same game, smaller and faster (vrouves2)",
                  "vrouves", "ram", lambda: prog(os.path.join(B, "games", "VROUVES2"), "/usr/bin/vrouves2"), []),
-    "lang": ("1.1", "Other languages in the console: UTF-8, and the module the language packs need (lang)",
+    "lang": ("1.2", "Other languages in the console: UTF-8, and the module the language packs need (lang)",
              "", "ram", lambda: prog(os.path.join(B, "lang", "LANG"), "/usr/bin/lang")
              + [(os.path.join(B, "lang", "kmod.bin"), "/usr/lib/lang/kmod.bin", 0o644)], []),
     "lang-el": ("1.0", "Greek in the console: its letters, and the Greek keyboard on CTRL+SPACE",
@@ -141,7 +141,7 @@ PACKAGES = {
                 "lang", "ram", lambda: [(os.path.join(B, "lang", "latin2.lp"), "/usr/share/lang/latin2.lp", 0o644)],
                 ["X lang"]),
     # (desk -k loads the kernel's desktop module now, and adds itself to /etc/rc for the next boots)
-    "desk": ("1.7", "A graphical desktop for 1MB of RAM and more: startx, windows, a start menu, Terminal, Files, Notepad, Apps (desk)",
+    "desk": ("1.8", "A graphical desktop for 1MB of RAM and more: startx, windows, a start menu, Terminal, Files, Notepad, Apps (desk)",
              "", "ram", lambda: prog(os.path.join(B, "desk", "DESK"), "/usr/bin/desk")
              + prog(os.path.join(B, "desk", "STARTX"), "/usr/bin/startx")
              + prog(os.path.join(B, "desk", "DESKHI"), "/usr/bin/deskhello")

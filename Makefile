@@ -63,10 +63,11 @@ all: dsk rom src hdb games apps net code csc repo
 # and the seed root file system; SAVE directives in src/lincpc.asm write the
 # images. tools/fixjr.py reruns RASM, widening JR to JP where RASM reports an
 # out-of-range relative jump, until the build is clean.
-$(BUILD)/LCLOW.BIN: $(SRC) tools/fixjr.py $(BUILD)/CPKROM
+$(BUILD)/LCLOW.BIN: $(SRC) tools/fixjr.py tools/kstamp.py $(BUILD)/CPKROM
 	@mkdir -p $(BUILD)
 	$(PYTHON) tools/fixjr.py
 	$(RASM) src/lincpc.asm -o $(BUILD)/lincpc -s
+	$(PYTHON) tools/kstamp.py $(BUILD)/lincpc.sym $(BUILD)/LCLOW.BIN
 
 $(BUILD)/LCLOAD.BIN: src/loader.asm
 	@mkdir -p $(BUILD)
@@ -94,9 +95,12 @@ $(BUILD)/FM: sdk/include/lincpc.inc $(SDKSRC)
 # cpk, the package manager (sdk/cpk/cpk.cpp, pkmanager.md): on the boot
 # disc, from where root copies it to /usr/bin once; every other package comes
 # through it.
-$(BUILD)/cpk/CPK: sdk/include/lincpc.inc $(SDKSRC)
+$(BUILD)/cpk/crc.h: sdk/cpk/crc.asm tools/mkblob.py
 	@mkdir -p $(BUILD)/cpk
-	$(PYTHON) tools/lcc.py sdk/cpk/cpk.cpp -o $(BUILD)/cpk/CPK --pages 32
+	$(PYTHON) tools/mkblob.py sdk/cpk/crc.asm $@ crc
+$(BUILD)/cpk/CPK: sdk/include/lincpc.inc $(SDKSRC) $(BUILD)/cpk/crc.h
+	@mkdir -p $(BUILD)/cpk
+	$(PYTHON) tools/lcc.py sdk/cpk/cpk.cpp -o $(BUILD)/cpk/CPK -I $(BUILD)/cpk --pages 36
 
 $(BUILD)/NEOFETCH: sdk/include/lincpc.inc $(SDKSRC)
 	@mkdir -p $(BUILD)
@@ -452,7 +456,7 @@ $(BUILD)/desk/DESKHICS: sdk/include/lincpc.inc $(SDKSRC) sdk/desk/hellocs.cs sdk
 	$(PYTHON) tools/lcs.py sdk/desk/hellocs.cs -o $@ --pages 20
 $(BUILD)/desk/DESKAPPS: sdk/include/lincpc.inc $(SDKSRC) sdk/desk/appman.cpp sdk/include/desk.h
 	@mkdir -p $(BUILD)/desk
-	$(PYTHON) tools/lcc.py sdk/desk/appman.cpp -o $@ --pages 20
+	$(PYTHON) tools/lcc.py sdk/desk/appman.cpp -o $@ --pages 24
 # HellenDB Workbench (plan item 90): the package workbench
 $(BUILD)/WORKBNCH: sdk/include/lincpc.inc $(SDKSRC) sdk/hellendb/workbench.cs sdk/cs/lib/LinCPC.Desktop.cs \
                    sdk/cs/lib/deskcs.h sdk/include/desk.h tools/lcs.py $(wildcard tools/cs/*.py)

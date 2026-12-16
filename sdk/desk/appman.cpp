@@ -2,7 +2,7 @@
 //
 //      deskapps
 //
-//      on the PC:   tools/lcc.py sdk/desk/appman.cpp -o DESKAPPS --pages 20
+//      on the PC:   tools/lcc.py sdk/desk/appman.cpp -o DESKAPPS --pages 24
 //
 // The list is what the sources of /etc/cpk/sources offer (their INDEX, as cpk reads it) and what
 // is installed (/var/lib/cpk/status): each package with an icon for the kinds of its programs
@@ -14,7 +14,10 @@
 // remote terminal of this user's (as Terminal runs the shell), so what it says shows below the
 // list; as root it runs as it is, else through sudo, whose password is typed into the window.
 // Show chooses what the list has: all, those with programs of the terminal, those with programs
-// of the desktop, what is installed.
+// of the desktop, what is installed. A click on a line's box ([ ], its first three columns), or
+// SPACE, marks the package: Install (which also updates one installed) and Remove then take all
+// that are marked, in turns of cpk of as many names as a command line holds. While cpk works the
+// pointer is an hourglass (desk_busy).
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -28,6 +31,7 @@ struct App {
     char name[16], ver[10], iver[10];   // iver: the version installed, "" none
     char kind;                          // its programs: 1 the terminal's, 2 the desktop's, 3 both
     char desc[32];
+    char mark;                          // chosen for Install or Remove, with others
 };
 App g_app[NP];
 int g_n;
@@ -297,20 +301,21 @@ void show_list()
         int k = g_top + r;
         if (k < g_nv) {
             App *a = &g_app[g_view[k]];
+            put_text(t, 0, a->mark ? "[x]" : "[ ]", 3);
             if (a->kind & 2)            // its programs: the desktop's, the terminal's, or both
-                t[0] = icon_char(ICON_WINDOW);
+                t[4] = icon_char(ICON_WINDOW);
             if (a->kind & 1)
-                t[a->kind & 2] = icon_char(ICON_TERMINAL);
-            put_text(t, 5, a->name, 12);
-            put_text(t, 17, a->ver, 8);
+                t[4 + (a->kind & 2)] = icon_char(ICON_TERMINAL);
+            put_text(t, 9, a->name, 12);
+            put_text(t, 21, a->ver, 8);
             if (a->iver[0] && a->ver[0] && strcmp(a->iver, a->ver)) {
-                t[26] = icon_char(ICON_UP);
-                put_text(t, 29, "update", 9);
+                t[30] = icon_char(ICON_UP);
+                put_text(t, 33, "update", 9);
             } else if (a->iver[0]) {
-                t[26] = icon_char(ICON_OK);
-                put_text(t, 29, "here", 9);
+                t[30] = icon_char(ICON_OK);
+                put_text(t, 33, "here", 9);
             }
-            put_text(t, 38, a->desc, COLS - 38);
+            put_text(t, 42, a->desc, COLS - 42);
         }
         put_row(g_list, r, t);
     }
@@ -320,6 +325,14 @@ void show_list()
     strcpy(s, "");
     itoa(g_nv, s);
     strcat(s, g_nv == 1 ? " package" : " packages");
+    int nm = 0;
+    for (int i = 0; i < g_n; i++)
+        nm += g_app[i].mark;
+    if (nm) {
+        strcat(s, ", ");
+        itoa(nm, s + strlen(s));
+        strcat(s, " marked");
+    }
     if (!g_n)
         strcpy(s, "No list yet: Refresh fetches it");
     ctl_text(g_win, g_status, s);
@@ -385,7 +398,7 @@ void run(const char *what, const char *name)   // cpk what [name]: -y, through s
         ctl_text(g_win, g_status, "Busy: cpk is still at work");
         return;
     }
-    char cpk[16], prog[16], args[64];
+    char cpk[16], prog[16], args[140];
     strcpy(cpk, exists("/usr/bin/cpk") ? "/usr/bin/cpk" : "/bin/cpk");
     args[0] = 0;
     if (geteuid()) {                    // sudo asks for the password in the window
@@ -404,6 +417,9 @@ void run(const char *what, const char *name)   // cpk what [name]: -y, through s
         ctl_text(g_win, g_status, "No terminal is free for cpk");
         return;
     }
+    // what it is doing shows first: cpk on a floppy holds the machine at once
+    ctl_text(g_win, g_status, geteuid() ? "cpk at work (sudo: type your password here)" : "cpk at work");
+    desk_busy(1);
     char dev[12];
     strcpy(dev, "/dev/pts0");
     dev[8] = '0' + g_pts;
@@ -418,6 +434,7 @@ void run(const char *what, const char *name)   // cpk what [name]: -y, through s
             close(g_fd);
         ptyclose(g_pts);
         ctl_text(g_win, g_status, "cpk does not start");
+        desk_busy(0);
         return;
     }
     out_put(10);
@@ -432,7 +449,52 @@ void run(const char *what, const char *name)   // cpk what [name]: -y, through s
     }
     out_put(10);
     out_flush();
-    ctl_text(g_win, g_status, geteuid() ? "cpk at work (sudo: type your password here)" : "cpk at work");
+}
+
+// marked packages: their names wait here, and go to cpk a command line at a time
+char g_queue[NP * 16];
+const char *g_qwhat;
+
+void run_next()                         // the next names of the queue, as many as a line holds
+{
+    char names[100];
+    int n = 0, at = 0;
+    while (g_queue[at] == ' ')
+        at++;
+    while (g_queue[at]) {
+        int e = at;
+        while (g_queue[e] && g_queue[e] != ' ')
+            e++;
+        if (n && n + 1 + e - at >= 100)
+            break;
+        if (n)
+            names[n++] = ' ';
+        memcpy(names + n, g_queue + at, e - at);
+        n += e - at;
+        at = e;
+        while (g_queue[at] == ' ')
+            at++;
+    }
+    names[n] = 0;
+    memmove(g_queue, g_queue + at, strlen(g_queue + at) + 1);
+    if (n)
+        run(g_qwhat, names);
+}
+
+void run_marked(const char *what)       // cpk on what is marked: 0 when nothing is
+{
+    g_queue[0] = 0;
+    for (int i = 0; i < g_n; i++)
+        if (g_app[i].mark) {
+            strcat(g_queue, " ");
+            strcat(g_queue, g_app[i].name);
+            g_app[i].mark = 0;
+        }
+    if (!g_queue[0])
+        return;
+    g_qwhat = what;
+    run_next();
+    show_list();
 }
 
 void pump()                             // what cpk wrote; its end
@@ -454,6 +516,12 @@ void pump()                             // what cpk wrote; its end
         ptyclose(g_pts);
         g_pid = 0;
         g_fd = -1;
+        if (g_queue[0]) {               // more marked ones
+            run_next();
+            if (g_pid)
+                return;
+        }
+        desk_busy(0);
         read_lists();
         show_list();
         ctl_text(g_win, g_status, "Done");
@@ -493,7 +561,14 @@ int main()
             continue;
         if (e.kind == EV_CLICK) {
             const char *name = g_sel >= 0 ? g_app[g_view[g_sel]].name : 0;
-            if (e.ctl == refresh)
+            int marked = 0;
+            for (int i = 0; i < g_n; i++)
+                marked |= g_app[i].mark;
+            if ((e.ctl == install || e.ctl == remove) && marked && g_pid)
+                ctl_text(g_win, g_status, "Busy: cpk is still at work");
+            else if ((e.ctl == install || e.ctl == remove) && marked)
+                run_marked(e.ctl == install ? "-y install" : "-y remove");
+            else if (e.ctl == refresh)
                 run("update", 0);
             else if (e.ctl == upgrade)
                 run("-y upgrade", 0);
@@ -512,7 +587,11 @@ int main()
             }
         } else if (e.kind == EV_GRID && e.ctl == g_list) {
             int i = g_top + e.key;
-            if (i < g_nv) {
+            if (i < g_nv && e.col < 3) {        // its box: marked, or not
+                g_app[g_view[i]].mark ^= 1;
+                g_sel = i;
+                show_list();
+            } else if (i < g_nv) {
                 g_sel = i;
                 grid_mark(g_win, g_list, e.key);
                 show_info();
@@ -529,10 +608,15 @@ int main()
         } else if (e.kind == EV_KEY && g_pid)   // (a password for sudo)
             for (char *p = e.text; *p; p++)
                 ioctl(g_fd, TIOCSTI, *p & 255);
+        else if (e.kind == EV_KEY && e.text[0] == ' ' && g_sel >= 0) {     // SPACE: the chosen one marked
+            g_app[g_view[g_sel]].mark ^= 1;
+            show_list();
+        }
     }
     if (g_pid) {
         close(g_fd);
         ptyclose(g_pts);
+        desk_busy(0);
     }
     win_close(g_win);
     desk_close();

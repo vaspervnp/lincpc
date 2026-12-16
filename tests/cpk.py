@@ -276,7 +276,7 @@ def main():
         scr = screen()
         check("the first cpk: linpk's list taken over (told is there), linpk gone",
               ok and "linpk's packages and sources are cpk's now" in scr and "told 1.0" in scr
-              and "cpk 1.0" in scr and "linpk 2.0" not in scr, scr)
+              and "cpk %s" % newcpk[0] in scr and "linpk 2.0" not in scr, scr)
         ok = until(s, "ls /usr/bin/linpk /var/lib/linpk", "o6", 2000)
         check("no /usr/bin/linpk, no /var/lib/linpk", not ok and "o6=" in screen(), screen)
     finally:

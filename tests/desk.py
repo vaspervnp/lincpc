@@ -56,6 +56,9 @@ def build():
     subprocess.run([py, "tools/lcs.py", "sdk/desk/hellocs.cs", "-o", os.path.join(BUILD, "DESKHICS"), "--pages",
                     "20"], cwd=ROOT, check=True, stdout=subprocess.DEVNULL)
     shutil.copy(os.path.join(BUILD, "kmod.bin"), os.path.join(BUILD, "DESKMOD"))
+    km = bytearray(open(os.path.join(BUILD, "kmod.bin"), "rb").read())   # one built for another
+    km[7 + 2 * (km[5] | km[6] << 8) + 11] ^= 0x5A                       # kernel: its stamp differs
+    open(os.path.join(BUILD, "DESKMODX"), "wb").write(km)
 
 
 def main():
@@ -72,7 +75,7 @@ def main():
     subprocess.run(["iDSK", "desk2.dsk", "-n"], cwd=BUILD, check=True, stdout=subprocess.DEVNULL,
                    stderr=subprocess.DEVNULL)
     for disc, files in ((dsk, ("DESKMOD", "DESK", "STARTX", "DESKHI", "DESKABT", "DESKSET", "DESKTSK", "DESKTERM")),
-                        (dsk2, ("DESKNOTE", "DESKFILE", "DESKHICS"))):
+                        (dsk2, ("DESKNOTE", "DESKFILE", "DESKHICS", "DESKMODX"))):
         for f in files:                 # (iDSK with cwd set: it mangles long paths)
             subprocess.run(["iDSK", os.path.basename(disc), "-i", f, "-t", "2"], cwd=BUILD, check=True,
                            stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
@@ -94,7 +97,8 @@ def main():
                            "cp /media/fd0/desknote /usr/bin/desknote",
                            "cp /media/fd0/deskfile /usr/bin/deskfiles",
                            "chmod 755 /usr/bin/desknote /usr/bin/deskfiles",
-                           "cp /media/fd0/deskhics /usr/bin/deskhellocs", "chmod 755 /usr/bin/deskhellocs"]):
+                           "cp /media/fd0/deskhics /usr/bin/deskhellocs", "chmod 755 /usr/bin/deskhellocs",
+                           "cp /media/fd0/deskmodx /tmp/kmodx"]):
         if c == "disc2":
             cctest.swap(s, dsk2)
             continue
@@ -114,6 +118,10 @@ def main():
     check("the entries of the start menu", ok, s.text)
     check("startx before the module: it says so",
           not until(s, "startx", "sx") and "module is not loaded" in s.text(), s.text)
+    ok = until(s, "cp /usr/lib/desk/kmod.bin /tmp/kmod; cp /tmp/kmodx /usr/lib/desk/kmod.bin", "kx")
+    ok = ok and not until(s, "desk -k", "kx2") and "built for another kernel" in s.text()
+    check("desk -k: a module built for another kernel is refused, with why", ok, s.text)
+    until(s, "cp /tmp/kmod /usr/lib/desk/kmod.bin", "kx3")
     check("desk -k loads the module (1MB)", until(s, "desk -k", "k2"), s.text)
 
     def free_k():                       # what the status bar says is free

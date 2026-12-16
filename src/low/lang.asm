@@ -208,7 +208,8 @@ lg_next:
 ; sys_lang - system call 60, root only. A = operation:
 ;   0  B pages for the module (the old one goes): HL = their address in the window
 ;   1  BC bytes (at most 128) from user HL to offset DE of those pages
-;   2  on: the module's init (the terminals get second bytes), then it is used
+;   2  on: the module's init (the terminals get second bytes), then it is used;
+;      ENOEXEC: it was built for another kernel (km_check, k2/disp.asm)
 ;   3  off: the module goes (the terminals keep their second bytes)
 ;-----------------------------------------------------------------------------
 sys_lang:
@@ -259,7 +260,15 @@ sys_lang:
         ret
 .onoff  dec a
         jr nz,lg_off
-        ld a,(lg_page+1)                ; on: the bank of the pages
+        ld hl,(lg_page)                 ; built for this LOW? (else it would jump
+        ld a,15                         ; into the wrong code; k2/disp.asm)
+        FARCALL km_check
+        jr nc,.ours
+        push af
+        call lg_off
+        pop af
+        ret
+.ours   ld a,(lg_page+1)                ; on: the bank of the pages
         ld e,a
         ld d,0
         ld hl,bank_tab

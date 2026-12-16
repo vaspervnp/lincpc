@@ -26,6 +26,11 @@ boot_src:                       ; #0004: 0 = disc loader, 1 = ROM loader
         jp trap_entry           ; RST #30 : a breakpoint (k1/trace.asm)
         ds #0038-$
         jp int_entry            ; IM 1 interrupt, 300 Hz
+        ds #0040-$
+kstamp:                         ; #0040: this LOW's stamp, a CRC of its labels' addresses, put
+        dw 0                    ; here after the build (tools/kstamp.py). A kernel module is
+                                ; linked to those addresses and carries the stamp: one built
+                                ; for another kernel is refused (km_check, low/lang.asm)
         ds #0066-$
         retn                    ; NMI (Multiface etc.): ignore
 gfx_table:                      ; #0068: what a program that holds the screen

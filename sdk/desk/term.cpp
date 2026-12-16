@@ -260,7 +260,9 @@ int main(int argc, char **argv)
     int quiet = 0, held = 0;            // held: output not yet shown
     long shown = 0;
     for (;;) {
-        int k = desk_event(&e, quiet > 2 ? 2 : quiet);
+        // (quiet for a while: it looks five times a second, not twenty-five, for what programs
+        // write without a key: each turn of this loop, and of the desktop, costs the others)
+        int k = desk_event(&e, quiet > 2 ? (quiet > 40 ? 10 : 2) : quiet);
         if (k < 0)
             break;
         if (k > 0 && e.kind == EV_CLOSE)

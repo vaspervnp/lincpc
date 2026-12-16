@@ -287,6 +287,16 @@ void scroll_set(int win, int ctl, int top, int total, int shown)
     desk_send(9);
 }
 
+/* 1: the pointer is an hourglass while this program is at work (until desk_busy(0), or it
+   ends); 0: done */
+void desk_busy(int on)
+{
+    desk_msg[0] = 'D';
+    desk_msg[1] = 0;
+    desk_msg[2] = on != 0;
+    desk_send(3);
+}
+
 void desk_reload(void)                  /* the desktop reads ~/.deskrc again (Settings) */
 {
     desk_msg[0] = 'P';

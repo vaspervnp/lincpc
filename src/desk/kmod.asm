@@ -25,6 +25,8 @@
         jp dm_init                      ; +0 on: nothing to set up
         jp dm_call                      ; +3 A = operation (4 up), HL, DE, BC from the caller
         jp dm_off                       ; +6 off: CF if the pictures are in use
+        db "KS"                         ; +9 the stamp of the LOW it was built for: the
+        dw KSTAMP_LOW                   ; kernel turns on no other (km_check)
 
 DM_E            equ 8           ; an entry of dm_tab: pid, page id (2), slots, head, count, channel (2)
 dm_srv:         db 0            ; the desktop's pid, 0 none
@@ -374,13 +376,24 @@ dk_recv:
         dec de
 .ever   ld l,(iy+6)
         ld h,(iy+7)
-        call ksleep
+        ld a,(dm_srv)                   ; the desktop: the mouse wakes it too (in_wake,
+        cp (ix+P_PID)                   ; k1/proc.asm gx_macc), so it can sleep long
+        jr nz,.sleep
+        ld (in_wake),hl
+.sleep  call ksleep
+        push af
+        ld hl,0
+        ld (in_wake),hl
+        pop af
         jr c,.intr
         ld a,(iy+5)
         or a
         jr nz,.take
         bit PF_TIMEOUT,(ix+P_FLAGS)
-        jr z,.again
+        jr nz,.none
+        ld a,(dm_srv)                   ; the desktop woken by the mouse: back, without a
+        cp (ix+P_PID)                   ; message
+        jr nz,.again
 .none   pop iy
         pop de
         pop hl

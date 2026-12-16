@@ -63,8 +63,16 @@ char g_cache[24];
 char g_line[160];
 
 // ---- CRC-32 (zlib's), kept in two halves of 16 bits ----
+// The loop over the bytes is crc.asm (build/cpk/crc.h, tools/mkblob.py): in C it was most of
+// the time of unpacking a package. Its bytes run from g_crcx, in cpk's data, through the
+// library's desk_call (which calls a routine at an address with the arguments after it).
+#include "crc.h"
+int desk_call(int address, int a, int b, int c, int d, int e);
 unsigned g_tlo[256], g_thi[256];
-unsigned g_clo, g_chi;
+unsigned g_crc[2];                      // the low half, the high half
+char g_crcx[crc_size];
+enum { IOB = 512 };
+char g_io[IOB];                         // what is fetched and unpacked goes through this
 
 void crc_init()
 {
@@ -85,21 +93,15 @@ void crc_init()
         g_tlo[i] = lo;
         g_thi[i] = hi;
     }
+    memcpy(g_crcx, crc_code, crc_size);
 }
 
-void crc_start() { g_clo = 0xFFFF; g_chi = 0xFFFF; }
+void crc_start() { g_crc[0] = 0xFFFF; g_crc[1] = 0xFFFF; }
 
 void crc_add(const char *p, int n)
 {
-    unsigned lo = g_clo, hi = g_chi;
-    int i;
-    while (n-- > 0) {
-        i = (lo ^ *p++) & 255;
-        lo = ((lo >> 8) | (hi << 8)) ^ g_tlo[i];
-        hi = (hi >> 8) ^ g_thi[i];
-    }
-    g_clo = lo;
-    g_chi = hi;
+    if (n > 0)
+        desk_call((int)g_crcx, (int)g_crc, (int)p, n, (int)g_tlo, (int)g_thi);
 }
 
 void hex4(unsigned v, char *out)
@@ -113,8 +115,8 @@ void hex4(unsigned v, char *out)
 
 void crc_text(char *out)                // the CRC so far, as 8 hex digits
 {
-    hex4(g_chi ^ 0xFFFF, out);
-    hex4(g_clo ^ 0xFFFF, out + 4);
+    hex4(g_crc[1] ^ 0xFFFF, out);
+    hex4(g_crc[0] ^ 0xFFFF, out + 4);
     out[8] = 0;
 }
 
@@ -569,7 +571,6 @@ int Reader::byte()
 int fetch(const char *url, const char *to, long *len)  // 0, or says why not and -1
 {
     struct http h;
-    char buf[128];
     int r, out, n;
     long total = 0;
     r = http_open(&h, url);
@@ -584,8 +585,8 @@ int fetch(const char *url, const char *to, long *len)  // 0, or says why not and
         http_close(&h);
         return -1;
     }
-    while ((n = http_read(&h, buf, 128)) > 0) {
-        if (write(out, buf, n) != n) {
+    while ((n = http_read(&h, g_io, IOB)) > 0) {
+        if (write(out, g_io, n) != n) {
             say_error(to, errno);
             n = -2;
             break;
@@ -967,12 +968,12 @@ int unpack(Pkg *p, Reader *r)           // the files of the package into place: 
             bad = 1;
         }
         while (size) {
-            k = size > 128 ? 128 : size;
-            if (r->get(buf, k) != k) {
+            k = size > IOB ? IOB : size;
+            if (r->get(g_io, k) != k) {
                 bad = 1;
                 break;
             }
-            if (out >= 0 && write(out, buf, k) != k) {
+            if (out >= 0 && write(out, g_io, k) != k) {
                 say_error(tmp, errno);
                 bad = 1;
                 close(out);

@@ -10,6 +10,10 @@ at #4000 and at #4100: the bytes that differ by one are the high bytes of its ow
 which `lang` adds the page to. LOW's labels (the routines and variables it uses) come from the
 system's symbol file, as equates in build/lang/lowsyms.asm.
 
+Each carries LOW's stamp (tools/kstamp.py) at a fixed place after its entries (the desktop's at
++9, the language module's at +15): "KS" and the stamp, which the kernel checks before it turns
+the module on (km_check, src/low/lang.asm).
+
 kmod.bin:   "LM" 1, u16 size of the code, u16 n, n x u16 offset of a high byte to relocate, the code
 """
 import os, struct, subprocess, sys
@@ -30,6 +34,11 @@ def main():
         f = line.split()
         if len(f) >= 3 and f[2] == "B0" and "." not in f[0] and f[1].startswith("#"):
             eq.append("%s equ %s" % (f[0], f[1]))
+    img = open(os.path.join(os.path.dirname(sym), "LCLOW.BIN"), "rb").read()
+    stamp = img[0x40] | img[0x41] << 8          # (tools/kstamp.py): checked when the module goes on
+    if not stamp:
+        sys.exit("mklgmod: LCLOW.BIN has no stamp (tools/kstamp.py)")
+    eq.append("KSTAMP_LOW equ #%04X" % stamp)
     with open(os.path.join(OUT, "lowsyms.asm"), "w") as fo:
         fo.write("; LOW's labels, from %s (tools/mklgmod.py)\n" % os.path.basename(sym) + "\n".join(eq) + "\n")
     bins = []

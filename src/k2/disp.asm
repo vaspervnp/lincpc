@@ -1421,7 +1421,8 @@ wm_hit: ld c,0
 ; section 4). A = operation:
 ;   0-3 root only, as sys_lang's: 0 B pages for the module (the old one goes):
 ;       HL = their address in the window; 1 BC bytes (at most 128) from user HL
-;       to offset DE of them; 2 on; 3 off (EBUSY while its pictures are in use)
+;       to offset DE of them; 2 on (ENOEXEC: built for another kernel, km_check);
+;       3 off (EBUSY while its pictures are in use)
 ;   4 up: the module's (ENOSYS while it is off)
 ;-----------------------------------------------------------------------------
 sys_desk:
@@ -1480,6 +1481,10 @@ sys_desk:
         ld a,EINVAL
         scf
         ret z
+        ld hl,(dk_page)                 ; built for this LOW? (km_check, below)
+        ld a,9
+        call km_check
+        ret c
         ld a,(dk_page+1)                ; on: the bank of the pages
         ld e,a
         ld d,0
@@ -1502,6 +1507,30 @@ sys_desk:
         ld a,ENOSYS
         scf
         ret
+;-----------------------------------------------------------------------------
+; km_check - a kernel module (the language's, the desktop's) in the pages from page id
+; HL: its "KS" and stamp at offset A, against this LOW's (kstamp, tools/kstamp.py).
+; CF and A = ENOEXEC: it was built for another kernel.
+;-----------------------------------------------------------------------------
+km_check:
+        ld de,kbuf
+        ld bc,4
+        call far_rd
+        ld a,(kbuf)
+        cp "K"
+        jr nz,.no
+        ld a,(kbuf+1)
+        cp "S"
+        jr nz,.no
+        ld hl,(kbuf+2)
+        ld de,(kstamp)
+        or a
+        sbc hl,de
+        ret z
+.no     ld a,ENOEXEC
+        scf
+        ret
+
 ; dk_fc - into the module: the entry's low byte goes to dk_fc+1 first
 dk_entry:
         ld (dk_fc+1),a

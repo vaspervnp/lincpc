@@ -571,6 +571,7 @@ Everything goes through `desk_sys`, system call 61 (the desktop's kernel module)
 | `void scroll_set(int win, int ctl, int top, int total, int shown)` | `shown` of `total` lines are seen, from line `top`: the thumb's place and size |
 | `void ctl_text(int win, int ctl, const char *text)` | a label's or a button's new text |
 | `void desk_reload(void)` | the desktop reads `~/.deskrc` again |
+| `void desk_busy(int on)` | 1: the pointer is an hourglass while the program is at work; 0: done |
 | `int desk_event(struct DeskEvent *e, int ticks)` | the next event, waiting up to `ticks` 50ths of a second (−1: for ever): 1; 0 when none came in that time; −1 when the desktop is gone or ends (`EV_QUIT`) |
 
 ```c

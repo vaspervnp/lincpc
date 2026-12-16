@@ -20,7 +20,9 @@
         jp lm_fetch                     ; +6  LM_FETCH: HL = glyph -> lg_glyph (keeps BC, DE)
         jp lm_key                       ; +9  LM_KEY: C = a key's character -> lg_keys
         jp lm_next                      ; +12 LM_NEXT: the next layout
-; +15: where lang put the packs' data (window addresses), behind the code
+        db "KS"                         ; +15 the stamp of the LOW it was built for: the
+        dw KSTAMP_LOW                   ; kernel turns on no other (km_check)
+; +19: where lang put the packs' data (window addresses), behind the code
 lm_ncp:         dw 0            ; glyphs
 lm_cps:         dw 0            ; their code points, sorted, 2 bytes each
 lm_gly:         dw 0            ; their glyphs, 8 bytes each

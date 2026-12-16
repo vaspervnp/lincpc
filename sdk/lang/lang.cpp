@@ -22,6 +22,7 @@
 #include <stdlib.h>
 #include <unistd.h>
 #include <fcntl.h>
+#include <errno.h>
 
 const char *g_dir = "/usr/share/lang";
 const char *g_mod = "/usr/lib/lang/kmod.bin";
@@ -219,6 +220,10 @@ int main(int argc, char **argv)
     g_csize = u16(m + 3);
     g_nrel = u16(m + 5);
     g_code = m + 7 + 2 * g_nrel;
+    // linked to the kernel's addresses: built for this one? (its stamp at +15, the kernel's at
+    // #0040, tools/kstamp.py; a kernel older than the stamp would take any module)
+    if (g_code[15] != 'K' || g_code[16] != 'S' || u16(g_code + 17) != u16((const char *)0x40))
+        return fail(g_mod, " was built for another kernel: install the lang package of this system");
     g_cp = (unsigned *)malloc(2 * MAXG);
     g_gl = (char **)malloc(2 * MAXG);
     if (!g_cp || !g_gl)
@@ -240,7 +245,7 @@ int main(int argc, char **argv)
     unsigned cps = base + g_csize;
     unsigned gly = cps + 2 * g_ng;
     unsigned lay = gly + 8 * g_ng;
-    char *h = g_code + 15;
+    char *h = g_code + 19;            // (after the entries and the stamp)
     h[0] = g_ng;  h[1] = g_ng >> 8;
     h[2] = cps;   h[3] = cps >> 8;
     h[4] = gly;   h[5] = gly >> 8;
@@ -265,7 +270,8 @@ int main(int argc, char **argv)
     if (flush())
         return fail("the kernel took no module", "");
     if (lang_sys(2, 0, 0, 0) < 0)
-        return fail("no memory for the terminals' second bytes", "");
+        return fail(errno == ENOEXEC ? "the module was built for another kernel: install the lang package of this system"
+                    : "no memory for the terminals' second bytes", "");
     printf("lang:");
     for (int k = 0; k < g_np; k++)
         printf(" %s", g_names[k]);

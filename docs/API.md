@@ -713,8 +713,10 @@ A kernel module is kernel code that is not in the system image: it is loaded at 
 |---|---|
 | 0 | B = pages: a run of pool pages for the module (the old module goes first): HL = its address in the window. `ENOMEM` |
 | 1 | BC = bytes (at most 128) from HL to offset DE of those pages |
-| 2 | on: the module's initialisation runs and from then on it is used. `ENOMEM` (60: no room to give the terminals their second bytes), `EINVAL` (61: no pages) |
+| 2 | on: the module's initialisation runs and from then on it is used. `ENOEXEC`: it was built for another kernel (below); `ENOMEM` (60: no room to give the terminals their second bytes), `EINVAL` (61: no pages) |
 | 3 | off: the module goes. 61: `EBUSY` while a live process holds its pictures |
+
+**The kernel's stamp**: a module calls LOW's routines and uses its variables at the addresses of one build of the kernel, so LOW carries a stamp at `#0040` (a word: a CRC-16 of the addresses of its labels, written by `tools/kstamp.py` after the build) and each module the stamp of the LOW it was built for, after its entries: `"KS"` and the word, at +9 in the desktop's module, at +15 in the language module. Operation 2 refuses a module whose stamp is not this kernel's (`ENOEXEC`; plan item 104), and `lang` and `desk -k` look before they load one.
 
 C: `int lang_sys(int op, const void *p, int de, int bc)` (`unistd.h`) and `int desk_sys(int op, const void *p, int de, int bc)` (`desk.h`): A = op, HL = p, DE = de, BC = bc; they give HL, or −1. So the pages of op 0 go as `n << 8`.
 

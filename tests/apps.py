@@ -40,7 +40,7 @@ def build():
                  ["tools/mkfont4.py", "build/apps/font4.h"], ["tools/mkicons.py", "build/apps/icons.h"]):
         subprocess.run([py] + args, cwd=ROOT, check=True, stdout=subprocess.DEVNULL)
     for src, out, pages in (("sdk/desk/desk.cpp", "DESK", "86"), ("sdk/desk/startx.cpp", "STARTX", "4"),
-                            ("sdk/desk/appman.cpp", "DESKAPPS", "20")):
+                            ("sdk/desk/appman.cpp", "DESKAPPS", "24")):
         subprocess.run([py, "tools/lcc.py", src, "-o", os.path.join(BUILD, out), "-I", "build/apps",
                         "--pages", pages], cwd=ROOT, check=True, stdout=subprocess.DEVNULL)
 
@@ -166,6 +166,10 @@ def main():
             return None
         return s.word(data[0] + syms["px"]), s.word(data[0] + syms["py"])
 
+    def hourglass():                    # desk's pointer is the hourglass (g_wait)
+        where()
+        return data[0] is not None and s.word(data[0] + syms["g_wait"]) != 0
+
     def point(x, y):
         for _ in range(20):
             p = where()
@@ -258,10 +262,13 @@ def main():
             shot("lost-" + what.replace(" ", "-"))
         return False
 
+    glass = [False]
+
     def wait_done(what, busy=False):    # cpk at work, then done
         for _ in range(160):
             s.frames(50)
             st = status()
+            glass[0] = glass[0] or (st.startswith("cpk at") and hourglass())
             busy = busy or st.startswith("cpk at")
             if busy and st.startswith("Done"):
                 return True
@@ -296,7 +303,7 @@ def main():
 
     def icon_at(k):
         ram = s.screen_ram()
-        return [ram[at(LX + x, LY + 7 * k + r)] for r in range(7) for x in (0, 1)]
+        return [ram[at(LX + x, LY + 7 * k + r)] for r in range(7) for x in (4, 5)]    # (after the box)
 
     td, to = row_of("tdesk"), row_of("tone")
     check("each with the icon of its kind: a window for tdesk, a terminal for tone",
@@ -330,12 +337,28 @@ def main():
     ok = cpk_button(23, 10, "remove")
     to = row_of("tone")
     check("Remove: it is gone again", ok and to >= 0 and "ere" not in rows()[to], rows)
-    td = row_of("tdesk")
-    press((LX + 8) * 4, LY + 7 * td + 3)
-    s.frames(60)
-    ok = cpk_button(12, 10, "install tdesk")
+    check("while cpk works the pointer is an hourglass, and after it the arrow", glass[0] and not hourglass(),
+          lambda: (glass[0], hourglass()))
+    # several at once: both marked (a click on a line's box), Install; then tone marked, Remove
+    for name in ("tdesk", "tone"):
+        press((LX + 1) * 4, LY + 7 * row_of(name) + 3)
+        s.frames(60)
+    r = rows()
+    check("a click on a line's box marks it: [x], and the status says how many",
+          "[x]" in r[row_of("tdesk")] and "[x]" in r[row_of("tone")] and "2 marked" in status(),
+          lambda: (r, status()))
+    ok = cpk_button(12, 10, "install tdesk tone")
     shot("tdesk")
-    check("a program of the desktop installed", ok and "ere" in rows()[row_of("tdesk")], rows)
+    r = rows()
+    check("Install: the marked ones, both installed, the marks gone", ok and "ere" in r[row_of("tdesk")]
+          and "ere" in r[row_of("tone")] and "[x]" not in "".join(r), rows)
+    press((LX + 1) * 4, LY + 7 * row_of("tone") + 3)
+    s.frames(60)
+    ok = cpk_button(23, 10, "remove tone")
+    check("Remove: the marked one, tone gone again, tdesk here", ok and "ere" not in rows()[row_of("tone")]
+          and "ere" in rows()[row_of("tdesk")], rows)
+    press((LX + 8) * 4, LY + 7 * row_of("tdesk") + 3)    # tdesk chosen (not its box)
+    s.frames(100)
     desc = grid_text(LX, TOP + 100, 70) + grid_text(LX, TOP + 107, 70)
     check("its whole description under the list, on two lines", "has an entry in the start menu" in desc
           or "has an entry in the start" in desc, lambda: desc)

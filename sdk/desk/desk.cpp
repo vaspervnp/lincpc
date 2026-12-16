@@ -138,6 +138,12 @@ int load(int force)
     }
     int size = u16(m + 3), nrel = u16(m + 5);
     char *code = m + 7 + 2 * nrel;
+    // the module is linked to the kernel's addresses: built for this one? (its stamp at +9, the
+    // kernel's at #0040, tools/kstamp.py; a kernel older than the stamp would take any module)
+    if (code[9] != 'K' || code[10] != 'S' || u16(code + 11) != u16((const char *)0x40)) {
+        printf("desk: %s was built for another kernel: install the desk package of this system\n", g_mod);
+        return 1;
+    }
     int base = desk_sys(0, 0, 0, ((size + 255) >> 8) << 8);
     if (base == -1) {
         printf("desk: no memory for the module\n");
@@ -152,7 +158,7 @@ int load(int force)
             break;
     }
     if (flush() || desk_sys(2, 0, 0, 0) < 0) {
-        printf("desk: the kernel took no module\n");
+        printf(errno == ENOEXEC ? "desk: the module was built for another kernel\n" : "desk: the kernel took no module\n");
         return 1;
     }
     // at every boot from now on: /etc/rc gets the line, if a system older than the desktop
@@ -974,30 +980,40 @@ void taskbar()
 int px = 160, py = 100;                 // on the screen, in pixels
 const char *g_arrow[10] = {"1.....", "11....", "101...", "1001..", "10001.", "100001",
                            "100111", "101...", "11....", "1....."};
+const char *g_hglass[10] = {"111111", "100001", "100001", "010010", "001100", "001100", "010010",
+                            "110011", "111111", "111111"};
 char g_ptr[4][60];                      // four shifts: 3 bytes x 10 lines of mask and picture
+char g_hptr[4][60];                     // the same of the hourglass
+int g_wait;                             // the hourglass is shown
 char g_under[30];
 int g_ux, g_uy;
 
-void ptr_make()
+void ptr_make1(const char **shape, char *out)
 {
     for (int s = 0; s < 4; s++) {
-        char *p = g_ptr[s];
+        char *p = out + s * 60;
         for (int r = 0; r < 10; r++)
             for (int b = 0; b < 3; b++) {
                 int mask = 0xFF, pic = 0;
                 for (int i = 0; i < 6; i++) {
                     int at = i + s;
-                    if (at / 4 != b || g_arrow[r][i] == '.')
+                    if (at / 4 != b || shape[r][i] == '.')
                         continue;
                     int bit = 3 - at % 4;
                     mask &= ~(0x88 >> (3 - bit));
-                    if (g_arrow[r][i] == '1')
+                    if (shape[r][i] == '1')
                         pic |= 0x80 >> (3 - bit);
                 }
                 p[(r * 3 + b) * 2] = mask;
                 p[(r * 3 + b) * 2 + 1] = pic;
             }
     }
+}
+
+void ptr_make()
+{
+    ptr_make1(g_arrow, g_ptr[0]);
+    ptr_make1(g_hglass, g_hptr[0]);
 }
 
 void ptr_show()
@@ -1010,7 +1026,7 @@ void ptr_show()
     int w = g_ux + 3 > 80 ? 80 - g_ux : 3;
     if (w == 3) {
         gfx_save(gfx_at(g_ux, g_uy), g_under, 3, h);
-        gfx_blitm(gfx_at(g_ux, g_uy), g_ptr[px & 3], 3, h);
+        gfx_blitm(gfx_at(g_ux, g_uy), g_wait ? g_hptr[px & 3] : g_ptr[px & 3], 3, h);
         g_ptr_on = 1;
     }
 }
@@ -1026,6 +1042,37 @@ void ptr_hide()
 }
 
 int SX = 4, SY = 12;                    // a step: 16 pixels across, 12 lines down (~/.deskrc: step)
+
+// the mouse, read between messages too (a Terminal pouring out output sends many): the pointer
+// moves, and what the buttons did and an edge pushed wait for the main loop
+int g_mb;                               // the buttons: low byte now, high byte pressed since
+int g_scx, g_scy;                       // pushed against an edge: the desktop scrolls
+int g_moved;
+
+void ptr_move(int dx, int dy)
+{
+    int nx = px + dx, ny = py + dy;
+    if (nx < 0) { nx = 0; if (dx < 0) g_scx = -SX; }
+    if (nx > 319) { nx = 319; if (dx > 0) g_scx = SX; }
+    if (ny < 0) { ny = 0; if (dy < 0) g_scy = -SY; }
+    if (ny > 199) { ny = 199; if (dy > 0) g_scy = SY; }
+    if (nx != px || ny != py) {
+        ptr_hide();
+        px = nx;
+        py = ny;
+        ptr_show();
+        g_moved = 1;
+    }
+}
+
+void ptr_poll()
+{
+    int m[3];
+    gfx_mouse(m);
+    g_mb = (g_mb & 0xFF00) | m[2];
+    if (m[0] || m[1])
+        ptr_move(m[0], -m[1]);
+}
 
 // ~/.deskrc, which Settings writes: "size screen" (or large), "pens A B C D" (colours 0-26),
 // "step N" (the pixels a scroll goes across: 16, 32 or 64)
@@ -1201,6 +1248,55 @@ void keys_to(int i, int k)              // the keys of window i: to its field k,
         redraw_ctl(i, k);
 }
 
+// The hourglass: from a start in the menu until the program shows a window (ten seconds at
+// most), and while a program says it is at work (desk_busy, message 'D'), until it says it is
+// done or it ends
+int g_lpid;                             // a program started from the menu, not yet shown
+long g_ltime;
+char g_bpid[4];                         // programs at work
+
+void wait_set()
+{
+    int w = g_lpid != 0;
+    for (int k = 0; k < 4; k++)
+        if (g_bpid[k])
+            w = 1;
+    if (w != g_wait) {
+        int on = g_ptr_on;
+        if (on)
+            ptr_hide();
+        g_wait = w;
+        if (on)
+            ptr_show();
+    }
+}
+
+void wait_check()                       // (once a second) the ones that ended, the start that took long
+{
+    if (g_lpid && jiffies() - g_ltime >= 500)
+        g_lpid = 0;
+    for (int k = 0; k < 4; k++)
+        if (g_bpid[k] && (kill(g_bpid[k] & 255, 0) < 0 || waitpid(g_bpid[k] & 255, WNOHANG) > 0))
+            g_bpid[k] = 0;
+    wait_set();
+}
+
+void busy_set(int pid, int on)
+{
+    int k;
+    for (k = 0; k < 4 && (g_bpid[k] & 255) != pid; k++)
+        ;
+    if (k < 4 && !on)
+        g_bpid[k] = 0;
+    if (k == 4 && on)
+        for (k = 0; k < 4; k++)
+            if (!g_bpid[k]) {
+                g_bpid[k] = pid;
+                break;
+            }
+    wait_set();
+}
+
 void message(char *m, int n)
 {
     int pid = m[0] & 255, k = m[1];
@@ -1208,6 +1304,10 @@ void message(char *m, int n)
     if (k == 'P') {                     // Settings saved ~/.deskrc: what can change now does
         read_rc();
         gfx_inks(g_inks);
+        return;
+    }
+    if (k == 'D') {                     // a program at work (desk_busy): the hourglass
+        busy_set(pid, m[3]);
         return;
     }
     if (k == 'W') {
@@ -1400,6 +1500,10 @@ void message(char *m, int n)
     }
     if (k == 'S') {
         w->state = W_SHOWN;
+        if (pid == g_lpid) {            // the program started from the menu is there
+            g_lpid = 0;
+            wait_set();
+        }
         focus(i);
     } else if (k == 'X')
         close_win(i);
@@ -1631,7 +1735,12 @@ void launch(int k)
     char path[40], *sp = strchr(cmd, ' ');
     int n = sp ? sp - cmd : strlen(cmd);
     scpy(path, cmd, n + 1);
-    spawn(path, sp ? sp + 1 : "");
+    int pid = spawn(path, sp ? sp + 1 : "");
+    if (pid > 0) {
+        g_lpid = pid;
+        g_ltime = jiffies();
+        wait_set();
+    }
 }
 
 void click(int down)
@@ -1939,15 +2048,22 @@ int main(int argc, char **argv)
     gq[33] = (int)g_gcache;
     gq[34] = (int)g_gcache >> 8;
     clock_text();
+    taskbar();                          // (first: the desktop takes a while)
     redraw(0, 0, DW, DH);
-    taskbar();
     ptr_show();
     char keys[10], m[64];
-    int mouse[3], oldb = 0, tick = 0, held = 0;
+    int oldb = 0, held = 0, idle = 0;
+    long tclock = jiffies();
     while (!g_quit) {
-        int n = desk_sys(7, m, 1, 0);
-        for (int k = 0; n > 1 && k < 30; k++) {
-            message(m, n);
+        // Asleep while nothing happens: a message or the mouse wakes it (the desktop's module,
+        // in_wake), a key within three jiffies; a jiffy at a time while anything goes on
+        int wait = idle > 25 ? 3 : 1;
+        int n = desk_sys(7, m, wait, 0), busy = n > 1;
+        for (int k = 0; n > 1; k++) {   // (30 at most a turn: the 30th taken is the last, else
+            message(m, n);              // one taken from the mailbox would be lost)
+            ptr_poll();
+            if (k == 29)
+                break;
             n = desk_sys(7, m, 0, 0);
         }
         if (g_dirty) {                  // what the messages changed (a pointer that steps: an index
@@ -1958,8 +2074,10 @@ int main(int argc, char **argv)
                     int d = w->dirty;
                     w->dirty = 0;
                     for (int k = 0; k < NC; k++)
-                        if (d & 1 << k)
+                        if (d & 1 << k) {
                             redraw_ctl(i, k);
+                            ptr_poll();
+                        }
                 }
         }
         int st = gfx_state();
@@ -1980,43 +2098,40 @@ int main(int argc, char **argv)
         for (int k = 0; k < nk; k++)
             key(kb[k] & 255);
         keys_send();
-        gfx_mouse(mouse);
+        g_moved = 0;
+        ptr_poll();
         gfx_keys(keys);
         int down = 0;                   // (most turns no key is down: ten gfx_key less)
         for (int k = 0; k < 10; k++)
             down |= keys[k];
-        int step = held > 10 ? 4 : 2;   // the cursor keys and the joystick move it too, COPY and fire click
-        int dx = mouse[0], dy = -mouse[1];
-        if (down) {
+        if (down) {                     // the cursor keys and the joystick move it too, COPY and fire click
+            int step = held > 10 ? 4 : 2, dx = 0, dy = 0;
             if (gfx_key(keys, KEY_LEFT) || gfx_key(keys, KEY_JOY_LEFT)) dx -= step;
             if (gfx_key(keys, KEY_RIGHT) || gfx_key(keys, KEY_JOY_RIGHT)) dx += step;
             if (gfx_key(keys, KEY_UP) || gfx_key(keys, KEY_JOY_UP)) dy -= step;
             if (gfx_key(keys, KEY_DOWN) || gfx_key(keys, KEY_JOY_DOWN)) dy += step;
-        }
-        held = dx || dy ? held + 1 : 0;
-        int nx = px + dx, ny = py + dy, scx = 0, scy = 0;
-        if (nx < 0) { nx = 0; if (dx < 0) scx = -SX; }     // pushed against an edge: it scrolls
-        if (nx > 319) { nx = 319; if (dx > 0) scx = SX; }
-        if (ny < 0) { ny = 0; if (dy < 0) scy = -SY; }
-        if (ny > 199) { ny = 199; if (dy > 0) scy = SY; }
-        if (nx != px || ny != py) {
-            ptr_hide();
-            px = nx;
-            py = ny;
-            ptr_show();
-        }
-        if ((scx || scy) && g_drag < 0 && (DW > VW || DH > VH))
-            scroll(scx, scy);
-        int b = (mouse[2] & 1) || (down && (gfx_key(keys, KEY_COPY) || gfx_key(keys, KEY_FIRE1)
+            held = dx || dy ? held + 1 : 0;
+            if (dx || dy)
+                ptr_move(dx, dy);
+        } else
+            held = 0;
+        if ((g_scx || g_scy) && g_drag < 0 && (DW > VW || DH > VH))
+            scroll(g_scx, g_scy);
+        g_scx = g_scy = 0;
+        int b = (g_mb & 1) || (down && (gfx_key(keys, KEY_COPY) || gfx_key(keys, KEY_FIRE1)
                 || gfx_key(keys, KEY_FIRE2)));
-        if (!b && !oldb && (mouse[2] & 0x100)) {    // pressed and let go while this was busy
+        if (!b && !oldb && (g_mb & 0x100)) {        // pressed and let go while this was busy
             click(1);
             click(0);
         } else if (b != oldb)
             click(b);
+        g_mb &= 0xFF;
         oldb = b;
-        if (++tick >= 50) {             // the clock, once a second
-            tick = 0;
+        busy |= nk > 0 || down || b || g_moved || g_drag >= 0;
+        idle = busy ? 0 : idle + 1;
+        if (jiffies() - tclock >= 50) { // the clock, once a second
+            tclock = jiffies();
+            wait_check();
             int mm = g_clock[4];
             clock_text();
             if (mm != g_clock[4])
