@@ -30,6 +30,7 @@ p_curb: dw 0                            ; +20 that of cur_bank
 p_scr:  db 0                            ; +22 the screen's bank byte
 p_strd: dw 160                          ; +23 the picture's line, in bytes
 p_font: dw 0                            ; +25 the 4x8 font (desk's font4)
+        jp p_copy                       ; +27 copy(bank + 256 * bank2, from, to, w, h): bank to bank
 p_old:  db 0
 p_w:    dw 0
 p_src:  dw 0
@@ -231,6 +232,45 @@ p_back: ld b,(ix+6)                     ; to the bottom line first
         ld hl,(p_dst)
         call p_prev
         ld (p_dst),hl
+        pop bc
+        djnz .line
+        jp p_done
+
+; copy(bank + 256 * bank2, from, to, w, h): h lines of w bytes (1-160), p_strd apart, from a place
+; in one bank to a place in another (or the same: lines moving up, the top line first), each line
+; through p_lbuf. A grid that scrolls moves its pixels so in the pictures, and draws only the
+; rows that came in.
+p_copy: push ix
+        ld ix,6
+        add ix,sp
+        call p_args
+        ld b,(ix+8)
+.line   push bc
+        ld a,(ix+0)
+        call p_bank
+        ld l,(ix+2)
+        ld h,(ix+3)
+        ld de,p_lbuf
+        ld bc,(p_w)
+        ldir
+        ld a,(ix+1)
+        call p_bank
+        ld hl,p_lbuf
+        ld e,(ix+4)
+        ld d,(ix+5)
+        ld bc,(p_w)
+        ldir
+        ld de,(p_strd)                  ; both a line on (in the arguments: the caller
+        ld l,(ix+2)                     ; removes them as they are)
+        ld h,(ix+3)
+        add hl,de
+        ld (ix+2),l
+        ld (ix+3),h
+        ld l,(ix+4)
+        ld h,(ix+5)
+        add hl,de
+        ld (ix+4),l
+        ld (ix+5),h
         pop bc
         djnz .line
         jp p_done

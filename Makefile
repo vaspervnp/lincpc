@@ -27,6 +27,7 @@
 #    make test-cdb   the debugger: sessions of cdb on C++ (one part and three) and on C#
 #    make test-gfx   a program takes the screen in Mode 1 and 0, draws, loses it and gets it back, gives it back
 #    make test-crypto  X25519, SHA-256, ChaCha20, Poly1305, AES, GHASH: right, and how long they take
+#    make test-sshd  the SSH server against OpenSSH: on the PC; EMU1984=... also on LinCPC in 1984
 #    make test-romboot  LinCPC from its ROMs on a ROM board, and cpk out of the ROMs LCP1 and LCP2
 #    make test-snd   the sound (notes on the AY's three channels, the bell) and the joystick as cursor keys
 #    make test-cpk the package manager: install, remove, upgrade, refusals, from a disc and a damaged one
@@ -477,7 +478,7 @@ $(REPO)/INDEX: $(BUILD)/cpk/CPK $(CCDISC)/CC $(CODEPRG) $(BUILD)/csc/CSC $(BUILD
                $(BUILD)/SERVICE $(BUILD)/MORE $(BUILD)/FM $(BUILD)/NEOFETCH $(BUILD)/HELLO $(GAMES) $(APPS) $(NETAPPS) $(SRCFILES) $(HDBSQL) tools/mkrepo.py \
                $(BUILD)/games/VROUVES $(wildcard sdk/vrouves/data/*.DAT) \
                $(BUILD)/lang/LANG $(BUILD)/lang/kmod.bin $(LANGPK) $(DESKPRG) $(wildcard sdk/desk/apps/*) \
-               $(BUILD)/WORKBNCH sdk/hellendb/workbench.app
+               $(BUILD)/WORKBNCH sdk/hellendb/workbench.app $(BUILD)/sshd/SSHD
 	$(PYTHON) tools/mkrepo.py --repo $(REPO)
 
 # ---- 3. ROM images ---------------------------------------------------------------
@@ -653,6 +654,23 @@ test-gfx: $(DSK) $(GAMES) $(BUILD)/cpcemu576/libcpcheadless.so
 test-crypto: $(DSK) $(BUILD)/cpcemu576/libcpcheadless.so
 	CPCEMU_DIR=$(BUILD)/cpcemu576 $(PYTHON) tests/crypto.py --asm
 
+# sshd, the SSH server (sdk/sshd, ssh.md): one source for LinCPC (lcc, in parts)
+# and for Linux, where gcc -m32 builds it as C (a long of 32 bits, as on the CPC)
+# to be tested against OpenSSH in seconds. test-sshd: on the PC; with
+# EMU1984=<the 1985 fork's Windows build> also on LinCPC in 1984 (some 20 minutes).
+SSHDSRC := $(wildcard sdk/sshd/*) $(wildcard sdk/crypto/*.h)
+$(BUILD)/sshd/SSHD: $(SSHDSRC) sdk/lib/libc.asm
+	@mkdir -p $(BUILD)/sshd
+	$(PYTHON) tools/lcc.py sdk/sshd/sshd.cpp -o $@ -I sdk/crypto --pages 90
+sshd: $(BUILD)/sshd/SSHD
+sshd-pc: $(BUILD)/sshd-pc
+$(BUILD)/sshd-pc: $(SSHDSRC)
+	@mkdir -p $(BUILD)
+	gcc -x c -std=gnu99 -m32 -funsigned-char -O2 -Wall -Wno-unused-function -Wno-pointer-sign \
+		-I sdk/crypto sdk/sshd/sshd.cpp -o $@ -lutil
+test-sshd: $(BUILD)/sshd-pc
+	$(PYTHON) tests/sshd.py $(EMU1984)
+
 # The sound and the joystick: the AY's registers read frame by frame while a
 # program plays, with a RAM expansion and without one.
 test-romboot: $(DSK) $(ROMS) $(BUILD)/cpcemu576/libcpcheadless.so
@@ -685,4 +703,4 @@ clean:
 	rm -rf $(DIST)
 
 .PHONY: all dsk rom src hdb games apps sprites hellendb check test test-sh test-csspeed test-sdk test-parts test-cc test-cc-native test-fm \
-	test-hdb test-hdb-cpc test-neofetch test-service test-cs test-snake test-code test-csc test-where test-areas test-trace test-cdb test-gfx test-snd test-romboot test-crypto test-vrouves test-editmd test-curl test-browse test-mail test-desk test-lang test-pccs pc-vrouves pc-comet lang desk code csc net sdk clean rvm win1984
+	test-hdb test-hdb-cpc test-neofetch test-service test-cs test-snake test-code test-csc test-where test-areas test-trace test-cdb test-gfx test-snd test-romboot test-crypto test-sshd sshd sshd-pc test-vrouves test-editmd test-curl test-browse test-mail test-desk test-lang test-pccs pc-vrouves pc-comet lang desk code csc net sdk clean rvm win1984

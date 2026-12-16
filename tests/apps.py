@@ -83,12 +83,17 @@ def main():
           "B tone term" in index and "B tdesk desk" in index, index)
     files = [os.path.join(repo, f) for f in sorted(os.listdir(repo))]
     shutil.copy(os.path.join(ROOT, "build", "desk", "kmod.bin"), os.path.join(D, "DESKMOD"))
-    files += [os.path.join(D, f) for f in ("DESKMOD", "DESK", "STARTX", "DESKAPPS")]
-    for f in files:
-        subprocess.run(["iDSK", dsk, "-i", f, "-t", "2"], check=True, stdout=subprocess.DEVNULL,
-                       stderr=subprocess.DEVNULL)
-    if cpctest.disc_free(dsk)[0] < 0:
-        sys.exit("FAIL: the test disc is full")
+    dsk2 = os.path.join(BUILD, "apps2.dsk")     # (the desktop on a second disc: it has no room beside
+    if os.path.exists(dsk2):                    # the system and the repository)
+        os.remove(dsk2)
+    subprocess.run(["iDSK", "apps2.dsk", "-n"], cwd=BUILD, check=True, stdout=subprocess.DEVNULL,
+                   stderr=subprocess.DEVNULL)
+    for disc, fs in ((dsk, files), (dsk2, [os.path.join(D, f) for f in ("DESKMOD", "DESK", "STARTX", "DESKAPPS")])):
+        for f in fs:
+            subprocess.run(["iDSK", disc, "-i", f, "-t", "2"], check=True, stdout=subprocess.DEVNULL,
+                           stderr=subprocess.DEVNULL)
+        if cpctest.disc_free(disc)[0] < 0:
+            sys.exit("FAIL: the test disc %s is full" % disc)
     shutil.rmtree(work, ignore_errors=True)
 
     s = cctest.login(dsk)
@@ -97,15 +102,19 @@ def main():
     ok = True
     for i, c in enumerate(["mkdir /usr/lib; mkdir /usr/share", "mkdir /usr/share/desk",
                            "mkdir /usr/lib/desk; mkdir /usr/share/desk/apps", "mkdir /etc/cpk",
+                           "cp /media/fd0/cpk /usr/bin/cpk", "disc2",
                            "cp /media/fd0/deskmod /usr/lib/desk/kmod.bin",
                            "cp /media/fd0/desk /usr/bin/desk", "cp /media/fd0/startx /usr/bin/startx",
-                           "cp /media/fd0/deskapps /usr/bin/deskapps", "cp /media/fd0/cpk /usr/bin/cpk",
+                           "cp /media/fd0/deskapps /usr/bin/deskapps", "disc1",
                            "chmod 755 /usr/bin/desk /usr/bin/startx", "chmod 755 /usr/bin/deskapps /usr/bin/cpk",
                            "echo /media/fd0/ > /etc/cpk/sources",
                            "echo Apps > /usr/share/desk/apps/apps",
                            "echo /usr/bin/deskapps >> /usr/share/desk/apps/apps",
                            "echo disk >> /usr/share/desk/apps/apps",
                            "echo size screen > /root/.deskrc"]):     # (nothing to scroll)
+        if c in ("disc1", "disc2"):
+            cctest.swap(s, dsk if c == "disc1" else dsk2)
+            continue
         r = until(s, c, "i%d" % i)
         ok = ok and (r or i < 4)
     check("installed", ok, s.text)

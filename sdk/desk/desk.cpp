@@ -202,6 +202,11 @@ void pmove(int at, int from, int w, int h, int back)
     desk_call(g_pic + 9, at, from, w, h, back);
 }
 
+void pcopy(int bank, int from, int bank2, int to, int w, int h)  // lines of a bank to a bank
+{
+    desk_call(g_pic + 27, (bank & 255) | (bank2 & 255) << 8, from, to, w, h);
+}
+
 // the text bank (#4000-#7EFF): the menus of window i at #4000 + 256 i (4 of 64 bytes), then the
 // text of grids, NG slots of 2048 bytes (80x25 at most)
 enum { NG = 6, TB_GRID = 0x4C00 };
@@ -278,9 +283,12 @@ struct Win {
     char title[26];
     Ctl ctl[NC];
     char pb;                            // its own picture: in bank g_wb[pb - 1] at pat; 0 none
+    char stale;                         // that picture is behind what the screen shows (a window
+                                        // in front changes on the screen alone; pic_fresh)
     int pat;
 };
 Win g_win[NW];
+int g_dirty;                            // some window has dirty controls (the main loop looks only then)
 char g_items[NLB * LMAX * ITW];         // the lines of the lists, a block of LMAX for each
 char g_lbown[NLB];                      // 1: the block is a list's
 
@@ -661,6 +669,7 @@ int pic_get(int i)                      // window i's picture: 1 it has one, 2 a
             if (at) {
                 w->pb = b + 1;
                 w->pat = at;
+                w->stale = 0;           // (the caller paints it all)
                 return 2;
             }
         }
@@ -696,6 +705,16 @@ void paint(int i, int x, int y, int ww, int hh)
         set_stride(w->w);
         pput(g_wb[w->pb - 1], w->pat + (by - w->y) * w->w + (bx - w->x), g_band, bw, bh);
         set_stride(STRIDE);
+    }
+}
+
+// a window's picture drawn again whole if it is behind: before anything copies from it
+void pic_fresh(int i)
+{
+    Win *w = &g_win[i];
+    if (w->pb && w->stale) {
+        w->stale = 0;
+        paint(i, w->x, w->y, w->w, w->h);
     }
 }
 
@@ -755,6 +774,11 @@ void redraw(int x, int y, int w, int h)
     int lines = BUFSZ / w;
     if (lines > 200)
         lines = 200;
+    for (int k = 0; k < g_nz; k++) {   // (pictures to copy from: up to date first)
+        Win *o = &g_win[g_z[k]];
+        if (o->stale && o->state >= W_SHOWN && o->x < x + w && x < o->x + o->w && o->y < y + h && y < o->y + o->h)
+            pic_fresh(g_z[k]);
+    }
     for (int yy = y; yy < y + h; yy += lines) {
         bx = x;
         by = yy;
@@ -796,6 +820,63 @@ void redraw_win(int i)
     redraw(w->x, w->y, w->w, w->h);
 }
 
+// the rectangle lies inside window i, and no window in front of i covers any of it
+int in_front(int i, int x, int y, int ww, int hh)
+{
+    Win *w = &g_win[i];
+    if (x < w->x || y < w->y || x + ww > w->x + w->w || y + hh > w->y + w->h)
+        return 0;
+    int k = 0;
+    while (k < g_nz && g_z[k] != i)
+        k++;
+    for (k++; k < g_nz; k++) {
+        Win *o = &g_win[g_z[k]];
+        if (o->state >= W_SHOWN && o->x < x + ww && x < o->x + o->w && o->y < y + hh && y < o->y + o->h)
+            return 0;
+    }
+    return 1;
+}
+
+// grid c of window i, in front and on the desktop, up by r rows: its pixels moved in the
+// window's picture, the desktop's and on the screen, instead of drawing them all again. 0: it
+// cannot be (covered, or partly off the desktop), and the caller draws it all.
+int grid_up(int i, Ctl *c, int r)
+{
+    Win *w = &g_win[i];
+    int gx = w->x + c->x, gy = ctop(w) + c->y, gw = c->w, gh = (c->down & 255) * 7, d = r * 7;
+    if (w->state != W_SHOWN || gx < 0 || gy < 0 || gx + gw > DW || gy + gh > DH
+        || !in_front(i, gx, gy, gw, gh))
+        return 0;
+    int n = gh - d;
+    if (w->pb)                          // the window's own picture: drawn again when something
+        w->stale = 1;                   // will copy from it (pic_fresh), not moved at every scroll
+    for (int ly = gy; ly < gy + n;) {   // the desktop's: LPB lines to a bank
+        int sy = ly + d, lb = ly / LPB, sb = sy / LPB;
+        int m = (lb + 1) * LPB - ly, m2 = (sb + 1) * LPB - sy;
+        if (m2 < m)
+            m = m2;
+        if (m > gy + n - ly)
+            m = gy + n - ly;
+        if (m > 255)
+            m = 255;
+        pcopy(g_bank[sb], 0x4000 + (sy - sb * LPB) * STRIDE + gx, g_bank[lb], 0x4000 + (ly - lb * LPB) * STRIDE + gx,
+              gw, m);
+        ly += m;
+    }
+    if (g_shown) {                      // the screen: moved too where it shows all of it
+        if (gx >= x0 && gy >= y0 && gx + gw <= x0 + VW && gy + gh <= y0 + VH) {
+            int on = g_ptr_on;
+            if (on)
+                ptr_hide();
+            pmove(scr_at(gx - x0, gy - y0), scr_at(gx - x0, gy + d - y0), gw, n, 0);
+            if (on)
+                ptr_show();
+        } else
+            show(gx, gy, gw, n);
+    }
+    return 1;
+}
+
 // a part of window i changed
 void redraw_in(int i, int x, int y, int ww, int hh)
 {
@@ -803,7 +884,39 @@ void redraw_in(int i, int x, int y, int ww, int hh)
     int got = pic_get(i);
     if (got == 2)                       // (a new picture: all of it)
         paint(i, w->x, w->y, w->w, w->h);
-    else if (got)
+    else if (x >= 0 && y >= 0 && x + ww <= DW && y + hh <= DH && in_front(i, x, y, ww, hh)) {
+        // Nothing covers it: what is drawn into the band goes to the window's picture and the
+        // desktop's as it is, without the desktop's dots and the other windows under it (a
+        // Terminal's every change came through four copies of the band, now two)
+        int lines = BUFSZ / ww;
+        if (lines > 200)
+            lines = 200;
+        for (int yy = y; yy < y + hh; yy += lines) {
+            bx = x;
+            by = yy;
+            bw = ww;
+            bh = y + hh - yy < lines ? y + hh - yy : lines;
+            draw_win(i);
+            if (got && !w->stale) {
+                set_stride(w->w);
+                pput(g_wb[w->pb - 1], w->pat + (by - w->y) * w->w + (bx - w->x), g_band, bw, bh);
+                set_stride(STRIDE);
+            }
+            int ly = by;
+            char *p = g_band;
+            for (int n = bh; n > 0;) {
+                int b = ly / LPB, l = ly - b * LPB, m = LPB - l;
+                if (m > n)
+                    m = n;
+                pput(g_bank[b], 0x4000 + l * STRIDE + bx, p, bw, m);
+                p += m * bw;
+                ly += m;
+                n -= m;
+            }
+        }
+        show(x, y, ww, hh);
+        return;
+    } else if (got && !w->stale)        // (a stale one is drawn whole by redraw)
         paint(i, x, y, ww, hh);
     redraw(x, y, ww, hh);
 }
@@ -973,8 +1086,8 @@ int win_of(int pid, int cid)
 }
 
 // a message to a program: kind, its window, a control, a value; then a text, if any
-void tell(int pid, int kind, int a, int b, int v, const char *text)
-{
+int tell(int pid, int kind, int a, int b, int v, const char *text)       // -1 and errno EAGAIN: its
+{                                                                       // mailbox is full
     char m[62];
     m[0] = kind;
     m[1] = a;
@@ -985,8 +1098,7 @@ void tell(int pid, int kind, int a, int b, int v, const char *text)
         scpy(m + 4, text, 58);
         n += strlen(m + 4) + 1;
     }
-    if (pid)
-        desk_sys(6, m, 0, (n << 8) | pid);
+    return pid ? desk_sys(6, m, 0, (n << 8) | pid) : 0;
 }
 
 int ctl_h(Ctl *c)                       // a control's height in lines
@@ -1235,16 +1347,34 @@ void message(char *m, int n)
                 tget(at + (y + r) * c->w, g_row, c->w);
                 tput(at + y * c->w, g_row, c->w);
             }
-            grid_blank(c, rows - r, rows - 1);
-            grid_dirty(c, 0, rows - 1);
+            if (r < rows && grid_up(i, c, r)) {
+                // its pixels moved up with the text: what was to be drawn again moved with
+                // them, and so did the cursor's and the chosen row's colours (drawn again)
+                int d0 = c->text[0] & 255, d1 = c->text[1] & 255;
+                c->text[0] = 255;
+                c->text[1] = 0;
+                if (d0 <= d1 && d1 >= r)
+                    grid_dirty(c, d0 > r ? d0 - r : 0, d1 - r);
+                int t = c->top & 255;
+                if (t < rows && t >= r)
+                    grid_dirty(c, t - r, t - r);
+                if (c->sel >= r && c->sel < rows)
+                    grid_dirty(c, c->sel - r, c->sel - r);
+                grid_blank(c, rows - r, rows - 1);
+            } else {
+                grid_blank(c, rows - r, rows - 1);
+                grid_dirty(c, 0, rows - 1);
+            }
         } else if (k == 'Z')
             grid_blank(c, 0, rows - 1);
         w->dirty |= 1 << j;
+        g_dirty = 1;
         return;
     }
     if (j < w->nctl && k == 'J' && w->ctl[j].kind == C_SCROLL) {      // top, total, shown
         memcpy(w->ctl[j].text, m + 4, 6);
         w->dirty |= 1 << j;
+        g_dirty = 1;
         return;
     }
     if (j < w->nctl && (k == 'T' || k == 'A' || k == 'Z')) {
@@ -1259,6 +1389,7 @@ void message(char *m, int n)
             c->sel = -1;
         }
         w->dirty |= 1 << j;             // (a list filled line by line is drawn once)
+        g_dirty = 1;
         return;
     }
     if (k == 'S') {
@@ -1662,8 +1793,8 @@ void keys_send()
         return;
     Win *w = &g_win[g_kwin];
     g_keys[g_nkeys] = 0;
-    if (w->state == W_SHOWN && w->pid)
-        tell(w->pid, 'k', w->cid, 0, g_keys[0], g_keys);
+    if (w->state == W_SHOWN && w->pid && tell(w->pid, 'k', w->cid, 0, g_keys[0], g_keys) < 0 && errno == EAGAIN)
+        return;                         // the program is busy: the keys wait for the next turn
     g_nkeys = 0;
 }
 
@@ -1695,9 +1826,15 @@ void key(int c)
     }
     if (!w->pid || !c)
         return;
-    if (g_nkeys && g_kwin != g_focus)
+    if (g_nkeys && g_kwin != g_focus) {
         keys_send();
+        g_nkeys = 0;                    // (what the other one did not take is lost)
+    }
     g_kwin = g_focus;
+    if (g_nkeys == 10)
+        keys_send();
+    if (g_nkeys == 10)                  // ten keys waiting already: no more
+        return;
     g_keys[g_nkeys++] = c;
     if (g_nkeys == 10)
         keys_send();
@@ -1801,14 +1938,18 @@ int main(int argc, char **argv)
             message(m, n);
             n = desk_sys(7, m, 0, 0);
         }
-        for (int i = 0; i < NW; i++)    // what the messages changed
-            if (g_win[i].dirty) {
-                int d = g_win[i].dirty;
-                g_win[i].dirty = 0;
-                for (int k = 0; k < NC; k++)
-                    if (d & 1 << k)
-                        redraw_ctl(i, k);
-            }
+        if (g_dirty) {                  // what the messages changed (a pointer that steps: an index
+            g_dirty = 0;                // into g_win multiplies, 12 times a turn of this loop)
+            Win *w = g_win;
+            for (int i = 0; i < NW; i++, w++)
+                if (w->dirty) {
+                    int d = w->dirty;
+                    w->dirty = 0;
+                    for (int k = 0; k < NC; k++)
+                        if (d & 1 << k)
+                            redraw_ctl(i, k);
+                }
+        }
         int st = gfx_state();
         if (st == 1) {
             g_shown = 0;
@@ -1829,12 +1970,17 @@ int main(int argc, char **argv)
         keys_send();
         gfx_mouse(mouse);
         gfx_keys(keys);
+        int down = 0;                   // (most turns no key is down: ten gfx_key less)
+        for (int k = 0; k < 10; k++)
+            down |= keys[k];
         int step = held > 10 ? 4 : 2;   // the cursor keys and the joystick move it too, COPY and fire click
         int dx = mouse[0], dy = -mouse[1];
-        if (gfx_key(keys, KEY_LEFT) || gfx_key(keys, KEY_JOY_LEFT)) dx -= step;
-        if (gfx_key(keys, KEY_RIGHT) || gfx_key(keys, KEY_JOY_RIGHT)) dx += step;
-        if (gfx_key(keys, KEY_UP) || gfx_key(keys, KEY_JOY_UP)) dy -= step;
-        if (gfx_key(keys, KEY_DOWN) || gfx_key(keys, KEY_JOY_DOWN)) dy += step;
+        if (down) {
+            if (gfx_key(keys, KEY_LEFT) || gfx_key(keys, KEY_JOY_LEFT)) dx -= step;
+            if (gfx_key(keys, KEY_RIGHT) || gfx_key(keys, KEY_JOY_RIGHT)) dx += step;
+            if (gfx_key(keys, KEY_UP) || gfx_key(keys, KEY_JOY_UP)) dy -= step;
+            if (gfx_key(keys, KEY_DOWN) || gfx_key(keys, KEY_JOY_DOWN)) dy += step;
+        }
         held = dx || dy ? held + 1 : 0;
         int nx = px + dx, ny = py + dy, scx = 0, scy = 0;
         if (nx < 0) { nx = 0; if (dx < 0) scx = -SX; }     // pushed against an edge: it scrolls
@@ -1849,8 +1995,8 @@ int main(int argc, char **argv)
         }
         if ((scx || scy) && g_drag < 0 && (DW > VW || DH > VH))
             scroll(scx, scy);
-        int b = (mouse[2] & 1) || gfx_key(keys, KEY_COPY) || gfx_key(keys, KEY_FIRE1)
-                || gfx_key(keys, KEY_FIRE2);
+        int b = (mouse[2] & 1) || (down && (gfx_key(keys, KEY_COPY) || gfx_key(keys, KEY_FIRE1)
+                || gfx_key(keys, KEY_FIRE2)));
         if (!b && !oldb && (mouse[2] & 0x100)) {    // pressed and let go while this was busy
             click(1);
             click(0);

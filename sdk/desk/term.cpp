@@ -25,6 +25,8 @@ int g_cx, g_cy, g_sx, g_sy;             // the cursor; the one ESC 7 saved
 int g_attr, g_esc, g_p1, g_p2, g_priv, g_show = 1;
 int g_scrolls;                          // rows scrolled since the last flush
 int g_win, g_grid;
+char *g_row;                            // g_scr[g_rowy]
+int g_rowy = -1;
 
 void dirty(int y, int x0, int x1)       // columns x0 to x1 of row y
 {
@@ -148,8 +150,13 @@ void put(int c)                         // one byte written to the terminal
         return;
     }
     if (c >= 32 && c < 127) {
-        g_scr[g_cy][g_cx] = c | g_attr;
-        dirty(g_cy, g_cx, g_cx);
+        if (g_cy != g_rowy) {           // (g_scr[y][x] multiplies y by 80, at every character)
+            g_rowy = g_cy;
+            g_row = g_scr[g_cy];
+        }
+        g_row[g_cx] = c | g_attr;
+        if (g_cx < g_d0[g_cy]) g_d0[g_cy] = g_cx;
+        if (g_cx > g_d1[g_cy]) g_d1[g_cy] = g_cx;
         if (++g_cx >= W)
             newline();
     } else if (c == 10)
@@ -243,9 +250,10 @@ int main(int argc, char **argv)
     win_show(g_win);
     struct DeskEvent e;
     char buf[256];
-    int quiet = 0;
+    int quiet = 0, held = 0;            // held: output not yet shown
+    long shown = 0;
     for (;;) {
-        int k = desk_event(&e, quiet > 2 ? 2 : 0);
+        int k = desk_event(&e, quiet > 2 ? 2 : quiet);
         if (k < 0)
             break;
         if (k > 0 && e.kind == EV_CLOSE)
@@ -258,13 +266,42 @@ int main(int argc, char **argv)
             int n = ptyread(fd, buf, 255);
             if (n <= 0)
                 break;
-            for (int j = 0; j < n; j++)
-                put(buf[j] & 255);
+            for (int j = 0; j < n;) {
+                int c = buf[j] & 255;
+                if (g_esc || c < 32 || c >= 127 || g_attr || g_cy != g_rowy) {
+                    put(c);
+                    j++;
+                    continue;
+                }
+                // most of it: plain characters of a line, copied as a run (a character at a
+                // time cost half a millisecond)
+                int e = j + 1, room = W - 1 - g_cx;
+                while (e < n && e - j < room && (buf[e] & 255) >= 32 && (buf[e] & 255) < 127)
+                    e++;
+                if (room <= 0) {
+                    put(c);
+                    j++;
+                    continue;
+                }
+                memcpy(g_row + g_cx, buf + j, e - j);
+                if (g_cx < g_d0[g_cy]) g_d0[g_cy] = g_cx;
+                g_cx += e - j;
+                if (g_cx - 1 > g_d1[g_cy]) g_d1[g_cy] = g_cx - 1;
+                j = e;
+            }
             got += n;
         }
-        if (got)
-            flush();
+        // While output streams in, what changed goes to the desktop five times a second: lines
+        // and scrolls taken together. When it has stopped (a turn, then a jiffy, without any:
+        // the program writing it may only be waiting for its turn), or a key comes, at once.
         quiet = got || k > 0 ? 0 : quiet + 1;
+        if (got)
+            held = 1;
+        if (held && (k > 0 || quiet >= 2 || jiffies() - shown >= 10)) {
+            flush();
+            held = 0;
+            shown = jiffies();
+        }
         if (!got && waitpid(pid, WNOHANG) != 0)
             break;                      // the shell has ended
     }

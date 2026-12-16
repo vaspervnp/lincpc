@@ -37,7 +37,7 @@ void aes_init()                         /* the S-box, from the inverses and the 
     int i;
     if (aes_sbox)
         return;
-    aes_sbox = (unsigned char *)(((unsigned)aes_tabs + 255) & 0xFF00);
+    aes_sbox = (unsigned char *)(((unsigned)aes_tabs + 255) & ~255);
     for (i = 0; i < 256; i++)
         aes_sbox[256 + i] = (i << 1) ^ (i & 128 ? 0x1B : 0);
 #else

@@ -65,12 +65,14 @@ int desk_nctl[16];
 /* the message in desk_msg, n bytes, to the desktop: 0, or -1 when there is none */
 int desk_send(int n)
 {
-    for (int tries = 0; tries < 50; tries++) {
+    for (int tries = 0; tries < 500; tries++) {
         if (desk_sys(6, desk_msg, 0, n << 8) >= 0)
             return 0;
         if (errno != EAGAIN)
             return -1;
-        msleep(20);                     /* its mailbox is full: it is drawing */
+        msleep(20);                     /* its mailbox is full: it is drawing (a whole window of a
+                                           1MB desktop can take more than a second; then what was
+                                           sent was lost, and a terminal showed empty rows) */
     }
     return -1;
 }

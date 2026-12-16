@@ -4,6 +4,8 @@
     python3 tests/crypto.py             (or: make test-crypto)
     python3 tests/crypto.py --asm       with the field and the hashes in assembly (the library's _fe_mula,
                                         _fe_sqra, ..., _sha256_blka, _sha512_blka)
+    python3 tests/crypto.py --pc        the C++ (as C) on this PC, with gcc -m32: as sshd's Linux build
+                                        (tests/sshd.py) has it, against the same references
 
 A C++ program computes what the reference implementation (Python's `cryptography`) computes, and
 times each piece on the CPC with jiffies() (50ths of a second):
@@ -214,7 +216,7 @@ int main(int argc, char **argv)
             hex("ghash4", blk, 16);
         }
         {
-            unsigned char *t8 = (unsigned char *)(((unsigned)g8raw + 255) & 0xFF00);
+            unsigned char *t8 = (unsigned char *)(((unsigned)g8raw + 255) & ~255);
             for (i = 0; i < 16; i++)
                 blk[i] = 200 - i;
             ghash_table8(t8, h);
@@ -427,8 +429,35 @@ def run(asm):
         shutil.rmtree(work, ignore_errors=True)
 
 
+def run_pc():
+    """The same program on the PC, as sshd's Linux build has it (gcc -m32: a long of 32 bits; the
+    field's limbs of 16 bits are unsigned short there), against the same references."""
+    work = tempfile.mkdtemp(prefix="cryptopc")
+    try:
+        src = PROG.replace("%EDSEED%", EDSEED).replace("%SCALAR%", SCALAR).replace("%POINT%", POINT).replace("%ALICE%", ALICE)
+        src = src.replace("#include <unistd.h>", "#include <unistd.h>\nlong jiffies() { return 0; }", 1)
+        open(os.path.join(work, "crypt.c"), "w").write(src)
+        r = subprocess.run(["gcc", "-x", "c", "-std=gnu99", "-m32", "-funsigned-char", "-O1", "-w", "-I",
+                            os.path.join(ROOT, "sdk", "crypto"), "crypt.c", "-o", "crypt"], cwd=work,
+                           capture_output=True, text=True)
+        if not check("it compiles with gcc -m32", r.returncode == 0, r.stdout + r.stderr):
+            return
+        text = subprocess.run(["./crypt"], cwd=work, capture_output=True, text=True).stdout
+        text += subprocess.run(["./crypt", "ed"], cwd=work, capture_output=True, text=True).stdout
+        got = dict(l.split() for l in text.splitlines() if len(l.split()) == 2)
+        want = reference()
+        for k in sorted(want):
+            check("on the PC: " + k, got.get(k) == want[k], lambda k=k: "got  %s\nwant %s" % (got.get(k), want[k]))
+    finally:
+        shutil.rmtree(work, ignore_errors=True)
+
+
 def main():
     os.makedirs(BUILD, exist_ok=True)
+    if "--pc" in sys.argv[1:]:
+        run_pc()
+        print("crypto: %s" % ("all ok" if not bad else "%d FAILED" % bad))
+        return 1 if bad else 0
     run("--asm" in sys.argv[1:])
     print("crypto: %s" % ("all ok" if not bad else "%d FAILED" % bad))
     return 1 if bad else 0

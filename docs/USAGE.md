@@ -297,6 +297,22 @@ cpc       pts/0
 
 The session is an ordinary one on its own terminal (`pts/N`, 80x24): the shell's line editing, cursor keys, CTRL+C, jobs and `edit` work as on a console. `logout` closes the connection; closing the client hangs up whatever the session left running. One remote session at a time, and nothing is encrypted: use it on a network you trust.
 
+**Logging in with SSH, encrypted.** The package `sshd` (`cpk install sshd`; it needs a RAM expansion) is an SSH server that does its cryptography on the Z80 itself: curve25519-sha256 for the key exchange, an ssh-ed25519 host key, aes128-gcm@openssh.com for the session, and the user's password, checked against `/etc/shadow` as `login` does. The install adds it to `/etc/svctab`, so as root:
+
+```
+root@lincpc:/root# service sshd start
+```
+
+At its first start it makes its host key, `/etc/ssh/hostkey` (root's alone), and writes its fingerprint to its log (`/var/log/sshd.log` under `service`): compare it with what `ssh` shows the first time. Before each client it prepares what the key exchange can have ready. On a CPC these take minutes, which sshd spends while nobody waits: about 3.5 for the host key, once, and about 6 before each client. A login itself takes about 2.5 minutes, nearly all of it one multiplication on the curve that cannot be done in advance. OpenSSH waits that long by itself; in Bitvise set the key exchange's time limit above 5 minutes. Then:
+
+```
+pc$ ssh root@192.168.1.50
+root@192.168.1.50's password:
+root@lincpc:/root#
+```
+
+The session is the same as telnet's: a login on its own terminal, 80x24. Once in, a key and its echo take a fraction of a second, and output comes at about a kilobyte a second. One session at a time; while one runs, nobody else can connect, and after it the next exchange is prepared first. sshd takes only a password (no keys of the user's), and no commands after the address (`ssh host ls`): a shell only.
+
 ## 10. ROM boot (SYMBiFACE II)
 
 Insert `dist/lincpc-rom.dsk` (or enter it on the M4's SD card) and type `RUN"ROMINST"`. It writes `LINCPC.ROM` and the four code ROMs into slots 1–5, and the two ROMs of `cpk` into slots 8 and 9 (6 is the M4's, 7 AMSDOS'). After a reset the CPC announces ` LinCPC 0.9 ROM - type |LINCPC to boot`, and `|LINCPC` starts the system without touching a disc. On other ROM boards, load the seven files from `dist/rom/` into any free slots with the board's own tools; if a code ROM is missing, `|LINCPC` stops with a red border.

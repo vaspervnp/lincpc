@@ -1,6 +1,6 @@
 # SSH on the CPC — a study (plan item 23)
 
-Status: study, done 2026-12-13. Nothing of an `sshd` is built yet. What is built is the cryptography it would rest on, checked and timed: `sdk/crypto` and `make test-crypto`.
+Status: built, 2026-12-16. `sshd` (`sdk/sshd`, the package `sshd`) logs OpenSSH in to LinCPC: in 1984 with the M4 Board, `ssh root@...` gets the shell of a login after a key exchange of 159 s on the CPC, and runs commands there (`make test-sshd`, section 8). This page began as the study, done 2026-12-13, of whether it could be done; the cryptography it rests on is `sdk/crypto` (`make test-crypto`).
 
 The question: can a 4 MHz Z80 with no multiply instruction do the cryptography that today's SSH clients insist on, quickly enough for Bitvise or OpenSSH to log in to LinCPC? The user decided on 2026-12-11 that the CPC does the cryptography itself, with no gateway on a PC, and that a login taking a few minutes is acceptable. So the question is how many minutes, and what can bring that down.
 
@@ -94,8 +94,17 @@ That leaves 147 s (measured) for the multiplication that cannot be done in advan
   1. ~~the assembly parts of section 4, each against `tests/crypto.py`~~ (done 2026-12-13);
   2. ~~Ed25519 signing (SHA-512 is there) and arithmetic mod L, checked against `cryptography`~~ (done 2026-12-16: `sdk/crypto/ed25519.h`; RFC 8032's test 2 and a signature with a nonce prepared from 64 given bytes, in `tests/crypto.py`. Measured: the public key 203 s, once; a nonce, r and R = rB, 199 s, prepared while the server is idle; the signature at the login, from the prepared nonce, 6.3 s);
   3. ~~AES-GCM in assembly~~ (done 2026-12-16: `_aes128_blka` and `_ghash_mula` in the C library, with `AES_ASM` in `aes.h`. AES-128: the rounds unrolled, the S-box and the table of x · 2 each in a page of its own, MixColumns as a' = b ⊕ c ⊕ d ⊕ 2(a ⊕ b), so no sum of the column is kept: 10 ms a block instead of 128. GHASH: Shoup's method, a table of the 16 multiples of H made once a key (`ghash_table`, 304 bytes), Z shifted 4 bits along its 16 bytes by RRD: 17 ms instead of 790. A block of 16 bytes encrypted and authenticated: 27 ms, about 590 bytes a second. Then (plan item 92) GHASH by a table of 256 multiples of H, 4.6K a key, `_ghash_mul8a`: 7 ms, so 17 ms a block, about 940 bytes a second);
-  4. the protocol, tested against OpenSSH on the PC, through the M4 add-on of Retro Virtual Machine, whose listening sockets reach the host;
+  4. ~~the protocol, tested against OpenSSH~~ (done 2026-12-16: section 8);
   5. then Bitvise.
+
+## 8. sshd
+
+`sdk/sshd`, C++, one source for two machines as HellenDB is: `lcc` makes the LinCPC program (45K in five parts, 90 pages of memory, so a RAM expansion), and `gcc -m32` builds the same source as C for Linux (`make sshd-pc`), where a `long` has 32 bits as on the CPC and the field's 16-bit limbs are `unsigned short` (`x25519.h`'s `limb`). `tests/crypto.py --pc` checks that `sdk/crypto` gives the references' results there too.
+
+- **What it speaks**: curve25519-sha256 (and its @libssh.org name) with `kex-strict-s-v00@openssh.com`, an ssh-ed25519 host key, aes128-gcm@openssh.com both ways (GHASH by the 8-bit table for what the server sends, the 4-bit one for the client's keys: 9K less memory), password login against `/etc/shadow` with login's `$S$` hash (Speck in C++, `auth.cpp`; a locked account has `!` before its hash), one session channel with a terminal: getty on a remote terminal with the uid, which runs `login -f`, as telnetd does. LF goes out as CR LF; the `~` of the Delete key's `ESC [ 3 ~` is dropped (the consoles' Delete is `ESC [ 3`). No public keys of users, no `exec` (`ssh host cmd`), no second key exchange, one client at a time.
+- **Ahead of a client**: the host key (`/etc/ssh/hostkey`: the seed and the public key, 0600) is made at the first start; before each client the ephemeral X25519 key and the Ed25519 nonce with its R are prepared (`prepare`). Randomness: a 32-byte pool stirred with SHA-256 from the jiffies, how far a loop gets between interrupts, the uptime and the pid, over `/etc/ssh/random_seed`, which carries it across resets.
+- **Measured in 1984** (the 1985 fork at 4MB, real CPC speed): the host key and the first preparation together about 10 minutes (the preparation 359 s), then the login: the key exchange 159 s (X25519 of the client's key, the hash, the signature from the prepared nonce), the password a few seconds, the shell at once.
+- **Tested** (`make test-sshd`, `EMU1984=...` for the CPC): on the PC against OpenSSH 10.2 in seconds (the algorithms, the fingerprint, a login, a wrong password, a locked account, 20000 lines through the window, a client with no cipher in common); in 1984 a login as root, commands and their output, `exit` with status 0, the fingerprint in the log the one `ssh` saw, the key root's alone. 1984 listens on the PC's own loopback, which WSL reaches through a PowerShell relay (the test is its own ssh `ProxyCommand`).
 
 ## Sources
 
