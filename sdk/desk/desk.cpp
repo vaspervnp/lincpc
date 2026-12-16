@@ -330,6 +330,7 @@ int bx, by, bw, bh;                     // the band: where on the desktop, how b
 char g_tab[16];                         // a glyph's 4 pixels -> the byte, for the pens of the text
 
 char g_gtab[32];                        // a grid's glyphs: 1 on 0, 0 on 1 (inverse); chosen: 1 on 2, 2 on 1
+char g_gcache[665];                     // the 95 glyphs, 7 bytes each, as g_gtab draws them (ctext)
 
 void pens(int fg, int bg)
 {
@@ -419,15 +420,16 @@ void draw_grid(Ctl *c, int x, int y)
         int r0 = ry < by ? by - ry : 0, r1 = ry + 7 > by + bh ? by + bh - ry : 7;
         tget(at + r * cols + c0, g_row, c1 - c0);
         char *tab = r == c->sel ? g_gtab + 16 : g_gtab;
-        desk_call(g_pic + 15, (int)(g_band + (ry + r0 - by) * bw + x + c0 - bx), (int)g_row,
+        desk_call(tab == g_gtab ? g_pic + 30 : g_pic + 15, (int)(g_band + (ry + r0 - by) * bw + x + c0 - bx), (int)g_row,
                   (c1 - c0) | r0 << 8, bw | r1 << 8, (int)tab);
-        for (int i = 0; i < c1 - c0; i++)       // characters 1-31: icons, two cells wide
-            if (g_row[i] > 0 && g_row[i] < 32)
-                bicon(x + c0 + i, ry, g_row[i] - 1);
+        if (c->text[2])                         // characters 1-31: icons, two cells wide
+            for (int i = 0; i < c1 - c0; i++)   // (only in a grid that has had any)
+                if (g_row[i] > 0 && g_row[i] < 32)
+                    bicon(x + c0 + i, ry, g_row[i] - 1);
         int cc = c->n;
         if (r == c->top && cc >= c0 && cc < c1) {       // the cursor: the character inverted
             g_row[0] = g_row[cc - c0] ^ 0x80;
-            desk_call(g_pic + 15, (int)(g_band + (ry + r0 - by) * bw + x + cc - bx), (int)g_row,
+            desk_call(tab == g_gtab ? g_pic + 30 : g_pic + 15, (int)(g_band + (ry + r0 - by) * bw + x + cc - bx), (int)g_row,
                       1 | r0 << 8, bw | r1 << 8, (int)tab);
         }
     }
@@ -1297,6 +1299,7 @@ void message(char *m, int n)
             c->down = rows;
             c->top = 255;
             c->text[0] = 255;
+            c->text[2] = 0;             // (no icons in it yet)
             grid_blank(c, 0, rows - 1);
         } else
             scpy(c->text, m + 7, TXT);
@@ -1325,6 +1328,9 @@ void message(char *m, int n)
                     len = c->w - col;
                 tput(TB_GRID + c->lb * 2048 + r * c->w + col, m + 6, len);
                 grid_dirty(c, r, r);
+                for (int q = 0; q < len && !c->text[2]; q++)
+                    if (m[6 + q] > 0 && m[6 + q] < 32)
+                        c->text[2] = 1;
             }
         } else if (k == 'U') {          // the cursor (row 255: none)
             if ((c->top & 255) < rows)
@@ -1926,6 +1932,12 @@ int main(int argc, char **argv)
         pens(t == 3 ? 2 : t & 1 ? 0 : 1, t == 1 ? 1 : t == 2 ? 2 : t == 3 ? 1 : 0);
         memcpy(g_gtab + 8 * t, g_tab, 8);
     }
+    for (int c = 0; c < 95; c++)        // a grid's glyphs ready drawn, for ctext of pic.asm
+        for (int r = 0; r < 7; r++)
+            g_gcache[c * 7 + r] = g_gtab[(font4[c * 8 + 1 + r] >> 5) & 7];
+    char *gq = (char *)g_pic;
+    gq[33] = (int)g_gcache;
+    gq[34] = (int)g_gcache >> 8;
     clock_text();
     redraw(0, 0, DW, DH);
     taskbar();

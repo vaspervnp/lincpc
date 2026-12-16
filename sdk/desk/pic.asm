@@ -31,6 +31,8 @@ p_scr:  db 0                            ; +22 the screen's bank byte
 p_strd: dw 160                          ; +23 the picture's line, in bytes
 p_font: dw 0                            ; +25 the 4x8 font (desk's font4)
         jp p_copy                       ; +27 copy(bank + 256 * bank2, from, to, w, h): bank to bank
+        jp p_ctext                      ; +30 ctext(at, s, n + 256 * r0, bw + 256 * r1, tab): text, cached
+p_gc:   dw 0                            ; +33 the glyphs' bytes for the grids' pens (desk's g_gcache)
 p_old:  db 0
 p_w:    dw 0
 p_src:  dw 0
@@ -309,6 +311,153 @@ p_get:  push ix
         pop bc
         djnz .line
         jp p_done
+
+; ctext(at, s, n + 256 * r0, bw + 256 * r1, tab): text, with the characters without bit 7 taken
+; from p_gc, where desk keeps the 7 bytes of each of the 95 glyphs as tab draws them: a byte
+; copied a line instead of a row of the font turned into pixels (about 4 times as fast). The
+; others (inverse video) go the way of text. Only for the tab the cache was made from.
+p_ctext: push ix
+        ld ix,6
+        add ix,sp
+        ld a,(ix+4)
+        or a
+        jp z,.end
+.char   ld l,(ix+2)                     ; the character
+        ld h,(ix+3)
+        ld a,(hl)
+        inc hl
+        ld (ix+2),l
+        ld (ix+3),h
+        bit 7,a
+        jr nz,.slow
+        sub 32
+        jr nc,.ok
+        xor a                           ; (a control character: a space)
+.ok     cp 95
+        jr c,.in
+        xor a
+.in     ld l,a
+        ld h,0
+        ld e,l
+        ld d,h
+        add hl,hl
+        add hl,hl
+        add hl,hl
+        or a
+        sbc hl,de                       ; * 7
+        ld de,(p_gc)
+        add hl,de
+        ld e,(ix+5)                     ; r0
+        ld d,0
+        add hl,de
+        ex de,hl                        ; DE = its bytes from row r0
+        ld l,(ix+0)
+        ld h,(ix+1)
+        ld c,(ix+6)
+        ld b,0                          ; BC = a line of the band
+        ld a,(ix+7)
+        sub (ix+5)
+        jr z,.next
+        jr c,.next
+        cp 7
+        jr nz,.row
+        ld a,(de)                       ; all seven (most of the time): straight through
+        inc de
+        ld (hl),a
+        add hl,bc
+        ld a,(de)
+        inc de
+        ld (hl),a
+        add hl,bc
+        ld a,(de)
+        inc de
+        ld (hl),a
+        add hl,bc
+        ld a,(de)
+        inc de
+        ld (hl),a
+        add hl,bc
+        ld a,(de)
+        inc de
+        ld (hl),a
+        add hl,bc
+        ld a,(de)
+        inc de
+        ld (hl),a
+        add hl,bc
+        ld a,(de)
+        ld (hl),a
+        jr .next
+.row    push af
+        ld a,(de)
+        inc de
+        ld (hl),a
+        add hl,bc
+        pop af
+        dec a
+        jr nz,.row
+.next   ld l,(ix+0)                     ; the next cell
+        ld h,(ix+1)
+        inc hl
+        ld (ix+0),l
+        ld (ix+1),h
+        dec (ix+4)
+        jp nz,.char
+.end    pop ix
+        ret
+.slow   ld c,(ix+8)                     ; inverse: the second half of tab, the font's rows
+        ld b,(ix+9)
+        ld hl,8
+        add hl,bc
+        ld b,h
+        ld c,l
+        and #7F
+        sub 32
+        jr nc,.sok
+        xor a
+.sok    cp 95
+        jr c,.sin
+        xor a
+.sin    ld l,a
+        ld h,0
+        add hl,hl
+        add hl,hl
+        add hl,hl
+        ld de,(p_font)
+        add hl,de
+        ld e,(ix+5)
+        ld d,0
+        add hl,de
+        inc hl                          ; (row 0 of the font is not drawn)
+        ex de,hl
+        ld l,(ix+0)
+        ld h,(ix+1)
+        ld a,(ix+7)
+        sub (ix+5)
+        jr z,.next
+        jr c,.next
+.srow   push af
+        push bc
+        ld a,(de)
+        inc de
+        rlca                            ; bits 7-5 -> 2-0
+        rlca
+        rlca
+        and 7
+        add a,c
+        ld c,a
+        jr nc,.snc
+        inc b
+.snc    ld a,(bc)
+        ld (hl),a
+        ld c,(ix+6)
+        ld b,0
+        add hl,bc
+        pop bc
+        pop af
+        dec a
+        jr nz,.srow
+        jr .next
 
 ; text(at, s, n + 256 * r0, bw + 256 * r1, tab): n characters of s as glyphs of a grid, 4x7 a
 ; cell: the glyph's rows 1-7, one pixel to the right (its first pixel is the cell's space), into

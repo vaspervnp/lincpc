@@ -20,12 +20,13 @@
 
 enum { W = 80, H = 24 };
 char g_scr[H][W];                       // what the terminal shows: bit 7 inverse
+char *g_rp[H];                          // its rows, top to bottom (a scroll turns these round)
 char g_d0[H], g_d1[H];                  // the columns of each row changed since the last flush
 int g_cx, g_cy, g_sx, g_sy;             // the cursor; the one ESC 7 saved
 int g_attr, g_esc, g_p1, g_p2, g_priv, g_show = 1;
 int g_scrolls;                          // rows scrolled since the last flush
 int g_win, g_grid;
-char *g_row;                            // g_scr[g_rowy]
+char *g_row;                            // g_rp[g_rowy]
 int g_rowy = -1;
 
 void dirty(int y, int x0, int x1)       // columns x0 to x1 of row y
@@ -46,16 +47,20 @@ void blank(int y, int x0, int x1)       // spaces from x0 to x1 - 1
 {
     if (x0 >= x1)
         return;
-    memset(g_scr[y] + x0, ' ', x1 - x0);
+    memset(g_rp[y] + x0, ' ', x1 - x0);
     dirty(y, x0, x1 - 1);
 }
 
 void scroll_up()
 {
-    memmove(g_scr[0], g_scr[1], (H - 1) * W);
+    char *top = g_rp[0];                // (it moved 1840 bytes a line)
+    for (int y = 0; y < H - 1; y++)
+        g_rp[y] = g_rp[y + 1];
+    g_rp[H - 1] = top;
+    g_rowy = -1;
     memmove(g_d0, g_d0 + 1, H - 1);
     memmove(g_d1, g_d1 + 1, H - 1);
-    memset(g_scr[H - 1], ' ', W);
+    memset(top, ' ', W);
     g_d0[H - 1] = W;
     g_d1[H - 1] = 0;
     g_scrolls++;
@@ -152,7 +157,7 @@ void put(int c)                         // one byte written to the terminal
     if (c >= 32 && c < 127) {
         if (g_cy != g_rowy) {           // (g_scr[y][x] multiplies y by 80, at every character)
             g_rowy = g_cy;
-            g_row = g_scr[g_cy];
+            g_row = g_rp[g_cy];
         }
         g_row[g_cx] = c | g_attr;
         if (g_cx < g_d0[g_cy]) g_d0[g_cy] = g_cx;
@@ -192,7 +197,7 @@ void flush()                            // what changed, to the desktop
             int n = g_d1[y] - x + 1;
             if (n > 56)
                 n = 56;
-            memcpy(t, g_scr[y] + x, n);
+            memcpy(t, g_rp[y] + x, n);
             t[n] = 0;
             grid_put(g_win, g_grid, y, x, t);
         }
@@ -244,6 +249,8 @@ int main(int argc, char **argv)
         return 1;
     }
     memset(g_scr, ' ', W * H);
+    for (int y = 0; y < H; y++)
+        g_rp[y] = g_scr[y];
     clean();
     g_win = win_new("Terminal", 0, 0, W, H * 7 + 1);
     g_grid = ctl_grid(g_win, 0, 0, W, H);

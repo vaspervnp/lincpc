@@ -680,17 +680,16 @@ pick_next:
         ret
 .scan   xor a
         ld (need_resched),a
-        ld a,(rr_next)
-        ld c,a
-        ld b,NPROC
-.loop   ld a,c
+        ld a,(rr_next)                  ; from the slot after the last one taken
         inc a
         cp NPROC
-        jr c,.nw
+        jr c,.first
         xor a
-.nw     ld c,a
-        call proc_ix                    ; IX = &proctab[A]
-        ld a,(ix+P_STATE)
+.first  ld c,a
+        call proc_ix                    ; IX = &proctab[C], then a slot on at a time
+        ld de,64                        ; (proc_ix for every slot: an eighth of a busy
+        ld b,NPROC                      ; machine's time went into this scan)
+.loop   ld a,(ix+P_STATE)
         cp ST_READY
         jr nz,.next
         bit PF_STOPPED,(ix+P_FLAGS)
@@ -706,7 +705,14 @@ pick_next:
         ld (slice),a
         or 1
         ret
-.next   djnz .loop
+.next   add ix,de
+        inc c
+        ld a,c
+        cp NPROC
+        jr c,.nw
+        ld c,0
+        ld ix,proctab
+.nw     djnz .loop
         xor a
         ret
 
