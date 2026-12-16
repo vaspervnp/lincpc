@@ -235,7 +235,7 @@ An assembler program larger than a bank has to tell the linker what it may move:
 
 ```
 +0   "LX", 2     magic and version
-+3   pages       pages of private memory (2-48)
++3   pages       pages of private memory (2-96)
 +4   parts       how many parts the code is in (1-8)
 +5   cut         0, or the number of parts in this file: the rest are in "<name>.1"
 +6   entry       start, as an offset into part 0

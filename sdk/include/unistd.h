@@ -55,7 +55,7 @@ int spawnfd(const char *path, const char *args, const char *fds);
 int ptyopen(void);                      /* a remote terminal of the caller's: n of /dev/ptsn, or -1. It has no
                                            screen: what programs write to it waits for ptyread, and
                                            ioctl(fd, TIOCSTI, c) types c into it (fd: /dev/ptsn opened) */
-int ptyread(int fd, char *buf, int n);  /* that output, n bytes at most (255): how many, 0 none */
+int ptyread(int fd, char *buf, int n);  /* that output, n bytes at most (128): how many, 0 none */
 int ptyclose(int n);                    /* hang it up: what still runs on it is hung up */
 int lang_sys(int op, const void *p, int de, int bc);   /* the console's language module (root; lang uses it):
                                            0 bc pages for it (their address), 1 bc bytes (128 at most) from p to

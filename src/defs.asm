@@ -363,7 +363,7 @@ DESK_LEAVE      equ 5
 DESK_SEND       equ 6           ; C = pid (0: the desktop), HL = message, B = length (1-62)
 DESK_RECV       equ 7           ; HL = 64 bytes, DE = jiffies (0 none, -1 for ever) -> HL = length (sender first)
 DESK_SERVER     equ 8           ; C = 1: the caller is the desktop; 0: HL = its pid
-DESK_PICTURE    equ 9           ; B = banks (1-4), HL = B+5 bytes: their bank bytes, the screen's, &bank_set, &cur_bank
+DESK_PICTURE    equ 9           ; B = banks (1-8), HL = B+5 bytes: their bank bytes, the screen's, &bank_set, &cur_bank
 DESK_UNPICTURE  equ 10
 
 ; ---- gfx: a program takes the screen in Mode 0, 1 or 2 (k2/gfx.asm) ----------
