@@ -1039,13 +1039,22 @@ net_accept:
         ld a,1
         ld hl,C_NETACCEPT
         call m4_cmd1
-.wait   ld a,(ns_sock)
-        call sock_stat
+        ld a,3                          ; (a nap that grows: 3 jiffies, then 6, 12, 24 - a
+        ld (acc_nap),a                  ; server that waits for clients costs the desktop
+.wait   ld a,(ns_sock)                  ; and the others little; a client waits half a
+        call sock_stat                  ; second at most)
         or a
         jr z,.got
         cp SK_ACCEPTING
         jr nz,.err
-        ld de,3
+        ld a,(acc_nap)
+        ld e,a
+        ld d,0
+        add a,a
+        cp 25
+        jr c,.nap
+        ld a,24
+.nap    ld (acc_nap),a
         call sock_wait
         jr nc,.wait
         ret
@@ -1058,6 +1067,7 @@ net_accept:
         ld a,EIO
         scf
         ret
+acc_nap: db 3
 
 ; sock_ioctl - A = socket -> A = status, HL = bytes waiting to be read
 sock_ioctl:
