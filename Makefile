@@ -465,6 +465,10 @@ $(BUILD)/desk/DESKDOC: sdk/include/lincpc.inc $(SDKSRC) sdk/desk/docedit.cpp sdk
 $(BUILD)/desk/DOCX: sdk/include/lincpc.inc $(SDKSRC) sdk/desk/docx.cpp sdk/desk/ooxml.h
 	@mkdir -p $(BUILD)/desk
 	$(PYTHON) tools/lcc.py sdk/desk/docx.cpp -o $@ --pages 40
+# Mail (plan item 98): the package deskmail, a window over mail
+$(BUILD)/desk/DESKMAIL: sdk/include/lincpc.inc $(SDKSRC) sdk/desk/mailwin.cpp sdk/desk/edit.h sdk/desk/util.h sdk/include/desk.h
+	@mkdir -p $(BUILD)/desk
+	$(PYTHON) tools/lcc.py sdk/desk/mailwin.cpp -o $@ --pages 25
 $(BUILD)/desk/DESKFILE: sdk/include/lincpc.inc $(SDKSRC) sdk/desk/files.cpp sdk/desk/util.h sdk/include/desk.h
 	@mkdir -p $(BUILD)/desk
 	$(PYTHON) tools/lcc.py sdk/desk/files.cpp -o $@ --pages 16
@@ -502,7 +506,8 @@ $(REPO)/INDEX: $(BUILD)/cpk/CPK $(CCDISC)/CC $(CODEPRG) $(BUILD)/csc/CSC $(BUILD
                $(BUILD)/lang/LANG $(BUILD)/lang/kmod.bin $(LANGPK) $(DESKPRG) $(wildcard sdk/desk/apps/*) \
                $(BUILD)/WORKBNCH sdk/hellendb/workbench.app $(BUILD)/sshd/SSHD $(BUILD)/desk/DESKMD sdk/desk/markdown.app \
                $(BUILD)/desk/DESKCALC $(BUILD)/desk/XLSX sdk/desk/calc.app \
-               $(BUILD)/desk/DESKDOC $(BUILD)/desk/DOCX sdk/desk/docedit.app
+               $(BUILD)/desk/DESKDOC $(BUILD)/desk/DOCX sdk/desk/docedit.app $(BUILD)/desk/DESKMAIL sdk/desk/mail.app \
+               $(BUILD)/MAIL
 	$(PYTHON) tools/mkrepo.py --repo $(REPO)
 
 # ---- 3. ROM images ---------------------------------------------------------------

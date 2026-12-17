@@ -52,7 +52,8 @@ def build():
                             ("sdk/desk/term.cpp", "DESKTERM", "14"), ("sdk/desk/notepad.cpp", "DESKNOTE", "26"),
                             ("sdk/desk/files.cpp", "DESKFILE", "16"), ("sdk/desk/markdown.cpp", "DESKMD", "25"),
                             ("sdk/desk/calc.cpp", "DESKCALC", "25"), ("sdk/desk/xlsx.cpp", "XLSX", "40"),
-                            ("sdk/desk/docedit.cpp", "DESKDOC", "25"), ("sdk/desk/docx.cpp", "DOCX", "40")):
+                            ("sdk/desk/docedit.cpp", "DESKDOC", "25"), ("sdk/desk/docx.cpp", "DOCX", "40"),
+                            ("sdk/desk/mailwin.cpp", "DESKMAIL", "25"), ("sdk/examples/mail.cpp", "MAIL", "80")):
         subprocess.run([py, "tools/lcc.py", src, "-o", os.path.join(BUILD, out), "-I", "build/desk",
                         "--pages", pages], cwd=ROOT, check=True, stdout=subprocess.DEVNULL)
     subprocess.run([py, "tools/lcs.py", "sdk/desk/hellocs.cs", "-o", os.path.join(BUILD, "DESKHICS"), "--pages",
@@ -71,6 +72,21 @@ def build():
         + dxtest.p(dxtest.r("Dear ") + dxtest.r("friend", "<w:b/>") + dxtest.r(", hello."))
         + dxtest.p(dxtest.r("one item"), dxtest.li(1)),
         styles=dxtest.STYLES, numbering=dxtest.NUMBERING))
+    lines = ["rm /usr/bin/deskcalc /usr/bin/xlsx /usr/bin/deskdoc /usr/bin/docx /usr/bin/deskmd",
+             "rm /usr/bin/deskhellocs /root/doc.md /root/note.txt /tmp/kmod /tmp/kmodx /tmp/letter.md",
+             "rm /usr/bin/deskterm /usr/bin/desknote /usr/bin/desktasks /usr/bin/desksettings /usr/bin/deskabout"]
+    # (the RAM file system has 96 files: what the first session used goes first)
+    lines += ["echo System >> /usr/share/desk/apps/%s" % f for f in ("about", "settings", "tasks", "terminal",
+                                                                     "files")]
+    lines += ["echo Accessories >> /usr/share/desk/apps/notepad", "echo Games >> /usr/share/desk/apps/hello"]
+    for k, l in enumerate(("Mail", "/usr/bin/deskmail", "mail", "Internet")):
+        lines.append("echo %s %s /usr/share/desk/apps/mail" % (l, ">>" if k else ">"))
+    for g in range(1, 25):              # 24 games, with Hello 25: two columns, and scrolling
+        for k, l in enumerate(("'Game %02d'" % g, "/usr/bin/deskhi", "play", "Games")):
+            lines.append("echo %s %s /usr/share/desk/apps/g%02d" % (l, ">>" if k else ">", g))
+    lines += ["mail --setup", "echo 'Meet at one.' | mail -s Lunch root"]
+    t = ("\n".join(lines) + "\n").encode()     # the second session's start menu (plan item 112), mail
+    open(os.path.join(BUILD, "MKAPPS"), "wb").write(t + b"\x1a" * (-len(t) % 128))
     shutil.copy(os.path.join(BUILD, "kmod.bin"), os.path.join(BUILD, "DESKMOD"))
     km = bytearray(open(os.path.join(BUILD, "kmod.bin"), "rb").read())   # one built for another
     km[7 + 2 * (km[5] | km[6] << 8) + 11] ^= 0x5A                       # kernel: its stamp differs
@@ -92,10 +108,10 @@ def main():
             os.remove(d)
         subprocess.run(["iDSK", os.path.basename(d), "-n"], cwd=BUILD, check=True, stdout=subprocess.DEVNULL,
                        stderr=subprocess.DEVNULL)
-    for disc, files in ((dsk, ("DESKMOD", "DESK", "STARTX", "DESKHI", "DESKABT", "DESKSET", "DESKTSK", "DESKTERM")),
+    for disc, files in ((dsk, ("DESKMOD", "DESK", "STARTX", "DESKHI", "DESKABT", "DESKSET", "DESKTSK")),
                         (dsk2, ("DESKNOTE", "DESKFILE", "DESKHICS", "DESKMODX", "DESKMD", "DESKCALC", "XLSX",
                                 "BOOK.XLS")),
-                        (dsk3, ("DESKDOC", "DOCX", "LETTER.DOC"))):
+                        (dsk3, ("DESKDOC", "DOCX", "LETTER.DOC", "DESKMAIL", "MAIL", "MKAPPS", "DESKTERM"))):
         for f in files:                 # (iDSK with cwd set: it mangles long paths)
             subprocess.run(["iDSK", os.path.basename(disc), "-i", f, "-t", "2"], cwd=BUILD, check=True,
                            stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
@@ -113,7 +129,7 @@ def main():
                            "cp /media/fd0/deskset /usr/bin/desksettings", "cp /media/fd0/desktsk /usr/bin/desktasks",
                            "chmod 755 /usr/bin/desk /usr/bin/startx", "chmod 755 /usr/bin/deskhi",
                            "chmod 755 /usr/bin/deskabout /usr/bin/desksettings", "chmod 755 /usr/bin/desktasks",
-                           "cp /media/fd0/deskterm /usr/bin/deskterm", "chmod 755 /usr/bin/deskterm", "disc2",
+                           "disc2",
                            "cp /media/fd0/desknote /usr/bin/desknote",
                            "cp /media/fd0/deskfile /usr/bin/deskfiles",
                            "chmod 755 /usr/bin/desknote /usr/bin/deskfiles",
@@ -123,7 +139,10 @@ def main():
                            "cp /media/fd0/deskcalc /usr/bin/deskcalc", "cp /media/fd0/xlsx /usr/bin/xlsx",
                            "chmod 755 /usr/bin/deskcalc /usr/bin/xlsx", "cp /media/fd0/book.xls /root/book.xlsx",
                            "disc3", "cp /media/fd0/deskdoc /usr/bin/deskdoc", "cp /media/fd0/docx /usr/bin/docx",
-                           "chmod 755 /usr/bin/deskdoc /usr/bin/docx", "cp /media/fd0/letter.doc /root/letter.docx"]):
+                           "chmod 755 /usr/bin/deskdoc /usr/bin/docx", "cp /media/fd0/letter.doc /root/letter.docx",
+                           "cp /media/fd0/deskmail /usr/bin/deskmail", "cp /media/fd0/mail /usr/bin/mail",
+                           "chmod 755 /usr/bin/deskmail /usr/bin/mail", "cp /media/fd0/mkapps /root/mkapps",
+                           "cp /media/fd0/deskterm /usr/bin/deskterm", "chmod 755 /usr/bin/deskterm"]):
         if c in ("disc2", "disc3"):
             cctest.swap(s, dsk2 if c == "disc2" else dsk3)
             continue
@@ -197,8 +216,8 @@ def main():
     for l in open(os.path.join(BUILD, "DESK.map")):
         if l.startswith("g D:"):
             syms[l.split()[2]] = int(l[4:8], 16)
-    data = [None]
-
+    data = [None, None]                 # where desk's data is; how far into its area (a second
+                                        # desk is found by that, whatever its clock says)
     def where():
         if data[0] is None:
             pt = sym["PROCTAB"]
@@ -206,10 +225,14 @@ def main():
                 e = s.cpc.read_ram(pt + 64 * k, 64)
                 if e[0] and e[52:56] == b"desk":
                     area = 0x8000 + e[12] * 256
+                    if data[1] is not None:
+                        data[0] = area + data[1]
+                        break
                     mem = s.cpc.read_ram(area, 0xFF00 - area)
                     at_ = mem.find(b"13:")
                     if at_ >= 0:
                         data[0] = area + at_ - syms["g_clock"]
+                        data[1] = data[0] - area
         if data[0] is None:
             return None
         return s.word(data[0] + syms["px"]), s.word(data[0] + syms["py"])
@@ -753,6 +776,126 @@ def main():
     free1 = free_k()
     check("the picture's banks are free again (%dK before, %dK after)" % (free0, free1),
           free0 > 0 and abs(free1 - free0) <= 4, s.text)
+
+    # A second session (plan items 112 and 98): the programs in categories, Games two columns that
+    # scroll; Mail on the local mailbox: a message read, one written to oneself and deleted
+    ok = until(s, "sh /root/mkapps", "ma", 6000)
+    check("categories for the start menu, 24 games, a local mail", ok, s.text)
+    data[0] = None
+    s.line("startx", settle=0)
+    for _ in range(60):
+        s.frames(25)
+        if s.cpc.mode == 1:
+            break
+    s.frames(150)
+    check("startx again: Mode 1", s.cpc.mode == 1, s.text)
+    shot("again")
+    for _ in range(20):                 # (the desktop drawn first)
+        s.frames(25)
+        if s.screen_ram()[at(40, 100)] in (0xFA, 0xF5):
+            break
+    press(8, 195)                       # the start menu: Accessories, Games, Internet, System, Leave
+    for waited in range(80):            # (the first time it reads the 32 files of the programs)
+        s.frames(25)
+        if line_text(4, 135 + 3 + 40, 5) == "Leave":
+            break
+    print("      (the start menu of 32 programs %.1f s after the click)" % ((waited + 1) * 0.5 + 1))
+    got = [line_text(4, 135 + 3 + 10 * k, 17).rstrip() for k in range(5)]
+    shot("cats")
+    check("the start menu: the categories in the order of their names, then Leave",
+          got == ["Accessories", "Games", "Internet", "System", "Leave the desktop"], lambda: got)
+    press(12, 135 + 2 + 10 + 4)         # Games: 25 in two columns, 11 rows and the arrows
+    s.frames(100)
+    shot("games")
+    got = [(line_text(28, 68 + 10 * r, 7), line_text(52, 68 + 10 * r, 7)) for r in (0, 10)]
+    check("Games beside it: two columns, and a row of arrows below", got == [("Game 01", "Game 02"),
+          ("Game 21", "Game 22")] and line_text(28, 68 + 110, 7) != "Game 23", lambda: got)
+    press((24 + 40) * 4, 65 + 3 + 110 + 3)      # down, twice
+    s.frames(50)
+    press((24 + 40) * 4, 65 + 3 + 110 + 3)
+    s.frames(50)
+    got = (line_text(28, 68, 7), line_text(28, 68 + 100, 5))
+    check("its arrows scroll it: Game 05 on top, Hello at the bottom", got == ("Game 05", "Hello"), lambda: got)
+    press((24 + 4) * 4, 65 + 3 + 110 + 3)       # and up
+    s.frames(50)
+    check("and back up a row", line_text(28, 68, 7) == "Game 03", lambda: line_text(28, 68, 7))
+    press(12, 135 + 2 + 20 + 4)         # Internet: Mail
+    s.frames(60)
+    check("another category: its menu instead", line_text(28, 157 + 3, 4) == "Mail" and line_text(28, 68, 7)
+          != "Game 03", lambda: (line_text(28, 160, 4), line_text(28, 68, 7)))
+    press(28 * 4, 157 + 2 + 4)
+
+    def label():                        # Mail's top line (at (6, 8): the label at (1, 2))
+        return line_text(7, 29, 44).rstrip()
+
+    for waited in range(240):
+        s.frames(25)
+        if label().startswith("Local mail"):
+            break
+    print("      (Mail showed the list %.1f s after the click)" % ((waited + 1) * 0.5))
+    shot("mail")
+    check("Mail from the start menu: the local mailbox, one message, new",
+          label() == "Local mail: 1 message, 1 new", lambda: label())
+    s.press(0x0D)                       # read it
+    for waited in range(240):
+        s.frames(25)
+        rows = [grid_text(7, 41 + 7 * r, 30) for r in range(8)]
+        if any(r.startswith("Meet at one.") for r in rows):
+            break
+    print("      (Mail showed the message %.1f s after RETURN)" % ((waited + 1) * 0.5))
+    check("RETURN reads it", any(r.startswith("Meet at one.") for r in rows), lambda: rows)
+    s.press(27)                         # ESC: the list, the message read now
+    for _ in range(40):
+        s.frames(25)
+        if label() == "Local mail: 1 message":
+            break
+    check("ESC: the list again, the message read", label() == "Local mail: 1 message"
+          and grid_text(7, 41, 13) == "  root@lincpc" and grid_text(7 + 18, 41, 5) == "Lunch",
+          lambda: (label(), grid_text(7, 41, 30)))
+    s.type("n")                         # a new one, to oneself
+    s.frames(50)
+    s.type("root")
+    s.press(cpctest.K_DOWN)
+    s.type(" Test")
+    s.press(cpctest.K_DOWN)             # the empty line, then the text
+    s.press(cpctest.K_DOWN)
+    s.type("Hi back")
+    for _ in range(40):
+        s.frames(25)
+        rows = [grid_text(7, 41 + 7 * r, 14) for r in range(4)]
+        if rows[3].startswith("Hi bac"):
+            break
+    check("n: a message to write, its To and Subject lines", rows[0] == "To: root      " and
+          rows[1].startswith("Subject: Test") and rows[2] == " " * 14 and rows[3].startswith("Hi bac"),
+          lambda: rows)
+    s.ctrl("x")                         # sent: local, so it is in the list
+    for waited in range(240):
+        s.frames(25)
+        if label().startswith("Local mail: 2") and line_text(7, 155, 4) == "Sent":
+            break
+    print("      (Mail sent it %.1f s after CTRL+X)" % ((waited + 1) * 0.5))
+    check("CTRL+X sends it: two messages now, one new", label() == "Local mail: 2 messages, 1 new"
+          and line_text(7, 155, 4) == "Sent", lambda: (label(), line_text(7, 155, 20)))
+    s.type("d")
+    s.frames(50)
+    s.type("d")                         # d twice: the newest, the one sent, deleted
+    for waited in range(240):
+        s.frames(25)
+        if label().startswith("Local mail: 1"):
+            break
+    check("d twice deletes it", label() == "Local mail: 1 message", lambda: label())
+    s.type("q")
+    s.frames(200)
+    press(8, 195)
+    press(12, 135 + 2 + 40 + 4)         # Leave the desktop
+    for _ in range(40):
+        s.frames(25)
+        if s.cpc.mode == 2:
+            break
+    s.frames(100)
+    ok = s.cpc.mode == 2 and until(s, "mail -H > /tmp/mh", "mh") and until(s, "grep Lunch /tmp/mh", "mh2")
+    ok = ok and not until(s, "grep Test /tmp/mh", "mh3")
+    check("left; the mailbox holds Lunch, read, and not the one deleted", ok, s.text)
     print("desk: %s" % ("all ok" if not bad else "%d FAILED" % bad))
     return 1 if bad else 0
 

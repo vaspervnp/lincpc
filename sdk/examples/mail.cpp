@@ -5,7 +5,10 @@
 //      mail -s "subject" user ...      sends what comes on standard input (a user of this system,
 //                                      or an address with @, which goes out over SMTP)
 //      mail -H [-i]                    the list of the local mailbox (-i: of the IMAP INBOX)
-//      mail -p N [-i]                  message N of that list as text (1: the newest)
+//      mail -p N [-i] [-w COLS]        message N of that list as text (1: the newest), so wide
+//      mail -d N [-i]                  deletes message N
+//      mail -r N [-i] [-w COLS]        a reply to message N: To, Subject, its text quoted
+//      mail -T [-i]                    the list with TABs, for a program (Mail on the desktop)
 //      mail --setup                    (root) /var/mail and a mailbox for every user: cpk does it
 //      mail -c FILE  -f MBOX           another account file, another local mailbox
 //
@@ -2870,11 +2873,24 @@ void ui()
 }
 
 // ---- without the screen ----
+int tabs;                               // -T: the list for a program (deskmail): TABs between
+
 void print_list()
 {
     int k;
     char d[8];
     for (k = 0; k < nmsg; k++) {
+        if (tabs) {                     // N or space, r or space, TAB from TAB subject TAB date
+            say(1, m_flag[k] & F_SEEN ? " " : "N");
+            say(1, m_flag[k] & F_ANS ? "r\t" : " \t");
+            say(1, m_from[k]);
+            say(1, "\t");
+            say(1, m_subj[k]);
+            say(1, "\t");
+            say(1, m_date[k]);
+            say(1, "\n");
+            continue;
+        }
         say(1, m_flag[k] & F_SEEN ? "  " : "N ");
         num(d, k + 1);
         say(1, d);
@@ -2896,6 +2912,35 @@ void print_text()
         n = text_line(k, b, sizeof b);
         write(1, b, n);
         write(1, "\n", 1);
+    }
+}
+
+void print_reply()                      // mail -r: a reply to the message opened, for a program to
+{                                       // edit: To, Subject, an empty line, the text quoted
+    char b[200], w[120], t[160];
+    int k, n;
+    addr_of(h_reply[0] ? h_reply : h_from, w, sizeof w);
+    say(1, "To: ");
+    say(1, w);
+    decode_words(h_subj, t, sizeof t);
+    say(1, starts(t, "re:") ? "\nSubject: " : "\nSubject: Re: ");
+    say(1, t);
+    who_of(h_from, w, sizeof w);
+    say(1, "\n\nOn ");
+    say(1, h_date);
+    say(1, ", ");
+    say(1, w);
+    say(1, " wrote:\n");
+    for (k = 0; k < nlines; k++) {
+        n = text_line(k, b, sizeof b);
+        if (k < 6 && (starts(b, "From:") || starts(b, "To:") || starts(b, "Date:") || starts(b, "Subject:")
+                      || starts(b, "Attached:")))
+            continue;
+        if (k < 7 && !n)
+            continue;
+        say(1, "> ");
+        write(1, b, n);
+        say(1, "\n");
     }
 }
 
@@ -2975,7 +3020,9 @@ void usage()
         "  mail                     the mailboxes, full screen (TAB: local / IMAP)\n"
         "  mail -s SUBJECT TO ...   sends standard input (TO: a user, or an address with @)\n"
         "  mail -H [-i]             the list of the local mailbox (-i: the IMAP INBOX)\n"
-        "  mail -p N [-i]           message N of that list, as text\n"
+        "  mail -p N [-i]           message N of that list, as text (-w COLS: so wide)\n"
+        "  mail -d N [-i]           deletes message N;  mail -r N [-i]: a reply to it, quoted\n"
+        "  mail -T [-i]             the list with TABs: flags, from, subject, date (for programs)\n"
         "  mail --setup             (root) /var/mail and a mailbox for every user\n"
         "  mail -c FILE  -f MBOX    another account file, another local mailbox\n"
         "The account is in ~/.mailrc (the key a writes it): from, bridge on|off, via HOST IMAPPORT\n"
@@ -2986,7 +3033,7 @@ void usage()
 int main(int argc, char **argv)
 {
     char info[64], d[8];
-    int a, tty, imap = 0, list = 0, pr = 0, sending = 0;
+    int a, tty, imap = 0, list = 0, pr = 0, sending = 0, del = 0, rep = 0, wide = 79;
     stackguard();
     whoami();
     copyn(tname, "/tmp/ml", sizeof tname);
@@ -3012,6 +3059,16 @@ int main(int argc, char **argv)
             list = 1;
         else if (!strcmp(argv[a], "-p") && a + 1 < argc)
             pr = (int)atol10(argv[++a]);
+        else if (!strcmp(argv[a], "-d") && a + 1 < argc)
+            del = (int)atol10(argv[++a]);
+        else if (!strcmp(argv[a], "-r") && a + 1 < argc)
+            rep = (int)atol10(argv[++a]);
+        else if (!strcmp(argv[a], "-w") && a + 1 < argc) {
+            wide = (int)atol10(argv[++a]);
+            if (wide < 20 || wide > 79)
+                wide = 79;
+        } else if (!strcmp(argv[a], "-T"))
+            list = tabs = 1;
         else if (!strcmp(argv[a], "-s") && a + 1 < argc) {
             copyn(e_subj, argv[++a], sizeof e_subj);
             sending = 1;
@@ -3028,7 +3085,7 @@ int main(int argc, char **argv)
         }
     }
     load_rc();
-    quiet = sending || list || pr;
+    quiet = sending || list || pr || del || rep;
     if (sending) {
         if (!e_to[0]) {
             say(2, "mail: to whom?\n");
@@ -3043,12 +3100,13 @@ int main(int argc, char **argv)
         }
         return 0;
     }
-    if (list || pr) {
-        W = 79;
+    if (list || pr || del || rep) {
+        int which = pr ? pr : del ? del : rep;
+        W = wide;
         box = imap;
-        if (!load_box() || pr > nmsg) {
+        if (!load_box() || which > nmsg) {
             say(2, "mail: ");
-            say(2, pr > nmsg && !msg[0] ? "no such message" : msg);
+            say(2, which > nmsg && !msg[0] ? "no such message" : msg);
             say(2, "\n");
             imap_logout();
             return 1;
@@ -3066,6 +3124,25 @@ int main(int argc, char **argv)
             print_text();
             if (box == 0)
                 local_save(mbox);
+        }
+        if (rep) {
+            if (!open_message(rep - 1)) {
+                say(2, "mail: ");
+                say(2, msg);
+                say(2, "\n");
+                imap_logout();
+                return 1;
+            }
+            print_reply();
+        }
+        if (del) {
+            if (!delete_message(del - 1) || (box == 0 && !local_save(mbox))) {
+                say(2, "mail: ");
+                say(2, msg[0] ? msg : "cannot delete it");
+                say(2, "\n");
+                imap_logout();
+                return 1;
+            }
         }
         imap_logout();
         unlink(tname);

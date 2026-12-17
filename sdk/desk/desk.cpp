@@ -266,6 +266,7 @@ int setup_pic()
 enum { NW = 12, NC = 10, TH = 10, MH = 9 };    // windows, controls in one, the title bar's lines,
                                                 // the menu bar's
 enum { W_FREE, W_HIDDEN, W_SHOWN, W_MENU };
+enum { PM = -5 };                       // kf of a menu of programs (the start menu, a category's)
 enum { C_LABEL = 1, C_BUTTON, C_FIELD, C_LIST, C_GRID, C_ICON, C_SCROLL };
 enum { I_UP, I_DOWN, I_LEFT, I_RIGHT, I_CLOSE, I_FOLDER, I_FILE, I_TERMINAL, I_NOTEPAD, I_SETTINGS,
        I_TASKS, I_INFO, I_HELLO, I_OK, I_WARN, I_DISK, I_HOME, I_LEAVE, I_WINDOW, I_PLAY };
@@ -605,11 +606,17 @@ int menu_title(int i, int m, char *t)
 
 int ctl_h(Ctl *c);
 
+void draw_pm(Win *w);
+
 void draw_win(int i)
 {
     Win *w = &g_win[i];
     if (w->x >= bx + bw || w->x + w->w <= bx || w->y >= by + bh || w->y + w->h <= by)
         return;
+    if (w->state == W_MENU && w->kf == PM) {
+        draw_pm(w);
+        return;
+    }
     if (w->state == W_MENU) {
         bfill(w->x, w->y, w->w, w->h, P0);
         bframe(w->x, w->y, w->w, w->h);
@@ -1591,13 +1598,45 @@ void message(char *m, int n)
 }
 
 // ---- the start menu -----------------------------------------------------------------------
-char g_aname[9][26];                    // a name, a program and its arguments
-char g_acmd[9][40];
-char g_aicon[9];                        // its icon + 1 (0: none), from a third line
+// The programs of the start menu are kept in the text bank, after the grids' slots (#7C00): NAPP
+// records of AREC bytes, in the order of their names: the name (21 bytes, a 0 after it unless it is
+// 21 long), the icon + 1 (0: none; the third line of its file in /usr/share/desk/apps), the
+// category (the fourth line, one of g_cat; none: Other), and where the file is in the directory
+// (the how-manieth readdir gives). Launched, the file is read again for its second line, the
+// program and its arguments.
+enum { TB_APPS = 0x7C00, AREC = 24, NAPP = 32, NCAT = 8, E_CAT = 64, E_LEAVE = 100, AN = 21 };
 int g_napps;
+char g_arec[AREC];
+char g_cat[NCAT][12];                   // the categories
+int g_ncat;
+char g_cord[NCAT];                      // they, in the order of their names
+
+char *app(int k)                        // record k, into g_arec
+{
+    tget(TB_APPS + k * AREC, g_arec, AREC);
+    return g_arec;
+}
+
+void app_str(char *to, int at, int n)   // a field of g_arec, with a 0
+{
+    memcpy(to, g_arec + at, n);
+    to[n] = 0;
+}
+
+int app_cmp(const char *a, const char *b)       // two names of AN bytes at most
+{
+    for (int k = 0; k < AN; k++) {
+        if (a[k] != b[k])
+            return (a[k] & 255) - (b[k] & 255);
+        if (!a[k])
+            break;
+    }
+    return 0;
+}
+
 // the icons' names, for the third line of a program's file in /usr/share/desk/apps
 const char *g_inames = " up down left right close folder file terminal notepad settings tasks info hello"
-                       " ok warn disk home leave window play sheet doc ";
+                       " ok warn disk home leave window play sheet doc mail ";
 
 int icon_named(char *n)                 // icon + 1, 0 none
 {
@@ -1640,8 +1679,10 @@ void read_apps()
         return;
     strcpy(g_anames, names);
     d = opendir("/usr/share/desk/apps");
-    g_napps = 0;
-    while (d >= 0 && g_napps < 9 && readdir(d, name)) {
+    g_napps = g_ncat = 0;
+    int di = -1;                        // where the file is in the directory
+    while (d >= 0 && g_napps < NAPP && readdir(d, name)) {
+        di++;
         if (name[0] == '.')
             continue;
         strcpy(path, "/usr/share/desk/apps/");
@@ -1658,26 +1699,52 @@ void read_apps()
         if (!nl)
             continue;
         *nl = 0;
-        char *e = strchr(nl + 1, '\n');
+        char *e = strchr(nl + 1, '\n'), *cat = "Other";
         int icon = 0;
         if (e) {
             *e = 0;
             char *f = strchr(e + 1, '\n');
-            if (f)
+            if (f) {
                 *f = 0;
+                char *g = strchr(f + 1, '\n');
+                if (g)
+                    *g = 0;
+                if (f[1])
+                    cat = f + 1;
+            }
             icon = icon_named(e + 1);
         }
+        int c = 0;                      // its category: one already seen, or a new one
+        while (c < g_ncat && strcmp(g_cat[c], cat))
+            c++;
+        if (c == g_ncat) {
+            if (g_ncat == NCAT)
+                c = NCAT - 1;           // (more than NCAT: the last takes the rest)
+            else
+                scpy(g_cat[g_ncat++], cat, 12);
+        }
+        char rec[AREC];
+        memset(rec, 0, AREC);
+        int n2 = strlen(b);
+        memcpy(rec, b, n2 < AN ? n2 : AN);
+        rec[AN] = icon;
+        rec[AN + 1] = c;
+        rec[AN + 2] = di;
         int at = g_napps;               // in the order of their names
-        while (at > 0 && strcmp(g_aname[at - 1], b) > 0) {
-            strcpy(g_aname[at], g_aname[at - 1]);
-            strcpy(g_acmd[at], g_acmd[at - 1]);
-            g_aicon[at] = g_aicon[at - 1];
+        while (at > 0 && app_cmp(app(at - 1), rec) > 0) {
+            tput(TB_APPS + at * AREC, g_arec, AREC);
             at--;
         }
-        scpy(g_aname[at], b, 26);
-        scpy(g_acmd[at], nl + 1, 40);
-        g_aicon[at] = icon;
+        tput(TB_APPS + at * AREC, rec, AREC);
         g_napps++;
+    }
+    for (int k = 0; k < g_ncat; k++) {  // the categories in the order of their names
+        int at = k;
+        while (at > 0 && strcmp(g_cat[(int)g_cord[at - 1]], g_cat[k]) > 0) {
+            g_cord[at] = g_cord[at - 1];
+            at--;
+        }
+        g_cord[at] = k;
     }
     if (d >= 0)
         close(d);
@@ -1704,25 +1771,155 @@ void menu_show(int i)
     taskbar();
 }
 
-void menu_open()                        // the start menu
+// A menu of programs (the start menu, a category's): W_MENU, kf PM, its entries in ctl[0].text (a
+// program's record, E_CAT + a category, E_LEAVE), ctl[0].n of them; ctl[0].w columns (two when one
+// does not fit in two thirds of the screen's height), ctl[0].y rows shown, ctl[0].down: a last row
+// with arrows that scroll it, ctl[0].top the first row shown, ctl[0].sel the entry chosen.
+int g_smenu = -1;                       // a category's menu open: the start menu's window
+int g_quit;
+
+void pm_text(int e, char *t, int *icon) // an entry's text, its icon + 1
+{
+    if (e == E_LEAVE) {
+        strcpy(t, "Leave the desktop");
+        *icon = I_LEAVE + 1;
+    } else if (e >= E_CAT) {
+        strcpy(t, g_cat[e - E_CAT]);
+        *icon = I_FOLDER + 1;
+    } else {
+        app(e);
+        app_str(t, 0, AN);
+        *icon = g_arec[AN];
+    }
+}
+
+int pm_open(const char *ent, int n, int x, int y)       // its window (-1: none); y -1: over the taskbar
 {
     int i = menu_new();
     if (i < 0)
-        return;
-    read_apps();
+        return -1;
     Win *w = &g_win[i];
-    w->nctl = g_napps + 1;
-    for (int k = 0; k < g_napps; k++) {
-        strcpy(w->ctl[k].text, g_aname[k]);
-        w->ctl[k].n = g_aicon[k];
+    Ctl *c = &w->ctl[0];
+    w->kf = PM;
+    memcpy(c->text, ent, n);
+    c->n = n;
+    int maxr = (2 * 200 / 3 - 4) / 10;  // the rows of two thirds of the screen
+    int cols = n > maxr ? 2 : 1, rows = (n + cols - 1) / cols, sc = 0;
+    if (rows > maxr) {
+        rows = maxr - 1;
+        sc = 1;
     }
-    strcpy(w->ctl[g_napps].text, "Leave the desktop");
-    w->ctl[g_napps].n = I_LEAVE + 1;
-    w->w = 24;
-    w->h = 10 * w->nctl + 4;
-    w->x = x0;
-    w->y = y0 + VH - w->h;
+    c->w = cols;
+    c->y = rows;
+    c->down = sc;
+    c->top = 0;
+    c->sel = -1;
+    w->w = 24 * cols;
+    w->h = 10 * (rows + sc) + 4;
+    w->x = x;
+    w->y = y < 0 || y + w->h > y0 + VH ? y0 + VH - w->h : y;
+    return i;
+}
+
+void menu_open()                        // the start menu: the categories, or (one) the programs
+{
+    read_apps();
+    char ent[NAPP + NCAT + 1];
+    int n = 0;
+    if (g_ncat > 1)
+        for (int k = 0; k < g_ncat; k++)
+            ent[n++] = E_CAT + g_cord[k];
+    else
+        for (int k = 0; k < g_napps; k++)
+            ent[n++] = k;
+    ent[n++] = E_LEAVE;
+    int i = pm_open(ent, n, x0, -1);
+    if (i >= 0)
+        menu_show(i);
+}
+
+void cat_open(int si, int c, int row)   // category c's menu, beside the start menu's row
+{
+    char ent[NAPP];
+    int n = 0;
+    for (int k = 0; k < g_napps; k++)
+        if (app(k)[AN + 1] == c)
+            ent[n++] = k;
+    Win *s = &g_win[si];
+    int i = pm_open(ent, n, s->x + s->w, s->y + 2 + 10 * row);
+    if (i < 0)
+        return;
+    g_smenu = si;
     menu_show(i);
+}
+
+void draw_pm(Win *w)
+{
+    Ctl *c = &w->ctl[0];
+    bfill(w->x, w->y, w->w, w->h, P0);
+    bframe(w->x, w->y, w->w, w->h);
+    char t[AN + 1];
+    int icon;
+    for (int r = 0; r < c->y; r++)
+        for (int k = 0; k < c->w; k++) {
+            int idx = (c->top + r) * c->w + k;
+            if (idx >= c->n)
+                break;
+            int x = w->x + 24 * k, y = w->y + 3 + 10 * r;
+            pm_text(c->text[idx] & 255, t, &icon);
+            pens(1, 0);
+            if (idx == c->sel) {
+                bfill(x + 1, y - 1, 22, 10, P2);
+                pens(1, 2);
+            }
+            if (icon) {
+                bicon(x + 1, y, icon - 1);
+                btext(x + 4, y, t, 19);
+            } else
+                btext(x + 2, y, t, 21);
+        }
+    pens(1, 0);
+    if (c->down) {                      // the arrows: up on the left, down on the right
+        int y = w->y + 3 + 10 * c->y;
+        bicon(w->x + 1, y, I_UP);
+        bicon(w->x + w->w - 3, y, I_DOWN);
+    }
+}
+
+void launch(int k);
+
+void pm_click(int i, int x, int y)      // a click in a menu of programs
+{
+    Win *w = &g_win[i];
+    Ctl *c = &w->ctl[0];
+    int r = (y - w->y - 2) / 10, k = (x - w->x) / 24;
+    if (r < 0 || k < 0 || k >= c->w)
+        return;
+    if (c->down && r == c->y) {         // scrolled a row
+        int t = c->top + (x - w->x < w->w / 2 ? -1 : 1), last = (c->n + c->w - 1) / c->w - c->y;
+        if (t > last)
+            t = last;
+        if (t < 0)
+            t = 0;
+        c->top = t;
+        redraw_win(i);
+        return;
+    }
+    int idx = (c->top + r) * c->w + k;
+    if (r >= c->y || idx >= c->n)
+        return;
+    int e = c->text[idx] & 255;
+    c->sel = idx;
+    redraw_win(i);
+    if (e >= E_CAT && e < E_LEAVE) {
+        cat_open(i, e - E_CAT, r);
+        return;
+    }
+    menu_close();
+    if (e == E_LEAVE)
+        g_quit = 1;
+    else
+        launch(e);
 }
 
 // menu m of window o drops from its title, at column x of the desktop
@@ -1763,13 +1960,15 @@ void menu_drop(int o, int m, int x)
     menu_show(i);
 }
 
-void menu_close()
+void menu_close()                       // the menu open (and the start menu behind a category's)
 {
     if (g_menu < 0)
         return;
-    int i = g_menu;
-    g_menu = -1;
+    int i = g_menu, si = g_smenu;
+    g_menu = g_smenu = -1;
     close_win(i);
+    if (si >= 0)
+        close_win(si);
 }
 
 // ---- the larger desktop: scrolling --------------------------------------------------------
@@ -1816,7 +2015,6 @@ void scroll(int dx, int dy)
 // ---- input --------------------------------------------------------------------------------
 int g_drag = -1, g_dx, g_dy;            // a window being moved, and where it was taken
 int g_press = -1, g_pctl = -1;          // a button held down
-int g_quit;
 
 int hit(int x, int y)                   // the window at that place of the desktop, -1 none
 {
@@ -1830,9 +2028,31 @@ int hit(int x, int y)                   // the window at that place of the deskt
 
 void launch(int k)
 {
-    char *cmd = g_acmd[k];
-    char path[40], *sp = strchr(cmd, ' ');
-    int n = sp ? sp - cmd : strlen(cmd);
+    char cmd[100], path[48], name[16];
+    strcpy(path, "/usr/share/desk/apps/");
+    int d = opendir(path), di = app(k)[AN + 2];        // its file: the di-th of the directory
+    if (d < 0)
+        return;
+    for (int i = 0; i <= di; i++)
+        if (!readdir(d, name))
+            name[0] = 0;
+    close(d);
+    if (!name[0])
+        return;
+    strcat(path, name);
+    int fd = open(path, O_RDONLY, 0), n = fd >= 0 ? read(fd, cmd, 99) : 0;
+    if (fd >= 0)
+        close(fd);
+    cmd[n > 0 ? n : 0] = 0;
+    char *nl = strchr(cmd, '\n');      // its second line
+    if (!nl)
+        return;
+    memmove(cmd, nl + 1, strlen(nl + 1) + 1);
+    nl = strchr(cmd, '\n');
+    if (nl)
+        *nl = 0;
+    char *sp = strchr(cmd, ' ');
+    n = sp ? sp - cmd : strlen(cmd);
     scpy(path, cmd, n + 1);
     int pid = spawn(path, sp ? sp + 1 : "");
     if (pid > 0) {
@@ -1899,11 +2119,22 @@ void click(int down)
         return;
     }
     int x = x0 + sx, y = y0 + sy, i = hit(x, y);
-    if (g_menu >= 0 && i != g_menu)
-        menu_close();
+    if (g_menu >= 0 && i != g_menu) {
+        if (g_smenu >= 0 && i == g_smenu) {     // back in the start menu: the category's goes
+            int m = g_menu;
+            g_menu = g_smenu;
+            g_smenu = -1;
+            close_win(m);
+        } else
+            menu_close();
+    }
     if (i < 0)
         return;
     Win *w = &g_win[i];
+    if (w->state == W_MENU && w->kf == PM) {
+        pm_click(i, x, y);
+        return;
+    }
     if (w->state == W_MENU) {
         int k = (y - w->y - 2) / 10;
         if (k < 0 || k >= w->nctl)
@@ -1916,10 +2147,7 @@ void click(int down)
             Win *ow = &g_win[o];
             if (ow->pid)
                 tell(ow->pid, 'm', ow->cid, m, k, 0);
-        } else if (k == g_napps)
-            g_quit = 1;
-        else
-            launch(k);
+        }
         return;
     }
     if (i != g_focus)

@@ -286,6 +286,29 @@ def on_pc():
     box = open(mine, "rb").read().decode()
     check("a message read gets Status: RO", box.count("Status: RO") == 3, box)
 
+    # for Mail on the desktop (plan item 98): -T, -w, -r, -d
+    open(mine, "wb").write(mbox(MESSAGES))
+    r = run(["-f", mine, "-T"], what="-T")
+    lines = r.stdout.decode().splitlines()
+    check("-T: the list with TABs: flags, from, subject, date", len(lines) == 3
+          and lines[0].startswith("N \tshop@example.com\tYour order") and
+          lines[2].split("\t") == ["N ", "Renée", "Καλημέρα and more", "14 Dec 18:05"], lines)
+    r = run(["-f", mine, "-p", "3", "-w", "40"], what="-w")
+    t = r.stdout.decode().splitlines()
+    check("-p with -w 40: no line wider", r.returncode == 0 and len(t) > 6 and max(map(len, t)) <= 40
+          and any(l.startswith("Café at five?") for l in t), t)
+    r = run(["-f", mine, "-r", "3"], what="-r")
+    t = r.stdout.decode()
+    check("-r: a reply: To, Subject with Re:, the text quoted",
+          t.startswith("To: renee@example.com\nSubject: Re: Καλημέρα and more\n\nOn ") and " Renée wrote:\n" in t
+          and "\n> Café at five?" in t and "> From:" not in t, t)
+    r = run(["-f", mine, "-d", "2"], what="-d")
+    box = open(mine, "rb").read().decode()
+    check("-d 2: that message is gone, the others stay", r.returncode == 0 and "Greek in ISO-8859-7" not in box
+          and "Your order" in box and "renee@" in box, (r.stderr, box))
+    r = run(["-f", mine, "-d", "9"], what="-d 9")
+    check("-d of a message that is not there: refused", r.returncode == 1 and b"no such message" in r.stderr, r.stderr)
+
     # the full screen: DOWN, RETURN reads message 2; q; d deletes message 2 (the cursor is on it); q
     open(mine, "wb").write(mbox(MESSAGES))
     r = run(["-f", mine], b"\x1b[B\rq" + b"d" + b"q", "screen")

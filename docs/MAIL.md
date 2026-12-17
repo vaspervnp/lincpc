@@ -44,8 +44,17 @@ echo "Done." | mail -s "Build" me@example.com
 mail -H                                     the list of your local mailbox
 mail -p 1                                   message 1 of it, as text (1 is the newest)
 mail -H -i, mail -p 1 -i                    the same for the IMAP INBOX
+mail -p 1 -w 56                             so wide (20 to 79 columns)
+mail -d 2                                   deletes message 2 (local: at once; IMAP: on the server)
+mail -r 1                                   a reply to message 1: To, Subject with Re:, its text quoted
+mail -T                                     the list for a program: flags (N, r), from, subject, date,
+                                            TABs between
 mail -c FILE, mail -f MBOX                  another account file, another mailbox file
 ```
+
+## On the desktop
+
+**Mail** (`deskmail`, the package `deskmail`, in the start menu under Internet) is a window over these commands: the list, a message, a new one or a reply written in Notepad's editor (`To:` and `Subject:` lines, an empty line, the text; CTRL+X sends), `d` twice deletes, TAB switches between local mail and the IMAP INBOX. `mail` runs while the window waits, so its 80 pages do not stay beside the desktop. The account is the one `a` writes; the password must be in `~/.mailrc`, as the window has nobody to ask. [DESKTOP.md](DESKTOP.md) has its keys.
 
 ## A real mailbox
 
