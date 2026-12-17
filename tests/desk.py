@@ -54,7 +54,7 @@ def build():
                             ("sdk/desk/calc.cpp", "DESKCALC", "25"), ("sdk/desk/xlsx.cpp", "XLSX", "40"),
                             ("sdk/desk/docedit.cpp", "DESKDOC", "25"), ("sdk/desk/docx.cpp", "DOCX", "40"),
                             ("sdk/desk/mailwin.cpp", "DESKMAIL", "25"), ("sdk/examples/mail.cpp", "MAIL", "80"),
-                            ("sdk/desk/web.cpp", "DESKWEB", "25")):
+                            ("sdk/desk/web.cpp", "DESKWEB", "25"), ("sdk/desk/snake.cpp", "DESKSNK", "8")):
         subprocess.run([py, "tools/lcc.py", src, "-o", os.path.join(BUILD, out), "-I", "build/desk",
                         "--pages", pages], cwd=ROOT, check=True, stdout=subprocess.DEVNULL)
     subprocess.run([py, "tools/lcs.py", "sdk/desk/hellocs.cs", "-o", os.path.join(BUILD, "DESKHICS"), "--pages",
@@ -81,20 +81,23 @@ def build():
     lines += ["echo Accessories >> /usr/share/desk/apps/notepad", "echo Games >> /usr/share/desk/apps/hello"]
     for k, l in enumerate(("Mail", "/usr/bin/deskmail", "mail", "Internet")):
         lines.append("echo %s %s /usr/share/desk/apps/mail" % (l, ">>" if k else ">"))
-    for g in range(1, 25):              # 24 games, with Hello 25: two columns, and scrolling
+    for g in range(1, 24):              # 23 games, with Hello and Snake 25: two columns, and scrolling
         for k, l in enumerate(("'Game %02d'" % g, "/usr/bin/deskhi", "play", "Games")):
             lines.append("echo %s %s /usr/share/desk/apps/g%02d" % (l, ">>" if k else ">", g))
     lines += ["mail --setup", "echo 'Meet at one.' | mail -s Lunch root"]
     lines += ["rm /usr/bin/deskfiles /root/book.xlsx /usr/share/desk/apps/files /usr/bin/deskhi",
-              "rm /root/.deskrc /usr/lib/desk/kmod.bin", "mkdir /root/web", "cp /media/fd0/a.htm /root/web/a.html",
+              "rm /root/.deskrc /usr/lib/desk/kmod.bin", "mkdir /root/web",
+              "cp /media/fd0/desksnk /usr/bin/desksnake", "chmod 755 /usr/bin/desksnake", "cp /media/fd0/a.htm /root/web/a.html",
               "cp /media/fd0/b.htm /root/web/b.html", "cp /media/fd0/deskweb /usr/bin/deskweb",
               "chmod 755 /usr/bin/deskweb"]
     for k, l in enumerate(("Web", "'/usr/bin/deskweb /root/web/a.html'", "web", "Internet")):
         lines.append("echo %s %s /usr/share/desk/apps/web" % (l, ">>" if k else ">"))
+    lines.append("cp /media/fd0/snake.app /usr/share/desk/apps/snake")
     pages = {"A.HTM": '<html><head><title>Page A</title></head><body><h1>Welcome</h1>\n<p>This is the first '
              'one. <a href="b.html">Go to B</a> now.</p><ul><li>Ten</li><li>Two &amp; three</li></ul></body></html>\n',
              "B.HTM": "<html><head><title>Page B</title></head><body><pre>\n" + "".join(
                  "Line %02d of B\n" % k for k in range(1, 31)) + '</pre><a href="a.html">Back to A</a></body></html>\n'}
+    pages["SNAKE.APP"] = open(os.path.join(ROOT, "sdk", "desk", "snake.app")).read()
     for name, text in pages.items():    # (Web on local pages: the headless emulator has no network)
         b = text.encode()
         open(os.path.join(BUILD, name), "wb").write(b + b"\x1a" * (-len(b) % 128))
@@ -123,7 +126,7 @@ def main():
         subprocess.run(["iDSK", os.path.basename(d), "-n"], cwd=BUILD, check=True, stdout=subprocess.DEVNULL,
                        stderr=subprocess.DEVNULL)
     for disc, files in ((dsk, ("DESKMOD", "DESK", "STARTX", "DESKHI", "DESKABT", "DESKSET", "DESKTSK")),
-                        (dsk4, ("DESKWEB", "A.HTM", "B.HTM")),
+                        (dsk4, ("DESKWEB", "A.HTM", "B.HTM", "DESKSNK", "SNAKE.APP")),
                         (dsk2, ("DESKNOTE", "DESKFILE", "DESKHICS", "DESKMODX", "DESKMD", "DESKCALC", "XLSX",
                                 "BOOK.XLS")),
                         (dsk3, ("DESKDOC", "DOCX", "LETTER.DOC", "DESKMAIL", "MAIL", "MKAPPS", "DESKTERM"))):
@@ -796,8 +799,9 @@ def main():
     # scroll; Mail on the local mailbox: a message read, one written to oneself and deleted
     cctest.swap(s, dsk4)                # (Web and its pages are on the fourth disc)
     ok = until(s, "sh /root/mkapps", "ma", 6000) and "No space" not in s.text()
-    ok = until(s, "rm /root/mkapps /etc/motd /etc/issue", "ma2") and ok   # (room for Web's cache: 96 files)
-    check("categories for the start menu, 24 games, a local mail, Web's pages", ok, s.text)
+    ok = until(s, "rm /root/mkapps /etc/motd /etc/issue /etc/login.defs", "ma2") and ok   # (room for Web's
+    #                                   cache and Snake: 96 files)
+    check("categories for the start menu, 23 games and Snake, a local mail, Web's pages", ok, s.text)
     data[0] = None
     s.line("startx", settle=0)
     for _ in range(60):
@@ -832,7 +836,7 @@ def main():
     press((24 + 40) * 4, 65 + 3 + 110 + 3)
     s.frames(50)
     got = (line_text(28, 68, 7), line_text(28, 68 + 100, 5))
-    check("its arrows scroll it: Game 05 on top, Hello at the bottom", got == ("Game 05", "Hello"), lambda: got)
+    check("its arrows scroll it: Game 05 on top, Snake at the bottom", got == ("Game 05", "Snake"), lambda: got)
     press((24 + 4) * 4, 65 + 3 + 110 + 3)       # and up
     s.frames(50)
     check("and back up a row", line_text(28, 68, 7) == "Game 03", lambda: line_text(28, 68, 7))
@@ -964,6 +968,74 @@ def main():
           line_text(5, 160, 40)))
     s.type("q")
     s.frames(200)
+
+    # Snake (plan item 102), the last of Games: its window at (12, 20), the score at (13, 42), the
+    # field (with its wall) at column 13, line 52, a square two cells; the snake and the wall are
+    # cells in inverse video, which grid_text reads as ?
+    press(8, 195)
+    s.frames(60)
+    press(12, 135 + 2 + 10 + 4)         # Games
+    s.frames(100)
+    for _ in range(2):                  # down, twice: Snake at the bottom of the left column
+        press((24 + 40) * 4, 65 + 3 + 110 + 3)
+        s.frames(50)
+    press(28 * 4, 68 + 100 + 3)
+
+    def snake_row(r):
+        return grid_text(13, 52 + 7 * r, 52)
+
+    for waited in range(120):
+        s.frames(25)
+        if line_text(13, 42, 5) == "Score":
+            break
+    s.frames(100)
+    print("      (Snake showed its field %.1f s after the click)" % ((waited + 1) * 0.5))
+    shot("snake")
+    row = snake_row(8)
+    check("Snake: the score, the field in its wall, the snake three squares long in the middle",
+          line_text(13, 42, 26) == "Score 0   Best 0   Speed 1" and snake_row(0) == "?" * 52
+          and row[:2] == "??" and row[22:28] == "??????" and row[28:50] == " " * 22 and row[50:] == "??",
+          lambda: (line_text(13, 42, 30), snake_row(0), row))
+    s.type("x")                         # a key starts it: food somewhere
+    food = None
+    for _ in range(20):
+        s.frames(10)
+        for r in range(1, 17):
+            if "()" in snake_row(r):
+                food = (r, snake_row(r).index("()"))
+                break
+        if food:
+            break
+    check("a key starts it: food on the field", food is not None, lambda: [snake_row(r) for r in range(18)])
+    for waited in range(80):            # on to the right, into the wall: 11 squares at 160 ms
+        s.frames(10)
+        if snake_row(8)[48:50] == "??" and "?" * 20 in snake_row(9):
+            break
+    print("      (the snake hit the wall %.1f s after the start)" % ((waited + 1) * 0.2))
+    shot("snakewall")
+    check("it runs to the right into the wall: Game over across the field", snake_row(8)[48:50] == "??"
+          and "?" * 20 in snake_row(9) and waited < 40, lambda: (waited, snake_row(8), snake_row(9)))
+    s.type("y")                         # again: a new snake
+    s.frames(100)
+    row = snake_row(8)
+    check("y: a new game, the snake back in the middle", row[22:28] == "??????" and row[28:50] == " " * 22,
+          lambda: row)
+    s.type("x")
+    s.press(cpctest.K_UP)               # up, into the wall above
+    for waited in range(80):
+        s.frames(10)
+        if "??" in snake_row(1)[26:30]:
+            break
+    check("UP turns it: up to the top of the field", "??" in snake_row(1)[26:30],
+          lambda: [snake_row(r) for r in range(10)])
+    s.frames(100)
+    s.type("n")                         # no more: the window goes
+    for _ in range(40):
+        s.frames(10)
+        if line_text(13, 42, 5) != "Score":
+            break
+    check("n: no more, the window closed", line_text(13, 42, 5) != "Score", lambda: line_text(13, 42, 30))
+
     press(8, 195)
     press(12, 135 + 2 + 40 + 4)         # Leave the desktop
     for _ in range(40):

@@ -473,6 +473,10 @@ $(BUILD)/desk/DESKMAIL: sdk/include/lincpc.inc $(SDKSRC) sdk/desk/mailwin.cpp sd
 $(BUILD)/desk/DESKWEB: sdk/include/lincpc.inc $(SDKSRC) sdk/desk/web.cpp sdk/include/desk.h
 	@mkdir -p $(BUILD)/desk
 	$(PYTHON) tools/lcc.py sdk/desk/web.cpp -o $@ --pages 25
+# Snake on the desktop (plan item 102): the package desksnake
+$(BUILD)/desk/DESKSNAKE: sdk/include/lincpc.inc $(SDKSRC) sdk/desk/snake.cpp sdk/include/desk.h
+	@mkdir -p $(BUILD)/desk
+	$(PYTHON) tools/lcc.py sdk/desk/snake.cpp -o $@ --pages 8
 $(BUILD)/desk/DESKFILE: sdk/include/lincpc.inc $(SDKSRC) sdk/desk/files.cpp sdk/desk/util.h sdk/include/desk.h
 	@mkdir -p $(BUILD)/desk
 	$(PYTHON) tools/lcc.py sdk/desk/files.cpp -o $@ --pages 16
@@ -511,7 +515,7 @@ $(REPO)/INDEX: $(BUILD)/cpk/CPK $(CCDISC)/CC $(CODEPRG) $(BUILD)/csc/CSC $(BUILD
                $(BUILD)/WORKBNCH sdk/hellendb/workbench.app $(BUILD)/sshd/SSHD $(BUILD)/desk/DESKMD sdk/desk/markdown.app \
                $(BUILD)/desk/DESKCALC $(BUILD)/desk/XLSX sdk/desk/calc.app \
                $(BUILD)/desk/DESKDOC $(BUILD)/desk/DOCX sdk/desk/docedit.app $(BUILD)/desk/DESKMAIL sdk/desk/mail.app \
-               $(BUILD)/desk/DESKWEB sdk/desk/web.app \
+               $(BUILD)/desk/DESKWEB sdk/desk/web.app $(BUILD)/desk/DESKSNAKE sdk/desk/snake.app \
                $(BUILD)/MAIL
 	$(PYTHON) tools/mkrepo.py --repo $(REPO)
 

@@ -181,11 +181,16 @@ PACKAGES = {
                  lambda: prog(os.path.join(B, "desk", "DESKMAIL"), "/usr/bin/deskmail")
                  + [(os.path.join(ROOT, "sdk", "desk", "mail.app"), "/usr/share/desk/apps/mail", 0o644)],
                  []),
-    "deskweb": ("1.0", "Web: a browser on the desktop for FrogFind, its pages kept for Back (deskweb)",
+    "deskweb": ("1.1", "Web: a browser on the desktop for FrogFind, its pages kept for Back (deskweb)",
                 "desk", "ram",
                 lambda: prog(os.path.join(B, "desk", "DESKWEB"), "/usr/bin/deskweb")
                 + [(os.path.join(ROOT, "sdk", "desk", "web.app"), "/usr/share/desk/apps/web", 0o644)],
                 []),
+    "desksnake": ("1.0", "Snake on the desktop: the game in a window of its own (desksnake)",
+                  "desk", "ram",
+                  lambda: prog(os.path.join(B, "desk", "DESKSNAKE"), "/usr/bin/desksnake")
+                  + [(os.path.join(ROOT, "sdk", "desk", "snake.app"), "/usr/share/desk/apps/snake", 0o644)],
+                  []),
     "workbench": ("1.1", "HellenDB Workbench: the databases of HellenDB on the desktop, their tables, SQL (workbench)",
                   "hellendb desk", "ram",
                   lambda: prog(os.path.join(B, "WORKBNCH"), "/usr/bin/workbench")

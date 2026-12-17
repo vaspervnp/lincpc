@@ -1129,7 +1129,7 @@ int slot_of(const char *u, int *oldest)
     if (oldest)
         *oldest = 0;
     for (int s = 0; s < NSLOT; s++) {
-        int n = fd >= 0 ? rd(fd, s * (UL + 2), r, UL + 2) : 0;
+        int n = fd >= 0 ? read(fd, r, UL + 2) : 0;     // (one after another: no seeking)
         if (n < UL + 2) {               // a slot never used
             if (oldest && best) {
                 *oldest = s;
@@ -1163,7 +1163,7 @@ void slot_set(int s, const char *u)     // slot s holds u now (u 0: nothing)
         int fd = open("/tmp/web/index", O_RDONLY, 0);
         char b[UL + 2];
         for (int k = 0; k < NSLOT && fd >= 0; k++)
-            if (rd(fd, k * (UL + 2), b, UL + 2) == UL + 2) {
+            if (read(fd, b, UL + 2) == UL + 2) {
                 unsigned v = (b[UL] & 255) | (b[UL + 1] & 255) << 8;
                 if (v > g_used)
                     g_used = v;
@@ -1272,7 +1272,7 @@ int oldest_kept()                       // the slot in use that was used longest
     int at = -1;
     int fd = open("/tmp/web/index", O_RDONLY, 0);
     for (int s = 0; s < NSLOT && fd >= 0; s++)
-        if (rd(fd, s * (UL + 2), r, UL + 2) == UL + 2 && r[0]) {
+        if (read(fd, r, UL + 2) == UL + 2 && r[0]) {
             unsigned used = (r[UL] & 255) | (r[UL + 1] & 255) << 8;
             if (used < best) {
                 best = used;
