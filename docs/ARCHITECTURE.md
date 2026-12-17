@@ -111,7 +111,7 @@ Paths are resolved from `/` through a mount table (8 entries).
 
 | Type | Mounted on | Backing |
 |---|---|---|
-| ramfs | `/` and any `tmpfs` mount (`/tmp`) | page chains; up to 96 inodes of 16 bytes (mode, uid, gid, size, mtime, first page, links), a page of the inode table taken for each 16 when the first of them is used (as a run of one, from the bottom: a page from the top of the last bank would keep that bank from ever being wholly free, and `csc`'s parts need whole banks), and given back when the last of them is freed; 16-byte directory entries |
+| ramfs | `/` and any `tmpfs` mount (`/tmp`) | page chains; up to 240 inodes of 16 bytes (mode, uid, gid, size, mtime, first page, links), a page of the inode table taken for each 16 when the first of them is used (as a run of one, from the bottom: a page from the top of the last bank would keep that bank from ever being wholly free, and `csc`'s parts need whole banks), and given back when the last of them is freed; 16-byte directory entries |
 | devfs | `/dev` | `null zero tty console tty0 tty1–6 pts0–7 rtc mem m4 fd0 net0 kmsg mouse` |
 | procfs | `/proc` | text generated at `open`: `meminfo uptime version consoles desktops mounts net/tcp net/dev <pid>/status <pid>/cmdline` |
 | binfs | `/bin` `/sbin` | the program table; `chmod` by root changes a program's mode bits |

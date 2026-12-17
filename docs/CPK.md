@@ -45,6 +45,16 @@ code 1.0 is installed
 
 The disk space is on the SD card when `/usr` is mounted there (as `/etc/fstab` has it with an M4 Board), else on the RAM file system.
 
+**Programs in RAM** (plan item 117). With an M4 Board and more than 1088K of RAM (a 2MB or 4MB expansion), the installed programs live in the RAM file system's `/usr`, not on the card: `/etc/rc` mounts the card's `/usr` and then runs `ram -b`, which unmounts it again; the first time it copies the card's `/usr` into RAM (when that leaves 256K free; else they stay on the card). They start at once, without reading the card, and `LINCPC.SAV` holds them (the boot reads them from there, and `cpk install` adds them to `LINCPC.LOG`). As root:
+
+| command | what it does |
+|---|---|
+| `noram` | the programs on the SD card from now on: what is in RAM is copied to the card's `/usr`, the memory freed, the card's `/usr` mounted |
+| `ram` | the programs in RAM from now on (also on a machine of 1088K or less: it is the choice then) |
+| `ram -s` | where they are, and why |
+
+The choice is a file: `/etc/noram` or `/etc/ram`; without either, RAM above 1088K. `ram` and `noram` come with `cpk` (1.4): `cpk upgrade` brings them, adds the line of `ram -b` to an older `/etc/rc`, and the programs move into RAM at the next boot (or at once with `ram`). The copy reads each directory whole before it goes into the next (the M4 Board lists one directory at a time).
+
 `update` fetches the list of packages, `install` the packages and what they need, in the right order. Downloads go to the SD card (`/mnt/cpk/cache`, or the top of the card where no directory can be made, as with Retro Virtual Machine's M4; `/tmp` if there is no card, and then they are deleted after the install); `cpk clean` empties the cache.
 
 The sources are in `/etc/cpk/sources`, a line each. The first source that has a package wins. LinCPC comes with one, `http://lincpc.revive8bit.com/repo/0.9.0/`; `cpk` writes the file the first time it is used. Only plain `http://` works, because the M4 has no TLS. `cpk source` lists them, `cpk source add URL` and `cpk source del N` change the file.

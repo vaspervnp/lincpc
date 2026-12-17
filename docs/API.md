@@ -989,7 +989,7 @@ All are owned by root. A terminal device belongs to whoever is logged in on it (
 /media/fd0        the disc in drive A (cpmfs), on request
 ```
 
-Everything that is not mounted is the RAM file system: up to 96 inodes, files and directories as chains of 256-byte pages. It is saved to `LINCPC.SAV` on the SD card (or the disc without an M4) and restored at boot ([ARCHITECTURE.md](ARCHITECTURE.md), section 4). Mounted file systems are not part of the save.
+Everything that is not mounted is the RAM file system: up to 240 inodes, files and directories as chains of 256-byte pages. It is saved to `LINCPC.SAV` on the SD card (or the disc without an M4) and restored at boot ([ARCHITECTURE.md](ARCHITECTURE.md), section 4). Mounted file systems are not part of the save.
 
 ### Mounts at boot
 
@@ -1080,7 +1080,7 @@ The C functions are `gfx_blit`, `gfx_blitm`, `gfx_save`, `gfx_fill` and `gfx_cop
 | pipes | 6, 256 bytes each |
 | sockets | 4 (the M4 Board's) |
 | mounts | 8 |
-| RAM file system | 96 inodes; names of 14 characters |
+| RAM file system | 240 inodes (with `/tmp`); names of 14 characters |
 | paths | 63 characters; the current directory 47 |
 | arguments | 120 characters for spawn and exec; 11 arguments after `argv[0]` in a C program |
 | terminals | 6 consoles, 8 windows or remote terminals; 4 desktops |

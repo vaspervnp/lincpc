@@ -74,8 +74,11 @@ def cc_files():
 
 # name: (version, description, needs, machine, files, control lines)
 PACKAGES = {
-    "cpk": ("1.3", "The package manager: installs, upgrades and removes the packages of LinCPC",
-            "", "", lambda: prog(os.path.join(B, "cpk", "CPK"), "/usr/bin/cpk"), []),
+    # (ram and noram with it, plan item 117: the programs in RAM above 1088K; X: /etc/rc runs ram -b)
+    "cpk": ("1.4", "The package manager: installs, upgrades and removes the packages of LinCPC (cpk ram noram)",
+            "", "", lambda: prog(os.path.join(B, "cpk", "CPK"), "/usr/bin/cpk")
+            + prog(os.path.join(B, "cpk", "RAM"), "/usr/bin/ram") + prog(os.path.join(B, "cpk", "NORAM"), "/usr/bin/noram"),
+            ["X /usr/bin/ram -i"]),
     # (linpk was cpk's name until 2026-12-15: linpk upgrade on an older system brings cpk with this)
     "linpk": ("2.0", "The package manager's old name: it is cpk now, and this brings it",
               "cpk", "", lambda: [(os.path.join(ROOT, "sdk", "cpk", "linpk.txt"), "/usr/share/doc/linpk.txt", 0o644)],

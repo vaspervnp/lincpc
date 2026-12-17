@@ -1908,7 +1908,7 @@ fs_markhl:
         or (hl)
         ld (hl),a
         ret
-; fs_bit - HL = an inode (below 96) -> HL = its byte of fs_dmap, A = its bit. Keeps BC, DE
+; fs_bit - HL = an inode (below NINODE) -> HL = its byte of fs_dmap, A = its bit. Keeps BC, DE
 fs_bit:
         push bc
         ld a,l
@@ -2239,7 +2239,8 @@ fs_walk:
 ; sync(A) - write the root file system to the store if it changed since the
 ; last time. A = 1 is init's call every few seconds: that one writes to an
 ; SD card only, because nobody wants a disc drive to start on its own, and
-; not while STOP.SAV is on the card.
+; not while STOP.SAV is on the card. A = 0 (sync): the whole image; A = 3
+; (shutdown, reboot): a batch when one can say it (fs_save).
 sys_sync:
         ld c,a
         ld a,(fs_dirty)
@@ -2263,8 +2264,8 @@ sys_reboot:
         pop bc
         jp nz,vfs_eperm
         push bc
-        xor a
-        call sys_sync
+        ld a,3                          ; (what changed, as a batch when it can be: a large
+        call sys_sync                   ; /usr in RAM is not written whole at every shutdown)
         pop bc
         di
         ld a,c

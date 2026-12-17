@@ -47,7 +47,7 @@ NDESK           equ 4
 NMOUNT          equ 8
 NPIPE           equ 6
 NSOCK           equ 4           ; M4 sockets 1..4
-NINODE          equ 96
+NINODE          equ 240         ; (below 256: compared as a byte; 15 pages of the table at most, taken as used)
 GONE_MAX        equ 160             ; bytes of paths removed between two saves (k1/vfs.asm)
 LD_NRUN         equ 48                  ; runs of pages that programs hold
 MAXBANK         equ 255         ; base RAM page 1 + 254 banks (4MB)

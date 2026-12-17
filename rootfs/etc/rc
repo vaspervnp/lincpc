@@ -1,5 +1,6 @@
-# /etc/rc: run at boot, as root. Take the # away from those you want.
+# /etc/rc: run at boot as root; take a # away to run one
 mount /usr
+[ -f /usr/bin/ram ] && ram -b
 mount /home
 [ -f /etc/cpkrom ] && /etc/cpkrom -b
 #swapon

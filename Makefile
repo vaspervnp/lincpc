@@ -102,6 +102,13 @@ $(BUILD)/cpk/crc.h: sdk/cpk/crc.asm tools/mkblob.py
 $(BUILD)/cpk/CPK: sdk/include/lincpc.inc $(SDKSRC) $(BUILD)/cpk/crc.h
 	@mkdir -p $(BUILD)/cpk
 	$(PYTHON) tools/lcc.py sdk/cpk/cpk.cpp -o $(BUILD)/cpk/CPK -I $(BUILD)/cpk --pages 36
+# ram and noram (plan item 117): the installed programs in RAM or on the SD card; in cpk's package
+$(BUILD)/cpk/RAM: sdk/include/lincpc.inc $(SDKSRC) sdk/cpk/ram.cpp
+	@mkdir -p $(BUILD)/cpk
+	$(PYTHON) tools/lcc.py sdk/cpk/ram.cpp -o $(BUILD)/cpk/RAM --pages 28
+$(BUILD)/cpk/NORAM: sdk/include/lincpc.inc $(SDKSRC) sdk/cpk/ram.cpp sdk/cpk/noram.cpp
+	@mkdir -p $(BUILD)/cpk
+	$(PYTHON) tools/lcc.py sdk/cpk/noram.cpp -o $(BUILD)/cpk/NORAM --pages 28
 
 $(BUILD)/NEOFETCH: sdk/include/lincpc.inc $(SDKSRC)
 	@mkdir -p $(BUILD)
@@ -509,7 +516,7 @@ pc-comet: sdk/examples/comet.cs $(PCLIB)
 
 REPO := $(DIST)/repo/0.9.0
 repo: $(REPO)/INDEX
-$(REPO)/INDEX: $(BUILD)/cpk/CPK $(CCDISC)/CC $(CODEPRG) $(BUILD)/csc/CSC $(BUILD)/csc/csc.rt $(HDBPROG) \
+$(REPO)/INDEX: $(BUILD)/cpk/CPK $(BUILD)/cpk/RAM $(BUILD)/cpk/NORAM $(CCDISC)/CC $(CODEPRG) $(BUILD)/csc/CSC $(BUILD)/csc/csc.rt $(HDBPROG) \
                $(BUILD)/SERVICE $(BUILD)/MORE $(BUILD)/FM $(BUILD)/NEOFETCH $(BUILD)/HELLO $(GAMES) $(APPS) $(NETAPPS) $(SRCFILES) $(HDBSQL) tools/mkrepo.py \
                $(BUILD)/games/VROUVES $(wildcard sdk/vrouves/data/*.DAT) \
                $(BUILD)/lang/LANG $(BUILD)/lang/kmod.bin $(LANGPK) $(DESKPRG) $(wildcard sdk/desk/apps/*) \
