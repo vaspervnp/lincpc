@@ -35,7 +35,6 @@
         include "k1/vfs.asm"
         include "k1/swap.asm"
         include "k1/exec.asm"
-        include "k1/trace.asm"
         include "k1/file.asm"
         include "k1/progs.asm"
         include "k1/data.asm"
@@ -90,9 +89,11 @@ u1_end:
         include "u2/sys.asm"
         include "u2/net.asm"
         include "u2/telnetd.asm"
+        include "k1/trace0.asm"                 ; kernel code: what every machine needs of ptrace
         align 256                               ; kernel code, for a RAM expansion only:
 area_start:                                     ; a plain 6128 gives its pages to the pool
         include "k2/area.asm"
+        include "k1/trace.asm"                  ; kernel code: ptrace (bank 1 has no room)
 u2_end:
         print "U2 bytes: ",u2_end-WIN_BASE
         assert u2_end <= CODE_LIMIT, "user bank 2 is full"

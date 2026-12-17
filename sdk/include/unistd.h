@@ -99,6 +99,7 @@ int ptrace(int request, int pid, unsigned addr, int data);
 int wait(int *status);                  /* wait for a child to end: its pid */
 int waitpid(int pid, int flags);        /* that child: pid when it has ended, with WNOHANG 0 while it runs */
 int kill(int pid, int sig);
+int setnice(int pid, int value);         /* a process's priority, -20 (first) to 19 (last); pid 0: this one; only root raises it */
 int signal(int sig, int ignore);       /* 1: this process ignores the signal (SIGINT is CTRL+C), 0: as usual.
                                           A program it starts does not inherit that. */
 int sleep(int seconds);

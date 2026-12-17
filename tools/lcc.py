@@ -2437,14 +2437,19 @@ class Compiler:
         """HL = HL * size (keeps DE when size is 1, 2 or 4)."""
         if size == 1:
             return
-        if size in (2, 4, 8):
-            while size > 1:
+        if size & (size - 1) == 0:      # a power of two: shifts (keep DE)
+            k = size.bit_length() - 1
+            if k >= 8:
+                self.emit("ld h,l")
+                self.emit("ld l,0")
+                k -= 8
+            for _ in range(k):
                 self.emit("add hl,hl")
-                size //= 2
             return
         self.emit("push de")
-        self.emit("ld de,%d" % size)
-        self.emit("call __mul")
+        if not self.mul_const(size):    # (doubling and adding where that is shorter)
+            self.emit("ld de,%d" % size)
+            self.emit("call __mul")
         self.emit("pop de")
 
     def wconst(self, v):

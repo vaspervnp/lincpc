@@ -183,6 +183,10 @@ proctab:        ds NPROC*P_SIZE
         align 256
 dirbuf:         ds 256          ; one directory page (page aligned)
 fd_buf:         ds 512          ; the floppy's sector buffer (page aligned)
+; (added at the end: what is above keeps its places, and the buffers their pages)
+fs_dirty:       ds 1            ; the root file system changed since the last save (2: since
+fs_defer:       ds 1            ;  init's last sync); init's saves put off while it kept changing
+ld_tab:         ds LD_NRUN*4    ; runs of pages of loaded programs (exec.asm)    ; (exec.asm; ptrace, in user bank 2, reads it here)
 
 bss_end:
         print "LOW bss end: ",bss_end

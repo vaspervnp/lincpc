@@ -27,7 +27,8 @@
 #    make test-cdb   the debugger: sessions of cdb on C++ (one part and three) and on C#
 #    make test-gfx   a program takes the screen in Mode 1 and 0, draws, loses it and gets it back, gives it back
 #    make test-crypto  X25519, SHA-256, ChaCha20, Poly1305, AES, GHASH: right, and how long they take
-#    make test-sshd  the SSH server against OpenSSH: on the PC; EMU1984=... also on LinCPC in 1984
+#    make test-sshd  the SSH server against OpenSSH (and Bitvise): on the PC; EMU1984=... also on LinCPC in 1984
+#    make test-autosave  init's automatic save, in 1984 (EMU1984=...)
 #    make test-romboot  LinCPC from its ROMs on a ROM board, and cpk out of the ROMs LCP1 and LCP2
 #    make test-snd   the sound (notes on the AY's three channels, the bell) and the joystick as cursor keys
 #    make test-cpk the package manager: install, remove, upgrade, refusals, from a disc and a damaged one
@@ -468,7 +469,7 @@ $(BUILD)/desk/DOCX: sdk/include/lincpc.inc $(SDKSRC) sdk/desk/docx.cpp sdk/desk/
 # Mail (plan item 98): the package deskmail, a window over mail
 $(BUILD)/desk/DESKMAIL: sdk/include/lincpc.inc $(SDKSRC) sdk/desk/mailwin.cpp sdk/desk/edit.h sdk/desk/util.h sdk/include/desk.h
 	@mkdir -p $(BUILD)/desk
-	$(PYTHON) tools/lcc.py sdk/desk/mailwin.cpp -o $@ --pages 25
+	$(PYTHON) tools/lcc.py sdk/desk/mailwin.cpp -o $@ --pages 28
 # Web (plan item 99): the package deskweb, a browser for FrogFind
 $(BUILD)/desk/DESKWEB: sdk/include/lincpc.inc $(SDKSRC) sdk/desk/web.cpp sdk/include/desk.h
 	@mkdir -p $(BUILD)/desk
@@ -486,7 +487,7 @@ $(BUILD)/desk/DESKHICS: sdk/include/lincpc.inc $(SDKSRC) sdk/desk/hellocs.cs sdk
 	$(PYTHON) tools/lcs.py sdk/desk/hellocs.cs -o $@ --pages 20
 $(BUILD)/desk/DESKAPPS: sdk/include/lincpc.inc $(SDKSRC) sdk/desk/appman.cpp sdk/include/desk.h
 	@mkdir -p $(BUILD)/desk
-	$(PYTHON) tools/lcc.py sdk/desk/appman.cpp -o $@ --pages 24
+	$(PYTHON) tools/lcc.py sdk/desk/appman.cpp -o $@ --pages 25
 # HellenDB Workbench (plan item 90): the package workbench
 $(BUILD)/WORKBNCH: sdk/include/lincpc.inc $(SDKSRC) sdk/hellendb/workbench.cs sdk/cs/lib/LinCPC.Desktop.cs \
                    sdk/cs/lib/deskcs.h sdk/include/desk.h tools/lcs.py $(wildcard tools/cs/*.py)
@@ -716,6 +717,11 @@ $(BUILD)/sshd-pc: $(SSHDSRC)
 		-I sdk/crypto sdk/sshd/sshd.cpp -o $@ -lutil
 test-sshd: $(BUILD)/sshd-pc
 	$(PYTHON) tests/sshd.py $(EMU1984)
+# init's automatic save (plan item 113): not while the root file system keeps changing (an
+# install), once it stopped, and after a minute of changes all the same. In 1984 with its M4
+# (EMU1984=<the 1985 fork's Windows build>, some 5 minutes): the SD card is a folder to watch.
+test-autosave: $(DSK)
+	$(PYTHON) tests/autosave.py $(EMU1984)
 
 # The sound and the joystick: the AY's registers read frame by frame while a
 # program plays, with a RAM expansion and without one.
@@ -761,4 +767,4 @@ clean:
 	rm -rf $(DIST)
 
 .PHONY: all dsk rom src hdb games apps sprites hellendb check test test-sh test-csspeed test-sdk test-parts test-cc test-cc-native test-fm \
-	test-hdb test-hdb-cpc test-neofetch test-service test-cs test-snake test-code test-csc test-where test-areas test-trace test-cdb test-gfx test-snd test-romboot test-crypto test-sshd sshd sshd-pc test-vrouves test-editmd test-curl test-browse test-mail test-desk test-xlsx test-docx test-lang test-pccs pc-vrouves pc-comet lang desk code csc net sdk clean rvm win1984 mailbridge-setup
+	test-hdb test-hdb-cpc test-neofetch test-service test-cs test-snake test-code test-csc test-where test-areas test-trace test-cdb test-gfx test-snd test-romboot test-crypto test-sshd test-autosave sshd sshd-pc test-vrouves test-editmd test-curl test-browse test-mail test-desk test-xlsx test-docx test-lang test-pccs pc-vrouves pc-comet lang desk code csc net sdk clean rvm win1984 mailbridge-setup

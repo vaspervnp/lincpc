@@ -29,6 +29,7 @@ enum { TMAX = 2600, COLS = 56, ROWS = 17 };
 #define ED_LONG "Too long: Markdown holds 2600 bytes"
 #define ED_TITLE "Markdown"
 #endif
+#define ED_GREEK                        // (Greek letters a byte each: edit.h, plan item 116)
 #include "edit.h"
 #ifdef __LINCPC__
 #pragma everypart status ctl_text ctl_label win_menu win_new printf puts_a desk_text desk_ctl
@@ -347,7 +348,7 @@ void pv_show()                          // the rows of the page that changed
             if (strcmp(t, g_shown[r]) || sum != g_psum[r]) {
                 strcpy(g_shown[r], t);
                 g_psum[r] = sum;
-                grid_put(g_win, g_grid, r, 0, t);
+                ed_putrow(r, t);
                 if (sum)                // (grid_put made the row plain)
                     grid_style(g_win, g_grid, r, 0, a, COLS);
             }

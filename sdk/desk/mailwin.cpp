@@ -2,7 +2,7 @@
 //
 //      deskmail [-i]                   the local mailbox (-i: the IMAP INBOX first)
 //
-//      on the PC:   tools/lcc.py sdk/desk/mailwin.cpp -o DESKMAIL --pages 25
+//      on the PC:   tools/lcc.py sdk/desk/mailwin.cpp -o DESKMAIL --pages 28
 //
 // The work is mail's (sdk/examples/mail.cpp, the package mail): this window runs it while it waits,
 // as Spreadsheet runs xlsx, so that its 80 pages are not ours: mail -T gives the list, mail -p N -w 56
@@ -15,15 +15,16 @@
 // mail / IMAP); a message (the cursor keys and SPACE move, r replies, d twice deletes, ESC or RETURN
 // back to the list); and a message being written, in Notepad's editor: its first lines To: and
 // Subject:, an empty line, the text; CTRL+X sends it, ESC gives it up (twice if it was changed).
-enum { TMAX = 2400, COLS = 56, ROWS = 16 };
-#define ED_FULL "The message is full (2400 bytes)"
+enum { TMAX = 3200, COLS = 56, ROWS = 16 };
+#define ED_FULL "The message is full (3200 bytes)"
 #define ED_LONG "Too long"
 #include "edit.h"
 #ifdef __LINCPC__
 #pragma everypart status ctl_text ctl_label win_menu win_new
 #endif
 
-enum { M_LIST, M_READ, M_WRITE, RW = COLS + 1, MAXN = 40 };
+enum { M_LIST, M_READ, M_WRITE, RW = 80, MAXN = 40 };    // RW: a row of the list in its file, UTF-8
+                                        // (Greek takes two bytes a letter: plan item 116), padded
 int g_mode, g_box;                      // the view; the mailbox: 0 local, 1 IMAP
 int g_sel, g_n;                         // the message chosen (0: the newest), how many there are
 int g_shown_n;                          // the message read (0: none)
@@ -33,6 +34,8 @@ int g_k;                                // in ESC [ x
 int g_escw;                             // writing: an ESC came last, alone (a key, or the start
                                         // of ESC [ x whose rest comes in the next message)
 int g_psum[ROWS];
+int g_tsum[ROWS];                       // a checksum of each row's text as shown (UTF-8: longer than
+                                        // edit.h's g_shown holds)
 int g_mark = -2;                        // the row grid_mark was given
 char g_tmp[24];                         // /tmp/dmPID.x: .l the list, .f its rows, .m a message,
                                         // .s what is sent, .e what mail says when it fails
@@ -175,9 +178,20 @@ int cols(const char *s, int n)          // the bytes of s that make at most n co
     return b;
 }
 
-char *field(char *row, const char *s, int w)    // s, to its TAB, in w columns of row: after it
-{
+char *field(char *row, const char *s, int w, int maxb)  // s, to its TAB, in w columns of row, in
+{                                                        // maxb bytes at most: after it
     int b = cols(s, w);
+    for (;;) {                          // (fewer columns where they take more bytes than that)
+        int c = 0;
+        for (int i = 0; i < b; i++)
+            if ((s[i] & 0xC0) != 0x80)
+                c++;
+        if (b + w - c <= maxb)
+            break;
+        do
+            b--;
+        while (b > 0 && (s[b] & 0xC0) == 0x80);
+    }
     memcpy(row, s, b);
     int c = 0;
     for (int i = 0; i < b; i++)
@@ -248,11 +262,13 @@ void load_list()                        // mail -T, its lines made rows of RW by
         memset(row, ' ', RW);
         row[0] = u_buf[0] == 'N' ? 'N' : ' ';
         row[1] = u_buf[1] == 'r' ? 'r' : ' ';
-        char *p = field(row + 2, f + 1, 15);
+        char *p = field(row + 2, f + 1, 15, 24);
         *p++ = ' ';
-        p = field(p, s + 1, 25);
+        p = field(p, s + 1, 25, 38);
         *p++ = ' ';
-        p = field(p, d + 1, 12);
+        p = field(p, d + 1, 12, 12);
+        while (p < row + RW - 1)        // (a row RW bytes long, whatever its letters: seen() seeks)
+            *p++ = ' ';
         *p++ = '\n';
         if (out >= 0)
             write(out, row, p - row);
@@ -283,6 +299,31 @@ void seen(int k)                        // message k is read: its N goes
 }
 
 // ---------------------------------------------------------------- the rows of the list and a message
+// row r of the grid: t, UTF-8, in messages of whole characters (55 bytes is what one holds; a 56th
+// column of nothing but a space is left as it is, as before)
+void put_row(int r, const char *t)
+{
+    char piece[56];
+    int col = 0;
+    while (*t) {
+        int b = 0, c = 0;
+        while (t[b]) {
+            int l = (t[b] & 0xE0) == 0xC0 ? 2 : (t[b] & 0xF0) == 0xE0 ? 3 : 1;
+            if (b + l > 55)
+                break;
+            b += l;
+            c++;
+        }
+        if (col && col + c >= COLS && t[0] == ' ' && !t[1])
+            break;
+        memcpy(piece, t, b);
+        piece[b] = 0;
+        grid_put(g_win, g_grid, r, col, piece);
+        t += b;
+        col += c;
+    }
+}
+
 void rows()
 {
     if (g_mode == M_LIST) {
@@ -296,7 +337,7 @@ void rows()
         n = 0;
     if (g_mode == M_READ && g_top > n - ROWS)
         g_top = n - ROWS > 0 ? n - ROWS : 0;
-    char t[COLS + 1], a[COLS];
+    char t[3 * COLS + 1], a[COLS];      // (UTF-8: COLS columns in up to 2 * COLS bytes, then spaces)
     int at = line_start(g_top), head = g_mode == M_READ;
     if (head) {                         // (the headers: until the first empty line)
         int l = 0, p = 0;
@@ -311,18 +352,26 @@ void rows()
         }
     }
     for (int r = 0; r < ROWS; r++) {
-        memset(t, ' ', COLS);
         memset(a, 0, COLS);
-        t[COLS] = 0;
-        int len = 0;
+        int len = 0, b = 0, cc = 0;
         if (at < g_len) {
             char *e = strchr(g_text + at, '\n');
             int end = e ? e - g_text : g_len;
             len = end - at;
-            for (int c = 0; c < COLS && c < len; c++)
-                t[c] = g_text[at + c] == 9 ? ' ' : g_text[at + c];
+            for (int i = 0; i < len; i++) {     // its first COLS characters
+                int ch = g_text[at + i];
+                if ((ch & 0xC0) != 0x80) {
+                    if (cc == COLS || b + 3 > 2 * COLS)
+                        break;
+                    cc++;
+                }
+                t[b++] = ch == 9 ? ' ' : ch;
+            }
             at = e ? end + 1 : g_len;
         }
+        for (; cc < COLS; cc++)
+            t[b++] = ' ';
+        t[b] = 0;
         if (g_mode == M_LIST && t[0] == 'N')
             memset(a, GA_STRONG, COLS);
         else if (g_mode == M_READ) {
@@ -334,14 +383,18 @@ void rows()
             } else if (t[0] == '>')
                 memset(a, GA_EM, len < COLS ? len : COLS);
         }
-        int sum = 0;
+        int sum = 0, ts = 1;
         for (int i = 0; i < COLS; i++)
             if (a[i])
                 sum = (((sum << 3) | ((sum >> 13) & 7)) ^ (a[i] + i)) | 0x4000;
-        if (strcmp(t, g_shown[r]) || sum != g_psum[r]) {
-            strcpy(g_shown[r], t);
+        for (int i = 0; t[i]; i++)
+            ts = ((ts << 3) | ((ts >> 13) & 7)) ^ (t[i] & 255);
+        if (ts != g_tsum[r] || g_shown[r][0] != 2 || sum != g_psum[r]) {
+            g_tsum[r] = ts;
+            g_shown[r][0] = 2;          // (mine: edit.h's view draws its rows again)
+            g_shown[r][1] = 0;
             g_psum[r] = sum;
-            grid_put(g_win, g_grid, r, 0, t);
+            put_row(r, t);
             if (sum)
                 grid_style(g_win, g_grid, r, 0, a, COLS);
         }

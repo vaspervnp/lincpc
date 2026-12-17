@@ -416,8 +416,7 @@ iget:   ld (ino_n),hl
         ld de,ino
         ld bc,I_SIZEOF
         jr ino_rd
-iput:   ld a,1
-        ld (fs_dirty),a                 ; something to save (see fs_save)
+iput:   call fs_mark                    ; something to save, and this inode in it
         ld hl,(ino_n)
         call ino_loc
         inc h                           ; (no page: the inode is free and stays free)
@@ -1301,6 +1300,7 @@ sys_unlink:
         call remove_check
         ret c
         call dir_remove
+        call fs_gone                    ; (kabs: its path, for the next batch of the store)
         ld hl,(n_ino)
         call iget
         call ifree
@@ -1409,6 +1409,7 @@ sys_rmdir:
         call remove_check
         ret c
         call dir_remove
+        call fs_gone
         ld hl,(n_ino)
         call iget
         call ifree
@@ -1433,6 +1434,7 @@ sys_rename:
         ld hl,(n_ino)
         ld (rn_ino),hl
         call iget
+        call fs_moved                   ; (its old path goes, it comes at the new one)
         call remove_check               ; may we take it out of its directory?
         pop hl
         ret c
@@ -1743,31 +1745,78 @@ WK_MAX          equ 8                   ; directory levels fs_walk follows
 fs_magic:
         db "LCSV",1
 
-; fs_save - write the root file system to the store. CF=1 A=errno
-; (ENODEV: this machine has none). The kernel is not preemptible and the
-; store never sleeps, so the image is one consistent moment of the tree.
+; fs_save - write the root file system to the store. A = 1 (init's): only what changed
+; since the last save, as a batch added to LINCPC.LOG, when that can be done: an SD card,
+; LINCPC.SAV whole on it, nothing a batch cannot say (a directory renamed: fs_full), not
+; too many batches yet; otherwise, and with A = 0 (sync, shutdown, reboot), the whole image,
+; after which LINCPC.LOG goes. CF=1 A=errno (ENODEV: this machine has none). The kernel is
+; not preemptible and the store never sleeps, so either is one consistent moment of the tree;
+; a batch is short, so the machine stands still for what changed, not for the whole tree.
 fs_save:
-        FARCALL sv_avail
+        ld (fs_delta),a
+        FARCALL sv_avail                ; A = 1 an SD card, 2 a disc, Z none
+        jr nz,.have
         ld a,ENODEV
         scf
-        ret z
+        ret
+.have   dec a
+        jr nz,.whole
+        ld hl,fs_delta
+        ld a,(fs_full)
+        cpl
+        and (hl)
+        ld hl,fs_base
+        and (hl)
+        jr z,.whole
+        ld a,(fs_nbatch)
+        cp 60
+        jr nc,.whole
+        ld a,SV_LOG
+        ld c,O_WRONLY|O_CREAT|O_APPEND
+        call fs_dump
+        jr c,.whole                     ; (a batch cut short: the whole image puts it right)
+        ld hl,fs_nbatch
+        inc (hl)
+        jr .clean
+.whole  xor a
+        ld (fs_delta),a
         ld a,SV_NEW
-        call fs_dump
+        call fs_dump0
         ret c
+        FARCALL sv_isdisc
+        jr z,.disc
+        ld a,SV_LOG                     ; the image has it all: no batches after it (they go
+        FARCALL sv_erase                ; first: a boot that finds .NEW takes it, and none)
         FARCALL sv_commit               ; .NEW renamed to .SAV: written once
-        jr nc,.done
-        ld a,SV_SAV                     ; (a disc: written twice)
-        call fs_dump
+        jr nc,.card
+.disc   ld a,SV_SAV                     ; (a disc: written twice)
+        call fs_dump0
         ret c
         ld a,SV_NEW
         FARCALL sv_erase
-.done   xor a
+        jr .clean
+.card   ld a,1
+        ld (fs_base),a
+        xor a
+        ld (fs_full),a
+        ld (fs_nbatch),a
+.clean  xor a                           ; fs_clean: what changed is saved
+fs_clean0:
         ld (fs_dirty),a
+        ld (fs_glen),a
+        ld (fs_gonebuf),a
+        ld hl,fs_dmap
+        ld b,NINODE/8
+.z      ld (hl),a
+        inc hl
+        djnz .z
         ret
 
-; fs_dump - A = store file: write the whole image to it
-fs_dump:
+; fs_dump - A = store file: write the whole image to it (fs_dump0), or with C = its open
+; flags a batch (fs_delta: the paths gone, then only the inodes marked)
+fs_dump0:
         ld c,O_WRONLY|O_CREAT|O_TRUNC
+fs_dump:
         FARCALL sv_open
         ret c
         ld hl,fs_magic
@@ -1783,6 +1832,8 @@ fs_dump:
         FARCALL sv_wr
         jr c,.fail
         FARCALL sv_sum0
+        call fs_xrecs
+        jr c,.fail
         call fs_walk
         jr c,.fail
         xor a                           ; the end record, then the checksum
@@ -1803,6 +1854,154 @@ fs_dump:
         FARCALL sv_close
         pop af
         scf
+        ret
+
+; fs_xrecs - a batch: an 'X' record for every path gone since the last save. Each is put
+; together in kpath1 (and kpath2 after it, both in LOW: fs_gonebuf is in this bank, which
+; bank 2's sv_wr cannot see)
+fs_xrecs:
+        ld a,(fs_delta)
+        or a
+        ret z
+        ld hl,fs_gonebuf
+.rec    ld a,(hl)
+        or a
+        ret z
+        ld de,kpath1
+        ld a,'X'
+        ld (de),a
+        ld b,12
+        xor a
+.z      inc de
+        ld (de),a
+        djnz .z
+        inc de
+        inc de                          ; (kpath1+14: the path)
+        ld c,0
+.cp     ld a,(hl)
+        ld (de),a
+        inc hl
+        inc de
+        inc c
+        or a
+        jr nz,.cp
+        ld a,c
+        ld (kpath1+13),a
+        push hl                         ; (the next path)
+        ld hl,kpath1
+        ld b,0
+        add a,14
+        ld c,a
+        FARCALL sv_wr
+        pop hl
+        ret c
+        jr .rec
+
+; fs_mark - the loaded inode changed (iput): something to save (see sv_auto), and this inode
+; in the next batch. fs_markhl: HL = an inode. Both keep BC and DE.
+fs_mark:
+        ld a,2
+        ld (fs_dirty),a
+        ld hl,(ino_n)
+fs_markhl:
+        call fs_bit
+        or (hl)
+        ld (hl),a
+        ret
+; fs_bit - HL = an inode (below 96) -> HL = its byte of fs_dmap, A = its bit. Keeps BC, DE
+fs_bit:
+        push bc
+        ld a,l
+        and 7
+        ld b,a
+        ld a,1
+        jr z,.m
+.r      rlca
+        djnz .r
+.m      srl l
+        srl l
+        srl l
+        ld h,0
+        ld bc,fs_dmap
+        add hl,bc
+        pop bc
+        ret
+
+; fs_moved - rename: the inode loaded (n_ino) leaves its path (kabs). It is written at its new
+; one in the next batch; a directory takes everything below it along: the whole image then
+fs_moved:
+        push hl
+        ld hl,(n_ino)
+        call fs_markhl
+        pop hl
+        ld a,(ino+I_MODE+1)
+        and #F0
+        cp S_IFDIR >> 8
+        jr nz,fs_gone
+        ld a,1
+        ld (fs_full),a
+; fs_gone - the path in kabs is gone: an 'X' record of the next batch (fs_gonebuf, a path after
+; another, then an empty one). /tmp is not saved. No room: the whole image. Keeps all but AF
+fs_gone:
+        push hl
+        push de
+        push bc
+        ld a,2
+        ld (fs_dirty),a
+        ld hl,kabs
+        ld de,str_tmp1
+        ld b,5
+.tmp    ld a,(de)
+        cp (hl)
+        jr nz,.keep
+        inc hl
+        inc de
+        djnz .tmp
+        jr .out                         ; under /tmp/
+.keep   ld hl,kabs
+        ld bc,0
+.len    ld a,(hl)
+        inc hl
+        inc c
+        or a
+        jr nz,.len
+        ld a,(fs_glen)
+        ld e,a
+        add a,c
+        cp GONE_MAX
+        jr c,.fits
+        ld a,1
+        ld (fs_full),a
+        jr .out
+.fits   ld (fs_glen),a
+        ld d,0
+        ld hl,fs_gonebuf
+        add hl,de
+        ex de,hl
+        ld hl,kabs
+        ldir
+        xor a
+        ld (de),a                       ; (the empty one after it)
+.out    pop bc
+        pop de
+        pop hl
+        ret
+str_tmp1:
+        db "/tmp/"
+
+; fs_skip - fs_walk: NZ when the record of wk_child is not to be written (a batch, and it has
+; not changed)
+fs_skip:
+        ld a,(fs_delta)
+        or a
+        ret z
+        ld hl,(wk_child)
+        call fs_bit
+        and (hl)
+        jr nz,.write
+        or 1
+        ret
+.write  xor a
         ret
 
 ; fs_walk - write one record for every directory and file below "/".
@@ -1923,6 +2122,8 @@ fs_walk:
         ld a,(wk_len)
         inc a
         ld (kpath2+13),a
+        call fs_skip                    ; (a batch: an inode that has not changed is not written)
+        jr nz,.same
         ld hl,kpath2
         ld bc,14
         FARCALL sv_wr
@@ -1934,10 +2135,13 @@ fs_walk:
         ld hl,kpath1
         FARCALL sv_wr
         ret c
-        ld a,(kpath2)
+.same   ld a,(kpath2)
         cp 'D'
-        jr nz,.file
-        ld hl,(wk_child)                ; a directory: list it next, unless
+        jr z,.dir
+        call fs_skip
+        jp nz,.next
+        jr .file
+.dir    ld hl,(wk_child)                ; a directory: list it next, unless
         push iy                         ; something is mounted on it or it
         call mnt_find                   ; is too deep
         pop iy
@@ -2041,9 +2245,11 @@ sys_sync:
         ld a,(fs_dirty)
         or a
         ret z
+        ld a,c
         dec c
-        jp nz,fs_save
+        jp nz,fs_save                   ; (A = 0: the whole image)
         FARCALL sv_auto                 ; an SD card, and no STOP.SAV on it
+        ld a,1
         jp z,fs_save
         xor a
         ret

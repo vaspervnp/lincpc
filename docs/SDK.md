@@ -441,7 +441,7 @@ A type is written as C++ writes it: `int`, `unsigned int`, `char*`, `int[10]`, `
 
 ## 10. The kernel's part of a debugger: ptrace
 
-A Z80 has no breakpoints and no single step of its own, so a debugger gets them from the kernel (`src/k1/trace.asm`). The C library gives it one call, from unistd.h:
+A Z80 has no breakpoints and no single step of its own, so a debugger gets them from the kernel (`src/k1/trace.asm`), with a RAM expansion: a plain 6128 keeps the pages of that code for its memory, and `ptrace` answers `ENOSYS` there (a debugger needs cc anyway, which needs the expansion). The C library gives it one call, from unistd.h:
 
 ```c
 int ptrace(int request, int pid, unsigned addr, int data);     /* the PT_ numbers of lincpc.h */

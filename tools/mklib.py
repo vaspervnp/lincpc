@@ -37,6 +37,7 @@ PC_ONLY = ["__leave1", "__leave2", "__leave3", "__leave4", "__leaven", "__enter0
            "_gfx_blit", "_gfx_blitm", "_gfx_save", "_gfx_fill", "_gfx_copy", "__gfxp", "__gfx4",     # (nor for games)
            "_lang_sys",                 # (only lang loads the language module)
            "_romread",                  # (only cpkrom reads the ROMs)
+           "_setnice",                  # (only Apps lowers cpk's priority)
            "_desk_sys", "_desk_call", "_gfx_mouse",   # (nor the desktop's module and the mouse)
            "_ptyopen", "_ptyclose", "_ptyread", "_waitpid",     # (nor its terminal)
            "_snd_play", "_snd_stop", "_snd_busy", "_snd_close", "__sndc",

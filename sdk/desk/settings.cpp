@@ -2,9 +2,9 @@
 //
 //      on the PC:   tools/lcc.py sdk/desk/settings.cpp -o DESKSET --pages 10
 //
-// The desktop's size (640x300, scrolled, or the screen's), the scroll step and the four pens.
-// Save writes ~/.deskrc and tells the desktop, which takes the colours and the step at once;
-// the size counts from the next startx.
+// The four pens and which of them is the background (black, the text's, unless chosen). Save writes
+// ~/.deskrc and tells the desktop, which takes them at once. (The desktop is the screen's size: the
+// "size" and "step" of a larger one, before plan item 115, are left out when it writes the file.)
 #include <stdio.h>
 #include <desk.h>
 #include "util.h"
@@ -13,9 +13,9 @@ const char *g_col[27] = {"Black", "Blue", "Bright blue", "Red", "Magenta", "Mauv
     "Purple", "Br. magenta", "Green", "Cyan", "Sky blue", "Yellow", "White", "Pastel blue", "Orange",
     "Pink", "Pastel mag.", "Br. green", "Sea green", "Bright cyan", "Lime", "Pastel green",
     "Pastel cyan", "Br. yellow", "Pastel yel.", "Bright white"};
-const char *g_what[4] = {"Windows", "Text", "Active", "Desktop"};
+const char *g_what[4] = {"Windows", "Text", "Active", "Titles, blue"};
 int g_pen[4] = {25, 0, 15, 2};
-int g_small, g_step = 16;
+int g_bg = 1;                           // the pen behind the windows: the text's (black)
 char g_rc[64];
 
 int num(const char *p)
@@ -37,10 +37,8 @@ void load()
         char *e = strchr(l, '\n');
         if (e)
             *e = 0;
-        if (!memcmp(l, "size screen", 11))
-            g_small = 1;
-        else if (!memcmp(l, "step ", 5))
-            g_step = num(l + 5);
+        if (!memcmp(l, "background ", 11))
+            g_bg = num(l + 11) & 3;
         else if (!memcmp(l, "pens ", 5)) {
             char *p = l + 5;
             for (int k = 0; k < 4 && *p; k++) {
@@ -57,8 +55,6 @@ void load()
             break;
         l = e + 1;
     }
-    if (g_step != 32 && g_step != 64)
-        g_step = 16;
 }
 
 int save()
@@ -67,26 +63,23 @@ int save()
     int fd = open(g_rc, O_WRONLY | O_CREAT | O_TRUNC, 0644);
     if (fd < 0)
         return -1;
-    strcpy(t, g_small ? "size screen\n" : "size large\n");
-    write(fd, t, strlen(t));
     strcpy(t, "pens");
     for (int k = 0; k < 4; k++) {
         strcat(t, " ");
         u_num(t, g_pen[k]);
     }
-    strcat(t, "\nstep ");
-    u_num(t, g_step);
+    strcat(t, "\nbackground ");
+    u_num(t, g_bg);
     strcat(t, "\n");
     write(fd, t, strlen(t));
     close(fd);
     return 0;
 }
 
-void step_text(char *t)
+void bg_text(char *t)                  // the background: the colour of one of the four
 {
-    strcpy(t, "Scroll step: ");
-    u_num(t, g_step);
-    strcat(t, " pixels");
+    strcpy(t, "Background: ");
+    strcat(t, g_col[g_pen[g_bg]]);
 }
 
 void pen_text(char *t, int k)
@@ -106,19 +99,18 @@ int main()
     strcat(g_rc, "/.deskrc");
     load();
     // (a window holds 10 controls: each button says what it is)
-    int w = win_new("Settings", 16, 16, 44, 112);
+    int w = win_new("Settings", 16, 16, 44, 98);
     char t[40];
-    int size = ctl_button(w, 2, 2, 40, g_small ? "Desktop: the screen's size" : "Desktop: 640 x 300, scrolled");
-    step_text(t);
-    int step = ctl_button(w, 2, 16, 40, t);
-    ctl_label(w, 2, 32, "Colours (a click: the next one)");
+    ctl_label(w, 2, 4, "Colours (a click: the next one)");
     int pen[4];
     for (int k = 0; k < 4; k++) {
         pen_text(t, k);
-        pen[k] = ctl_button(w, 2, 42 + 12 * k, 40, t);
+        pen[k] = ctl_button(w, 2, 14 + 12 * k, 40, t);
     }
-    int msg = ctl_label(w, 2, 94, "");
-    int ok = ctl_button(w, 30, 92, 12, "Save");
+    bg_text(t);
+    int bg = ctl_button(w, 2, 64, 40, t);
+    int msg = ctl_label(w, 2, 80, "");
+    int ok = ctl_button(w, 30, 78, 12, "Save");
     win_show(w);
     struct DeskEvent e;
     while (desk_event(&e, -1) > 0) {
@@ -126,13 +118,10 @@ int main()
             break;
         if (e.kind != EV_CLICK)
             continue;
-        if (e.ctl == size) {
-            g_small = !g_small;
-            ctl_text(w, size, g_small ? "Desktop: the screen's size" : "Desktop: 640 x 300, scrolled");
-        } else if (e.ctl == step) {
-            g_step = g_step == 16 ? 32 : g_step == 32 ? 64 : 16;
-            step_text(t);
-            ctl_text(w, step, t);
+        if (e.ctl == bg) {
+            g_bg = (g_bg + 1) & 3;
+            bg_text(t);
+            ctl_text(w, bg, t);
         } else if (e.ctl == ok) {
             if (save() < 0)
                 ctl_text(w, msg, "Cannot write ~/.deskrc");
@@ -146,6 +135,10 @@ int main()
                     g_pen[k] = (g_pen[k] + 1) % 27;
                     pen_text(t, k);
                     ctl_text(w, pen[k], t);
+                    if (k == g_bg) {    // (the background is that colour too)
+                        bg_text(t);
+                        ctl_text(w, bg, t);
+                    }
                 }
     }
     win_close(w);

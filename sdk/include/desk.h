@@ -214,7 +214,9 @@ int ctl_grid(int win, int x, int y, int cols, int rows)
 }
 
 /* a grid whose cells have styles too (grid_style; a page of Markdown): it takes two of the six;
-   on a desktop before 2.0, or with no room for its styles, a plain one */
+   on a desktop before 2.0, or with no room for its styles, a plain one. Its text is UTF-8, a cell a
+   character: Greek letters are drawn (desk 2.5, plan item 116), others past ASCII as ?; the
+   cursor and grid_mark show inverse video there, not bit 7 */
 int ctl_sgrid(int win, int x, int y, int cols, int rows)
 {
     int id = ++desk_nctl[win & 15];

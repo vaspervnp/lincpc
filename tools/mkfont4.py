@@ -6,7 +6,7 @@
 In Mode 1 a byte is four pixels, so a glyph line of the desktop's text is one byte: three pixels
 of the glyph and one of space. Each glyph is 8 rows of 3 pixels ('#' ink, '.' none): capitals
 on rows 1-5, small letters on rows 2-5 with ascenders from 1 and descenders to 7. The header
-has `font4[95 * 8]`, characters 32-126, each row as the glyph's pixels in bits 7-5 (left first).
+has `font4[152 * 8]`, characters 32-126 and 57 Greek letters, each row as the glyph's pixels in bits 7-5 (left first).
 """
 import sys
 
@@ -119,6 +119,77 @@ g('}', "...", "#..", ".#.", ".##", ".#.", "#..")
 g('~', "...", "...", ".##", "##.", "...", "...")
 
 
+# Greek (plan item 116), after the 95 above in Unicode's order: capitals U+0391-03A9 (25 places, the
+# empty U+03A2 among them), small letters U+03B1-03C9 (with final sigma), then the small letters with
+# a tonos on row 1 (ά έ ή ί ό ύ ώ). The desktop maps the other forms to these (desk.cpp, greek()).
+GREEK = []
+
+
+def gk(name, *rows):
+    rows = list(rows)
+    while len(rows) < 8:
+        rows.append("...")
+    assert len(rows) == 8 and all(len(r) == 3 for r in rows), name
+    GREEK.append(rows)
+
+
+gk('Α', *G['A'])
+gk('Β', *G['B'])
+gk('Γ', "...", "###", "#..", "#..", "#..", "#..")
+gk('Δ', "...", ".#.", "#.#", "#.#", "#.#", "###")
+gk('Ε', *G['E'])
+gk('Ζ', *G['Z'])
+gk('Η', *G['H'])
+gk('Θ', "...", ".#.", "#.#", "###", "#.#", ".#.")
+gk('Ι', *G['I'])
+gk('Κ', *G['K'])
+gk('Λ', "...", ".#.", "#.#", "#.#", "#.#", "#.#")
+gk('Μ', *G['M'])
+gk('Ν', *G['N'])
+gk('Ξ', "...", "###", "...", "###", "...", "###")
+gk('Ο', *G['O'])
+gk('Π', "...", "###", "#.#", "#.#", "#.#", "#.#")
+gk('Ρ', *G['P'])
+gk('·', "...", "...", "...", ".#.", "...", "...")      # (U+03A2: none)
+gk('Σ', "...", "###", "#..", ".#.", "#..", "###")
+gk('Τ', *G['T'])
+gk('Υ', *G['Y'])
+gk('Φ', "...", ".#.", "###", "#.#", "###", ".#.")
+gk('Χ', *G['X'])
+gk('Ψ', "...", "#.#", "#.#", "###", ".#.", ".#.")
+gk('Ω', "...", ".#.", "#.#", "#.#", ".#.", "#.#")
+gk('α', "...", "...", ".##", "#.#", "#.#", ".##")
+gk('β', "...", ".#.", "#.#", "##.", "#.#", "##.", "#..", "#..")
+gk('γ', "...", "...", "#.#", "#.#", ".#.", ".#.", ".#.")
+gk('δ', "...", ".##", "#..", ".#.", "#.#", ".#.")
+gk('ε', "...", "...", ".##", "##.", "#..", ".##")
+gk('ζ', "...", "###", ".#.", "#..", "#..", ".#.", "..#", ".#.")
+gk('η', "...", "...", "##.", "#.#", "#.#", "#.#", "..#", "..#")
+gk('θ', "...", ".#.", "#.#", "###", "#.#", ".#.")
+gk('ι', "...", "...", "#..", "#..", "#..", ".#.")
+gk('κ', "...", "...", "#.#", "##.", "##.", "#.#")
+gk('λ', "...", "#..", ".#.", ".#.", "#.#", "#.#")
+gk('μ', "...", "...", "#.#", "#.#", "#.#", "###", "#..", "#..")
+gk('ν', "...", "...", "#.#", "#.#", "##.", "#..")
+gk('ξ', "...", "###", ".#.", "##.", "#..", ".##", "..#", ".#.")
+gk('ο', *G['o'])
+gk('π', "...", "...", "###", "#.#", "#.#", "#.#")
+gk('ρ', "...", "...", ".#.", "#.#", "#.#", "##.", "#..", "#..")
+gk('ς', "...", "...", ".##", "#..", "#..", ".#.", "..#", ".#.")
+gk('σ', "...", "...", "###", "#.#", "#.#", ".#.")
+gk('τ', "...", "...", "###", ".#.", ".#.", "..#")
+gk('υ', "...", "...", "#.#", "#.#", "#.#", ".#.")
+gk('φ', "...", ".#.", "###", "#.#", "#.#", "###", ".#.", ".#.")
+gk('χ', "...", "...", "#.#", "#.#", ".#.", "#.#", "#.#")
+gk('ψ', "...", ".#.", "#.#", "#.#", "###", ".#.", ".#.")
+gk('ω', "...", "...", "#.#", "#.#", "###", ".#.")
+for name, k in (('ά', 25), ('έ', 29), ('ή', 31), ('ί', 33), ('ό', 39), ('ύ', 45), ('ώ', 49)):
+    rows = list(GREEK[k])
+    rows[1] = "..#"                     # the tonos, over a small letter that has nothing there
+    gk(name, *rows)
+assert len(GREEK) == 57
+
+
 def main():
     out = sys.argv[1]
     data = []
@@ -129,8 +200,16 @@ def main():
                 if p == '#':
                     v |= 0x80 >> i
             data.append(v)
+    for rows in GREEK:
+        for r in rows:
+            v = 0
+            for i, p in enumerate(r):
+                if p == '#':
+                    v |= 0x80 >> i
+            data.append(v)
     with open(out, "w") as f:
-        f.write("/* font4.h, made by tools/mkfont4.py: the desktop's 4x8 font, characters 32-126 */\n")
+        f.write("/* font4.h, made by tools/mkfont4.py: the desktop's 4x8 font, characters 32-126, then 57\n"
+                "   Greek letters (U+0391-03A9, U+03B1-03C9, ά έ ή ί ό ύ ώ) */\n")
         f.write("const unsigned char font4[%d] = {\n" % len(data))
         for i in range(0, len(data), 16):
             f.write("    " + ", ".join("%d" % v for v in data[i:i + 16]) + ",\n")

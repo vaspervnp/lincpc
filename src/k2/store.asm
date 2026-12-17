@@ -15,6 +15,7 @@
 ;=============================================================================
 SV_SAV          equ 0
 SV_NEW          equ 1
+SV_LOG          equ 2
 
 ; sv_avail - look for a store. A = its kind: 0 none (Z), 1 the M4's SD
 ; card, 2 a disc in drive A (when there is no M4)
@@ -44,17 +45,38 @@ sv_name:
         or a
         ret z
         ld hl,sv_n_new
+        dec a
+        ret z
+        ld hl,sv_n_log
         ret
 sv_n_sav:
         db "LINCPC.SAV",0
 sv_n_new:
         db "LINCPC.NEW",0
+sv_n_log:
+        db "LINCPC.LOG",0               ; batches of what changed since LINCPC.SAV (k1/vfs.asm)
 sv_n_stop:
         db "STOP.SAV",0
 
 ; sv_auto - Z when init may save by itself: an SD card without STOP.SAV on it (sync,
-; shutdown and reboot save all the same)
+; shutdown and reboot save all the same), and the root file system did not change since
+; init's call before (fs_dirty 1, not 2: an install goes on, and the machine stands still
+; while it saves), or six of its calls found it changing
 sv_auto:
+        ld hl,fs_dirty
+        ld a,(hl)
+        cp 2
+        jr c,.quiet
+        ld (hl),1
+        ld hl,fs_defer
+        inc (hl)
+        ld a,(hl)
+        cp 6
+        jr nc,.quiet
+        or 1                            ; NZ: not yet
+        ret
+.quiet  xor a
+        ld (fs_defer),a
         call sv_avail
         dec a
         ret nz
@@ -86,7 +108,7 @@ sv_undisc:
         ret nz
         jp cpm_drop
 
-; sv_open - A = file (SV_SAV, SV_NEW), C = open flags. CF=1 A=errno
+; sv_open - A = file (SV_SAV, SV_NEW, SV_LOG), C = open flags. CF=1 A=errno
 sv_open:
         ld b,a
         call sv_isdisc
@@ -240,8 +262,8 @@ sv_erase:
 ; sv_guard - HL = path inside the SD card mount. Z if it names one of the
 ; store's files or the swap file: they hold /etc/shadow and everybody's
 ; data, so bank 1 lets only root touch them. FAT ignores case and drops
-; trailing dots and spaces, so every name that begins with LINCPC.SAV,
-; LINCPC.NEW or LINCPC.SWP counts, and PERM.SAV in any directory.
+; trailing dots and spaces, so every name that begins with LINCPC. counts
+; (.SAV, .NEW, .LOG, .SWP), and PERM.SAV in any directory.
 sv_guard:
         push hl
         ld d,h                          ; a PERM.SAV in any directory (perm.asm)
@@ -259,20 +281,8 @@ sv_guard:
         call pm_is
         pop hl
         ret z
-        push hl
         ld de,sv_n_sav
-        ld b,10
-        call .cmp
-        pop hl
-        ret z
-        push hl
-        ld de,sw_n_swp
-        ld b,10
-        call .cmp
-        pop hl
-        ret z
-        ld de,sv_n_new
-        ld b,10
+        ld b,7                          ; "LINCPC."
 .cmp    ld a,(hl)
         and #DF
         ld c,a

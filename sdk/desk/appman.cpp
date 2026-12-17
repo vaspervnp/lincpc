@@ -2,7 +2,7 @@
 //
 //      deskapps
 //
-//      on the PC:   tools/lcc.py sdk/desk/appman.cpp -o DESKAPPS --pages 24
+//      on the PC:   tools/lcc.py sdk/desk/appman.cpp -o DESKAPPS --pages 25
 //
 // The list is what the sources of /etc/cpk/sources offer (their INDEX, as cpk reads it) and what
 // is installed (/var/lib/cpk/status): each package with an icon for the kinds of its programs
@@ -32,6 +32,8 @@ struct App {
     char kind;                          // its programs: 1 the terminal's, 2 the desktop's, 3 both
     char desc[32];
     char mark;                          // chosen for Install or Remove, with others
+    char src;                           // the source whose INDEX has it, and where its P line is
+    unsigned at;                        // there (its whole description is read from that place)
 };
 App g_app[NP];
 int g_n;
@@ -43,12 +45,14 @@ const char *g_fname[4] = {"Show: All", "Show: Terminal", "Show: Desktop", "Show:
 // ---- reading the lists -----------------------------------------------------------------------
 char g_rb[256];
 int g_rn, g_rat, g_rfd;
+unsigned g_rpos;                        // where g_rb starts in the file
 
 int line(char *to, int n)               // the next line of g_rfd: 1, 0 at the end
 {
     int k = 0, any = 0;
     for (;;) {
         if (g_rat == g_rn) {
+            g_rpos += g_rn;
             g_rn = read(g_rfd, g_rb, 256);
             g_rat = 0;
             if (g_rn <= 0) {
@@ -74,6 +78,7 @@ int ropen(const char *path)
 {
     g_rfd = open(path, O_RDONLY, 0);
     g_rn = g_rat = 0;
+    g_rpos = 0;
     return g_rfd >= 0;
 }
 
@@ -150,6 +155,7 @@ void read_lists()
         memset(&a, 0, sizeof(App));
         int more = 1, k = 0;            // k: the K line's kind, for an INDEX without B lines
         while (more) {
+            unsigned at = g_rpos + g_rat;   // (where this line starts)
             more = line(l, 112);
             if ((!more || !l[0]) && a.name[0]) {        // the end of a block
                 if (!a.kind)
@@ -162,8 +168,11 @@ void read_lists()
             }
             if (l[1] != ' ')
                 continue;
-            if (l[0] == 'P')
+            if (l[0] == 'P') {
                 cpy(a.name, l + 2, 16);
+                a.src = src;
+                a.at = at;
+            }
             else if (l[0] == 'V')
                 cpy(a.ver, l + 2, 10);
             else if (l[0] == 'D')
@@ -198,26 +207,27 @@ void read_lists()
     }
 }
 
-// the whole description of a package, and its programs, from the lists (the first source that
-// has it): progs gets them as the info grid's last two rows show them (2 * COLS characters, blank
-// where there is none), each with the icon of its kind; a name does not go over two rows
-void full_desc(const char *name, char *to, int n, char *progs)
+// the whole description of a package, and its programs, from its block of the INDEX that has it
+// (read_lists noted where): progs gets them as the info grid's last two rows show them (2 * COLS
+// characters, blank where there is none), each with the icon of its kind; a name does not go over
+// two rows
+void full_desc(App *a, char *to, int n, char *progs)
 {
     char l[112], path[80];
     to[0] = 0;
     memset(progs, ' ', 2 * COLS);
-    for (int src = 0; src < 4 && index_path(src, path); src++) {
-        if (!ropen(path))
-            continue;
-        int mine = 0, found = 0, k = 0;     // k: where the next program goes
-        while (line(l, 112)) {
-            if (l[0] == 'P' && l[1] == ' ') {
-                if (found)
-                    break;
-                mine = found = !strcmp(l + 2, name);
-            } else if (mine && l[0] == 'D' && l[1] == ' ')
+    if (!a->ver[0] || !index_path(a->src, path) || !ropen(path))
+        return;                         // (only installed: no list has it)
+    lseek(g_rfd, a->at);                // its block, read from its P line (a disc in drive A cannot
+                                        // seek: there it is read from the start, as it was)
+    int k = 0, found = 0;               // k: where the next program goes
+    while (!found && line(l, 112))
+        found = l[0] == 'P' && l[1] == ' ' && !strcmp(l + 2, a->name);
+    if (found)
+        while (line(l, 112) && l[0] && !(l[0] == 'P' && l[1] == ' ')) {
+            if (l[0] == 'D' && l[1] == ' ')
                 cpy(to, l + 2, n);
-            else if (mine && l[0] == 'B' && l[1] == ' ') {
+            else if (l[0] == 'B' && l[1] == ' ') {
                 char *e = strchr(l + 2, ' ');
                 int w = e ? e - (l + 2) : strlen(l + 2);
                 if (k < COLS && k % COLS + w + 3 > COLS)
@@ -229,10 +239,7 @@ void full_desc(const char *name, char *to, int n, char *progs)
                 k += w + 4;
             }
         }
-        close(g_rfd);
-        if (found)
-            return;
-    }
+    close(g_rfd);
 }
 
 // ---- the window ------------------------------------------------------------------------------
@@ -266,7 +273,7 @@ void show_info()                        // the chosen package: its whole descrip
     pr[2 * COLS] = 0;
     if (g_sel >= 0) {
         App *a = &g_app[g_view[g_sel]];
-        full_desc(a->name, d, 104, pr);
+        full_desc(a, d, 104, pr);
         if (!d[0])
             strcpy(d, a->desc);
         put_text(t, 0, d, COLS);
@@ -284,43 +291,35 @@ void show_info()                        // the chosen package: its whole descrip
     put_row(g_info, 3, pr + COLS);
 }
 
-void show_list()
+void show_row(int r)                    // row r of the list, as its package is now
 {
-    g_nv = 0;
-    for (int i = 0; i < g_n; i++)
-        if (wanted(&g_app[i]))
-            g_view[g_nv++] = i;
-    if (g_sel >= g_nv)
-        g_sel = -1;
-    if (g_top > g_nv - ROWS) g_top = g_nv - ROWS;
-    if (g_top < 0) g_top = 0;
     char t[COLS + 1];
-    for (int r = 0; r < ROWS; r++) {
-        memset(t, ' ', COLS);
-        t[COLS] = 0;
-        int k = g_top + r;
-        if (k < g_nv) {
-            App *a = &g_app[g_view[k]];
-            put_text(t, 0, a->mark ? "[x]" : "[ ]", 3);
-            if (a->kind & 2)            // its programs: the desktop's, the terminal's, or both
-                t[4] = icon_char(ICON_WINDOW);
-            if (a->kind & 1)
-                t[4 + (a->kind & 2)] = icon_char(ICON_TERMINAL);
-            put_text(t, 9, a->name, 12);
-            put_text(t, 21, a->ver, 8);
-            if (a->iver[0] && a->ver[0] && strcmp(a->iver, a->ver)) {
-                t[30] = icon_char(ICON_UP);
-                put_text(t, 33, "update", 9);
-            } else if (a->iver[0]) {
-                t[30] = icon_char(ICON_OK);
-                put_text(t, 33, "here", 9);
-            }
-            put_text(t, 42, a->desc, COLS - 42);
+    memset(t, ' ', COLS);
+    t[COLS] = 0;
+    int k = g_top + r;
+    if (k < g_nv) {
+        App *a = &g_app[g_view[k]];
+        put_text(t, 0, a->mark ? "[x]" : "[ ]", 3);
+        if (a->kind & 2)                // its programs: the desktop's, the terminal's, or both
+            t[4] = icon_char(ICON_WINDOW);
+        if (a->kind & 1)
+            t[4 + (a->kind & 2)] = icon_char(ICON_TERMINAL);
+        put_text(t, 9, a->name, 12);
+        put_text(t, 21, a->ver, 8);
+        if (a->iver[0] && a->ver[0] && strcmp(a->iver, a->ver)) {
+            t[30] = icon_char(ICON_UP);
+            put_text(t, 33, "update", 9);
+        } else if (a->iver[0]) {
+            t[30] = icon_char(ICON_OK);
+            put_text(t, 33, "here", 9);
         }
-        put_row(g_list, r, t);
+        put_text(t, 42, a->desc, COLS - 42);
     }
-    grid_mark(g_win, g_list, g_sel >= g_top && g_sel < g_top + ROWS ? g_sel - g_top : -1);
-    scroll_set(g_win, g_bar, g_top, g_nv, ROWS);
+    put_row(g_list, r, t);
+}
+
+void show_status()                      // how many, how many marked
+{
     char s[48];
     strcpy(s, "");
     itoa(g_nv, s);
@@ -336,6 +335,36 @@ void show_list()
     if (!g_n)
         strcpy(s, "No list yet: Refresh fetches it");
     ctl_text(g_win, g_status, s);
+}
+
+void show_mark(int r, int chosen)       // a box clicked or SPACE: that row and the count; the
+{                                       // description below only when the choice moved
+    char t[4];
+    put_text(t, 0, g_app[g_view[g_top + r]].mark ? "[x]" : "[ ]", 3);
+    t[3] = 0;
+    grid_put(g_win, g_list, r, 0, t);
+    show_status();
+    if (chosen) {
+        grid_mark(g_win, g_list, r);
+        show_info();
+    }
+}
+
+void show_list()
+{
+    g_nv = 0;
+    for (int i = 0; i < g_n; i++)
+        if (wanted(&g_app[i]))
+            g_view[g_nv++] = i;
+    if (g_sel >= g_nv)
+        g_sel = -1;
+    if (g_top > g_nv - ROWS) g_top = g_nv - ROWS;
+    if (g_top < 0) g_top = 0;
+    for (int r = 0; r < ROWS; r++)
+        show_row(r);
+    grid_mark(g_win, g_list, g_sel >= g_top && g_sel < g_top + ROWS ? g_sel - g_top : -1);
+    scroll_set(g_win, g_bar, g_top, g_nv, ROWS);
+    show_status();
     show_info();
 }
 
@@ -428,6 +457,8 @@ void run(const char *what, const char *name)   // cpk what [name]: -y, through s
     fds[0] = fds[1] = fds[2] = g_fd;
     fds[3] = 1;
     g_pid = g_fd < 0 ? -1 : spawnfd(prog, args, fds);
+    if (g_pid > 0)                      // at the lowest priority: the desktop's turns come first
+        setnice(g_pid, 19);             // (through sudo, as root: it may refuse, and cpk runs as it is)
     if (g_pid < 0) {
         g_pid = 0;
         if (g_fd >= 0)
@@ -493,8 +524,8 @@ void run_marked(const char *what)       // cpk on what is marked: 0 when nothing
     if (!g_queue[0])
         return;
     g_qwhat = what;
+    show_list();                        // (the marks gone first: then cpk's status stays on the line)
     run_next();
-    show_list();
 }
 
 void pump()                             // what cpk wrote; its end
@@ -589,8 +620,9 @@ int main()
             int i = g_top + e.key;
             if (i < g_nv && e.col < 3) {        // its box: marked, or not
                 g_app[g_view[i]].mark ^= 1;
+                int was = g_sel;
                 g_sel = i;
-                show_list();
+                show_mark(e.key, was != i);
             } else if (i < g_nv) {
                 g_sel = i;
                 grid_mark(g_win, g_list, e.key);
@@ -610,7 +642,8 @@ int main()
                 ioctl(g_fd, TIOCSTI, *p & 255);
         else if (e.kind == EV_KEY && e.text[0] == ' ' && g_sel >= 0) {     // SPACE: the chosen one marked
             g_app[g_view[g_sel]].mark ^= 1;
-            show_list();
+            if (g_sel >= g_top && g_sel < g_top + ROWS)
+                show_mark(g_sel - g_top, 0);
         }
     }
     if (g_pid) {

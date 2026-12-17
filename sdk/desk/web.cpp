@@ -328,7 +328,7 @@ void white()
         space = 1;
 }
 
-// Latin-1's letters as the ASCII ones they are made from (the desktop's font has ASCII only)
+// Latin-1's letters as the ASCII ones they are made from (the desktop's font has ASCII and Greek)
 const char c_fold[] = "AAAAAAACEEEEIIIIDNOOOOOxOUUUUYPsaaaaaaaceeeeiiiidnooooo/ouuuuypy";
 
 void text_cp(unsigned cp)               // a character of the text
@@ -374,6 +374,9 @@ void text_cp(unsigned cp)               // a character of the text
     } else if (cp == 0x20AC) {
         wtext("EUR");
         return;
+    } else if (cp >= 0x386 && cp <= 0x3CE) {    // Greek (plan item 116): a byte of its own in the
+        wbyte(0x80 | (cp & 0x7F));              // text, a column as any other; put_row makes it
+        return;                                 // UTF-8 for the desktop again
     }
     wbyte(cp < 0x80 ? cp : '?');
 }
@@ -772,7 +775,8 @@ void html_byte(int c)                   // a byte of the page
         int n = strlen(title);
         if (c < 32)
             c = ' ';
-        if (c < 128 && n < (int)sizeof title - 1 && (c != ' ' || (n && title[n - 1] != ' '))) {
+        if (n < (int)sizeof title - 4 && (c != ' ' || (n && title[n - 1] != ' '))) {     // (UTF-8 as
+                                        // it came: the status line shows Greek)
             title[n] = c;
             title[n + 1] = 0;
         }
@@ -1346,6 +1350,33 @@ int sum_of(const char *t)               // (no multiplying: a Z80 has none)
     return sum & 0x7FFF;
 }
 
+// row r of the grid: t, a byte a column, Greek letters (0x80 + U+0380's low bits) made UTF-8, in
+// messages of whole characters (55 bytes is what one holds; a 56th column of a space alone is left)
+void put_row(int r, const char *t)
+{
+    char piece[56];
+    int col = 0;
+    while (*t) {
+        int b = 0, c = 0;
+        while (t[c] && b + ((t[c] & 0x80) ? 2 : 1) <= 55) {
+            int ch = t[c] & 255;
+            if (ch & 0x80) {
+                int cp = 0x380 | (ch & 0x7F);
+                piece[b++] = 0xC0 | (cp >> 6);
+                piece[b++] = 0x80 | (cp & 63);
+            } else
+                piece[b++] = ch;
+            c++;
+        }
+        if (col >= COLS - 1 && t[0] == ' ' && !t[1])
+            break;
+        piece[b] = 0;
+        grid_put(g_win, g_grid, r, col, piece);
+        t += c;
+        col += c;
+    }
+}
+
 void draw()                             // the rows that changed
 {
     char t[COLS + 1], a[COLS], b[COLS + 2];
@@ -1382,7 +1413,7 @@ void draw()                             // the rows that changed
         if (ts != g_tsum[r] || sum != g_psum[r]) {
             g_tsum[r] = ts;
             g_psum[r] = sum;
-            grid_put(g_win, g_grid, r, 0, t);
+            put_row(r, t);
             if (sum)
                 grid_style(g_win, g_grid, r, 0, a, COLS);
         }

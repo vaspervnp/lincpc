@@ -92,6 +92,87 @@ class Client:
         return None
 
 
+BITVISE = os.environ.get("BITVISE", "/mnt/c/Program Files (x86)/Bitvise SSH Client")
+
+
+class Bitvise:
+    """Bitvise SSH Client's terminal on the command line (stermc, on Windows: the PC's own loopback
+    reaches both WSL and 1984), its keys from a pipe; -noRegistry: the user's host keys and settings
+    are left alone; the host key given by its fingerprint. Without -initialKexTimeout an unattended
+    client gives up after 120 s, less than a CPC's key exchange: 0 waits for ever, as the window does;
+    and its keep-alive gives up on a server that sends nothing for a while ("unresponsiveness
+    timeout"), as a CPC does while it computes: -ka=n."""
+    def __init__(self, port, user, password, fp):
+        self.p = subprocess.Popen([os.path.join(BITVISE, "stermc.exe"), "%s@127.0.0.1:%d" % (user, port),
+                                   "-noRegistry", "-unat=y", "-pw=" + password, "-hostKeyFp=Ed25519," + fp,
+                                   "-initialKexTimeout=0", "-ka=n", "-renderMode=passthrough"],
+                                  stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
+        self.out = b""
+        self.t0 = time.time()
+        self.lock = threading.Lock()
+        threading.Thread(target=self._read, daemon=True).start()
+
+    def _read(self):
+        while True:
+            d = self.p.stdout.read1(4096)
+            if not d:
+                break
+            with self.lock:
+                self.out += d
+
+    def text(self):
+        with self.lock:
+            return self.out.decode("utf-8", "replace").replace("\r", "")
+
+    def until(self, what, secs):
+        end = time.time() + secs
+        while time.time() < end:
+            if re.search(what, self.text()):
+                return True
+            if self.p.poll() is not None:
+                time.sleep(0.5)
+                return bool(re.search(what, self.text()))
+            time.sleep(0.2)
+        return False
+
+    def send(self, s):
+        self.p.stdin.write(s.encode())
+        self.p.stdin.flush()
+
+    def end(self, secs=30):
+        try:
+            self.p.stdin.close()
+        except OSError:
+            pass
+        try:
+            return self.p.wait(secs)
+        except subprocess.TimeoutExpired:
+            self.p.kill()
+            return None
+
+
+def bitvise_ok():
+    if not os.path.exists(os.path.join(BITVISE, "stermc.exe")):
+        print("(no Bitvise SSH Client in %s: BITVISE=...; not tried)" % BITVISE)
+        return False
+    return True
+
+
+def bitvise_checks(c, wait, settle):
+    """Bitvise's view of the session: the algorithms, the login, a command, exit."""
+    ok = c.until("Terminal channel opened.", wait)
+    t = c.text()
+    check("Bitvise: Curve25519 (strict), the Ed25519 host key, aes128-gcm, with its defaults",
+          "First key exchange completed using Curve25519 (strict)" in t and "Algorithm: Ed25519" in t
+          and "encryption and integrity: aes128-gcm" in t, t[-1500:])
+    check("Bitvise: a password login and a terminal", ok and "Authentication completed." in t, t[-800:])
+    time.sleep(settle)                  # (the shell's prompt first; stermc reads a pipe once: all of it)
+    c.send("X=bitvise; echo hello-$X-42\rexit\r")     # (LinCPC's sh has no $((...)))
+    rc = c.end(settle * 10 + 30)
+    check("Bitvise: a command and its output, exit ends it (the shell's status 0)", "hello-bitvise-42" in c.text()
+          and "Received exit code 0." in c.text() and rc == 0, (rc, c.text()[-600:]))
+
+
 def fingerprint(text):
     m = re.search(r"Server host key: ssh-ed25519 (SHA256:\S+)", text)
     return m.group(1) if m else None
@@ -173,6 +254,18 @@ def on_pc():
         p.kill()
         p.wait()
         check("a client with no cipher in common is told so", ok, c.text()[-300:])
+
+        if bitvise_ok():                # Bitvise SSH Client, from Windows
+            p = server("-d")
+            fp = None
+            for _ in range(20):
+                fp = re.search(r"host key ED25519 SHA256:(\S+)", log())
+                if fp:
+                    break
+                time.sleep(0.2)
+            bitvise_checks(Bitvise(2222, "cpc", "secret1", fp.group(1)), 30, 2)
+            p.wait(10)
+            check("Bitvise: sshd's log names it", "Bitvise SSH Client" in log(), log())
     finally:
         shutil.rmtree(work, ignore_errors=True)
 
@@ -254,7 +347,8 @@ def in1984(emu):
             shutil.copy(os.path.join(ROOT, "build", "sshd", f), os.path.join(sd, f.lower()))
     open(os.path.join(sd, "T.SH"), "w").write(
         "cp /mnt/sshd /usr/bin/sshd\nchmod 755 /usr/bin/sshd\necho == start\n"
-        "sshd -p 2222 -1 -d\necho sshd=$?\nls -l /etc/ssh\necho == done\n")
+        "sshd -p 2222 -1 -d\necho sshd=$?\nls -l /etc/ssh\necho == done\n"
+        "free > /mnt/FREE.TXT\nsshd -p 2222 -1 -d > /mnt/SSHD2.TXT\necho sshd2=$?\necho == done2\n")
     ps1 = os.path.join(work, "relay.ps1")
     open(ps1, "w").write(RELAY)
     wps1 = subprocess.run(["wslpath", "-w", ps1], capture_output=True, text=True).stdout.strip()
@@ -292,15 +386,34 @@ def in1984(emu):
         c.send("exit\r")
         rc = c.end(300)
         check("exit ends the session, ssh's status 0", rc == 0, (rc, c.text()[-400:]))
+        fpc = fingerprint(t)            # (sshd's log is read at the end: 1984 shows OUT.TXT once closed)
+        if bitvise_ok() and fpc:        # again, with Bitvise: the second sshd prepares the next exchange first
+            t1 = time.time()
+            for _ in range(200):        # (until it listens)
+                c = Bitvise(2222, "root", "lincpc", fpc.split(":", 1)[1])
+                if c.until("Connection established.", 20):
+                    break
+                c.end(5)
+                time.sleep(10)
+            s2 = os.path.join(sd, "SSHD2.TXT")
+            if not c.until("Connection established.", 1):
+                print("  the second sshd: %r" % (open(s2, errors="replace").read() if os.path.exists(s2) else None))
+            bitvise_checks(c, 2400, 20)
+            print("  Bitvise logged in and out after %d s" % (time.time() - t1))
         t0 = time.time()
-        while time.time() - t0 < 120 and "== done" not in text():
+        while time.time() - t0 < 600 and "== done2" not in text():
             time.sleep(3)
         check("sshd made its host key, prepared and waited", "waiting for a client" in text(), text)
         fp = re.search(r"host key ED25519 (SHA256:\S+)", text())
-        check("the fingerprint in sshd's log is the one ssh saw", fp and fingerprint(t) == fp.group(1),
-              (fp and fp.group(1), fingerprint(t)))
+        check("the fingerprint in sshd's log is the one ssh saw", fp and fpc == fp.group(1),
+              (fp and fp.group(1), fpc))
         check("sshd -1 ends after its client; the key is root's alone",
               "sshd=0" in text() and re.search(r"-rw------- .*hostkey", text()), text)
+        if bitvise_ok() and fpc:
+            s2 = os.path.join(sd, "SSHD2.TXT")
+            log2 = open(s2, errors="replace").read() if os.path.exists(s2) else ""
+            check("Bitvise: sshd's log names it, and the second sshd -1 ends after it",
+                  "Bitvise SSH Client" in log2 and "sshd2=0" in text(), (log2, text()))
         print(text())
     finally:
         stop_1984(work)

@@ -48,6 +48,8 @@ NMOUNT          equ 8
 NPIPE           equ 6
 NSOCK           equ 4           ; M4 sockets 1..4
 NINODE          equ 96
+GONE_MAX        equ 160             ; bytes of paths removed between two saves (k1/vfs.asm)
+LD_NRUN         equ 48                  ; runs of pages that programs hold
 MAXBANK         equ 255         ; base RAM page 1 + 254 banks (4MB)
 PATHMAX         equ 64
 HZ              equ 50

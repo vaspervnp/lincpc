@@ -66,6 +66,89 @@ int lines()                             // how many lines the text has
     return n;
 }
 
+#ifdef ED_GREEK
+// Greek (plan item 116): a file whose characters past ASCII are all Greek letters (UTF-8, U+0386 to
+// 03CE) is kept with a byte a letter, 0x80 and the low bits of U+0380 + it, so that the editor's
+// columns are characters; it goes back to the file and to the desktop as UTF-8. A file with any other
+// byte past ASCII is kept as its bytes, as before (g_greek 0).
+int g_greek;
+
+int ed_in(int n)                        // g_text[0..n) so, when it can be: its length then
+{
+    g_greek = 0;
+    for (int i = 0; i < n; i++) {
+        int c = g_text[i] & 255;
+        if (c < 128)
+            continue;
+        if ((c == 0xCE || c == 0xCF) && i + 1 < n && (g_text[i + 1] & 0xC0) == 0x80) {
+            int cp = (c & 31) << 6 | (g_text[i + 1] & 63);
+            if (cp >= 0x386 && cp <= 0x3CE) {
+                i++;
+                continue;
+            }
+        }
+        return n;
+    }
+    int j = 0;
+    for (int i = 0; i < n; i++) {
+        int c = g_text[i] & 255;
+        if (c >= 128) {
+            int cp = (c & 31) << 6 | (g_text[++i] & 63);
+            c = 0x80 | (cp & 0x7F);
+        }
+        g_text[j++] = c;
+    }
+    g_greek = 1;
+    return j;
+}
+
+// n bytes of the text from `from` as UTF-8: into fd (0, or -1), or with fd -1 into to (its length)
+int ed_out(const char *from, int n, int fd, char *to)
+{
+    char b[64];
+    int k = 0, all = 0;
+    for (int i = 0; i < n; i++) {
+        int c = from[i] & 255;
+        if (c >= 128 && g_greek) {
+            int cp = 0x380 | (c & 0x7F);
+            b[k++] = 0xC0 | (cp >> 6);
+            b[k++] = 0x80 | (cp & 63);
+        } else
+            b[k++] = c;
+        if (k >= 62 || i == n - 1) {
+            if (fd >= 0 && write(fd, b, k) != k)
+                return -1;
+            if (fd < 0)
+                memcpy(to + all, b, k);
+            all += k;
+            k = 0;
+        }
+    }
+    return fd >= 0 ? 0 : all;
+}
+
+// row r of the grid: t (COLS bytes of the text), as UTF-8, in messages of whole characters (55 bytes
+// is what one holds; a last column of a space alone is left as it is, as before)
+void ed_putrow(int r, const char *t)
+{
+    char piece[56];
+    int col = 0;
+    while (*t) {
+        int b = 0, c = 0;
+        while (t[c] && b + ((t[c] & 0x80) && g_greek ? 2 : 1) <= 55) {
+            b += ed_out(t + c, 1, -1, piece + b);
+            c++;
+        }
+        if (col >= COLS - 1 && t[0] == ' ' && !t[1])
+            break;
+        piece[b] = 0;
+        grid_put(g_win, g_grid, r, col, piece);
+        t += c;
+        col += c;
+    }
+}
+#endif
+
 void ed_redraw()                        // every line goes to the desktop again, and the cursor
 {
     for (int r = 0; r < ROWS; r++)
@@ -98,7 +181,11 @@ void show()                             // the lines that changed, and the curso
         }
         if (strcmp(t, g_shown[r])) {
             strcpy(g_shown[r], t);
+#ifdef ED_GREEK
+            ed_putrow(r, t);
+#else
             grid_put(g_win, g_grid, r, 0, t);
+#endif
         }
     }
     int cl = line - g_top >= 0 && line - g_top < ROWS ? line - g_top : -1;
@@ -247,6 +334,9 @@ void load(const char *path)
     if (path == g_md)
         unlink(g_md);
 #endif
+#ifdef ED_GREEK
+    g_len = ed_in(g_len);
+#endif
     for (int i = 0; i < g_len; i++)     // (a 0 would end the text)
         if (!g_text[i])
             g_text[i] = ' ';
@@ -268,7 +358,11 @@ void save()
     const char *to = g_path;
 #endif
     int fd = open(to, O_WRONLY | O_CREAT | O_TRUNC, 0644);
+#ifdef ED_GREEK
+    if (fd < 0 || ed_out(g_text, g_len, fd, 0) < 0) {
+#else
     if (fd < 0 || write(fd, g_text, g_len) != g_len) {
+#endif
         status("Not saved: cannot write there");
         if (fd >= 0)
             close(fd);

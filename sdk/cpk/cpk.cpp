@@ -39,6 +39,7 @@
 
 #ifndef SI_MEM                          // (the small headers of cc do not have the kernel's numbers)
 #define SI_MEM 0
+#define SI_MOUNT 5
 #define SI_HW 6
 #endif
 #ifndef SI_TERM
@@ -1165,7 +1166,7 @@ int cmd_install(int argc, char **argv, int upgrade)
     put_k(fetch_sz);
     printf(" to read, ");
     put_k(inst_sz);
-    printf(" of memory.\n");
+    printf(" of disk space.\n");
     if (!ask())
         return 1;
     mkdir("/var/lib", 0755);

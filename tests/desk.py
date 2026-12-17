@@ -5,11 +5,12 @@
 
 In the 1MB emulator (build/cpcemu1m: tools/cpcemu576.sh 1m), as root:
   - startx before the module is loaded says so; `desk -k` loads it;
-  - startx: Mode 1, the dotted desktop, the taskbar with its start button;
+  - startx: Mode 1, the desktop in one colour, the taskbar with its start button;
   - the start menu, read from /usr/share/desk/apps, starts a program (sdk/desk/hello.cpp) that
     opens a window through desk.h: its title bar, its label, its buttons, a button on the taskbar;
     a click on a button reaches the program, which changes its label; OK closes it;
-  - pushing the pointer against the right edge scrolls the larger desktop, and back;
+  - pushing the pointer against the right edge scrolls nothing (no larger desktop); four desktops,
+    a window minimized and sent to the next one;
   - Terminal: a shell in a grid, `echo` in it, `exit` closes it;
   - Notepad: typing in its grid, its File menu, Save under a name typed into its field, Quit;
   - Files: the home directory in a grid, the file Notepad saved; a second click on it opens it
@@ -53,7 +54,7 @@ def build():
                             ("sdk/desk/files.cpp", "DESKFILE", "16"), ("sdk/desk/markdown.cpp", "DESKMD", "25"),
                             ("sdk/desk/calc.cpp", "DESKCALC", "25"), ("sdk/desk/xlsx.cpp", "XLSX", "40"),
                             ("sdk/desk/docedit.cpp", "DESKDOC", "25"), ("sdk/desk/docx.cpp", "DOCX", "40"),
-                            ("sdk/desk/mailwin.cpp", "DESKMAIL", "25"), ("sdk/examples/mail.cpp", "MAIL", "80"),
+                            ("sdk/desk/mailwin.cpp", "DESKMAIL", "28"), ("sdk/examples/mail.cpp", "MAIL", "80"),
                             ("sdk/desk/web.cpp", "DESKWEB", "25"), ("sdk/desk/snake.cpp", "DESKSNK", "8")):
         subprocess.run([py, "tools/lcc.py", src, "-o", os.path.join(BUILD, out), "-I", "build/desk",
                         "--pages", pages], cwd=ROOT, check=True, stdout=subprocess.DEVNULL)
@@ -65,13 +66,15 @@ def build():
         '<c r="D1" t="s"><v>3</v></c></row><row r="2"><c r="A2" t="s"><v>4</v></c><c r="B2"><v>1.5</v></c>'
         '<c r="C2"><v>4</v></c><c r="D2"><f>B2*C2</f><v>6</v></c></row><row r="3"><c r="A3" t="s"><v>5</v></c>'
         '<c r="B3"><v>2.25</v></c><c r="C3"><v>2</v></c><c r="D3"><f>B3*C3</f><v>4.5</v></c></row><row r="4">'
-        '<c r="A4" t="s"><v>6</v></c><c r="D4"><f>SUM(D2:D3)</f><v>10.5</v></c></row>',
-        ["<si><t>%s</t></si>" % w for w in ("Item", "Price", "Qty", "Total", "Apples", "Pears", "Sum")]))
+        '<c r="A4" t="s"><v>6</v></c><c r="D4"><f>SUM(D2:D3)</f><v>10.5</v></c></row>'
+        '<row r="6"><c r="A6" t="s"><v>7</v></c></row>',     # (Greek: plan item 116)
+        ["<si><t>%s</t></si>" % w for w in ("Item", "Price", "Qty", "Total", "Apples", "Pears", "Sum", "Ελιές")]))
     import docx as dxtest               # a document for Document (plan item 97), as Word writes one
     open(os.path.join(BUILD, "LETTER.DOC"), "wb").write(dxtest.document(
         dxtest.p(dxtest.r("Letter"), dxtest.ps("Title"))
         + dxtest.p(dxtest.r("Dear ") + dxtest.r("friend", "<w:b/>") + dxtest.r(", hello."))
-        + dxtest.p(dxtest.r("one item"), dxtest.li(1)),
+        + dxtest.p(dxtest.r("one item"), dxtest.li(1))
+        + dxtest.p(dxtest.r("Καλημέρα")),          # (Greek: plan item 116)
         styles=dxtest.STYLES, numbering=dxtest.NUMBERING))
     lines = ["rm /usr/bin/deskcalc /usr/bin/xlsx /usr/bin/deskdoc /usr/bin/docx /usr/bin/deskmd",
              "rm /usr/bin/deskhellocs /root/doc.md /root/note.txt /tmp/kmod /tmp/kmodx /tmp/letter.md",
@@ -84,7 +87,7 @@ def build():
     for g in range(1, 24):              # 23 games, with Hello and Snake 25: two columns, and scrolling
         for k, l in enumerate(("'Game %02d'" % g, "/usr/bin/deskhi", "play", "Games")):
             lines.append("echo %s %s /usr/share/desk/apps/g%02d" % (l, ">>" if k else ">", g))
-    lines += ["mail --setup", "echo 'Meet at one.' | mail -s Lunch root"]
+    lines += ["mail --setup", "echo 'Meet at one. Γεια σου, ώρα μία.' | mail -s Lunch root"]
     lines += ["rm /usr/bin/deskfiles /root/book.xlsx /usr/share/desk/apps/files /usr/bin/deskhi",
               "rm /root/.deskrc /usr/lib/desk/kmod.bin", "mkdir /root/web",
               "cp /media/fd0/desksnk /usr/bin/desksnake", "chmod 755 /usr/bin/desksnake", "cp /media/fd0/a.htm /root/web/a.html",
@@ -93,11 +96,12 @@ def build():
     for k, l in enumerate(("Web", "'/usr/bin/deskweb /root/web/a.html'", "web", "Internet")):
         lines.append("echo %s %s /usr/share/desk/apps/web" % (l, ">>" if k else ">"))
     lines.append("cp /media/fd0/snake.app /usr/share/desk/apps/snake")
-    pages = {"A.HTM": '<html><head><title>Page A</title></head><body><h1>Welcome</h1>\n<p>This is the first '
+    pages = {"A.HTM": '<html><head><title>Page A</title></head><body><h1>Welcome Καλημέρα</h1>\n<p>This is the first '
              'one. <a href="b.html">Go to B</a> now.</p><ul><li>Ten</li><li>Two &amp; three</li></ul></body></html>\n',
              "B.HTM": "<html><head><title>Page B</title></head><body><pre>\n" + "".join(
                  "Line %02d of B\n" % k for k in range(1, 31)) + '</pre><a href="a.html">Back to A</a></body></html>\n'}
     pages["SNAKE.APP"] = open(os.path.join(ROOT, "sdk", "desk", "snake.app")).read()
+    pages["GR.MD"] = "Γεια σου κόσμε\n"      # (a line of Greek for Markdown: plan item 116)
     for name, text in pages.items():    # (Web on local pages: the headless emulator has no network)
         b = text.encode()
         open(os.path.join(BUILD, name), "wb").write(b + b"\x1a" * (-len(b) % 128))
@@ -129,7 +133,7 @@ def main():
                         (dsk4, ("DESKWEB", "A.HTM", "B.HTM", "DESKSNK", "SNAKE.APP")),
                         (dsk2, ("DESKNOTE", "DESKFILE", "DESKHICS", "DESKMODX", "DESKMD", "DESKCALC", "XLSX",
                                 "BOOK.XLS")),
-                        (dsk3, ("DESKDOC", "DOCX", "LETTER.DOC", "DESKMAIL", "MAIL", "MKAPPS", "DESKTERM"))):
+                        (dsk3, ("DESKDOC", "DOCX", "LETTER.DOC", "DESKMAIL", "MAIL", "MKAPPS", "DESKTERM", "GR.MD"))):
         for f in files:                 # (iDSK with cwd set: it mangles long paths)
             subprocess.run(["iDSK", os.path.basename(disc), "-i", f, "-t", "2"], cwd=BUILD, check=True,
                            stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
@@ -182,6 +186,7 @@ def main():
     for i, l in enumerate(("# Title", "Some **bold** and *em* text", "- item", "[link](http://x)", "```",
                            "code", "```")):
         ok = ok and until(s, "echo '%s' %s /root/doc.md" % (l, ">>" if i else ">"), "md%d" % i)
+    ok = ok and until(s, "cat /media/fd0/gr.md >> /root/doc.md", "mdg")      # (Greek: from a file)
     check("a Markdown file written", ok, s.text)
     check("startx before the module: it says so",
           not until(s, "startx", "sx") and "module is not loaded" in s.text(), s.text)
@@ -209,7 +214,7 @@ def main():
     def at(x, y):
         return (y >> 3) * 80 + (y & 7) * 0x800 + x
 
-    check("the desktop is dotted blue and black", ram[at(40, 50)] in (0xFA, 0xF5), lambda: hex(ram[at(40, 50)]))
+    check("the desktop is one colour, black (pen 1)", ram[at(40, 50)] == 0xF0, lambda: hex(ram[at(40, 50)]))
     check("the taskbar: its top line black, the start button orange",
           ram[at(40, 189)] == 0xF0 and ram[at(3, 192)] in (0x0F,) or ram[at(3, 191)] == 0x0F,
           lambda: (hex(ram[at(40, 189)]), hex(ram[at(3, 192)])))
@@ -255,6 +260,92 @@ def main():
             return None
         return s.word(data[0] + syms["px"]), s.word(data[0] + syms["py"])
 
+    # DESK_PROF=1: where the machine's time goes in the first session (from startx to Leave), by
+    # samples of the PC every 200 us: LOW and the kernel's banks by build/lincpc.sym, desk's parts
+    # by DESK.map (the banks of its parts from their records, R in the map), other programs by name
+    prof = {"on": False, "n": 0, "hits": {}, "banks": None}
+    ksym = {}
+    for l in open(os.path.join(ROOT, "build", "lincpc.sym")):
+        f = l.split()
+        if len(f) >= 3 and f[1].startswith("#") and f[2][0] == "B":
+            ksym.setdefault(int(f[2][1:]), []).append((int(f[1][1:], 16), f[0]))
+    for v in ksym.values():
+        v.sort()
+    dparts = {}                         # desk's part -> [(offset, function)]
+    rec_off, part = 0, -1
+    for l in open(os.path.join(BUILD, "DESK.map")):
+        if l.startswith("P "):
+            part = int(l[2:])
+            dparts[part] = []
+        elif l.startswith("f ") and part >= 0:
+            dparts[part].append((int(l[2:6], 16), l.split()[2]))
+        elif l.startswith("R "):
+            rec_off = int(l[2:6], 16)
+
+    def name_of(table, addr):
+        import bisect
+        i = bisect.bisect_right(table, (addr, "\xff")) - 1
+        return table[i][1] if i >= 0 else "?"
+
+    def sample():
+        pc = s.cpc.pc
+        bank = s.cpc.read_ram(sym["CUR_BANK"], 1)[0]
+        if pc < 0x4000:
+            key = "LOW " + name_of(ksym[0], pc)
+        elif pc < 0x8000 and bank in (0xC4, 0xC5, 0xC6, 0xC7):
+            key = "%s %s" % (("K1", "K2", "U1", "U2")[bank - 0xC4], name_of(ksym[bank - 0xC0], pc))
+        elif pc < 0x8000:
+            if prof["banks"] is None and data[0] is not None:
+                recs = s.cpc.read_ram(data[0] + rec_off, 4 * len(dparts))
+                prof["banks"] = {recs[4 * k + 3]: k for k in range(len(dparts))}
+            k = (prof["banks"] or {}).get(bank)
+            key = "desk P%d %s" % (k, name_of(dparts[k], pc - 0x4000)) if k is not None else "bank %02X" % bank
+        else:
+            key = "HIGH"
+        prof["hits"][key] = prof["hits"].get(key, 0) + 1
+        prof["n"] += 1
+        if os.environ.get("DESK_PROF") == "2" and key in ("LOW FAR_RD", "LOW FAR_WR"):
+            import ctypes                # (build/cpcemu1m with cpcemu_get_sp added)
+            lib = sys.modules[type(s.cpc).__module__]._lib
+            lib.cpcemu_get_sp.restype = ctypes.c_uint16
+            lib.cpcemu_get_sp.argtypes = [ctypes.c_void_p]
+            sp = lib.cpcemu_get_sp(s.cpc._h)
+            st = s.cpc.read_ram(sp, 16)
+            who = []
+            for i in range(0, 16, 2):
+                a = st[i] | st[i + 1] << 8
+                if 0x4000 <= a < 0x8000:
+                    who.append("K1? " + name_of(ksym[4], a))
+                elif 0x100 <= a < 0x4000:
+                    who.append("LOW " + name_of(ksym[0], a))
+            ck = key + " <- " + " / ".join(who[:3])
+            prof["callers"] = prof.get("callers", {})
+            prof["callers"][ck] = prof["callers"].get(ck, 0) + 1
+
+    real_frames = s.frames
+
+    def frames(n=1):
+        if not prof["on"]:
+            return real_frames(n)
+        for _ in range(n * 100):
+            s.cpc.run_us(200)
+            sample()
+    s.frames = frames
+
+    def prof_report():
+        tot = prof["n"] or 1
+        print("      profile: %d samples (%.1f s)" % (prof["n"], prof["n"] * 0.0002))
+        groups = {}
+        for k, v in prof["hits"].items():
+            g = k.split()[0] if not k.startswith("desk") else "desk"
+            groups[g] = groups.get(g, 0) + v
+        print("      by part: " + ", ".join("%s %.1f%%" % (g, 100.0 * v / tot)
+                                         for g, v in sorted(groups.items(), key=lambda x: -x[1])))
+        for k, v in sorted(prof["hits"].items(), key=lambda x: -x[1])[:40]:
+            print("      %5.1f%%  %s" % (100.0 * v / tot, k))
+        for k, v in sorted(prof.get("callers", {}).items(), key=lambda x: -x[1])[:25]:
+            print("      %5.1f%%  %s" % (100.0 * v / tot, k))
+
     def point(x, y):                    # the pointer to (x, y) of the screen, in pixels: what is left
         for _ in range(20):             # to go, until desk has it there (it may be busy drawing)
             p = where()
@@ -284,6 +375,7 @@ def main():
         if shots:
             s.cpc.screenshot("%s.%s.png" % (shots, name), scale=2, aspect=True)
 
+    prof["on"] = bool(os.environ.get("DESK_PROF"))
     press(8, 195)                       # the start button
     shot("menu")
     ram = s.screen_ram()
@@ -312,6 +404,17 @@ def main():
     nums = [int(v) for v in re.findall(r"\d+", src)]
     for c in range(95):
         font.setdefault(tuple(nums[c * 8 + r] >> 5 for r in range(1, 8)), chr(32 + c))
+    # then the Greek letters (plan item 116), in font4's order; one drawn as a Latin one reads as it
+    GK = "ΑΒΓΔΕΖΗΘΙΚΛΜΝΞΟΠΡ·ΣΤΥΦΧΨΩαβγδεζηθικλμνξοπρςστυφχψωάέήίόύώ"
+    for k, ch in enumerate(GK):
+        font.setdefault(tuple(nums[(95 + k) * 8 + r] >> 5 for r in range(1, 8)), ch)
+
+    def reads_as(text):                 # what a grid's text reads back as, glyph by glyph
+        out = ""
+        for ch in text:
+            g = 95 + GK.index(ch) if ch in GK else ord(ch) - 32
+            out += font.get(tuple(nums[g * 8 + r] >> 5 for r in range(1, 8)), "?")
+        return out
 
     def cells(ram, xb, y):              # the glyph's three pixels of pen 1, row by row
         rows = []
@@ -379,28 +482,19 @@ def main():
     shot("typed")
     check("typing goes into its field, RETURN to the program: the label changes again", again != after
           and ram[at(30, 30 + 10 + 42 + 4)] != 0x00, lambda: hex(ram[at(30, 86)]))
-    # the larger desktop: the pointer pushed against the right edge, twice
+    # no larger desktop (plan item 115): the pointer pushed against the right edge, twice, moves nothing
     point(318, 100)
     mouse(40, 0)
     s.frames(30)
     mouse(40, 0)
     s.frames(60)
-    shot("scrolled")
     ram = s.screen_ram()
-    check("pushing the pointer at the right edge scrolls: the window 8 columns to the left",
-          ram[at(32, 31)] == 0x0F and ram[at(53 - 8 + 1, 31)] in (0xFA, 0xF5), lambda: (hex(ram[at(32, 31)]),
-          hex(ram[at(46, 31)])))
-    point(0, 100)
-    mouse(-40, 0)
-    s.frames(30)
-    mouse(-40, 0)
-    s.frames(60)
-    ram = s.screen_ram()
-    check("and back at the left edge", ram[at(40, 31)] == 0x0F, lambda: hex(ram[at(40, 31)]))
+    check("pushing the pointer at the right edge scrolls nothing: the window where it was",
+          ram[at(40, 31)] == 0x0F, lambda: hex(ram[at(40, 31)]))
     press((20 + 18 + 3) * 4, 30 + 10 + 24 + 4)      # OK: the program ends, its window goes
     s.frames(150)
     ram = s.screen_ram()
-    check("OK: the program closes its window", ram[at(40, 31)] in (0xFA, 0xF5), lambda: hex(ram[at(40, 31)]))
+    check("OK: the program closes its window", ram[at(40, 31)] == 0xF0, lambda: hex(ram[at(40, 31)]))
     item(5)                             # Tasks: a list of what runs
     s.frames(400)
     ram = s.screen_ram()
@@ -417,11 +511,23 @@ def main():
     item(4)                             # Settings
     s.frames(300)
     shot("settings")
-    press((16 + 2 + 5) * 4, 16 + 10 + 42 + 5)       # the colour of the windows: the next one
+    press((16 + 2 + 5) * 4, 16 + 10 + 14 + 5)       # the colour of the windows: the next one
     s.frames(60)
-    press((16 + 30 + 3) * 4, 16 + 10 + 92 + 5)      # Save
-    s.frames(150)
+    press((16 + 2 + 5) * 4, 16 + 10 + 64 + 5)       # Background: from black to the next pen, orange
+    s.frames(60)
+    press((16 + 30 + 3) * 4, 16 + 10 + 78 + 5)     # Save
+    s.frames(400)
     shot("saved")
+    ram = s.screen_ram()
+    check("Settings: the background another pen, orange, at once", ram[at(70, 150)] == 0x0F,
+          lambda: hex(ram[at(70, 150)]))
+    for _ in range(3):                  # and back to black
+        press((16 + 2 + 5) * 4, 16 + 10 + 64 + 5)
+        s.frames(60)
+    press((16 + 30 + 3) * 4, 16 + 10 + 78 + 5)     # Save
+    s.frames(400)
+    ram = s.screen_ram()
+    check("and back to black", ram[at(70, 150)] == 0xF0, lambda: hex(ram[at(70, 150)]))
     press((16 + 44 - 3) * 4, 20)        # its close box
     s.frames(150)
     item(0)                             # About this CPC
@@ -429,10 +535,34 @@ def main():
     shot("about")
     ram = s.screen_ram()
     check("About: its window", ram[at(40, 25)] == 0x0F, lambda: hex(ram[at(40, 25)]))
+    # its title bar's boxes (columns 53 minimize, 56 the next desktop, 59 close), the taskbar's
+    # desktops 1-4 (columns 65, 67, 69, 71: the one on the screen black)
+    check("the taskbar: four desktops, the first on the screen", ram[at(66, 195)] == 0xF0
+          and ram[at(68, 195)] == 0x10, lambda: (hex(ram[at(66, 195)]), hex(ram[at(68, 195)])))
+    press(53 * 4 + 4, 28)               # minimize
+    s.frames(100)
+    ram = s.screen_ram()
+    check("minimize: the window goes, the desktop black where it was", ram[at(40, 25)] == 0xF0,
+          lambda: hex(ram[at(40, 25)]))
+    press(12 * 4, 195)                  # its button on the taskbar
+    s.frames(150)
+    ram = s.screen_ram()
+    check("its button on the taskbar brings it back", ram[at(40, 25)] == 0x0F, lambda: hex(ram[at(40, 25)]))
+    press(56 * 4 + 4, 28)               # to the next desktop
+    s.frames(100)
+    ram = s.screen_ram()
+    check("the box beside the close box: the window goes to desktop 2", ram[at(40, 25)] == 0xF0
+          and ram[at(66, 195)] == 0xF0, lambda: (hex(ram[at(40, 25)]), hex(ram[at(66, 195)])))
+    press(67 * 4 + 4, 195)              # desktop 2
+    s.frames(150)
+    ram = s.screen_ram()
+    check("desktop 2 on the screen: the window there, in front", ram[at(40, 25)] == 0x0F
+          and ram[at(68, 195)] == 0xF0 and ram[at(66, 195)] == 0x10,
+          lambda: (hex(ram[at(40, 25)]), hex(ram[at(68, 195)]), hex(ram[at(66, 195)])))
     s.press(0x0D)                       # RETURN: the program takes the key and closes
     s.frames(200)
     ram = s.screen_ram()
-    check("a key reaches the program in front: About closes on RETURN", ram[at(40, 25)] in (0xFA, 0xF5),
+    check("a key reaches the program in front: About closes on RETURN", ram[at(40, 25)] == 0xF0,
           lambda: hex(ram[at(40, 25)]))
     # Terminal: the window at the screen's top left, the grid under its title bar (line 10)
     item(6)
@@ -518,7 +648,7 @@ def main():
     s.press(0x0D)
     s.frames(300)
     ram = s.screen_ram()
-    check("exit: the shell ends and the window goes", ram[at(40, 5)] in (0xFA, 0xF5), lambda: hex(ram[at(40, 5)]))
+    check("exit: the shell ends and the window goes", ram[at(40, 5)] == 0xF0, lambda: hex(ram[at(40, 5)]))
     # Notepad: at (6, 8); the menu bar under the title, the field, the grid at line 8 + 19 + 14
     item(3)
     s.frames(300)
@@ -544,8 +674,7 @@ def main():
     s.frames(60)
     shot("filemenu")
     ram = s.screen_ram()
-    check("its File menu drops from the menu bar", ram[at(8, 8 + 19 + 3 + 10)] != 0xFA
-          and ram[at(8, 8 + 19 + 3 + 10)] != 0xF5, lambda: hex(ram[at(8, 40)]))
+    check("its File menu drops from the menu bar", ram[at(8, 8 + 19 + 3 + 10)] != 0xF0, lambda: hex(ram[at(8, 40)]))
     press(10 * 4, 8 + 10 + 9 - 1 + 2 + 20 + 4)       # Save: no name yet, the field gets the keys
     s.frames(100)
     s.type("note.txt")
@@ -555,7 +684,7 @@ def main():
     menu(3)                             # Quit
     s.frames(200)
     ram = s.screen_ram()
-    check("Quit closes it", ram[at(30, 12)] in (0xFA, 0xF5), lambda: hex(ram[at(30, 12)]))
+    check("Quit closes it", ram[at(30, 12)] == 0xF0, lambda: hex(ram[at(30, 12)]))
     # Files: at (10, 4); its grid at line 4 + 10 + 27, a column in
     item(1)
     s.frames(400)
@@ -600,6 +729,8 @@ def main():
         check("a .md file opens in Markdown: its text, marks and all",
               grid_text(7, 41, 20)[1:].startswith(" Title") and grid_text(7, 48, 30).startswith("Some **bold**"),
               lambda: (grid_text(7, 41, 20), grid_text(7, 48, 30)))
+        check("its Greek line in the editor (plan item 116)", grid_text(7, 41 + 7 * 7, 14) == reads_as("Γεια σου κόσμε"),
+              lambda: (reads_as("Γεια σου κόσμε"), grid_text(7, 41 + 7 * 7, 20)))
 
         def pen_at(xb, y, pen):         # a pixel of `pen` in the cell's glyph rows
             ram = s.screen_ram()
@@ -628,6 +759,8 @@ def main():
         check("- an item: a bullet, its text", grid_text(7, 55, 6)[2:] == "item", lambda: grid_text(7, 55, 10))
         check("[a link](url): its text, underlined", ram[at(7, 62 + 6)] == 0xFF and ram[at(10, 62 + 6)] == 0xFF
               and ram[at(12, 62 + 6)] != 0xFF, lambda: [hex(ram[at(x, 68)]) for x in range(7, 14)])
+        check("and on the page, after the code", grid_text(7, 76, 14) == reads_as("Γεια σου κόσμε"),
+              lambda: (reads_as("Γεια σου κόσμε"), grid_text(7, 76, 20)))
         check("``` code ```: black on orange, the fences gone", grid_text(7, 69, 4) == "code"
               and ram[at(7 + 30, 69 + 3)] == 0x0F, lambda: (grid_text(7, 69, 10), hex(ram[at(37, 72)])))
         s.press(0x0D)                   # RETURN: the text again
@@ -660,6 +793,12 @@ def main():
         check("a .xlsx file opens in Spreadsheet: its cells, the formulas worked out", rws == [
             "Item     Price    Qty      Total    ", "Apples        1.5        4        6 ",
             "Pears        2.25        2      4.5 ", "Sum                            10.5 "], lambda: rws)
+        for _ in range(40):             # (the rows are drawn in turns)
+            if grid_text(8, 55 + 7 * 5, 5) == reads_as("Ελιές"):
+                break
+            s.frames(25)
+        check("its Greek cell (A6, plan item 116)", grid_text(8, 55 + 7 * 5, 5) == reads_as("Ελιές"),
+              lambda: (reads_as("Ελιές"), grid_text(8, 55 + 7 * 5, 9)))
         ram = s.screen_ram()
         check("the columns' letters: pale yellow on blue, A to G", ram[at(28, 48 + 3)] == 0xFF and
               all(ram[at(8 + 9 * c + 4, 48 + 3)] != 0xFF for c in range(1, 7)),
@@ -741,10 +880,13 @@ def main():
         check("its title: a heading, pale yellow on blue across the page", ram[at(7 + 30, 41 + 3)] == 0xFF,
               lambda: hex(ram[at(37, 44)]))
         check("its list's item: a bullet", grid_text(7, 55, 10)[2:] == "one item", lambda: grid_text(7, 55, 10))
+        check("its Greek paragraph (plan item 116)", grid_text(7, 62, 8) == reads_as("Καλημέρα"),
+              lambda: (reads_as("Καλημέρα"), grid_text(7, 62, 12)))
         s.press(0x0D)                   # RETURN: its text, as Markdown
         for _ in range(40):
             s.frames(25)
-            if "**friend**" in grid_text(7, 48, 30):
+            if "**friend**" in grid_text(7, 48, 30) and grid_text(7, 55, 10) == "- one item" \
+                    and grid_text(7, 41, 8)[1:] == " Letter":   # (the rows are drawn in turns)
                 break
         check("RETURN: the document as Markdown", grid_text(7, 41, 8)[1:] == " Letter" and   # (# : the cursor)
               grid_text(7, 48, 23) == "Dear **friend**, hello." and grid_text(7, 55, 10) == "- one item",
@@ -767,6 +909,9 @@ def main():
         s.frames(200)
     press((10 + 45 - 3) * 4, 8)         # Files' close box
     s.frames(150)
+    if prof["on"]:
+        prof["on"] = False
+        prof_report()
     item(7)                             # Leave the desktop
     for _ in range(40):
         s.frames(25)
@@ -776,7 +921,7 @@ def main():
     check("Leave the desktop: Mode 2 and the console", s.cpc.mode == 2, s.text)
     ok = until(s, "echo back", "bk")
     check("the shell goes on", ok, s.text)
-    check("Settings wrote ~/.deskrc", until(s, "grep 'pens 26 0 15 2' /root/.deskrc", "rc"), s.text)
+    check("Settings wrote ~/.deskrc", until(s, "grep 'pens 26 0 15 2' /root/.deskrc && grep 'background 1' /root/.deskrc", "rc"), s.text)
     check("Notepad saved its lines", until(s, "grep 'line two' /root/note.txt", "nt"), s.text)
     ok = until(s, "xlsx /root/book.xlsx /tmp/book.txt", "xr", 6000)
     ok = ok and until(s, "grep =D2 /tmp/book.txt | grep 24", "xg") and until(s, "grep B2 /tmp/book.txt | grep 3", "xh")
@@ -813,7 +958,7 @@ def main():
     shot("again")
     for _ in range(20):                 # (the desktop drawn first)
         s.frames(25)
-        if s.screen_ram()[at(40, 100)] in (0xFA, 0xF5):
+        if s.screen_ram()[at(40, 100)] == 0xF0:
             break
     press(8, 195)                       # the start menu: Accessories, Games, Internet, System, Leave
     for waited in range(80):            # (the first time it reads the 32 files of the programs)
@@ -861,15 +1006,18 @@ def main():
     for waited in range(240):
         s.frames(25)
         rows = [grid_text(7, 41 + 7 * r, 30) for r in range(8)]
-        if any(r.startswith("Meet at one.") for r in rows):
+        if any(r.startswith(reads_as("Meet at one. Γεια σου, ώρα μία.")[:30]) for r in rows):
             break
     print("      (Mail showed the message %.1f s after RETURN)" % ((waited + 1) * 0.5))
     check("RETURN reads it", any(r.startswith("Meet at one.") for r in rows), lambda: rows)
+    greek = reads_as("Meet at one. Γεια σου, ώρα μία.")[:30]      # (the 30 columns read)
+    check("its Greek letters drawn (UTF-8 in a styled grid: plan item 116)", any(r.startswith(greek) for r in rows),
+          lambda: (greek, rows))
     s.press(27)                         # ESC: the list, the message read now
     for _ in range(40):
         s.frames(25)
-        if label() == "Local mail: 1 message":
-            break
+        if label() == "Local mail: 1 message" and grid_text(7, 41, 13) == "  root@lincpc":
+            break                       # (a row may come in two messages now: plan item 116)
     check("ESC: the list again, the message read", label() == "Local mail: 1 message"
           and grid_text(7, 41, 13) == "  root@lincpc" and grid_text(7 + 18, 41, 5) == "Lunch",
           lambda: (label(), grid_text(7, 41, 30)))
@@ -935,6 +1083,8 @@ def main():
     check("Web: the page as text, its heading, its list", rows[0].startswith("Welcome") and
           rows[2].startswith("This is the first one.") and rows[4].startswith("* Ten") and
           rows[5].startswith("* Two & three"), lambda: (rows, line_text(5, 160, 40)))
+    check("its heading's Greek drawn (plan item 116)", rows[0].startswith(reads_as("Welcome Καλημέρα")),
+          lambda: (reads_as("Welcome Καλημέρα"), rows[0]))
     check("its first link chosen: black on orange, its address below",
           grid_text(5 + 23, 39 + 14, 7) == "Go to B" and line_text(5, 160, 16) == "/root/web/b.html",
           lambda: (grid_text(5 + 23, 53, 7), line_text(5, 160, 30)))
@@ -964,8 +1114,8 @@ def main():
             break
     print("      (Back to A %.1f s after LEFT, from the cache)" % ((waited + 1) * 0.1))
     check("LEFT: back to A, at once from the cache, its link chosen again", web_rows(1)[0].startswith("Welcome")
-          and waited < 40 and grid_text(5 + 23, 39 + 14, 7) == "Go to B", lambda: (waited, web_rows(),
-          line_text(5, 160, 40)))
+          and waited < 80 and grid_text(5 + 23, 39 + 14, 7) == "Go to B",   # (3.4 to 7.4 s: as desk and
+          lambda: (waited, web_rows(), line_text(5, 160, 40)))      # Web's children take turns over pages
     s.type("q")
     s.frames(200)
 

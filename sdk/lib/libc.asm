@@ -932,6 +932,17 @@ __gfx4: ld hl,4
         pop de
         ret
 endif
+ifused _setnice                         ; int setnice(int pid, int value)   value -20 (first) to 19 (last):
+_setnice:                               ; a process's priority (0: this one); only root raises one
+        call __a3
+        ld c,a
+        ld a,l
+        add a,20
+        ld b,a
+        ld a,c
+        SYS NR_NICE
+        jp __r0
+endif
 ifused _kill                            ; int kill(int pid, int sig)
 _kill:  call __a3
         ld c,l

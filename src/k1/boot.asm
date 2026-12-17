@@ -390,6 +390,8 @@ fs_unpack:
         cp 'D'
         jr z,.type
         cp 'F'
+        jr z,.type
+        cp 'X'                          ; (a batch: a path gone)
         jp nz,.bad
 .type   ld bc,13
         ld de,ird_hdr+1
@@ -411,7 +413,7 @@ fs_unpack:
         add hl,bc
         ld a,(hl)
         or a
-        jr nz,.bad
+        jp nz,.bad
         ld a,(fs_dry)
         or a
         jr z,.make
@@ -426,12 +428,15 @@ fs_unpack:
         jr .skip
 .make   ld hl,kpath1
         call lookup_k                   ; expect ENOENT with a valid parent
-        jr nc,.skip
+        jr nc,.there
+        ld a,(ird_hdr)
+        cp 'X'
+        jr z,.skip
         ld de,(ird_hdr+1)
         call create_node
         jr c,.skip
         call iget                       ; (create_node leaves the parent loaded)
-        ld hl,(ird_hdr+3)               ; owner, exact mode and time
+.meta   ld hl,(ird_hdr+3)               ; owner, exact mode and time
         ld (ino+I_UID),hl
         ld hl,(ird_hdr+5)
         ld (ino+I_GID),hl
@@ -454,6 +459,11 @@ fs_unpack:
         ld (rw_len),bc
         call rf_write
         jr .data
+.there  ld a,(fs_replay)                ; there already: a batch changes it, the seed
+        or a                            ; and the image leave it
+        jr z,.skip
+        call fs_redo
+        jr nc,.meta
 .skip   call .chunk                     ; read past the data of a record
         ret c
         jp z,.rec
@@ -537,7 +547,13 @@ fs_restore:
         jr nc,.done
         xor a
         ret
-.done
+.done   ld a,(fs_file)                  ; LINCPC.SAV whole: batches may follow it (from .NEW:
+        xor 1                           ; the first save is the whole image again)
+        ld (fs_base),a
+        or a
+        call nz,fs_relog
+        xor a
+        call fs_clean0                  ; (what came back is not to be saved again)
         ld a,3                        ; "vfs: root file system restored from LINC..." (K2: k2_msg)
         FARCALL k2_msg
         ld hl,(fs_hseed)
@@ -577,39 +593,8 @@ fs_load:
         ld c,O_RDONLY
         FARCALL sv_open
         ret c
-        ld hl,kpath2
-        ld bc,8
-        FARCALL sv_rd
+        call fs_batch
         jr c,.fail
-        ld hl,kpath2
-        ld de,fs_magic
-        ld b,5
-.cmp    ld a,(de)
-        cp (hl)
-        jr nz,.fail
-        inc hl
-        inc de
-        djnz .cmp
-        ld e,(hl)
-        inc hl
-        ld d,(hl)
-        ld (fs_hseed),de
-        FARCALL sv_sum0
-        ld a,1
-        ld (ird_src),a
-        call fs_unpack
-        jr c,.fail
-        FARCALL sv_getsum
-        push hl
-        ld hl,kpath2
-        ld bc,2
-        FARCALL sv_rd
-        pop de
-        jr c,.fail
-        ld hl,(kpath2)
-        or a
-        sbc hl,de
-        jr nz,.fail
         FARCALL sv_close
         or a
         ret
@@ -622,3 +607,130 @@ fs_load:
         FARCALL k2_msg
         scf
         ret
+
+; fs_batch - the open store file: its head, its records (fs_unpack, as fs_dry and fs_replay
+; say), its checksum. CF=1 if it is not there whole
+fs_batch:
+        ld hl,kpath2
+        ld bc,8
+        FARCALL sv_rd
+        ret c
+        ld hl,kpath2
+        ld de,fs_magic
+        ld b,5
+.cmp    ld a,(de)
+        cp (hl)
+        scf
+        ret nz
+        inc hl
+        inc de
+        djnz .cmp
+        ld e,(hl)
+        inc hl
+        ld d,(hl)
+        ld (fs_hseed),de
+        FARCALL sv_sum0
+        ld a,1
+        ld (ird_src),a
+        call fs_unpack
+        ret c
+        FARCALL sv_getsum
+        push hl
+        ld hl,kpath2
+        ld bc,2
+        FARCALL sv_rd
+        pop de
+        ret c
+        ld hl,(kpath2)
+        or a
+        sbc hl,de
+        ret z
+        scf
+        ret
+
+; fs_relog - the batches of LINCPC.LOG, after the image: read through once to count the whole
+; ones (a save cut short leaves one torn at the end), then replayed. With batches there, the
+; first save is the whole image (fs_full): it puts them in it and LINCPC.LOG goes
+fs_relog:
+        ld a,SV_LOG
+        ld c,O_RDONLY
+        FARCALL sv_open
+        ret c                           ; none
+        ld a,1
+        ld (fs_full),a
+        ld (fs_dry),a
+        xor a
+        ld (fs_nbatch),a
+.count  call fs_batch
+        jr c,.again
+        ld hl,fs_nbatch
+        inc (hl)
+        jr .count
+.again  FARCALL sv_close
+        ld a,(fs_nbatch)
+        or a
+        ret z
+        ld a,SV_LOG
+        ld c,O_RDONLY
+        FARCALL sv_open
+        ret c
+        xor a
+        ld (fs_dry),a
+        inc a
+        ld (fs_replay),a
+.redo   call fs_batch
+        ld hl,fs_nbatch
+        dec (hl)
+        jr nz,.redo
+        xor a
+        ld (fs_replay),a
+        FARCALL sv_close
+        ret
+
+; fs_redo - replaying a batch, its record's path is there (n_ino, n_dir, n_name). 'X': it goes
+; (a file, or a directory that is empty); 'F' over a file: its data goes and the record's comes;
+; 'D' over a directory: its owner, mode and time. NC: the inode is loaded for the record (fs_unpack
+; goes on at .meta); CF: nothing more (also for a record of another kind than what is there)
+fs_redo:
+        ld hl,(n_ino)
+        call iget
+        ld a,(ino+I_MODE+1)
+        and #F0
+        cp S_IFDIR >> 8
+        ld a,(ird_hdr)
+        jr z,.dir
+        cp 'F'
+        jr z,.file
+        cp 'X'
+        scf
+        ret nz
+.rm     ld hl,(n_dir)
+        ld de,(n_name)
+        call dir_lookup
+        call dir_remove
+        ld hl,(n_ino)
+        call iget
+        call ifree
+        scf
+        ret
+.file   call rp_flush
+        ld hl,(ino+I_FIRST)
+        call pg_free_chain
+        ld hl,0
+        ld (ino+I_FIRST),hl
+        ld (ino+I_SIZE),hl
+        or a
+        ret
+.dir    cp 'D'
+        ret z
+        cp 'X'
+        scf
+        ret nz
+        ld hl,(n_ino)                   ; a directory goes only when it is empty
+        ld de,str_nomatch
+        call dir_lookup
+        ld a,(dl_used)
+        or a
+        scf
+        ret nz
+        jr .rm

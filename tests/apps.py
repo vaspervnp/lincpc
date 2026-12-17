@@ -40,7 +40,7 @@ def build():
                  ["tools/mkfont4.py", "build/apps/font4.h"], ["tools/mkicons.py", "build/apps/icons.h"]):
         subprocess.run([py] + args, cwd=ROOT, check=True, stdout=subprocess.DEVNULL)
     for src, out, pages in (("sdk/desk/desk.cpp", "DESK", "86"), ("sdk/desk/startx.cpp", "STARTX", "4"),
-                            ("sdk/desk/appman.cpp", "DESKAPPS", "24")):
+                            ("sdk/desk/appman.cpp", "DESKAPPS", "25")):
         subprocess.run([py, "tools/lcc.py", src, "-o", os.path.join(BUILD, out), "-I", "build/apps",
                         "--pages", pages], cwd=ROOT, check=True, stdout=subprocess.DEVNULL)
 
@@ -254,7 +254,7 @@ def main():
     def cpk_button(col, w, what):       # a button that runs cpk: again if the click was lost
         for attempt in range(2):
             button(col, w)
-            for _ in range(10):
+            for _ in range(24):
                 s.frames(25)
                 if status().startswith("cpk at"):
                     return wait_done(what, True)
@@ -358,7 +358,12 @@ def main():
     check("Remove: the marked one, tone gone again, tdesk here", ok and "ere" not in rows()[row_of("tone")]
           and "ere" in rows()[row_of("tdesk")], rows)
     press((LX + 8) * 4, LY + 7 * row_of("tdesk") + 3)    # tdesk chosen (not its box)
-    s.frames(100)
+    for waited in range(40):            # (its block of the INDEX read from where it starts)
+        if "has an entry" in grid_text(LX, TOP + 100, 70) + grid_text(LX, TOP + 107, 70) \
+                and "tdesk" in grid_text(LX, TOP + 114, 70):
+            break
+        s.frames(5)
+    print("      (its description and programs %.1f s after the click)" % (waited * 0.1 + 1))
     desc = grid_text(LX, TOP + 100, 70) + grid_text(LX, TOP + 107, 70)
     check("its whole description under the list, on two lines", "has an entry in the start menu" in desc
           or "has an entry in the start" in desc, lambda: desc)

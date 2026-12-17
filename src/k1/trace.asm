@@ -1,5 +1,7 @@
 ;=============================================================================
-; LinCPC kernel bank 1 - ptrace: what a debugger needs of the kernel
+; LinCPC kernel code in user bank 2 (bank 1 has no room) - ptrace: what a debugger needs of the kernel.
+; With a RAM expansion only (after area_start: a plain 6128 gives these pages to
+; the pool); what spawn and exit need of it on any machine is in trace0.asm
 ;
 ; A process traces another after PT_ATTACH (one it may signal; root any; not
 ; init, not itself, not a program that runs setuid unless it is root), or it
@@ -26,9 +28,9 @@
 ; ends, its tracer is woken: PT_WAIT answers ESRCH.
 ;=============================================================================
 
-; sys_ptrace - A = request, C = pid, HL = address, DE = data.
+; pt_main - sys_ptrace with a RAM expansion (trace0.asm): A = request, C = pid, HL = address, DE = data.
 ; out: BC = the answer; CF=1 A = errno
-sys_ptrace:
+pt_main:
         ld (pt_addr),hl
         ld (pt_data),de
         ld (pt_req),a
@@ -36,12 +38,12 @@ sys_ptrace:
         ld (pt_pid),a
 pt_again:
         ld a,(pt_pid)
-        call proc_bypid
+        FARCALL proc_bypid
         jr c,pt_srch
         ld a,(ix+P_STATE)
         cp ST_ZOMBIE
         jr z,pt_srch
-        call cur_slot
+        FARCALL cur_slot
         ld (pt_slot),a
         call pt_entry                   ; HL = its entry in pt_tracer
         ld a,(pt_req)
@@ -92,25 +94,10 @@ pt_busy:
         scf
         ret
 
-; pt_entry - HL = the entry of slot (pt_slot) in pt_tracer
+; pt_entry - HL = the entry of slot (pt_slot) in pt_tracer (pt_entry_a: trace0.asm)
 pt_entry:
         ld a,(pt_slot)
-pt_entry_a:
-        ld hl,pt_tracer
-        add a,l
-        ld l,a
-        ret nc
-        inc h
-        ret
-
-; pt_me - A = the slot of the current process + 1, its tag in pt_tracer
-pt_me:
-        push ix
-        ld ix,(cur_proc)
-        call cur_slot
-        pop ix
-        inc a
-        ret
+        jp pt_entry_a
 
 ptr_attach:
         ld a,(hl)
@@ -126,7 +113,7 @@ ptr_attach:
         cp b
         jr z,pt_perm                    ; itself
         push hl
-        call kill_perm
+        FARCALL kill_perm
         pop hl
         ret c
         push hl
@@ -147,7 +134,7 @@ ptr_attach:
 .ok     call pt_me
         ld (hl),a
         ld c,SIGSTOP                    ; it stops, as for job control
-        call sig_post
+        FARCALL sig_post
         jr pt_ok
 
 ptr_detach:
@@ -370,49 +357,9 @@ pt_where:
         jr nz,.run
         jp pt_inval
 
-; pt_exit - process IX (the current one) ends: what it traced goes on,
-; untraced, and its own tracer is woken (PT_WAIT says ESRCH then)
-pt_exit:
-        call cur_slot
-        ld e,a                          ; E = its slot
-        inc a
-        ld c,a                          ; C = its tag
-        ld hl,pt_tracer
-        ld b,0
-.loop   ld a,(hl)
-        cp c
-        jr nz,.own
-        ld (hl),0
-        push hl
-        push de
-        push ix
-        ld a,b
-        call proc_ix
-        res PF_STOPPED,(ix+P_FLAGS)
-        pop ix
-        pop de
-        pop hl
-.own    ld a,b
-        cp e
-        jr nz,.next
-        ld a,(hl)
-        ld (hl),0
-        or a
-        jr z,.next
-        push hl
-        push de
-        push ix
-        dec a
-        call proc_ix
-        push ix
-        pop hl
-        call wakeup
-        pop ix
-        pop de
-        pop hl
-.next   inc hl
-        inc b
-        ld a,b
-        cp NPROC
-        jr nz,.loop
-        ret
+; (its own: this code runs in user bank 2, where bank 1's data cannot be seen)
+pt_req:         ds 1            ; the request, the pid,
+pt_pid:         ds 1            ; its slot, the address and the data
+pt_slot:        ds 1
+pt_addr:        ds 2
+pt_data:        ds 2

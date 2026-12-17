@@ -63,7 +63,6 @@
 PG_LOADED       equ #FF                 ; program "index" of what ld_load loaded
 LX_MAXPG        equ 96              ; of the 127 pages with a RAM expansion
 LX_MAXSEG       equ 8
-LD_NRUN         equ 48                  ; runs of pages that programs hold
 LD_PEND         equ #FF                 ; owner of what ld_load just loaded
 
 ; ld_load - namei found a file on the RAM file system: load it.

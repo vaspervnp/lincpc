@@ -653,6 +653,42 @@ void cell_name(int row, int col, char *s)
     digits(row + 1, s);
 }
 
+// Greek (plan item 116): a sheet whose characters past ASCII are all Greek letters (UTF-8, U+0386 to
+// 03CE) keeps each as one byte, 0x80 and the low bits of U+0380 + it, so that cells count their
+// characters as before; UTF-8 again in the file and on the screen. Another byte past ASCII: the
+// sheet as its bytes, as before (g_greek 0).
+int g_greek = 1;
+
+int greek_in(char *s)                   // s so, in place: its length
+{
+    int j = 0;
+    for (int i = 0; s[i]; i++) {
+        int c = s[i] & 255;
+        if (c >= 0xC0 && g_greek && (s[i + 1] & 0xC0) == 0x80) {
+            int cp = (c & 31) << 6 | (s[++i] & 63);
+            c = 0x80 | (cp & 0x7F);
+        }
+        s[j++] = c;
+    }
+    s[j] = 0;
+    return j;
+}
+
+int greek_out(const char *s, int n, char *to)   // n bytes of s as UTF-8 into to: its length
+{
+    int j = 0;
+    for (int i = 0; i < n; i++) {
+        int c = s[i] & 255;
+        if (c >= 128 && g_greek) {
+            int cp = 0x380 | (c & 0x7F);
+            to[j++] = 0xC0 | (cp >> 6);
+            to[j++] = 0x80 | (cp & 63);
+        } else
+            to[j++] = c;
+    }
+    return j;
+}
+
 void put_row(int r, char *t, char *a)   // a row of the grid, if it changed
 {
     int s1 = 0, s2 = 0;
@@ -664,12 +700,16 @@ void put_row(int r, char *t, char *a)   // a row of the grid, if it changed
         return;
     g_sum1[r] = s1;
     g_sum2[r] = s2;
-    char c = t[56];                     // (a message takes 56 characters)
-    t[56] = 0;
-    grid_put(g_win, g_grid, r, 0, t);
-    t[56] = c;
     t[COLS] = 0;
-    grid_put(g_win, g_grid, r, 56, t + 56);
+    char piece[56];                     // (a message takes 55 bytes: whole characters, UTF-8)
+    for (int col = 0; col < COLS;) {
+        int b = 0, c = 0;
+        while (col + c < COLS && b + ((t[col + c] & 0x80) && g_greek ? 2 : 1) <= 55)
+            b += greek_out(t + col + c++, 1, piece + b);
+        piece[b] = 0;
+        grid_put(g_win, g_grid, r, col, piece);
+        col += c;
+    }
     int any = 0;
     for (int i = 0; i < COLS; i++)
         any |= a[i];
@@ -1008,6 +1048,7 @@ int run_xlsx(const char *a, const char *b, const char *c)     // 0, or -1 with w
 
 void load(const char *path)
 {
+    g_greek = 1;                        // (until a sheet says otherwise)
     g_nc = g_used = 0;
     g_row = g_col = g_top = g_left = 0;
     g_edit = 0;
@@ -1026,6 +1067,24 @@ void load(const char *path)
     status("Opening ...");
     if (run_xlsx("", path, g_tmp[0]) < 0)
         return;
+    g_fd = open(g_tmp[0], O_RDONLY, 0);  // (first: is all past ASCII Greek?)
+    g_bn = g_bl = 0;
+    g_greek = 1;
+    for (int c, lead = 0; g_fd >= 0 && (c = fbyte()) >= 0;) {
+        if (lead) {                     // the second byte of a letter of U+0380-03BF / 03C0-03FF
+            int cp = (lead & 31) << 6 | (c & 63);
+            if ((c & 0xC0) != 0x80 || cp < 0x386 || cp > 0x3CE)
+                g_greek = 0;
+            lead = 0;
+        } else if (c >= 128) {
+            if (c == 0xCE || c == 0xCF)
+                lead = c;
+            else
+                g_greek = 0;
+        }
+    }
+    if (g_fd >= 0)
+        close(g_fd);
     g_fd = open(g_tmp[0], O_RDONLY, 0);
     g_bn = g_bl = 0;
     int cells = 0, k;
@@ -1043,6 +1102,9 @@ void load(const char *path)
         char *kp = strchr(in, '\t');
         if (kp)
             *kp++ = 0;
+        greek_in(in);
+        if (kp)
+            greek_in(kp);
         if (set(row, col, in, kp && *in == '=' ? kp : "") < 0)
             g_lost++;
         else
@@ -1102,7 +1164,8 @@ void save()
             p += strlen(p);
         }
         *p++ = '\n';
-        write(fd, u_buf, p - u_buf);
+        char *u = u_buf + 512;          // (UTF-8 again: twice as long at most; a line is under 300)
+        write(fd, u, greek_out(u_buf, p - u_buf, u));
     }
     close(fd);
     status("Saving ...");

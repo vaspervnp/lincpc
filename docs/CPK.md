@@ -35,13 +35,15 @@ http://lincpc.revive8bit.com/repo/0.9.0/
   12 packages
 root@lincpc:/root# cpk install code
 2 to install: cc 1.0 code 1.0
-132K to read, 132K of memory.
+132K to read, 132K of disk space.
 Go on? [Y/n]
 cc 1.0: fetching unpacking
 cc 1.0 is installed
 code 1.0: fetching fetching unpacking
 code 1.0 is installed
 ```
+
+The disk space is on the SD card when `/usr` is mounted there (as `/etc/fstab` has it with an M4 Board), else on the RAM file system.
 
 `update` fetches the list of packages, `install` the packages and what they need, in the right order. Downloads go to the SD card (`/mnt/cpk/cache`, or the top of the card where no directory can be made, as with Retro Virtual Machine's M4; `/tmp` if there is no card, and then they are deleted after the install); `cpk clean` empties the cache.
 
