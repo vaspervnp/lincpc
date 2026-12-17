@@ -444,9 +444,13 @@ $(BUILD)/desk/DESKTSK: sdk/include/lincpc.inc $(SDKSRC) sdk/desk/tasks.cpp sdk/d
 $(BUILD)/desk/DESKTERM: sdk/include/lincpc.inc $(SDKSRC) sdk/desk/term.cpp sdk/include/desk.h
 	@mkdir -p $(BUILD)/desk
 	$(PYTHON) tools/lcc.py sdk/desk/term.cpp -o $@ --pages 14
-$(BUILD)/desk/DESKNOTE: sdk/include/lincpc.inc $(SDKSRC) sdk/desk/notepad.cpp sdk/desk/util.h sdk/include/desk.h
+$(BUILD)/desk/DESKNOTE: sdk/include/lincpc.inc $(SDKSRC) sdk/desk/notepad.cpp sdk/desk/edit.h sdk/desk/util.h sdk/include/desk.h
 	@mkdir -p $(BUILD)/desk
 	$(PYTHON) tools/lcc.py sdk/desk/notepad.cpp -o $@ --pages 26
+# Markdown (plan item 95): the package markdown
+$(BUILD)/desk/DESKMD: sdk/include/lincpc.inc $(SDKSRC) sdk/desk/markdown.cpp sdk/desk/edit.h sdk/desk/util.h sdk/include/desk.h
+	@mkdir -p $(BUILD)/desk
+	$(PYTHON) tools/lcc.py sdk/desk/markdown.cpp -o $@ --pages 25
 $(BUILD)/desk/DESKFILE: sdk/include/lincpc.inc $(SDKSRC) sdk/desk/files.cpp sdk/desk/util.h sdk/include/desk.h
 	@mkdir -p $(BUILD)/desk
 	$(PYTHON) tools/lcc.py sdk/desk/files.cpp -o $@ --pages 16
@@ -482,7 +486,7 @@ $(REPO)/INDEX: $(BUILD)/cpk/CPK $(CCDISC)/CC $(CODEPRG) $(BUILD)/csc/CSC $(BUILD
                $(BUILD)/SERVICE $(BUILD)/MORE $(BUILD)/FM $(BUILD)/NEOFETCH $(BUILD)/HELLO $(GAMES) $(APPS) $(NETAPPS) $(SRCFILES) $(HDBSQL) tools/mkrepo.py \
                $(BUILD)/games/VROUVES $(wildcard sdk/vrouves/data/*.DAT) \
                $(BUILD)/lang/LANG $(BUILD)/lang/kmod.bin $(LANGPK) $(DESKPRG) $(wildcard sdk/desk/apps/*) \
-               $(BUILD)/WORKBNCH sdk/hellendb/workbench.app $(BUILD)/sshd/SSHD
+               $(BUILD)/WORKBNCH sdk/hellendb/workbench.app $(BUILD)/sshd/SSHD $(BUILD)/desk/DESKMD sdk/desk/markdown.app
 	$(PYTHON) tools/mkrepo.py --repo $(REPO)
 
 # ---- 3. ROM images ---------------------------------------------------------------

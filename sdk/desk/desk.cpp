@@ -337,6 +337,9 @@ int bx, by, bw, bh;                     // the band: where on the desktop, how b
 char g_tab[16];                         // a glyph's 4 pixels -> the byte, for the pens of the text
 
 char g_gtab[32];                        // a grid's glyphs: 1 on 0, 0 on 1 (inverse); chosen: 1 on 2, 2 on 1
+char g_stab[64];                        // a styled grid's (desk.h GA_...): strong 3 on 0, em 2 on 0,
+                                        // code 1 on 2, head 0 on 3; each with its inverse
+char g_sul[5] = {0xF0, 0xFF, 0x0F, 0xF0, 0x00};    // the underline (GA_LINE) of each, in its pen
 char g_gcache[665];                     // the 95 glyphs, 7 bytes each, as g_gtab draws them (ctext)
 
 int g_pfg = -1, g_pbg;                  // the pens g_tab holds
@@ -418,6 +421,7 @@ void bicon(int x, int y, int k);
 
 // a grid: the rows that meet the band, from the text bank, by pic.asm's text
 char g_row[82];
+char g_rowa[82];                        // a styled grid's row of styles
 
 void draw_grid(Ctl *c, int x, int y)
 {
@@ -433,8 +437,27 @@ void draw_grid(Ctl *c, int x, int y)
         int r0 = ry < by ? by - ry : 0, r1 = ry + 7 > by + bh ? by + bh - ry : 7;
         tget(at + r * cols + c0, g_row, c1 - c0);
         char *tab = r == c->sel ? g_gtab + 16 : g_gtab;
-        desk_call(tab == g_gtab ? g_pic + 30 : g_pic + 15, (int)(g_band + (ry + r0 - by) * bw + x + c0 - bx), (int)g_row,
-                  (c1 - c0) | r0 << 8, bw | r1 << 8, (int)tab);
+        char *band = g_band + (ry + r0 - by) * bw + x + c0 - bx;
+        if (c->text[3]) {                       // a styled grid: runs of one style each
+            tget(TB_GRID + ((c->text[3] & 255) - 1) * 2048 + r * cols + c0, g_rowa, c1 - c0);
+            int ul = ry + 6 >= by && ry + 6 < by + bh;
+            char *under = g_band + (ry + 6 - by) * bw + x + c0 - bx;
+            for (int s = 0, e; s < c1 - c0; s = e) {
+                int a = g_rowa[s] & 15;
+                for (e = s + 1; e < c1 - c0 && (g_rowa[e] & 15) == a; e++)
+                    ;
+                int st = a & 7;
+                if (st > 4)
+                    st = 0;
+                char *t = st ? g_stab + (st - 1) * 16 : tab;
+                desk_call(t == g_gtab ? g_pic + 30 : g_pic + 15, (int)(band + s), (int)(g_row + s),
+                          (e - s) | r0 << 8, bw | r1 << 8, (int)t);
+                if ((a & 8) && ul)
+                    memset(under + s, g_sul[st], e - s);
+            }
+        } else
+            desk_call(tab == g_gtab ? g_pic + 30 : g_pic + 15, (int)band, (int)g_row,
+                      (c1 - c0) | r0 << 8, bw | r1 << 8, (int)tab);
         if (c->text[2])                         // characters 1-31: icons, two cells wide
             for (int i = 0; i < c1 - c0; i++)   // (only in a grid that has had any)
                 if (g_row[i] > 0 && g_row[i] < 32)
@@ -1204,8 +1227,12 @@ void grid_dirty(Ctl *c, int r0, int r1)  // rows r0 to r1 of a grid to be drawn 
 void grid_blank(Ctl *c, int r0, int r1)  // rows r0 to r1 of spaces
 {
     memset(g_row, ' ', c->w);
-    for (int r = r0; r <= r1; r++)
+    memset(g_rowa, 0, c->w);
+    for (int r = r0; r <= r1; r++) {
         tput(TB_GRID + c->lb * 2048 + r * c->w, g_row, c->w);
+        if (c->text[3])                 // (plain styles)
+            tput(TB_GRID + ((c->text[3] & 255) - 1) * 2048 + r * c->w, g_rowa, c->w);
+    }
     grid_dirty(c, r0, r1);
 }
 
@@ -1233,8 +1260,11 @@ void close_win(int i)
     for (int k = 0; k < w->nctl; k++)
         if (w->ctl[k].kind == C_LIST)
             g_lbown[w->ctl[k].lb] = 0;
-        else if (w->ctl[k].kind == C_GRID)
+        else if (w->ctl[k].kind == C_GRID) {
             g_gown[w->ctl[k].lb] = 0;
+            if (w->ctl[k].text[3])
+                g_gown[(w->ctl[k].text[3] & 255) - 1] = 0;
+        }
     w->state = W_FREE;
     w->pb = 0;
     z_out(i);
@@ -1421,6 +1451,15 @@ void message(char *m, int n)
             c->top = 255;
             c->text[0] = 255;
             c->text[2] = 0;             // (no icons in it yet)
+            c->text[3] = 0;
+            if (m[8] & 1) {             // styled (ctl_sgrid): its styles in a second slot, if any
+                for (b = 0; b < NG && g_gown[b]; b++)
+                    ;
+                if (b < NG) {
+                    g_gown[b] = 1;
+                    c->text[3] = b + 1;
+                }
+            }
             grid_blank(c, 0, rows - 1);
         } else
             scpy(c->text, m + 7, TXT);
@@ -1437,9 +1476,10 @@ void message(char *m, int n)
         keys_to(i, j < w->nctl && w->ctl[j].kind == C_FIELD ? j : -1);
         return;
     }
-    if (j < w->nctl && w->ctl[j].kind == C_GRID && strchr("RUHVZ", k)) {
+    if (j < w->nctl && w->ctl[j].kind == C_GRID && strchr("RUHVZE", k)) {
         Ctl *c = &w->ctl[j];
         int rows = c->down & 255, r = m[4] & 255;
+        int sat = c->text[3] ? TB_GRID + ((c->text[3] & 255) - 1) * 2048 : 0;   // its styles
         if (k == 'R' && r < rows) {     // text at row, column
             int col = m[5] & 255;
             m[n] = 0;
@@ -1448,6 +1488,10 @@ void message(char *m, int n)
                 if (len > c->w - col)
                     len = c->w - col;
                 tput(TB_GRID + c->lb * 2048 + r * c->w + col, m + 6, len);
+                if (sat) {              // (plain again)
+                    memset(g_rowa, 0, len);
+                    tput(sat + r * c->w + col, g_rowa, len);
+                }
                 grid_dirty(c, r, r);
                 for (int q = 0; q < len && !c->text[2]; q++)
                     if (m[6 + q] > 0 && m[6 + q] < 32)
@@ -1473,6 +1517,10 @@ void message(char *m, int n)
             for (int y = 0; y + r < rows; y++) {
                 tget(at + (y + r) * c->w, g_row, c->w);
                 tput(at + y * c->w, g_row, c->w);
+                if (sat) {
+                    tget(sat + (y + r) * c->w, g_rowa, c->w);
+                    tput(sat + y * c->w, g_rowa, c->w);
+                }
             }
             if (r < rows && grid_up(i, c, r)) {
                 // its pixels moved up with the text: what was to be drawn again moved with
@@ -1494,6 +1542,18 @@ void message(char *m, int n)
             }
         } else if (k == 'Z')
             grid_blank(c, 0, rows - 1);
+        else if (k == 'E' && sat && r < rows) {    // styles of row r: runs of column, count, style
+            for (int q = 0; q < (m[5] & 255) && 8 + q * 3 < n; q++) {
+                int col = m[6 + q * 3] & 255, cnt = m[7 + q * 3] & 255;
+                if (col >= c->w)
+                    continue;
+                if (cnt > c->w - col)
+                    cnt = c->w - col;
+                memset(g_rowa, m[8 + q * 3], cnt);
+                tput(sat + r * c->w + col, g_rowa, cnt);
+            }
+            grid_dirty(c, r, r);
+        }
         w->dirty |= 1 << j;
         g_dirty = 1;
         return;
@@ -2079,6 +2139,13 @@ int main(int argc, char **argv)
     for (int t = 0; t < 4; t++) {       // the tables of grids' glyphs
         pens(t == 3 ? 2 : t & 1 ? 0 : 1, t == 1 ? 1 : t == 2 ? 2 : t == 3 ? 1 : 0);
         memcpy(g_gtab + 8 * t, g_tab, 8);
+    }
+    for (int s = 0; s < 4; s++) {       // a styled grid's: GA_STRONG, GA_EM, GA_CODE, GA_HEAD
+        int fg = s == 0 ? 3 : s == 1 ? 2 : s == 2 ? 1 : 0, bg = s == 2 ? 2 : s == 3 ? 3 : 0;
+        pens(fg, bg);
+        memcpy(g_stab + 16 * s, g_tab, 8);
+        pens(bg, fg);
+        memcpy(g_stab + 16 * s + 8, g_tab, 8);
     }
     for (int c = 0; c < 95; c++)        // a grid's glyphs ready drawn, for ctext of pic.asm
         for (int r = 0; r < 7; r++)

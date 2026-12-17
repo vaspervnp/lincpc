@@ -50,7 +50,7 @@ def build():
                             ("sdk/desk/hello.cpp", "DESKHI", "8"), ("sdk/desk/about.cpp", "DESKABT", "10"),
                             ("sdk/desk/settings.cpp", "DESKSET", "10"), ("sdk/desk/tasks.cpp", "DESKTSK", "10"),
                             ("sdk/desk/term.cpp", "DESKTERM", "14"), ("sdk/desk/notepad.cpp", "DESKNOTE", "26"),
-                            ("sdk/desk/files.cpp", "DESKFILE", "16")):
+                            ("sdk/desk/files.cpp", "DESKFILE", "16"), ("sdk/desk/markdown.cpp", "DESKMD", "25")):
         subprocess.run([py, "tools/lcc.py", src, "-o", os.path.join(BUILD, out), "-I", "build/desk",
                         "--pages", pages], cwd=ROOT, check=True, stdout=subprocess.DEVNULL)
     subprocess.run([py, "tools/lcs.py", "sdk/desk/hellocs.cs", "-o", os.path.join(BUILD, "DESKHICS"), "--pages",
@@ -75,7 +75,7 @@ def main():
     subprocess.run(["iDSK", "desk2.dsk", "-n"], cwd=BUILD, check=True, stdout=subprocess.DEVNULL,
                    stderr=subprocess.DEVNULL)
     for disc, files in ((dsk, ("DESKMOD", "DESK", "STARTX", "DESKHI", "DESKABT", "DESKSET", "DESKTSK", "DESKTERM")),
-                        (dsk2, ("DESKNOTE", "DESKFILE", "DESKHICS", "DESKMODX"))):
+                        (dsk2, ("DESKNOTE", "DESKFILE", "DESKHICS", "DESKMODX", "DESKMD"))):
         for f in files:                 # (iDSK with cwd set: it mangles long paths)
             subprocess.run(["iDSK", os.path.basename(disc), "-i", f, "-t", "2"], cwd=BUILD, check=True,
                            stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
@@ -98,7 +98,8 @@ def main():
                            "cp /media/fd0/deskfile /usr/bin/deskfiles",
                            "chmod 755 /usr/bin/desknote /usr/bin/deskfiles",
                            "cp /media/fd0/deskhics /usr/bin/deskhellocs", "chmod 755 /usr/bin/deskhellocs",
-                           "cp /media/fd0/deskmodx /tmp/kmodx"]):
+                           "cp /media/fd0/deskmodx /tmp/kmodx",
+                           "cp /media/fd0/deskmd /usr/bin/deskmd", "chmod 755 /usr/bin/deskmd"]):
         if c == "disc2":
             cctest.swap(s, dsk2)
             continue
@@ -116,6 +117,11 @@ def main():
         ok = ok and until(s, "echo %s >> /usr/share/desk/apps/%s" % (
             {"about": "info", "files": "folder"}.get(f, f), f), "d%d" % i)
     check("the entries of the start menu", ok, s.text)
+    ok = True                           # a Markdown file for Markdown (plan item 95), opened from Files
+    for i, l in enumerate(("# Title", "Some **bold** and *em* text", "- item", "[link](http://x)", "```",
+                           "code", "```")):
+        ok = ok and until(s, "echo '%s' %s /root/doc.md" % (l, ">>" if i else ">"), "md%d" % i)
+    check("a Markdown file written", ok, s.text)
     check("startx before the module: it says so",
           not until(s, "startx", "sx") and "module is not loaded" in s.text(), s.text)
     ok = until(s, "cp /usr/lib/desk/kmod.bin /tmp/kmod; cp /tmp/kmodx /usr/lib/desk/kmod.bin", "kx")
@@ -501,14 +507,73 @@ def main():
         check("a click chooses it: orange", ram[at(30, y)] in (0x0F, 0x2F, 0x4F, 0x8F) or ram[at(30, y)] & 0x0F,
               lambda: hex(ram[at(30, y)]))
         press(13 * 4, y)                # again: Notepad opens it
-        for _ in range(30):
+        for waited in range(30):
             s.frames(25)
             if grid_text(7, 41, 20)[1:].startswith("ello notepad"):
                 break
+        print("      (Notepad showed its text %.1f s after the click)" % ((waited + 1) * 0.5))
         shot("opened")                  # (its first cell is the cursor, inverted)
         check("a second click opens it in Notepad", grid_text(7, 41, 20)[1:].startswith("ello notepad"),
               lambda: grid_text(7, 41, 20))
         menu(3)
+        s.frames(200)
+    # Markdown: doc.md in Files, a second click opens it in Markdown (at (6, 8), as Notepad)
+    rows = [grid_text(11, 41 + 7 * r, 40) for r in range(8)]
+    row = [r for r, t in enumerate(rows) if "doc.md" in t]
+    check("Files lists doc.md", row != [], lambda: rows)
+    if row:
+        y = 41 + 7 * row[0] + 3         # (clicked far right: the pointer stays where no check looks)
+        press(45 * 4, y)
+        s.frames(60)
+        press(45 * 4, y)
+        for waited in range(120):
+            s.frames(25)
+            if grid_text(7, 41, 20)[1:].startswith(" Title"):
+                break
+        print("      (Markdown showed its text %.1f s after the click)" % ((waited + 1) * 0.5))
+        shot("markdown")
+        check("a .md file opens in Markdown: its text, marks and all",
+              grid_text(7, 41, 20)[1:].startswith(" Title") and grid_text(7, 48, 30).startswith("Some **bold**"),
+              lambda: (grid_text(7, 41, 20), grid_text(7, 48, 30)))
+
+        def pen_at(xb, y, pen):         # a pixel of `pen` in the cell's glyph rows
+            ram = s.screen_ram()
+            for r in range(7):
+                b = ram[at(xb, y + r)]
+                for p in (1, 2, 3):
+                    if ((b >> (7 - p)) & 1) == (pen & 1) and ((b >> (3 - p)) & 1) == (pen >> 1) and pen:
+                        return True
+            return False
+
+        s.ctrl("p")                     # the page
+        for waited in range(80):
+            s.frames(25)
+            if s.screen_ram()[at(7 + 30, 69 + 3)] == 0x0F:       # (the last row: code)
+                break
+        print("      (the page %.1f s after CTRL+P)" % ((waited + 1) * 0.5))
+        shot("mdpage")
+        r1 = grid_text(7, 48, 30)
+        ram = s.screen_ram()
+        check("CTRL+P: the page, the marks gone", r1.startswith("Some ") and r1[9:14] == " and "
+              and "*" not in r1, lambda: r1)
+        check("# a heading: pale yellow on blue across the page",
+              ram[at(7 + 30, 41 + 3)] == 0xFF and not pen_at(8, 41, 1), lambda: hex(ram[at(7 + 30, 44)]))
+        check("**strong** in blue, *em* in orange", pen_at(7 + 5, 48, 3) and pen_at(7 + 14, 48, 2)
+              and not pen_at(7 + 5, 48, 1), lambda: r1)
+        check("- an item: a bullet, its text", grid_text(7, 55, 6)[2:] == "item", lambda: grid_text(7, 55, 10))
+        check("[a link](url): its text, underlined", ram[at(7, 62 + 6)] == 0xFF and ram[at(10, 62 + 6)] == 0xFF
+              and ram[at(12, 62 + 6)] != 0xFF, lambda: [hex(ram[at(x, 68)]) for x in range(7, 14)])
+        check("``` code ```: black on orange, the fences gone", grid_text(7, 69, 4) == "code"
+              and ram[at(7 + 30, 69 + 3)] == 0x0F, lambda: (grid_text(7, 69, 10), hex(ram[at(37, 72)])))
+        s.press(0x0D)                   # RETURN: the text again
+        for _ in range(40):
+            s.frames(25)
+            if "**bold**" in grid_text(7, 48, 30):
+                break
+        ram = s.screen_ram()
+        check("RETURN: the text again, plain", "Some **bold**" in grid_text(7, 48, 30)
+              and ram[at(7 + 30, 41 + 3)] == 0x00, lambda: (grid_text(7, 48, 30), hex(ram[at(37, 44)])))
+        menu(3)                         # Quit
         s.frames(200)
     press((10 + 45 - 3) * 4, 8)         # Files' close box
     s.frames(150)

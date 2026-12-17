@@ -213,6 +213,57 @@ int ctl_grid(int win, int x, int y, int cols, int rows)
     return desk_send(7) < 0 ? -1 : id;
 }
 
+/* a grid whose cells have styles too (grid_style; a page of Markdown): it takes two of the six;
+   on a desktop before 2.0, or with no room for its styles, a plain one */
+int ctl_sgrid(int win, int x, int y, int cols, int rows)
+{
+    int id = ++desk_nctl[win & 15];
+    desk_msg[0] = 'G';
+    desk_msg[1] = win;
+    desk_msg[2] = id;
+    desk_msg[3] = x;
+    desk_msg[4] = y;
+    desk_msg[5] = cols;
+    desk_msg[6] = rows;
+    desk_msg[7] = 1;
+    return desk_send(8) < 0 ? -1 : id;
+}
+
+/* the styles of a cell: GA_PLAIN is the text's own (black), GA_STRONG blue, GA_EM orange,
+   GA_CODE black on orange, GA_HEAD pale yellow on blue; + GA_LINE: underlined */
+enum { GA_PLAIN, GA_STRONG, GA_EM, GA_CODE, GA_HEAD, GA_LINE = 8 };
+
+/* the styles of cells col to col + n - 1 of a row of a styled grid, one byte each (grid_put
+   makes what it writes plain); runs of one style go in a message, 18 to a message */
+void grid_style(int win, int ctl, int row, int col, const char *st, int n)
+{
+    int i = 0;
+    while (i < n) {
+        int k = 0, at = 5;
+        while (i < n && k < 18) {
+            int e = i + 1;
+            while (e < n && st[e] == st[i] && e - i < 255)
+                e++;
+            if (st[i]) {
+                desk_msg[at] = col + i;
+                desk_msg[at + 1] = e - i;
+                desk_msg[at + 2] = st[i];
+                at += 3;
+                k++;
+            }
+            i = e;
+        }
+        if (k) {
+            desk_msg[0] = 'E';
+            desk_msg[1] = win;
+            desk_msg[2] = ctl;
+            desk_msg[3] = row;
+            desk_msg[4] = k;
+            desk_send(at);
+        }
+    }
+}
+
 int desk_cell(int kind, int win, int ctl, int row, int col)
 {
     desk_msg[0] = kind;
