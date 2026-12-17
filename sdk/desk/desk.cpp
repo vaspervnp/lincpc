@@ -1597,7 +1597,7 @@ char g_aicon[9];                        // its icon + 1 (0: none), from a third 
 int g_napps;
 // the icons' names, for the third line of a program's file in /usr/share/desk/apps
 const char *g_inames = " up down left right close folder file terminal notepad settings tasks info hello"
-                       " ok warn disk home leave window play ";
+                       " ok warn disk home leave window play sheet ";
 
 int icon_named(char *n)                 // icon + 1, 0 none
 {

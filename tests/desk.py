@@ -50,11 +50,20 @@ def build():
                             ("sdk/desk/hello.cpp", "DESKHI", "8"), ("sdk/desk/about.cpp", "DESKABT", "10"),
                             ("sdk/desk/settings.cpp", "DESKSET", "10"), ("sdk/desk/tasks.cpp", "DESKTSK", "10"),
                             ("sdk/desk/term.cpp", "DESKTERM", "14"), ("sdk/desk/notepad.cpp", "DESKNOTE", "26"),
-                            ("sdk/desk/files.cpp", "DESKFILE", "16"), ("sdk/desk/markdown.cpp", "DESKMD", "25")):
+                            ("sdk/desk/files.cpp", "DESKFILE", "16"), ("sdk/desk/markdown.cpp", "DESKMD", "25"),
+                            ("sdk/desk/calc.cpp", "DESKCALC", "25"), ("sdk/desk/xlsx.cpp", "XLSX", "40")):
         subprocess.run([py, "tools/lcc.py", src, "-o", os.path.join(BUILD, out), "-I", "build/desk",
                         "--pages", pages], cwd=ROOT, check=True, stdout=subprocess.DEVNULL)
     subprocess.run([py, "tools/lcs.py", "sdk/desk/hellocs.cs", "-o", os.path.join(BUILD, "DESKHICS"), "--pages",
                     "20"], cwd=ROOT, check=True, stdout=subprocess.DEVNULL)
+    import xlsx as xltest               # a workbook for Spreadsheet (plan item 96), as Excel writes one
+    open(os.path.join(BUILD, "BOOK.XLS"), "wb").write(xltest.book(
+        '<row r="1"><c r="A1" t="s"><v>0</v></c><c r="B1" t="s"><v>1</v></c><c r="C1" t="s"><v>2</v></c>'
+        '<c r="D1" t="s"><v>3</v></c></row><row r="2"><c r="A2" t="s"><v>4</v></c><c r="B2"><v>1.5</v></c>'
+        '<c r="C2"><v>4</v></c><c r="D2"><f>B2*C2</f><v>6</v></c></row><row r="3"><c r="A3" t="s"><v>5</v></c>'
+        '<c r="B3"><v>2.25</v></c><c r="C3"><v>2</v></c><c r="D3"><f>B3*C3</f><v>4.5</v></c></row><row r="4">'
+        '<c r="A4" t="s"><v>6</v></c><c r="D4"><f>SUM(D2:D3)</f><v>10.5</v></c></row>',
+        ["<si><t>%s</t></si>" % w for w in ("Item", "Price", "Qty", "Total", "Apples", "Pears", "Sum")]))
     shutil.copy(os.path.join(BUILD, "kmod.bin"), os.path.join(BUILD, "DESKMOD"))
     km = bytearray(open(os.path.join(BUILD, "kmod.bin"), "rb").read())   # one built for another
     km[7 + 2 * (km[5] | km[6] << 8) + 11] ^= 0x5A                       # kernel: its stamp differs
@@ -75,7 +84,8 @@ def main():
     subprocess.run(["iDSK", "desk2.dsk", "-n"], cwd=BUILD, check=True, stdout=subprocess.DEVNULL,
                    stderr=subprocess.DEVNULL)
     for disc, files in ((dsk, ("DESKMOD", "DESK", "STARTX", "DESKHI", "DESKABT", "DESKSET", "DESKTSK", "DESKTERM")),
-                        (dsk2, ("DESKNOTE", "DESKFILE", "DESKHICS", "DESKMODX", "DESKMD"))):
+                        (dsk2, ("DESKNOTE", "DESKFILE", "DESKHICS", "DESKMODX", "DESKMD", "DESKCALC", "XLSX",
+                                "BOOK.XLS"))):
         for f in files:                 # (iDSK with cwd set: it mangles long paths)
             subprocess.run(["iDSK", os.path.basename(disc), "-i", f, "-t", "2"], cwd=BUILD, check=True,
                            stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
@@ -99,7 +109,9 @@ def main():
                            "chmod 755 /usr/bin/desknote /usr/bin/deskfiles",
                            "cp /media/fd0/deskhics /usr/bin/deskhellocs", "chmod 755 /usr/bin/deskhellocs",
                            "cp /media/fd0/deskmodx /tmp/kmodx",
-                           "cp /media/fd0/deskmd /usr/bin/deskmd", "chmod 755 /usr/bin/deskmd"]):
+                           "cp /media/fd0/deskmd /usr/bin/deskmd", "chmod 755 /usr/bin/deskmd",
+                           "cp /media/fd0/deskcalc /usr/bin/deskcalc", "cp /media/fd0/xlsx /usr/bin/xlsx",
+                           "chmod 755 /usr/bin/deskcalc /usr/bin/xlsx", "cp /media/fd0/book.xls /root/book.xlsx"]):
         if c == "disc2":
             cctest.swap(s, dsk2)
             continue
@@ -575,6 +587,84 @@ def main():
               and ram[at(7 + 30, 41 + 3)] == 0x00, lambda: (grid_text(7, 48, 30), hex(ram[at(37, 44)])))
         menu(3)                         # Quit
         s.frames(200)
+    # Spreadsheet: book.xlsx in Files, a second click opens it (at (4, 8): the grid at column 5, line 41;
+    # the cells' line, the letters, then rows 1, 2 ... at 55, 62 ...; columns A, B ... at 8, 17 ...)
+    rows = [grid_text(11, 41 + 7 * r, 40) for r in range(8)]
+    row = [r for r, t in enumerate(rows) if "book.xlsx" in t]
+    check("Files lists book.xlsx", row != [], lambda: rows)
+    if row:
+        y = 41 + 7 * row[0] + 3
+        press(45 * 4, y)
+        s.frames(60)
+        press(45 * 4, y)
+        for waited in range(160):
+            s.frames(25)
+            if grid_text(8, 76, 36).strip().endswith("10.5"):
+                break
+        print("      (Spreadsheet showed the workbook %.1f s after the click)" % ((waited + 1) * 0.5))
+        shot("calc")
+        rws = [grid_text(8, 55 + 7 * r, 36) for r in range(4)]
+        check("a .xlsx file opens in Spreadsheet: its cells, the formulas worked out", rws == [
+            "Item     Price    Qty      Total    ", "Apples        1.5        4        6 ",
+            "Pears        2.25        2      4.5 ", "Sum                            10.5 "], lambda: rws)
+        ram = s.screen_ram()
+        check("the columns' letters: pale yellow on blue, A to G", ram[at(28, 48 + 3)] == 0xFF and
+              all(ram[at(8 + 9 * c + 4, 48 + 3)] != 0xFF for c in range(1, 7)),
+              lambda: [hex(ram[at(8 + 9 * c + 4, 51)]) for c in range(7)])
+        check("the cell chosen (A1): black on orange, its name and what it holds on the top line",
+              ram[at(8 + 6, 55 + 6)] == 0x0F and grid_text(5 + 4, 41, 4) == "Item", lambda: (
+                  hex(ram[at(14, 61)]), grid_text(5, 41, 20)))
+
+        def cell_click(col, row):       # a cell, then the pointer off the cells read
+            press((8 + 9 * col + 2) * 4, 55 + 7 * (row - 1) + 3)
+            point(20, 150)
+
+        def calc_wait(xb, y, n, want):
+            for w in range(80):
+                s.frames(25)
+                if grid_text(xb, y, n) == want:
+                    break
+            return grid_text(xb, y, n)
+
+        cell_click(4, 2)                # E2: a formula
+        s.type("=D2*2")
+        s.press(0x0D)
+        got = calc_wait(8 + 36, 62, 8, "      12")
+        check("a formula typed into E2: its value", got == "      12", lambda: got)
+        cell_click(1, 2)                # B2: 3, and what depends on it follows
+        s.type("3")
+        s.press(0x0D)
+        for w in range(80):             # (row 2, then row 4: drawn one after the other)
+            s.frames(25)
+            got = grid_text(8, 62, 45)
+            if got == "Apples          3        4       12       24 " and \
+                    grid_text(8, 76, 36) == "Sum                            16.5 ":
+                break
+        check("B2 changed: D2, D4 and E2 again", got == "Apples          3        4       12       24 " and
+              grid_text(8, 76, 36) == "Sum                            16.5 ", lambda: (got, grid_text(8, 76, 36)))
+        cell_click(4, 3)                # E3: an error, in orange
+        s.type("=E2/(D2-12)")
+        s.press(0x0D)
+        for w in range(80):             # (an error's text is orange: not read here as text)
+            s.frames(25)
+            ram = s.screen_ram()
+            orange = [ram[at(8 + 36 + k, 69 + r)] for k in range(1, 8) for r in range(7)]
+            if sum(1 for b in orange if b & 0x0F and not b & 0xF0) > 10:
+                break
+        check("=E2/(D2-12): an error, in orange (#DIV/0!)", sum(1 for b in orange if b & 0x0F and not b & 0xF0) > 10
+              and not any(b & 0xF0 for b in orange), lambda: [hex(b) for b in orange])
+        s.ctrl("s")                     # saved through xlsx -w
+        s.frames(100)
+        for w in range(80):
+            s.frames(25)
+            if line_text(5, 169, 5) == "Saved":
+                break
+        print("      (Spreadsheet saved it %.1f s after CTRL+S)" % ((w + 5) * 0.5))
+        check("CTRL+S: Saved", line_text(5, 169, 5) == "Saved", lambda: line_text(5, 169, 30))
+        press((4 + 3) * 4, 8 + 10 + 4)  # File, Quit
+        s.frames(60)
+        press((4 + 4) * 4, 8 + 10 + 9 - 1 + 2 + 30 + 4)
+        s.frames(200)
     press((10 + 45 - 3) * 4, 8)         # Files' close box
     s.frames(150)
     item(7)                             # Leave the desktop
@@ -588,6 +678,12 @@ def main():
     check("the shell goes on", ok, s.text)
     check("Settings wrote ~/.deskrc", until(s, "grep 'pens 26 0 15 2' /root/.deskrc", "rc"), s.text)
     check("Notepad saved its lines", until(s, "grep 'line two' /root/note.txt", "nt"), s.text)
+    ok = until(s, "xlsx /root/book.xlsx /tmp/book.txt", "xr", 6000)
+    ok = ok and until(s, "grep =D2 /tmp/book.txt | grep 24", "xg") and until(s, "grep B2 /tmp/book.txt | grep 3", "xh")
+    ok = ok and until(s, "grep E3 /tmp/book.txt | grep DIV", "xi")
+    if not ok:
+        until(s, "cat /tmp/book.txt", "xc")
+    check("Spreadsheet saved the workbook: xlsx reads its new cells", ok, s.text)
     free1 = free_k()
     check("the picture's banks are free again (%dK before, %dK after)" % (free0, free1),
           free0 > 0 and abs(free1 - free0) <= 4, s.text)

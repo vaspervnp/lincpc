@@ -6,7 +6,7 @@
 //
 // A grid lists the directory: directories first, with a /, then files with their size. A click
 // chooses a line; a second click on it (or Open, or RETURN) opens it: a directory is shown, a file
-// goes to Notepad (a .md file to Markdown, when it is installed). Parent goes up, Home to the user's home; the cursor keys move the choice and
+// goes to Notepad (a .md file to Markdown, a .xlsx one to Spreadsheet, when they are installed). Parent goes up, Home to the user's home; the cursor keys move the choice and
 // the list follows it.
 #include <stdio.h>
 #include <stdlib.h>
@@ -148,12 +148,15 @@ void open_sel()
     join(full, g_path, g_name[g_sel]);
     if (g_dir[g_sel])
         go(full);
-    else {                              // .md to Markdown, if it is there; the rest to Notepad
-        int n = strlen(full);
+    else {                              // .md to Markdown, .xlsx to Spreadsheet, if they are there;
+        int n = strlen(full);           // the rest to Notepad
         struct stat st;
         if (n > 3 && full[n - 3] == '.' && (full[n - 2] | 32) == 'm' && (full[n - 1] | 32) == 'd'
             && stat("/usr/bin/deskmd", &st) == 0)
             spawn("/usr/bin/deskmd", full);
+        else if (n > 5 && full[n - 5] == '.' && (full[n - 4] | 32) == 'x' && (full[n - 3] | 32) == 'l'
+                 && (full[n - 2] | 32) == 's' && (full[n - 1] | 32) == 'x' && stat("/usr/bin/deskcalc", &st) == 0)
+            spawn("/usr/bin/deskcalc", full);
         else
             spawn("/usr/bin/desknote", full);
     }

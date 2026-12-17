@@ -141,7 +141,7 @@ PACKAGES = {
                 "lang", "ram", lambda: [(os.path.join(B, "lang", "latin2.lp"), "/usr/share/lang/latin2.lp", 0o644)],
                 ["X lang"]),
     # (desk -k loads the kernel's desktop module now, and adds itself to /etc/rc for the next boots)
-    "desk": ("2.0", "A graphical desktop for 1MB of RAM and more: startx, windows, a start menu, Terminal, Files, Notepad, Apps (desk)",
+    "desk": ("2.1", "A graphical desktop for 1MB of RAM and more: startx, windows, a start menu, Terminal, Files, Notepad, Apps (desk)",
              "", "ram", lambda: prog(os.path.join(B, "desk", "DESK"), "/usr/bin/desk")
              + prog(os.path.join(B, "desk", "STARTX"), "/usr/bin/startx")
              + prog(os.path.join(B, "desk", "DESKHI"), "/usr/bin/deskhello")
@@ -162,6 +162,13 @@ PACKAGES = {
                  lambda: prog(os.path.join(B, "desk", "DESKMD"), "/usr/bin/deskmd")
                  + [(os.path.join(ROOT, "sdk", "desk", "markdown.app"), "/usr/share/desk/apps/markdown", 0o644)],
                  []),
+    "spreadsheet": ("1.0", "Spreadsheet: a sheet of cells and formulas on the desktop, opened and saved as .xlsx "
+                    "(deskcalc); xlsx, the cells of a workbook as lines of text and back",
+                    "desk", "ram",
+                    lambda: prog(os.path.join(B, "desk", "DESKCALC"), "/usr/bin/deskcalc")
+                    + prog(os.path.join(B, "desk", "XLSX"), "/usr/bin/xlsx")
+                    + [(os.path.join(ROOT, "sdk", "desk", "calc.app"), "/usr/share/desk/apps/spreadsheet", 0o644)],
+                    []),
     "workbench": ("1.0", "HellenDB Workbench: the databases of HellenDB on the desktop, their tables, SQL (workbench)",
                   "hellendb desk", "ram",
                   lambda: prog(os.path.join(B, "WORKBNCH"), "/usr/bin/workbench")

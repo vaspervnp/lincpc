@@ -451,6 +451,13 @@ $(BUILD)/desk/DESKNOTE: sdk/include/lincpc.inc $(SDKSRC) sdk/desk/notepad.cpp sd
 $(BUILD)/desk/DESKMD: sdk/include/lincpc.inc $(SDKSRC) sdk/desk/markdown.cpp sdk/desk/edit.h sdk/desk/util.h sdk/include/desk.h
 	@mkdir -p $(BUILD)/desk
 	$(PYTHON) tools/lcc.py sdk/desk/markdown.cpp -o $@ --pages 25
+# Spreadsheet (plan item 96): the package spreadsheet, deskcalc and xlsx
+$(BUILD)/desk/DESKCALC: sdk/include/lincpc.inc $(SDKSRC) sdk/desk/calc.cpp sdk/include/desk.h
+	@mkdir -p $(BUILD)/desk
+	$(PYTHON) tools/lcc.py sdk/desk/calc.cpp -o $@ --pages 25
+$(BUILD)/desk/XLSX: sdk/include/lincpc.inc $(SDKSRC) sdk/desk/xlsx.cpp
+	@mkdir -p $(BUILD)/desk
+	$(PYTHON) tools/lcc.py sdk/desk/xlsx.cpp -o $@ --pages 40
 $(BUILD)/desk/DESKFILE: sdk/include/lincpc.inc $(SDKSRC) sdk/desk/files.cpp sdk/desk/util.h sdk/include/desk.h
 	@mkdir -p $(BUILD)/desk
 	$(PYTHON) tools/lcc.py sdk/desk/files.cpp -o $@ --pages 16
@@ -486,7 +493,8 @@ $(REPO)/INDEX: $(BUILD)/cpk/CPK $(CCDISC)/CC $(CODEPRG) $(BUILD)/csc/CSC $(BUILD
                $(BUILD)/SERVICE $(BUILD)/MORE $(BUILD)/FM $(BUILD)/NEOFETCH $(BUILD)/HELLO $(GAMES) $(APPS) $(NETAPPS) $(SRCFILES) $(HDBSQL) tools/mkrepo.py \
                $(BUILD)/games/VROUVES $(wildcard sdk/vrouves/data/*.DAT) \
                $(BUILD)/lang/LANG $(BUILD)/lang/kmod.bin $(LANGPK) $(DESKPRG) $(wildcard sdk/desk/apps/*) \
-               $(BUILD)/WORKBNCH sdk/hellendb/workbench.app $(BUILD)/sshd/SSHD $(BUILD)/desk/DESKMD sdk/desk/markdown.app
+               $(BUILD)/WORKBNCH sdk/hellendb/workbench.app $(BUILD)/sshd/SSHD $(BUILD)/desk/DESKMD sdk/desk/markdown.app \
+               $(BUILD)/desk/DESKCALC $(BUILD)/desk/XLSX sdk/desk/calc.app
 	$(PYTHON) tools/mkrepo.py --repo $(REPO)
 
 # ---- 3. ROM images ---------------------------------------------------------------
@@ -637,6 +645,10 @@ test-apps: $(DSK) $(BUILD)/cpcemu1m/libcpcheadless.so $(BUILD)/cpk/CPK $(BUILD)/
 test-desk: $(DSK) $(BUILD)/cpcemu1m/libcpcheadless.so
 	CPCEMU_DIR=$(BUILD)/cpcemu1m $(PYTHON) tests/desk.py
 
+# xlsx (plan item 96): workbooks read and written, on the PC and in the headless emulator
+test-xlsx: $(DSK) $(BUILD)/cpcemu576/libcpcheadless.so
+	CPCEMU_DIR=$(BUILD)/cpcemu576 $(PYTHON) tests/xlsx.py
+
 # browse: on the PC, in the headless emulator; with EMU1984=/path/to/1984 on the network too, in 1984
 test-browse: $(DSK) $(NETDSK) $(BUILD)/cpcemu576/libcpcheadless.so
 	CPCEMU_DIR=$(BUILD)/cpcemu576 $(PYTHON) tests/browse.py $(EMU1984)
@@ -711,4 +723,4 @@ clean:
 	rm -rf $(DIST)
 
 .PHONY: all dsk rom src hdb games apps sprites hellendb check test test-sh test-csspeed test-sdk test-parts test-cc test-cc-native test-fm \
-	test-hdb test-hdb-cpc test-neofetch test-service test-cs test-snake test-code test-csc test-where test-areas test-trace test-cdb test-gfx test-snd test-romboot test-crypto test-sshd sshd sshd-pc test-vrouves test-editmd test-curl test-browse test-mail test-desk test-lang test-pccs pc-vrouves pc-comet lang desk code csc net sdk clean rvm win1984
+	test-hdb test-hdb-cpc test-neofetch test-service test-cs test-snake test-code test-csc test-where test-areas test-trace test-cdb test-gfx test-snd test-romboot test-crypto test-sshd sshd sshd-pc test-vrouves test-editmd test-curl test-browse test-mail test-desk test-xlsx test-lang test-pccs pc-vrouves pc-comet lang desk code csc net sdk clean rvm win1984

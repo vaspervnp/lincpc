@@ -56,7 +56,7 @@ namespace LinCPC.Desktop
     public enum Icon
     {
         Up, Down, Left, Right, Close, Folder, File, Terminal, Notepad, Settings, Tasks, Info, Hello,
-        Ok, Warn, Disk, Home, Leave, Window, Play
+        Ok, Warn, Disk, Home, Leave, Window, Play, Sheet
     }
 
     public class Event
