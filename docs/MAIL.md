@@ -58,7 +58,9 @@ mail -c FILE, mail -f MBOX                  another account file, another mailbo
 
 ## A real mailbox
 
-1. **On a PC** (the one that runs the 1984 emulator, or any PC on the CPC's network) with Python 3:
+1. **On a Windows PC**, the simplest: `mailbridge-setup.exe` (built by `make mailbridge-setup` into `dist`) installs MailBridge as a Windows service, started with Windows: the bridge in C# (`tools/mailbridge`), with .NET 10 inside it, so nothing else needs installing. It asks for the mail service (Gmail, Outlook, Yahoo, iCloud, or the IMAP and SMTP servers of another), whether the CPC is the 1984 emulator on this PC or a real one on the home network (then it listens on every address and opens the two ports in Windows Firewall for private networks) and the two ports (1143 and 1025). The answers go to `mailbridge.conf` in its folder, the same options as the command line below; running the installer again changes them. What it does goes to the Event Viewer (Windows Logs > Application, source MailBridge). The same program runs by hand too, on Windows or on any PC with .NET 10 (`dotnet run --project tools/mailbridge -- gmail`).
+
+   **On any PC** (the one that runs the 1984 emulator, or any PC on the CPC's network) with Python 3:
 
    ```
    python3 tools/mailbridge.py gmail
@@ -105,4 +107,4 @@ Every user has `/var/mail/NAME`, `rw--w--w-`: its owner reads it, anyone may add
 
 ## Testing it
 
-`make test-mail` builds `mail` with g++ and puts it through local mail, MIME (quoted-printable, base64 in Greek, HTML only, an attachment, encoded words), the screen driven by keys, and IMAP and SMTP through `mailbridge.py` against fake servers with TLS and STARTTLS (a certificate made for the test), and with the bridge off straight to a plain IMAP and SMTP server (`b` and `a` on the screen switch it); then installs it in the headless emulator, has root write to cpc and to itself on the command line and from the screen's editor, and checks that cpc reads its mail and cannot read root's.
+`make test-mail` builds `mail` with g++ and puts it through local mail, MIME (quoted-printable, base64 in Greek, HTML only, an attachment, encoded words), the screen driven by keys, and IMAP and SMTP through `mailbridge.py` against fake servers with TLS and STARTTLS (a certificate made for the test), and with the bridge off straight to a plain IMAP and SMTP server (`b` and `a` on the screen switch it); the C# bridge (`tools/mailbridge`, built with `dotnet` when there is one) set by its `mailbridge.conf`, as the Windows service is, with IMAP, SMTP over STARTTLS and a certificate it cannot trust refused; then installs it in the headless emulator, has root write to cpc and to itself on the command line and from the screen's editor, and checks that cpc reads its mail and cannot read root's.

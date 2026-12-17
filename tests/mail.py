@@ -400,7 +400,79 @@ def on_pc():
         out = br.communicate()[0]
         if bad:
             print("the bridge said:\n" + out)
+    csharp_bridge(run, rc, acct, fake, cert, work)
     shutil.rmtree(work, ignore_errors=True)
+
+
+def csharp_bridge(run, rc, acct, fake, cert, work):
+    """The bridge in C# (tools/mailbridge, plan item 103: the Windows service), built for this PC and
+    set as the service is, by mailbridge.conf beside it: the same IMAP and SMTP through it."""
+    dotnet = os.environ.get("DOTNET") or shutil.which("dotnet") or os.path.expanduser("~/.dotnet/dotnet")
+    if not os.path.exists(dotnet):
+        print("skip: the C# bridge (no dotnet: DOTNET=...)")
+        return
+    out_dir = os.path.join(work, "csbridge")
+    r = subprocess.run([dotnet, "build", os.path.join(ROOT, "tools", "mailbridge"), "-c", "Release", "-o", out_dir,
+                        "-v", "q", "-nologo"], capture_output=True, text=True)
+    if not check("the C# bridge builds", r.returncode == 0 and "warning" not in r.stdout, r.stdout[-3000:]):
+        return
+
+    def start(conf):
+        open(os.path.join(out_dir, "mailbridge.conf"), "w").write(conf)
+        p = subprocess.Popen([dotnet, os.path.join(out_dir, "mailbridge.dll")], stdout=subprocess.PIPE,
+                             stderr=subprocess.STDOUT, text=True)
+        said = []
+        for _ in range(40):             # (until it says it listens on both)
+            line = p.stdout.readline()
+            said.append(line)
+            if not line or "SMTP:" in line:
+                break
+        return p, said
+
+    ip, sp = free_port(), free_port()
+    p, said = start("# as the installer writes it\n127.0.0.1:%d 127.0.0.1:%d\n--imap-port %d\n--smtp-port %d\n"
+                    "--imap-mode tls --smtp-mode starttls\n--cafile %s --insecure\n"
+                    % (fake.imap_port, fake.smtp_port, ip, sp, cert))
+    try:
+        check("the C# bridge: its settings from mailbridge.conf, IMAP and SMTP listening",
+              any("IMAP: 127.0.0.1:%d -> 127.0.0.1:%d (TLS)" % (ip, fake.imap_port) in l for l in said)
+              and any("SMTP: 127.0.0.1:%d -> 127.0.0.1:%d (STARTTLS)" % (sp, fake.smtp_port) in l for l in said), said)
+        open(rc, "w").write(re.sub(r"via 127\.0\.0\.1 \d+ \d+", "via 127.0.0.1 %d %d" % (ip, sp), acct % "on"))
+        fake.flags[101] = ""
+        r = run(["-i", "-H"], what="imap list (C#)")
+        lines = r.stdout.decode().splitlines()
+        check("IMAP through the C# bridge: the INBOX listed",
+              len(lines) == 3 and lines[0].startswith("N 1  shop@example.com  Your order")
+              and lines[2].startswith("N 3  Renée  Καλημέρα"), (r.stdout.decode(), r.stderr.decode(), fake.log[-20:]))
+        n = len(fake.log)
+        r = run(["-i", "-p", "3"], what="imap fetch (C#)")
+        want_in("a message fetched through it", r.stdout.decode(), ["Café at five?", "Subject: Καλημέρα"])
+        check("and marked \\Seen, and LOGOUT", any(l.endswith("UID STORE 101 +FLAGS (\\Seen)") for l in fake.log[n:])
+              and fake.log[-1].endswith("LOGOUT"), fake.log[n:])
+        ns = len(fake.smtp)
+        r = run(["-s", "Through C#", "friend@example.org"], b"Hello.\n.dot line\n", "smtp (C#)")
+        new = fake.smtp[ns:]
+        check("SMTP through the C# bridge (STARTTLS): EHLO in TLS, AUTH, the message with its dot doubled",
+              r.returncode == 0 and any(x.startswith("tls EHLO") for x in new) and "AUTH |me@example.com|se\"cret" in new
+              and any("Subject: Through C#" in x and "\r\n..dot line\r\n" in x for x in new), (r.stderr, new))
+    finally:
+        p.kill()
+        out = "".join(said) + p.communicate()[0]
+        if bad:
+            print("the C# bridge said:\n" + out)
+    # its certificate checked: the test's own is for "localhost", not 127.0.0.1, and not a known one
+    ip, sp = free_port(), free_port()
+    p, said = start("127.0.0.1:%d 127.0.0.1:%d --imap-port %d --smtp-port %d --imap-mode tls\n"
+                    % (fake.imap_port, fake.smtp_port, ip, sp))
+    try:
+        open(rc, "w").write(re.sub(r"via 127\.0\.0\.1 \d+ \d+", "via 127.0.0.1 %d %d" % (ip, sp), acct % "on"))
+        r = run(["-i", "-H"], what="imap unknown certificate (C#)")
+        check("a certificate it cannot trust: refused, and the CPC told so",
+              r.returncode == 1 and b"mailbridge" in r.stderr, (r.stdout, r.stderr))
+    finally:
+        p.kill()
+        p.communicate()
+    os.remove(os.path.join(out_dir, "mailbridge.conf"))
 
 
 # ---- 2. in the headless emulator ----

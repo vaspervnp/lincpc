@@ -1,0 +1,22 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- mailbridge: plain IMAP and SMTP for LinCPC's mail, TLS to the real mail service (plan items 81, 103).
+       A console program anywhere, a Windows service when Windows starts it as one.
+       make mailbridge-setup: published self-contained for Windows, and its installer (mailbridge.iss). -->
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net10.0</TargetFramework>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <AssemblyName>mailbridge</AssemblyName>
+    <RootNamespace>MailBridge</RootNamespace>
+    <Version>1.0.0</Version>
+    <Product>LinCPC MailBridge</Product>
+    <Description>Plain IMAP and SMTP for LinCPC's mail, TLS to the mail service</Description>
+    <InvariantGlobalization>true</InvariantGlobalization>
+    <SatelliteResourceLanguages>en</SatelliteResourceLanguages>
+  </PropertyGroup>
+  <ItemGroup>
+    <PackageReference Include="Microsoft.Extensions.Hosting" Version="10.0.0" />
+    <PackageReference Include="Microsoft.Extensions.Hosting.WindowsServices" Version="10.0.0" />
+  </ItemGroup>
+</Project>

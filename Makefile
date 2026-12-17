@@ -740,9 +740,21 @@ rvm: $(DSK)
 win1984: $(DSK) $(ROMS)
 	tools/mk1984.sh $(EMU1984)
 
+# MailBridge for Windows (plan item 103): tools/mailbridge published self-contained (.NET 10 inside,
+# one file), and its installer, made by Inno Setup's compiler on Windows (from WSL), in dist
+DOTNET ?= $(shell command -v dotnet || echo $(HOME)/.dotnet/dotnet)
+ISCC   ?= /mnt/c/Program Files/Inno Setup 7/ISCC.exe
+mailbridge-setup:
+	$(DOTNET) publish tools/mailbridge -c Release -r win-x64 --self-contained -p:PublishSingleFile=true \
+	  -p:EnableCompressionInSingleFile=true -p:DebugType=none -o $(BUILD)/mailbridge-win -v q -nologo
+	mkdir -p $(DIST)
+	"$(ISCC)" /Q /DSrc="$$(wslpath -w $(BUILD)/mailbridge-win)" /DOut="$$(wslpath -w $(DIST))" \
+	  "$$(wslpath -w tools/mailbridge/mailbridge.iss)"
+	@ls -l $(DIST)/mailbridge-setup.exe
+
 clean:
 	rm -f $(BUILD)/*.BIN $(BUILD)/*.sym $(BUILD)/*.cpr $(BUILD)/*.rom $(BUILD)/*.bin
 	rm -rf $(DIST)
 
 .PHONY: all dsk rom src hdb games apps sprites hellendb check test test-sh test-csspeed test-sdk test-parts test-cc test-cc-native test-fm \
-	test-hdb test-hdb-cpc test-neofetch test-service test-cs test-snake test-code test-csc test-where test-areas test-trace test-cdb test-gfx test-snd test-romboot test-crypto test-sshd sshd sshd-pc test-vrouves test-editmd test-curl test-browse test-mail test-desk test-xlsx test-docx test-lang test-pccs pc-vrouves pc-comet lang desk code csc net sdk clean rvm win1984
+	test-hdb test-hdb-cpc test-neofetch test-service test-cs test-snake test-code test-csc test-where test-areas test-trace test-cdb test-gfx test-snd test-romboot test-crypto test-sshd sshd sshd-pc test-vrouves test-editmd test-curl test-browse test-mail test-desk test-xlsx test-docx test-lang test-pccs pc-vrouves pc-comet lang desk code csc net sdk clean rvm win1984 mailbridge-setup
