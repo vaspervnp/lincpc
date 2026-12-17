@@ -53,7 +53,8 @@ def build():
                             ("sdk/desk/files.cpp", "DESKFILE", "16"), ("sdk/desk/markdown.cpp", "DESKMD", "25"),
                             ("sdk/desk/calc.cpp", "DESKCALC", "25"), ("sdk/desk/xlsx.cpp", "XLSX", "40"),
                             ("sdk/desk/docedit.cpp", "DESKDOC", "25"), ("sdk/desk/docx.cpp", "DOCX", "40"),
-                            ("sdk/desk/mailwin.cpp", "DESKMAIL", "25"), ("sdk/examples/mail.cpp", "MAIL", "80")):
+                            ("sdk/desk/mailwin.cpp", "DESKMAIL", "25"), ("sdk/examples/mail.cpp", "MAIL", "80"),
+                            ("sdk/desk/web.cpp", "DESKWEB", "25")):
         subprocess.run([py, "tools/lcc.py", src, "-o", os.path.join(BUILD, out), "-I", "build/desk",
                         "--pages", pages], cwd=ROOT, check=True, stdout=subprocess.DEVNULL)
     subprocess.run([py, "tools/lcs.py", "sdk/desk/hellocs.cs", "-o", os.path.join(BUILD, "DESKHICS"), "--pages",
@@ -76,8 +77,7 @@ def build():
              "rm /usr/bin/deskhellocs /root/doc.md /root/note.txt /tmp/kmod /tmp/kmodx /tmp/letter.md",
              "rm /usr/bin/deskterm /usr/bin/desknote /usr/bin/desktasks /usr/bin/desksettings /usr/bin/deskabout"]
     # (the RAM file system has 96 files: what the first session used goes first)
-    lines += ["echo System >> /usr/share/desk/apps/%s" % f for f in ("about", "settings", "tasks", "terminal",
-                                                                     "files")]
+    lines += ["echo System >> /usr/share/desk/apps/%s" % f for f in ("about", "settings", "tasks", "terminal")]
     lines += ["echo Accessories >> /usr/share/desk/apps/notepad", "echo Games >> /usr/share/desk/apps/hello"]
     for k, l in enumerate(("Mail", "/usr/bin/deskmail", "mail", "Internet")):
         lines.append("echo %s %s /usr/share/desk/apps/mail" % (l, ">>" if k else ">"))
@@ -85,6 +85,19 @@ def build():
         for k, l in enumerate(("'Game %02d'" % g, "/usr/bin/deskhi", "play", "Games")):
             lines.append("echo %s %s /usr/share/desk/apps/g%02d" % (l, ">>" if k else ">", g))
     lines += ["mail --setup", "echo 'Meet at one.' | mail -s Lunch root"]
+    lines += ["rm /usr/bin/deskfiles /root/book.xlsx /usr/share/desk/apps/files /usr/bin/deskhi",
+              "rm /root/.deskrc /usr/lib/desk/kmod.bin", "mkdir /root/web", "cp /media/fd0/a.htm /root/web/a.html",
+              "cp /media/fd0/b.htm /root/web/b.html", "cp /media/fd0/deskweb /usr/bin/deskweb",
+              "chmod 755 /usr/bin/deskweb"]
+    for k, l in enumerate(("Web", "'/usr/bin/deskweb /root/web/a.html'", "web", "Internet")):
+        lines.append("echo %s %s /usr/share/desk/apps/web" % (l, ">>" if k else ">"))
+    pages = {"A.HTM": '<html><head><title>Page A</title></head><body><h1>Welcome</h1>\n<p>This is the first '
+             'one. <a href="b.html">Go to B</a> now.</p><ul><li>Ten</li><li>Two &amp; three</li></ul></body></html>\n',
+             "B.HTM": "<html><head><title>Page B</title></head><body><pre>\n" + "".join(
+                 "Line %02d of B\n" % k for k in range(1, 31)) + '</pre><a href="a.html">Back to A</a></body></html>\n'}
+    for name, text in pages.items():    # (Web on local pages: the headless emulator has no network)
+        b = text.encode()
+        open(os.path.join(BUILD, name), "wb").write(b + b"\x1a" * (-len(b) % 128))
     t = ("\n".join(lines) + "\n").encode()     # the second session's start menu (plan item 112), mail
     open(os.path.join(BUILD, "MKAPPS"), "wb").write(t + b"\x1a" * (-len(t) % 128))
     shutil.copy(os.path.join(BUILD, "kmod.bin"), os.path.join(BUILD, "DESKMOD"))
@@ -102,13 +115,15 @@ def main():
     shutil.copy(os.path.join(ROOT, "dist", "lincpc.dsk"), dsk)
     cpctest.disc_remove(dsk, "FM", "NEOFETCH", "SERVICE", "CPK")
     dsk2 = os.path.join(BUILD, "desk2.dsk")     # (the boot disc has no room for them all: a second one,
-    dsk3 = os.path.join(BUILD, "desk3.dsk")     #  and a third)
-    for d in (dsk2, dsk3):
+    dsk3 = os.path.join(BUILD, "desk3.dsk")     #  a third, and a fourth for the second session)
+    dsk4 = os.path.join(BUILD, "desk4.dsk")
+    for d in (dsk2, dsk3, dsk4):
         if os.path.exists(d):
             os.remove(d)
         subprocess.run(["iDSK", os.path.basename(d), "-n"], cwd=BUILD, check=True, stdout=subprocess.DEVNULL,
                        stderr=subprocess.DEVNULL)
     for disc, files in ((dsk, ("DESKMOD", "DESK", "STARTX", "DESKHI", "DESKABT", "DESKSET", "DESKTSK")),
+                        (dsk4, ("DESKWEB", "A.HTM", "B.HTM")),
                         (dsk2, ("DESKNOTE", "DESKFILE", "DESKHICS", "DESKMODX", "DESKMD", "DESKCALC", "XLSX",
                                 "BOOK.XLS")),
                         (dsk3, ("DESKDOC", "DOCX", "LETTER.DOC", "DESKMAIL", "MAIL", "MKAPPS", "DESKTERM"))):
@@ -779,8 +794,10 @@ def main():
 
     # A second session (plan items 112 and 98): the programs in categories, Games two columns that
     # scroll; Mail on the local mailbox: a message read, one written to oneself and deleted
-    ok = until(s, "sh /root/mkapps", "ma", 6000)
-    check("categories for the start menu, 24 games, a local mail", ok, s.text)
+    cctest.swap(s, dsk4)                # (Web and its pages are on the fourth disc)
+    ok = until(s, "sh /root/mkapps", "ma", 6000) and "No space" not in s.text()
+    ok = until(s, "rm /root/mkapps /etc/motd /etc/issue", "ma2") and ok   # (room for Web's cache: 96 files)
+    check("categories for the start menu, 24 games, a local mail, Web's pages", ok, s.text)
     data[0] = None
     s.line("startx", settle=0)
     for _ in range(60):
@@ -863,7 +880,7 @@ def main():
     for _ in range(40):
         s.frames(25)
         rows = [grid_text(7, 41 + 7 * r, 14) for r in range(4)]
-        if rows[3].startswith("Hi bac"):
+        if rows[3].startswith("Hi back") and rows[2] == " " * 14:
             break
     check("n: a message to write, its To and Subject lines", rows[0] == "To: root      " and
           rows[1].startswith("Subject: Test") and rows[2] == " " * 14 and rows[3].startswith("Hi bac"),
@@ -886,6 +903,67 @@ def main():
     check("d twice deletes it", label() == "Local mail: 1 message", lambda: label())
     s.type("q")
     s.frames(200)
+
+    # Web (plan item 99) on two local pages: the first page, a link followed, a page scrolled, Back
+    # from the cache; the window at (4, 6): its grid at column 5, line 39, its status at line 160
+    press(8, 195)
+    s.frames(60)
+    press(12, 135 + 2 + 20 + 4)         # Internet: Mail, Web
+    s.frames(60)
+    check("Internet: Mail and Web", line_text(28, 157 + 3, 4) == "Mail" and line_text(28, 167 + 3, 3) == "Web",
+          lambda: (line_text(28, 160, 4), line_text(28, 170, 3)))
+    press(28 * 4, 167 + 2 + 4)
+
+    def web_rows(n=6, w=30):
+        return [grid_text(5, 39 + 7 * r, w) for r in range(n)]
+
+    for waited in range(240):
+        s.frames(25)
+        if web_rows(1)[0].startswith("Welcome"):
+            break
+    print("      (Web showed its page %.1f s after the click)" % ((waited + 1) * 0.5))
+    for _ in range(40):                 # (until it has all come: its first link chosen)
+        s.frames(25)
+        if line_text(5, 160, 6) == "/root/":
+            break
+    shot("web")
+    rows = web_rows()
+    check("Web: the page as text, its heading, its list", rows[0].startswith("Welcome") and
+          rows[2].startswith("This is the first one.") and rows[4].startswith("* Ten") and
+          rows[5].startswith("* Two & three"), lambda: (rows, line_text(5, 160, 40)))
+    check("its first link chosen: black on orange, its address below",
+          grid_text(5 + 23, 39 + 14, 7) == "Go to B" and line_text(5, 160, 16) == "/root/web/b.html",
+          lambda: (grid_text(5 + 23, 53, 7), line_text(5, 160, 30)))
+    s.press(0x0D)                       # RETURN: B
+    for waited in range(240):
+        s.frames(25)
+        if web_rows(1)[0].startswith("Line 01 of B"):
+            break
+    print("      (Web showed B %.1f s after RETURN)" % ((waited + 1) * 0.5))
+    for _ in range(40):                 # (and until it has all come: the status says its title)
+        s.frames(25)
+        if line_text(5, 160, 6) == "Page B":
+            break
+    check("RETURN follows it", web_rows(1)[0].startswith("Line 01 of B"), lambda: (web_rows(),
+          line_text(5, 160, 40)))
+    s.type(" ")                         # SPACE: a window's height on
+    for _ in range(40):
+        s.frames(25)
+        if web_rows(1)[0].startswith("Line 17"):
+            break
+    check("SPACE: further down the page", web_rows(1)[0].startswith("Line 17 of B"), lambda: (web_rows(),
+          line_text(5, 160, 40)))
+    s.press(cpctest.K_LEFT)             # LEFT: Back, from the cache
+    for waited in range(240):
+        s.frames(5)
+        if web_rows(1)[0].startswith("Welcome") and grid_text(5 + 23, 39 + 14, 7) == "Go to B":
+            break
+    print("      (Back to A %.1f s after LEFT, from the cache)" % ((waited + 1) * 0.1))
+    check("LEFT: back to A, at once from the cache, its link chosen again", web_rows(1)[0].startswith("Welcome")
+          and waited < 40 and grid_text(5 + 23, 39 + 14, 7) == "Go to B", lambda: (waited, web_rows(),
+          line_text(5, 160, 40)))
+    s.type("q")
+    s.frames(200)
     press(8, 195)
     press(12, 135 + 2 + 40 + 4)         # Leave the desktop
     for _ in range(40):
@@ -896,6 +974,9 @@ def main():
     ok = s.cpc.mode == 2 and until(s, "mail -H > /tmp/mh", "mh") and until(s, "grep Lunch /tmp/mh", "mh2")
     ok = ok and not until(s, "grep Test /tmp/mh", "mh3")
     check("left; the mailbox holds Lunch, read, and not the one deleted", ok, s.text)
+    ok = until(s, "ls /tmp/web/c0 /tmp/web/c1 /tmp/web/index", "wc")
+    check("Web's cache: the two pages, and its index; its own files gone",
+          ok and not until(s, "ls /tmp/web/*t", "wc2"), s.text)
     print("desk: %s" % ("all ok" if not bad else "%d FAILED" % bad))
     return 1 if bad else 0
 

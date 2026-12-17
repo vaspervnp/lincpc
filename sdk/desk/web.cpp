@@ -1,0 +1,2086 @@
+// web.cpp - Web: a browser in a window of the desktop, for FrogFind (plan item 99)
+//
+//      deskweb [address | file]        FrogFind's first page, or that page
+//      deskweb -dump address ...       (no window) each page's lines, and whether it was cached
+//
+//      on the PC:   tools/lcc.py sdk/desk/web.cpp -o DESKWEB --pages 25
+//
+// browse's way (sdk/examples/browse.cpp): FrogFind (http://frogfind.com/) searches the web and
+// its reader turns any page, https ones too, into plain HTML over HTTP, which the M4 Board can
+// fetch. The page is read as it comes and shown as soon as its first rows are there; while it
+// loads the cursor keys, the scroll bar and SPACE move about what has come, and a click on a link
+// (or another key) stops it and does what it asks.
+//
+// Its lines, their places, its links' addresses go to files of /tmp/web as they come, not into
+// memory (25 pages: what the desktop and Files leave). A page that came whole is kept there in
+// one file, a slot of the cache: Back and a page seen before come from it at once; up to NSLOT
+// pages, the one used longest ago given up for a new one, none kept while less than 300K is
+// free. Reload (r) fetches the page again.
+//
+// The keys: UP and DOWN go from link to link, SPACE and - a window's height, RETURN or RIGHT
+// follow the link chosen, LEFT or DEL go back, s searches FrogFind, g goes to an address (the
+// field at the top takes it), r loads again, h FrogFind, q quits. A click on a link follows it;
+// on a text field of a form the field at the top takes its text, RETURN sends the form.
+#include <stdio.h>
+#include <string.h>
+#include <stdlib.h>
+#include <unistd.h>
+#include <fcntl.h>
+#include <desk.h>
+#ifdef __LINCPC__
+#pragma everypart status copyn addn starts find ctl_text is attr ask
+#endif
+
+enum { COLS = 56, ROWS = 17, W = COLS, UL = 200, MAXLINKS = 120, MAXFORMS = 2, NSLOT = 8 };
+enum { LINK = 0, FIELD = 1, SUBMIT = 2 };
+#define FROG "http:/" "/frogfind.com/"
+
+// ---- small things ----
+char *num(char *p, unsigned v)          // v in digits at p: where they end
+{
+    char d[7];
+    int i = 0;
+    do {
+        d[i++] = '0' + v % 10;
+        v /= 10;
+    } while (v);
+    while (i)
+        *p++ = d[--i];
+    *p = 0;
+    return p;
+}
+
+void copyn(char *to, const char *from, int size)        // at most size - 1 bytes, and a 0
+{
+    int i = 0;
+    while (from[i] && i < size - 1) {
+        to[i] = from[i];
+        i++;
+    }
+    to[i] = 0;
+}
+
+void addn(char *to, const char *from, int size)
+{
+    int n = strlen(to);
+    copyn(to + n, from, size - n);
+}
+
+int starts(const char *s, const char *with)     // does s start with this (letters in any case)?
+{
+    for (; *with; s++, with++) {
+        int a = *s;
+        if (a >= 'A' && a <= 'Z')
+            a += 32;
+        if (a != *with)
+            return 0;
+    }
+    return 1;
+}
+
+int find(const char *s, const char *part)       // where part is in s, or -1
+{
+    for (int i = 0; s[i]; i++) {
+        int j = 0;
+        while (part[j] && s[i + j] == part[j])
+            j++;
+        if (!part[j])
+            return i;
+    }
+    return -1;
+}
+
+void SEEK(int fd, unsigned at)
+{
+#ifdef __LINCPC__
+    lseek(fd, at);
+#else
+    lseek(fd, at, SEEK_SET);
+#endif
+}
+
+// ---- the window ----
+int g_win, g_grid, g_bar, g_field, g_status;
+char g_msg[80];
+
+void status(const char *s)
+{
+    ctl_text(g_win, g_status, s);
+}
+
+// ---- the page's files, written as it comes: the text (t), where each line starts (o: 2 bytes a
+// line), the links' addresses and fields (l: strings and their 0s) ----
+struct Wr {
+    int fd;
+    unsigned size, done;                // written, and of that in the file
+    int n;
+};
+Wr g_t, g_o, g_l;
+char g_tb[256], g_ob[32], g_lb[96];
+char g_tn[24], g_on[24], g_ln[24], g_hn[24];    // /tmp/web/PIDt ... and h, the history
+
+void wflush(Wr *w, const char *buf)
+{
+    if (w->n && w->fd >= 0) {
+        SEEK(w->fd, w->done);
+        write(w->fd, buf, w->n);
+        w->done += w->n;
+    }
+    w->n = 0;
+}
+
+void wput(Wr *w, char *buf, int cap, const char *p, int n)
+{
+    w->size += n;
+    while (n > 0) {
+        int k = cap - w->n;
+        if (k > n)
+            k = n;
+        memcpy(buf + w->n, p, k);
+        w->n += k;
+        p += k;
+        n -= k;
+        if (w->n == cap)
+            wflush(w, buf);
+    }
+}
+
+void twrite(const char *p, int n) { wput(&g_t, g_tb, sizeof g_tb, p, n); }
+
+unsigned lwrite(const char *s)          // a string and its 0 into the links' file: where it starts
+{
+    unsigned at = g_l.size;
+    wput(&g_l, g_lb, sizeof g_lb, s, strlen(s) + 1);
+    return at;
+}
+
+// What is shown is read from three places: while a page loads its files (base 0), afterwards the
+// slot of the cache that holds it (one file, the three one after the other)
+int g_rt = -1, g_ro = -1, g_rl = -1;    // the file of the text, of the lines' places, of the links
+unsigned g_bt, g_bo, g_bl;              // where each starts in it
+int g_slotfd = -1;                      // the slot shown (-1: the page's own files)
+
+void flush_all()
+{
+    wflush(&g_t, g_tb);
+    wflush(&g_o, g_ob);
+    wflush(&g_l, g_lb);
+}
+
+int rd(int fd, unsigned at, char *to, int n)
+{
+    if (fd < 0)
+        return 0;
+    SEEK(fd, at);
+    n = read(fd, to, n);
+    return n < 0 ? 0 : n;
+}
+
+void lread(unsigned at, char *to, int size)     // a string of the links' file
+{
+    int n = rd(g_rl, g_bl + at, to, size - 1);
+    to[n] = 0;
+}
+
+// ---- the page ----
+unsigned g_nlines, g_tsize;
+int nlinks, nforms, cut;
+unsigned lk_off[MAXLINKS], lk_line[MAXLINKS], lk_eline[MAXLINKS];
+char lk_col[MAXLINKS], lk_ecol[MAXLINKS], lk_kind[MAXLINKS], lk_form[MAXLINKS];
+unsigned f_action[MAXFORMS];            // a form's action in the links' file (0xFFFF: none)
+char f_hidden[MAXFORMS][100];           // its hidden fields: a=1&b=2
+char title[48];
+char base[UL], url[UL];
+char frogkey[24];                       // FrogFind's k=, for its reader
+
+unsigned line_at(unsigned k)            // where line k starts in the text (the end: past the last)
+{
+    if (k >= g_nlines)
+        return g_tsize;
+    char b[2];
+    if (rd(g_ro, g_bo + 2 * k, b, 2) < 2)
+        return g_tsize;
+    return (b[0] & 255) | (b[1] & 255) << 8;
+}
+
+// ---- putting text into lines ----
+char line[W + 16];
+int llen;
+char word[80];
+int wlen;
+int space, blank, indent, pre, pre_start;
+enum { MAXMARK = 4 };
+int mk_link[MAXMARK], mk_col[MAXMARK], mk_end[MAXMARK];
+int nmark;
+
+void end_line()
+{
+    if (g_t.size > 60000) {
+        cut = 1;
+        llen = 0;
+        return;
+    }
+    char b[2];
+    b[0] = g_t.size;
+    b[1] = g_t.size >> 8;
+    wput(&g_o, g_ob, sizeof g_ob, b, 2);
+    twrite(line, llen);
+    twrite("\n", 1);
+    g_nlines++;
+    g_tsize = g_t.size;
+    blank = llen ? 0 : blank + 1;
+    llen = 0;
+}
+
+void put_indent()
+{
+    while (llen < indent && llen < W / 2)
+        line[llen++] = ' ';
+}
+
+void mark_now(int i)                    // a mark of the word reaches its place in the line
+{
+    int k = mk_link[i];
+    if (k < 0)
+        return;
+    if (mk_end[i]) {
+        lk_eline[k] = g_nlines;
+        lk_ecol[k] = llen;
+    } else {
+        lk_line[k] = g_nlines;
+        lk_col[k] = llen;
+    }
+    mk_link[i] = -1;
+}
+
+void put_word()                         // the word into the line, a new line first if it does not fit
+{
+    if (!wlen && !nmark)
+        return;
+    if (llen > indent && llen + (space ? 1 : 0) + wlen > W)
+        end_line();
+    if (!llen)
+        put_indent();
+    if (space && llen > indent && wlen)
+        line[llen++] = ' ';
+    space = 0;
+    if (!nmark && llen + wlen <= W) {
+        memcpy(line + llen, word, wlen);
+        llen += wlen;
+        wlen = 0;
+        return;
+    }
+    for (int i = 0; i < wlen; i++) {
+        for (int j = 0; j < nmark; j++)
+            if (mk_col[j] == i)
+                mark_now(j);
+        if (llen >= W) {
+            end_line();
+            put_indent();
+        }
+        line[llen++] = word[i];
+    }
+    for (int j = 0; j < nmark; j++)
+        mark_now(j);
+    nmark = 0;
+    wlen = 0;
+}
+
+void mark(int link, int end)            // a link starts or ends here
+{
+    if (nmark == MAXMARK)
+        put_word();
+    mk_link[nmark] = link;
+    mk_col[nmark] = wlen;
+    mk_end[nmark] = end;
+    nmark++;
+}
+
+void brk(int n)                         // a new line; 2: and an empty one
+{
+    put_word();
+    if (llen > indent)
+        end_line();
+    else
+        llen = 0;
+    if (n > 1 && g_nlines && blank == 0)
+        end_line();
+    space = 0;
+}
+
+void wbyte(int c)
+{
+    if (wlen >= (int)sizeof word - 2)
+        put_word();
+    word[wlen++] = c;
+}
+
+void wtext(const char *s)
+{
+    while (*s)
+        wbyte(*s++);
+}
+
+void white()
+{
+    put_word();
+    if (llen > indent || wlen)
+        space = 1;
+}
+
+// Latin-1's letters as the ASCII ones they are made from (the desktop's font has ASCII only)
+const char c_fold[] = "AAAAAAACEEEEIIIIDNOOOOOxOUUUUYPsaaaaaaaceeeeiiiidnooooo/ouuuuypy";
+
+void text_cp(unsigned cp)               // a character of the text
+{
+    if (cp == 13)
+        return;
+    if (pre && cp == 10) {
+        if (pre_start) {
+            pre_start = 0;
+            return;
+        }
+        put_word();
+        end_line();
+        return;
+    }
+    pre_start = 0;
+    if (cp == 9 || cp == 10 || cp == 32 || cp == 0xA0) {
+        if (pre) {
+            wbyte(' ');
+            return;
+        }
+        white();
+        return;
+    }
+    if (cp < 32 || cp == 0xAD || cp == 0x200B || cp == 0xFEFF)
+        return;
+    if (cp == 0x2018 || cp == 0x2019 || cp == 0x201A || cp == 0x2032)
+        cp = '\'';
+    else if (cp == 0x201C || cp == 0x201D || cp == 0x201E || cp == 0xAB || cp == 0xBB)
+        cp = '"';
+    else if (cp >= 0x2010 && cp <= 0x2015)
+        cp = '-';
+    else if (cp == 0x2022 || cp == 0xB7)
+        cp = '*';
+    else if (cp == 0x2026) {
+        wtext("...");
+        return;
+    } else if (cp >= 0xC0 && cp <= 0xFF)
+        cp = c_fold[cp - 0xC0];
+    else if (cp == 0xA9) {
+        wtext("(c)");
+        return;
+    } else if (cp == 0x20AC) {
+        wtext("EUR");
+        return;
+    }
+    wbyte(cp < 0x80 ? cp : '?');
+}
+
+// ---- HTML ----
+enum { S_TEXT, S_TAG, S_COMMENT, S_ENTITY };
+int state;
+char tag[200];
+int tlen, tquote;
+char ent[12];
+int elen;
+char skipping[10];
+int in_title, in_link = -1, cur_form = -1, in_select;
+int list_n[6], depth;
+unsigned u8cp;
+int u8left, u8big;
+int plain;
+int lk_start;                           // where the link's text starts: its line's length, words
+
+const char *ent_name[] = {"amp", "lt", "gt", "quot", "apos", "nbsp", "copy", "reg", "deg", "middot",
+                          "laquo", "raquo", "mdash", "ndash", "hellip", "lsquo", "rsquo", "ldquo",
+                          "rdquo", "bull", "times", "pound", "euro", "eacute", "egrave", "aacute",
+                          "agrave", "ouml", "uuml", "auml", "szlig", "ccedil", "ntilde", "iacute",
+                          "oacute", "uacute", "shy", 0};
+const unsigned ent_cp[] = {'&', '<', '>', '"', '\'', 0xA0, 0xA9, 0xAE, 0xB0, 0xB7, 0xAB, 0xBB, 0x2014,
+                           0x2013, 0x2026, 0x2018, 0x2019, 0x201C, 0x201D, 0x2022, 0xD7, 0xA3,
+                           0x20AC, 0xE9, 0xE8, 0xE1, 0xE0, 0xF6, 0xFC, 0xE4, 0xDF, 0xE7, 0xF1, 0xED,
+                           0xF3, 0xFA, 0xAD, 0};
+
+unsigned entity(const char *e)          // "amp", "#169", "#xA9": the code point, or 0
+{
+    unsigned v = 0;
+    if (e[0] == '#') {
+        if (e[1] == 'x' || e[1] == 'X') {
+            for (int i = 2; e[i]; i++) {
+                int c = e[i];
+                v = v * 16 + (c <= '9' ? c - '0' : (c | 32) - 'a' + 10);
+            }
+        } else
+            v = atoi(e + 1);
+        return v;
+    }
+    for (int i = 0; ent_name[i]; i++)
+        if (!strcmp(ent_name[i], e))
+            return ent_cp[i];
+    return 0;
+}
+
+// an attribute of the tag in `tag`, its entities decoded: 1 if it is there
+int attr(const char *name, char *to, int size)
+{
+    int i = 0, n = strlen(name);
+    char e[12];
+    while (tag[i] && tag[i] != ' ' && tag[i] != '\t' && tag[i] != '\n' && tag[i] != '\r')
+        i++;
+    while (tag[i]) {
+        while (tag[i] == ' ' || tag[i] == '\t' || tag[i] == '\n' || tag[i] == '\r' || tag[i] == '/')
+            i++;
+        int j = i;
+        while (tag[i] && tag[i] != '=' && tag[i] != ' ' && tag[i] != '\t' && tag[i] != '\n'
+               && tag[i] != '\r' && tag[i] != '>')
+            i++;
+        int match = i - j == n && starts(tag + j, name), k = 0;
+        if (tag[i] == '=') {
+            i++;
+            int q = tag[i] == '"' || tag[i] == '\'' ? tag[i++] : 0;
+            while (tag[i] && (q ? tag[i] != q : tag[i] != ' ' && tag[i] != '\t' && tag[i] != '\n')) {
+                int c = tag[i++];
+                if (c == '&') {
+                    int m = 0;
+                    while (m < 10 && tag[i + m] && tag[i + m] != ';' && tag[i + m] != q
+                           && tag[i + m] != '&' && tag[i + m] != ' ')
+                        m++;
+                    if (tag[i + m] == ';') {
+                        memcpy(e, tag + i, m);
+                        e[m] = 0;
+                        unsigned v = entity(e);
+                        if (v && v < 0x80) {
+                            c = v;
+                            i += m + 1;
+                        }
+                    }
+                }
+                if (match && k < size - 1)
+                    to[k++] = c;
+            }
+            if (q && tag[i])
+                i++;
+        }
+        if (match) {
+            to[k] = 0;
+            return 1;
+        }
+    }
+    return 0;
+}
+
+void keep_key(const char *href)         // FrogFind's k=, from a link of it (the first one found)
+{
+    if (frogkey[0])
+        return;
+    int i = find(href, "k=");
+    if (i > 0 && (href[i - 1] == '&' || href[i - 1] == '?')
+        && (find(href, "/read") >= 0 || find(href, "frogfind") >= 0)) {
+        copyn(frogkey, href + i + 2, sizeof frogkey);
+        for (i = 0; frogkey[i] && frogkey[i] != '&'; i++)
+            ;
+        frogkey[i] = 0;
+    }
+}
+
+int new_link(int kind, const char *rec) // a link, a field or a button: its number
+{
+    if (nlinks == MAXLINKS)
+        return -1;
+    int k = nlinks++;
+    lk_off[k] = lwrite(rec);
+    lk_kind[k] = kind;
+    lk_form[k] = cur_form;
+    lk_line[k] = lk_eline[k] = g_nlines;
+    lk_col[k] = lk_ecol[k] = 0;
+    if (space || (llen > indent && !wlen))
+        put_word();
+    mark(k, 0);
+    lk_start = g_nlines * 128 + llen + wlen;
+    return k;
+}
+
+void end_link()                         // </a>: a link with no text is taken back
+{
+    if (in_link < 0)
+        return;
+    if (in_link == nlinks - 1 && lk_start == (int)(g_nlines * 128 + llen + wlen)) {
+        nmark--;
+        nlinks--;
+    } else
+        mark(in_link, 1);
+    in_link = -1;
+}
+
+int is(const char *name, const char *one) { return !strcmp(name, one); }
+
+int heading(const char *n) { return n[0] == 'h' && n[1] >= '1' && n[1] <= '6' && !n[2]; }
+
+void form_input(char *v)                // <input> in a form: hidden, a button, a text field
+{
+    char nm[16], rec[100];
+    if (!attr("type", nm, sizeof nm))
+        nm[0] = 0;
+    if (!attr("value", v, 60))
+        v[0] = 0;
+    if (starts(nm, "hidden")) {
+        char n[24];
+        if (attr("name", n, sizeof n) && n[0]) {
+            char *h = f_hidden[cur_form];
+            if (strlen(h) + strlen(n) + strlen(v) + 3 < sizeof f_hidden[0]) {
+                if (h[0])
+                    strcat(h, "&");
+                strcat(h, n);
+                strcat(h, "=");
+                strcat(h, v);
+            }
+            if (is(n, "k"))
+                copyn(frogkey, v, sizeof frogkey);
+        }
+        return;
+    }
+    int button = starts(nm, "submit") || starts(nm, "button") || starts(nm, "image");
+    if (!button && nm[0] && !starts(nm, "text") && !starts(nm, "search") && !starts(nm, "url")
+        && !starts(nm, "email") && !starts(nm, "number"))
+        return;
+    if (!attr("name", rec, 24))
+        rec[0] = 0;
+    addn(rec, "\001", sizeof rec);
+    addn(rec, v, sizeof rec);
+    white();
+    int k = new_link(button ? SUBMIT : FIELD, rec);
+    if (button)
+        wtext(v[0] ? v : "Submit");
+    else {
+        wbyte('[');
+        int vn = strlen(v), i;
+        for (i = 0; i < vn && i < 20; i++)
+            wbyte(v[i]);
+        for (; i < 14; i++)
+            wbyte('_');
+        wbyte(']');
+    }
+    if (k >= 0)
+        mark(k, 1);
+    white();
+}
+
+void do_tag()                           // the tag in `tag` is complete
+{
+    char name[12], v[UL];
+    int i = 0, close = 0, k = 0;
+    if (tag[0] == '/') {
+        close = 1;
+        i = 1;
+    }
+    while (tag[i] && tag[i] != ' ' && tag[i] != '\t' && tag[i] != '\n' && tag[i] != '\r'
+           && tag[i] != '/' && k < 11) {
+        int c = tag[i++];
+        name[k++] = c >= 'A' && c <= 'Z' ? c + 32 : c;
+    }
+    name[k] = 0;
+    if (!close)
+        memmove(tag, tag + i - k, strlen(tag + i - k) + 1);    // the name first: attr() skips it
+    if (skipping[0]) {
+        if (close && is(name, skipping))
+            skipping[0] = 0;
+        return;
+    }
+    if (is(name, "script") || is(name, "style") || is(name, "noscript") || is(name, "svg")) {
+        if (!close)
+            copyn(skipping, name, sizeof skipping);
+        return;
+    }
+    if (is(name, "title")) {
+        in_title = !close;
+        return;
+    }
+    if (is(name, "select") || is(name, "textarea")) {
+        in_select = !close;
+        return;
+    }
+    if (in_title)
+        return;
+    if (is(name, "br")) {
+        put_word();
+        if (llen <= indent)
+            llen = 0;
+        end_line();
+        space = 0;
+    } else if (is(name, "p") || heading(name) || is(name, "blockquote") || is(name, "table")
+               || is(name, "dl")) {
+        brk(2);
+        if (is(name, "blockquote"))
+            indent += close ? (indent >= 2 ? -2 : 0) : 2;
+    } else if (is(name, "pre")) {
+        brk(2);
+        pre = !close;
+        pre_start = pre;
+    } else if (is(name, "ul") || is(name, "ol")) {
+        if (!close && depth < 5) {
+            depth++;
+            list_n[depth] = is(name, "ol") ? 1 : 0;
+            indent = depth * 2;
+        } else if (close && depth > 0) {
+            depth--;
+            indent = depth * 2;
+        }
+        brk(depth ? 1 : 2);
+    } else if (is(name, "li")) {
+        if (!close) {
+            brk(1);
+            if (depth == 0)
+                indent = 2;
+            put_indent();
+            llen = llen >= 2 ? llen - 2 : 0;    // the mark in the indent's last two columns
+            if (list_n[depth]) {
+                char d[8];
+                char *e = num(d, list_n[depth]++);
+                e[0] = '.';
+                e[1] = 0;
+                int n = strlen(d);
+                llen = llen + 2 > n + 1 ? llen + 2 - n - 1 : 0;
+                memcpy(line + llen, d, n);
+                llen += n;
+                line[llen++] = ' ';
+            } else {
+                line[llen++] = '*';
+                line[llen++] = ' ';
+            }
+        }
+    } else if (is(name, "div") || is(name, "tr") || is(name, "dt") || is(name, "center")
+               || is(name, "section") || is(name, "article") || is(name, "header")
+               || is(name, "footer") || is(name, "nav") || is(name, "main") || is(name, "figure")
+               || is(name, "figcaption") || is(name, "caption") || is(name, "address")) {
+        brk(1);
+    } else if (is(name, "dd")) {
+        brk(1);
+        indent = close ? depth * 2 : depth * 2 + 4;
+    } else if (is(name, "td") || is(name, "th")) {
+        if (!close && (llen > indent || wlen)) {
+            put_word();
+            space = 1;
+            wtext("|");
+            put_word();
+            space = 1;
+        }
+    } else if (is(name, "hr")) {
+        brk(1);
+        for (k = 0; k < W; k++)
+            line[llen++] = '-';
+        end_line();
+    } else if (is(name, "a")) {
+        if (close)
+            end_link();
+        else if (attr("href", v, sizeof v)) {
+            end_link();
+            keep_key(v);
+            in_link = new_link(LINK, v);
+        }
+    } else if (is(name, "img")) {
+        if (attr("alt", v, 60) && v[0] && in_link >= 0) {
+            white();
+            wtext(v);
+        }
+    } else if (is(name, "form")) {
+        brk(1);
+        if (!close && nforms < MAXFORMS) {
+            cur_form = nforms++;
+            f_action[cur_form] = attr("action", v, sizeof v) ? lwrite(v) : 0xFFFF;
+            f_hidden[cur_form][0] = 0;
+        } else if (close)
+            cur_form = -1;
+    } else if (is(name, "input") && !close && cur_form >= 0)
+        form_input(v);
+}
+
+void html_byte(int c)                   // a byte of the page
+{
+    c &= 255;
+    if (plain) {
+        text_cp(c);
+        return;
+    }
+    if (state == S_TAG) {
+        if (tquote) {
+            if (c == tquote)
+                tquote = 0;
+        } else if ((c == '"' || c == '\'') && tlen && tag[tlen - 1] == '=') {
+            tquote = c;
+        } else if (c == '>') {
+            tag[tlen] = 0;
+            state = S_TEXT;
+            if (tag[0] != '!' && tag[0] != '?')
+                do_tag();
+            return;
+        }
+        if (tlen < (int)sizeof tag - 1)
+            tag[tlen++] = c;
+        if (tlen == 3 && tag[0] == '!' && tag[1] == '-' && tag[2] == '-') {
+            state = S_COMMENT;
+            tag[0] = tag[1] = tag[2] = 0;
+        }
+        return;
+    }
+    if (state == S_COMMENT) {           // to "-->"
+        tag[0] = tag[1];
+        tag[1] = tag[2];
+        tag[2] = c;
+        if (c == '>' && tag[0] == '-' && tag[1] == '-')
+            state = S_TEXT;
+        return;
+    }
+    if (state == S_ENTITY) {
+        if (c != ';' && elen < 10 && ((c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z')
+                                      || (c >= '0' && c <= '9') || c == '#')) {
+            ent[elen++] = c;
+            return;
+        }
+        ent[elen] = 0;
+        state = S_TEXT;
+        unsigned v = entity(ent);
+        if (v && (c == ';' || ent[0] == '#'))
+            text_cp(v);
+        else {
+            text_cp('&');
+            for (int i = 0; ent[i]; i++)
+                text_cp(ent[i]);
+            if (c == ';')
+                text_cp(';');
+        }
+        if (c == ';')
+            return;
+    }
+    if (c == '<') {
+        state = S_TAG;
+        tlen = 0;
+        tquote = 0;
+        return;
+    }
+    if (skipping[0])
+        return;
+    if (c == '&') {
+        state = S_ENTITY;
+        elen = 0;
+        return;
+    }
+    if (in_select)
+        return;
+    if (in_title) {
+        int n = strlen(title);
+        if (c < 32)
+            c = ' ';
+        if (c < 128 && n < (int)sizeof title - 1 && (c != ' ' || (n && title[n - 1] != ' '))) {
+            title[n] = c;
+            title[n + 1] = 0;
+        }
+        return;
+    }
+    if (u8left) {                       // UTF-8: put the character together
+        if ((c & 0xC0) == 0x80) {
+            u8cp = (u8cp << 6) | (c & 63);
+            if (--u8left == 0)
+                text_cp(u8big ? '?' : u8cp);
+            return;
+        }
+        u8left = 0;
+        text_cp('?');
+    }
+    u8big = 0;
+    if (c >= 0xF0) {
+        u8cp = 0;
+        u8left = 3;
+        u8big = 1;
+    } else if (c >= 0xE0) {
+        u8cp = c & 15;
+        u8left = 2;
+    } else if (c >= 0xC0) {
+        u8cp = c & 31;
+        u8left = 1;
+    } else
+        text_cp(c);
+}
+
+void feed(const char *p, int n)         // bytes of the page; the usual letters without a call
+{
+    while (n > 0) {
+        if (state == S_TEXT && !u8left && !plain && !skipping[0] && !in_select && !in_title) {
+            while (n > 0) {
+                int c = *p & 255;
+                if (c <= 32 || c >= 127 || c == '<' || c == '&' || wlen >= (int)sizeof word - 2)
+                    break;
+                word[wlen++] = c;
+                p++;
+                n--;
+            }
+            if (n <= 0)
+                return;
+        }
+        html_byte(*p++);
+        n--;
+    }
+}
+
+// ---- addresses ----
+int split(const char *u, char *host, int *port, char *path)    // http://host[:port][/path]
+{
+    const char *p = u;
+    int i = 0;
+    if (starts(p, "http://"))
+        p += 7;
+    while (*p && *p != '/' && *p != ':' && *p != '?' && i < 63)
+        host[i++] = *p++;
+    host[i] = 0;
+    *port = 80;
+    if (*p == ':') {
+        long v = atol(p + 1);
+        *port = v > 0 && v < 65536 ? (int)v : 80;
+        p++;
+        while (*p >= '0' && *p <= '9')
+            p++;
+    }
+    path[0] = 0;
+    if (*p != '/')
+        copyn(path, "/", 4);
+    addn(path, p, UL);
+    i = find(path, "#");
+    if (i >= 0)
+        path[i] = 0;
+    return host[0] != 0;
+}
+
+void urlencode(char *to, const char *s, int size)       // for a query: a+b%2F
+{
+    int n = strlen(to);
+    const char *hex = "0123456789ABCDEF";
+    for (; *s && n < size - 4; s++) {
+        int c = *s & 255;
+        if ((c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9')
+            || c == '-' || c == '_' || c == '.' || c == '~')
+            to[n++] = c;
+        else if (c == ' ')
+            to[n++] = '+';
+        else {
+            to[n++] = '%';
+            to[n++] = hex[c >> 4];
+            to[n++] = hex[c & 15];
+        }
+    }
+    to[n] = 0;
+}
+
+int local(const char *u) { return !starts(u, "http://") && !starts(u, "https://"); }
+
+void resolve_url(const char *href, char *to)    // href against the page's address
+{
+    int i, j;
+    while (*href == ' ')
+        href++;
+    if (starts(href, "http://") || starts(href, "https://") || starts(href, "mailto:")
+        || starts(href, "javascript:") || starts(href, "ftp:")) {
+        copyn(to, href, UL);
+        return;
+    }
+    if (href[0] == '/' && href[1] == '/') {
+        copyn(to, "http:", UL);
+        addn(to, href, UL);
+        return;
+    }
+    copyn(to, base, UL);
+    if (local(base)) {                  // a file: its folder
+        if (href[0] == '/') {
+            copyn(to, href, UL);
+            return;
+        }
+        for (i = strlen(to); i > 0 && to[i - 1] != '/'; i--)
+            ;
+        to[i] = 0;
+        addn(to, href, UL);
+        return;
+    }
+    j = 7;
+    while (to[j] && to[j] != '/' && to[j] != '?')
+        j++;
+    if (href[0] == '/') {
+        to[j] = 0;
+        addn(to, href, UL);
+        return;
+    }
+    i = find(to, "#");
+    if (i >= 0)
+        to[i] = 0;
+    if (href[0] == '#')
+        return;
+    if (href[0] == '?') {
+        i = find(to, "?");
+        if (i >= 0)
+            to[i] = 0;
+        addn(to, href, UL);
+        return;
+    }
+    i = find(to, "?");
+    if (i >= 0)
+        to[i] = 0;
+    for (i = strlen(to); i > j && to[i - 1] != '/'; i--)
+        ;
+    if (i == j)
+        to[i++] = '/';
+    to[i] = 0;
+    while (starts(href, "../")) {
+        href += 3;
+        for (i = strlen(to) - 1; i > j && to[i - 1] != '/'; i--)
+            ;
+        if (i > j)
+            to[i] = 0;
+    }
+    while (starts(href, "./"))
+        href += 2;
+    addn(to, href, UL);
+}
+
+void through_frog(char *u)              // https:// through FrogFind's reader
+{
+    char t[UL];
+    copyn(t, FROG, sizeof t);
+    addn(t, frogkey[0] ? "read?a=" : "?q=", sizeof t);
+    urlencode(t, u, sizeof t);
+    if (frogkey[0]) {
+        addn(t, "&k=", sizeof t);
+        addn(t, frogkey, sizeof t);
+    }
+    copyn(u, t, UL);
+}
+
+// ---- the network ----
+int sock = -1;
+char rbuf[128];
+int rn, rat;
+long left;
+int chunked;
+
+int rbyte()                             // a byte of the answer, -1 at its end
+{
+    while (rat == rn) {
+        rat = rn = 0;
+        int n = read(sock, rbuf, sizeof rbuf);
+        if (n <= 0)
+            return -1;
+        rn = n;
+    }
+    return rbuf[rat++] & 255;
+}
+
+int rline(char *l, int size)            // a line of the head: its length, -1 at the end
+{
+    int n = 0, c;
+    for (;;) {
+        c = rbyte();
+        if (c < 0)
+            return n ? n : -1;
+        if (c == 10)
+            break;
+        if (c != 13 && n < size - 1)
+            l[n++] = c;
+    }
+    l[n] = 0;
+    return n;
+}
+
+int request(const char *u, char *location, int *code)  // GET u: 0 and its head read, or -1
+{
+    char host[64], path[UL], l[UL], ni[52], addr[4];
+    int port, n;
+    if (!split(u, host, &port, path)) {
+        copyn(g_msg, "That is no address", sizeof g_msg);
+        return -1;
+    }
+    if (netinfo(ni) < 0 || (ni[0] & 3) != 3) {
+        copyn(g_msg, "No network (an M4 Board is needed)", sizeof g_msg);
+        return -1;
+    }
+    copyn(l, "Looking up ", sizeof l);
+    addn(l, host, 60);
+    status(l);
+    if (resolve(host, addr) < 0) {
+        copyn(g_msg, "Host not found: ", sizeof g_msg);
+        addn(g_msg, host, sizeof g_msg);
+        return -1;
+    }
+    sock = socket(SOCK_STREAM);
+    if (sock < 0) {
+        copyn(g_msg, "No socket free", sizeof g_msg);
+        return -1;
+    }
+    socktimeout(sock, 1000);
+    copyn(l, "Connecting to ", sizeof l);
+    addn(l, host, 60);
+    status(l);
+    if (connect(sock, addr, port) < 0) {
+        close(sock);
+        sock = -1;
+        copyn(g_msg, "Cannot connect to ", sizeof g_msg);
+        addn(g_msg, host, sizeof g_msg);
+        return -1;
+    }
+    socktimeout(sock, 1500);
+    copyn(l, "GET ", sizeof l);
+    addn(l, path, sizeof l);
+    addn(l, " HTTP/1.1\r\nHost: ", sizeof l);
+    write(sock, l, strlen(l));
+    copyn(l, host, sizeof l);
+    if (port != 80) {
+        addn(l, ":", sizeof l);
+        num(l + strlen(l), port);
+    }
+    addn(l, "\r\nUser-Agent: LinCPC-deskweb/1.0\r\nAccept: text/html, text/plain\r\n"
+         "Connection: close\r\n\r\n", sizeof l);
+    write(sock, l, strlen(l));
+    status("Waiting for the answer");
+    rn = rat = 0;
+    n = rline(l, sizeof l);
+    if (n < 12 || !starts(l, "http/")) {
+        close(sock);
+        sock = -1;
+        copyn(g_msg, "No answer from ", sizeof g_msg);
+        addn(g_msg, host, sizeof g_msg);
+        return -1;
+    }
+    *code = atoi(l + 9);
+    left = -1;
+    chunked = 0;
+    location[0] = 0;
+    while ((n = rline(l, sizeof l)) > 0) {
+        if (starts(l, "content-length:"))
+            left = atol(l + 15);
+        else if (starts(l, "transfer-encoding:") && find(l, "hunked") >= 0)
+            chunked = 1;
+        else if (starts(l, "location:")) {
+            char *p = l + 9;
+            while (*p == ' ')
+                p++;
+            copyn(location, p, UL);
+        } else if (starts(l, "content-type:") && find(l, "text/plain") >= 0)
+            plain = 1;
+    }
+    return 0;
+}
+
+int body_byte()                         // the body's next byte, -1 at its end
+{
+    char l[16];
+    if (chunked) {
+        if (left <= 0) {
+            if (left == 0)
+                rline(l, sizeof l);
+            if (rline(l, sizeof l) < 0)
+                return -1;
+            left = 0;
+            for (int c = 0; l[c]; c++) {
+                int d = l[c] | 32;
+                if (d >= '0' && d <= '9')
+                    left = left * 16 + d - '0';
+                else if (d >= 'a' && d <= 'f')
+                    left = left * 16 + d - 'a' + 10;
+                else
+                    break;
+            }
+            if (left == 0)
+                return -1;
+        }
+        left--;
+        return rbyte();
+    }
+    if (left == 0)
+        return -1;
+    if (left > 0)
+        left--;
+    return rbyte();
+}
+
+// ---- the cache: slots /tmp/web/c0 .. c7, and /tmp/web/index, a record of UL + 2 bytes for each
+// slot: its address, and when it was used (a count: the smallest, the oldest) ----
+char g_cn[16];                          // /tmp/web/cN
+
+char *slot_name(int s)
+{
+    copyn(g_cn, "/tmp/web/c", sizeof g_cn);
+    g_cn[10] = '0' + s;
+    g_cn[11] = 0;
+    return g_cn;
+}
+
+unsigned free_k()                       // free memory, as the status bar counts it
+{
+    char b[64];
+    if (sysinfo(SI_MEM, 0, b) < 0)
+        return 0;
+    return ((b[4] & 255) | (b[5] & 255) << 8) >> 2;
+}
+
+// the slot that holds u (-1: none); with `oldest`, the slot to use for a new page
+int slot_of(const char *u, int *oldest)
+{
+    char r[UL + 2];
+    unsigned best = 0xFFFF;
+    int at = -1;
+    int fd = open("/tmp/web/index", O_RDONLY, 0);
+    if (oldest)
+        *oldest = 0;
+    for (int s = 0; s < NSLOT; s++) {
+        int n = fd >= 0 ? rd(fd, s * (UL + 2), r, UL + 2) : 0;
+        if (n < UL + 2) {               // a slot never used
+            if (oldest && best) {
+                *oldest = s;
+                best = 0;
+            }
+            continue;
+        }
+        unsigned used = (r[UL] & 255) | (r[UL + 1] & 255) << 8;
+        r[UL - 1] = 0;
+        if (u && !strcmp(r, u))
+            at = s;
+        if (oldest && used < best) {
+            best = used;
+            *oldest = s;
+        }
+    }
+    if (fd >= 0)
+        close(fd);
+    return at;
+}
+
+unsigned g_used;                        // the count of uses
+
+void slot_set(int s, const char *u)     // slot s holds u now (u 0: nothing)
+{
+    char r[UL + 2];
+    memset(r, 0, sizeof r);
+    if (u)
+        copyn(r, u, UL);
+    if (!g_used) {                      // (the largest count of the index, the first time)
+        int fd = open("/tmp/web/index", O_RDONLY, 0);
+        char b[UL + 2];
+        for (int k = 0; k < NSLOT && fd >= 0; k++)
+            if (rd(fd, k * (UL + 2), b, UL + 2) == UL + 2) {
+                unsigned v = (b[UL] & 255) | (b[UL + 1] & 255) << 8;
+                if (v > g_used)
+                    g_used = v;
+            }
+        if (fd >= 0)
+            close(fd);
+    }
+    g_used++;
+    r[UL] = g_used;
+    r[UL + 1] = g_used >> 8;
+    int fd = open("/tmp/web/index", O_RDWR | O_CREAT, 0600);
+    if (fd < 0)
+        return;
+    char z[UL + 2];
+    memset(z, 0, sizeof z);
+    for (int k = 0; k < s; k++)         // (slots before it never written: empty records)
+        if (rd(fd, k * (UL + 2), z, 1) < 1) {
+            SEEK(fd, k * (UL + 2));
+            memset(z, 0, sizeof z);
+            write(fd, z, UL + 2);
+        }
+    SEEK(fd, s * (UL + 2));
+    write(fd, r, UL + 2);
+    close(fd);
+}
+
+// A slot's file: a head, the links, the forms, the lines' places, the text, the links' strings
+struct Head {
+    char magic[2];
+    unsigned nlines, tsize, lsize;
+    int nlinks, nforms, cut;
+};
+
+void copy_file(int to, const char *from, unsigned n)
+{
+    char b[128];
+    int fd = open(from, O_RDONLY, 0);
+    while (fd >= 0 && n > 0) {
+        int k = read(fd, b, n < 128 ? n : 128);
+        if (k <= 0)
+            break;
+        write(to, b, k);
+        n -= k;
+    }
+    if (fd >= 0)
+        close(fd);
+}
+
+void w_arr(int fd, const void *p, int n) { write(fd, (const char *)p, n); }
+void r_arr(int fd, void *p, int n) { read(fd, (char *)p, n); }
+
+void close_page()                       // what is shown is given up
+{
+    if (g_slotfd >= 0)
+        close(g_slotfd);
+    g_slotfd = -1;
+    for (int k = 0; k < 3; k++) {
+        Wr *w = k == 0 ? &g_t : k == 1 ? &g_o : &g_l;
+        if (w->fd >= 0)
+            close(w->fd);
+        w->fd = -1;
+    }
+    g_rt = g_ro = g_rl = -1;
+}
+
+int show_slot(int s)                    // the page of slot s is shown: 0, or -1
+{
+    close_page();
+    int fd = open(slot_name(s), O_RDONLY, 0);
+    if (fd < 0)
+        return -1;
+    Head h;
+    r_arr(fd, &h, sizeof h);
+    if (h.magic[0] != 'W' || h.magic[1] != '1' || h.nlinks > MAXLINKS || h.nforms > MAXFORMS) {
+        close(fd);
+        return -1;
+    }
+    g_nlines = h.nlines;
+    g_tsize = h.tsize;
+    nlinks = h.nlinks;
+    nforms = h.nforms;
+    cut = h.cut;
+    r_arr(fd, title, sizeof title);
+    r_arr(fd, base, sizeof base);
+    r_arr(fd, lk_off, nlinks * sizeof lk_off[0]);
+    r_arr(fd, lk_line, nlinks * sizeof lk_line[0]);
+    r_arr(fd, lk_eline, nlinks * sizeof lk_eline[0]);
+    r_arr(fd, lk_col, nlinks);
+    r_arr(fd, lk_ecol, nlinks);
+    r_arr(fd, lk_kind, nlinks);
+    r_arr(fd, lk_form, nlinks);
+    r_arr(fd, f_action, sizeof f_action);
+    r_arr(fd, f_hidden, sizeof f_hidden);
+    g_bo = sizeof h + sizeof title + sizeof base + nlinks * (3 * sizeof lk_off[0] + 4) + sizeof f_action
+           + sizeof f_hidden;
+    g_bt = g_bo + 2 * g_nlines;
+    g_bl = g_bt + h.tsize;
+    g_slotfd = g_rt = g_ro = g_rl = fd;
+    return 0;
+}
+
+int oldest_kept()                       // the slot in use that was used longest ago: -1 none
+{
+    char r[UL + 2];
+    unsigned best = 0xFFFF;
+    int at = -1;
+    int fd = open("/tmp/web/index", O_RDONLY, 0);
+    for (int s = 0; s < NSLOT && fd >= 0; s++)
+        if (rd(fd, s * (UL + 2), r, UL + 2) == UL + 2 && r[0]) {
+            unsigned used = (r[UL] & 255) | (r[UL + 1] & 255) << 8;
+            if (used < best) {
+                best = used;
+                at = s;
+            }
+        }
+    if (fd >= 0)
+        close(fd);
+    return at;
+}
+
+int keep(const char *u)                 // the page that came, into a slot of the cache: its slot
+{
+    int old;
+    if (cut || free_k() < 300)
+        return -1;
+    int s = slot_of(u, &old);           // the slot it had, or the one used longest ago
+    if (s < 0)
+        s = old;
+    flush_all();
+    int fd = open(slot_name(s), O_WRONLY | O_CREAT | O_TRUNC, 0600);
+    if (fd < 0 && s == old && (s = oldest_kept()) >= 0)   // (no file left for a new slot: the
+        fd = open(slot_name(s), O_WRONLY | O_TRUNC, 0);         // one used longest ago)
+    if (fd < 0)
+        return -1;
+    Head h;
+    h.magic[0] = 'W';
+    h.magic[1] = '1';
+    h.nlines = g_nlines;
+    h.tsize = g_t.size;
+    h.lsize = g_l.size;
+    h.nlinks = nlinks;
+    h.nforms = nforms;
+    h.cut = cut;
+    w_arr(fd, &h, sizeof h);
+    w_arr(fd, title, sizeof title);
+    w_arr(fd, base, sizeof base);
+    w_arr(fd, lk_off, nlinks * sizeof lk_off[0]);
+    w_arr(fd, lk_line, nlinks * sizeof lk_line[0]);
+    w_arr(fd, lk_eline, nlinks * sizeof lk_eline[0]);
+    w_arr(fd, lk_col, nlinks);
+    w_arr(fd, lk_ecol, nlinks);
+    w_arr(fd, lk_kind, nlinks);
+    w_arr(fd, lk_form, nlinks);
+    w_arr(fd, f_action, sizeof f_action);
+    w_arr(fd, f_hidden, sizeof f_hidden);
+    copy_file(fd, g_on, 2 * g_nlines);
+    copy_file(fd, g_tn, g_t.size);
+    copy_file(fd, g_ln, g_l.size);
+    close(fd);
+    slot_set(s, u);
+    return s;
+}
+
+// ---- drawing ----
+int g_top, g_sel = -1;                  // the first line shown, the chosen link
+int g_tsum[ROWS], g_psum[ROWS];         // what each row shows, summed: its text, its styles
+int g_dlines = -1, g_dtop = -1;         // what the scroll bar was told
+
+void redraw_all()
+{
+    for (int r = 0; r < ROWS; r++)
+        g_tsum[r] = -1;
+}
+
+int sum_of(const char *t)               // (no multiplying: a Z80 has none)
+{
+    int sum = 0;
+    for (int i = 0; t[i]; i++)
+        sum = ((sum << 3) | ((sum >> 13) & 7)) ^ (t[i] + i);
+    return sum & 0x7FFF;
+}
+
+void draw()                             // the rows that changed
+{
+    char t[COLS + 1], a[COLS], b[COLS + 2];
+    if (g_slotfd < 0)
+        flush_all();
+    for (int r = 0; r < ROWS; r++) {
+        unsigned l = g_top + r;
+        memset(t, ' ', COLS);
+        memset(a, 0, COLS);
+        t[COLS] = 0;
+        if (l < g_nlines) {
+            unsigned s = line_at(l), e = line_at(l + 1);
+            int n = e > s ? e - s : 0;
+            if (n > COLS + 1)
+                n = COLS + 1;
+            n = rd(g_rt, g_bt + s, b, n);
+            for (int c = 0; c < n && c < COLS && b[c] != '\n'; c++)
+                t[c] = b[c];
+            for (int k = 0; k < nlinks; k++) {          // the links in this line
+                if (lk_line[k] > l)
+                    break;
+                if (lk_eline[k] < l)
+                    continue;
+                int c0 = lk_line[k] == l ? lk_col[k] : 0, c1 = lk_eline[k] == l ? lk_ecol[k] : COLS;
+                for (int c = c0; c < c1 && c < COLS; c++)
+                    a[c] = k == g_sel ? GA_CODE : lk_kind[k] == LINK ? GA_STRONG | GA_LINE : GA_EM;
+            }
+        }
+        int sum = 0;
+        for (int i = 0; i < COLS; i++)
+            if (a[i])
+                sum = (((sum << 3) | ((sum >> 13) & 7)) ^ (a[i] + i)) | 0x4000;
+        int ts = sum_of(t);
+        if (ts != g_tsum[r] || sum != g_psum[r]) {
+            g_tsum[r] = ts;
+            g_psum[r] = sum;
+            grid_put(g_win, g_grid, r, 0, t);
+            if (sum)
+                grid_style(g_win, g_grid, r, 0, a, COLS);
+        }
+    }
+    if ((int)g_nlines != g_dlines || g_top != g_dtop) {
+        g_dlines = g_nlines;
+        g_dtop = g_top;
+        scroll_set(g_win, g_bar, g_top, g_nlines, ROWS);
+    }
+}
+
+void show_status()                      // the link chosen's address, or the page's title
+{
+    char s[UL];
+    if (g_msg[0]) {
+        status(g_msg);
+        g_msg[0] = 0;
+        return;
+    }
+    if (g_sel >= 0 && lk_kind[g_sel] == LINK) {
+        char h[UL];
+        lread(lk_off[g_sel], h, sizeof h);
+        resolve_url(h, s);
+    } else if (g_sel >= 0)
+        copyn(s, lk_kind[g_sel] == FIELD ? "A text field: RETURN or a click to fill it in"
+              : "A button: RETURN sends the form", sizeof s);
+    else
+        copyn(s, title[0] ? title : url, sizeof s);
+    s[COLS + 2] = 0;
+    status(s);
+}
+
+// ---- loading a page: while it comes, the window moves about what has come ----
+int g_loading, g_stopped;
+struct DeskEvent g_pend;                // an event that stopped the loading, done afterwards
+int g_has_pend;
+
+void start_page()
+{
+    close_page();
+    for (int k = 0; k < 3; k++) {
+        Wr *w = k == 0 ? &g_t : k == 1 ? &g_o : &g_l;
+        w->fd = open(k == 0 ? g_tn : k == 1 ? g_on : g_ln, O_RDWR | O_CREAT | O_TRUNC, 0600);
+        w->size = w->done = 0;
+        w->n = 0;
+    }
+    g_rt = g_t.fd;
+    g_ro = g_o.fd;
+    g_rl = g_l.fd;
+    g_bt = g_bo = g_bl = 0;
+    g_nlines = g_tsize = 0;
+    nlinks = nforms = 0;
+    title[0] = 0;
+    cut = 0;
+    llen = wlen = space = indent = pre = nmark = 0;
+    blank = 1;
+    state = S_TEXT;
+    skipping[0] = 0;
+    in_title = in_select = 0;
+    in_link = cur_form = -1;
+    depth = 0;
+    u8left = 0;
+    g_top = 0;
+    g_sel = -1;
+    g_dlines = -1;
+    redraw_all();
+}
+
+void end_page()
+{
+    end_link();
+    brk(1);
+    flush_all();
+}
+
+int link_at(int row, int col)           // the link at a cell of the grid, -1 none
+{
+    unsigned l = g_top + row;
+    for (int k = 0; k < nlinks; k++) {
+        if (lk_line[k] > l)
+            break;
+        if (lk_eline[k] < l)
+            continue;
+        int c0 = lk_line[k] == l ? lk_col[k] : 0, c1 = lk_eline[k] == l ? lk_ecol[k] : COLS;
+        if (col >= c0 && col < c1)
+            return k;
+    }
+    return -1;
+}
+
+int event_moves(struct DeskEvent *e);
+
+void tick()                             // between pieces of the page: what came, and the events
+{
+    if ((int)g_nlines > g_top && g_dlines < g_top + ROWS)     // the window not full yet: what came
+        draw();
+    else if ((int)g_nlines != g_dlines)
+        scroll_set(g_win, g_bar, g_top, g_dlines = g_nlines, ROWS);
+    struct DeskEvent e;
+    while (!g_stopped && desk_event(&e, 0) > 0)
+        if (!event_moves(&e)) {         // not a move about the page: it stops the loading
+            g_pend = e;
+            g_has_pend = 1;
+            g_stopped = 1;
+        }
+}
+
+// u: 0 when a page came (an error page too), -1 when not (g_msg says why)
+int load(const char *u0)
+{
+    char u[UL], loc[UL], fb[64];
+    int code = 0, n, c, tries;
+    long got = 0;
+    copyn(u, u0, sizeof u);
+    plain = 0;
+    g_loading = 1;
+    g_stopped = 0;
+    if (local(u)) {
+        int fd = open(u, O_RDONLY, 0);
+        if (fd < 0) {
+            copyn(g_msg, "Cannot open ", sizeof g_msg);
+            addn(g_msg, u, sizeof g_msg);
+            g_loading = 0;
+            return -1;
+        }
+        start_page();
+        copyn(base, u, sizeof base);
+        copyn(url, u, sizeof url);
+        n = strlen(u);
+        plain = n > 4 && (!strcmp(u + n - 4, ".txt") || !strcmp(u + n - 3, ".md"));
+        while (!g_stopped && (n = read(fd, fb, sizeof fb)) > 0) {
+            feed(fb, n);
+            tick();
+        }
+        close(fd);
+        end_page();
+        g_loading = 0;
+        return 0;
+    }
+    for (tries = 0;; tries++) {
+        if (starts(u, "https://"))
+            through_frog(u);
+        if (!starts(u, "http://")) {
+            copyn(g_msg, "Not possible here: ", sizeof g_msg);
+            addn(g_msg, u, sizeof g_msg);
+            g_loading = 0;
+            return -1;
+        }
+        plain = 0;
+        if (request(u, loc, &code) < 0) {
+            g_loading = 0;
+            return -1;
+        }
+        if (code >= 300 && code < 400 && loc[0] && tries < 6) {
+            close(sock);
+            sock = -1;
+            copyn(base, u, sizeof base);
+            resolve_url(loc, u);
+            continue;
+        }
+        break;
+    }
+    start_page();
+    copyn(base, u, sizeof base);
+    copyn(url, u0, sizeof url);
+    keep_key(u);
+    n = 0;
+    while ((c = body_byte()) >= 0) {
+        fb[n++] = c;
+        if (n < (int)sizeof fb)
+            continue;
+        feed(fb, n);
+        n = 0;
+        tick();
+        if (g_stopped)
+            break;
+        got += sizeof fb;
+        if (!(got & 2047)) {
+            char t[24];
+            copyn(t, "Loading: ", sizeof t);
+            num(t + strlen(t), got >> 10);
+            addn(t, "K", sizeof t);
+            status(t);
+        }
+    }
+    if (!g_stopped)
+        feed(fb, n);
+    close(sock);
+    sock = -1;
+    end_page();
+    g_loading = 0;
+    if (g_stopped)
+        copyn(g_msg, "Stopped: the rest of the page did not come", sizeof g_msg);
+    else if (code >= 400) {
+        copyn(g_msg, "The server says ", sizeof g_msg);
+        num(g_msg + strlen(g_msg), code);
+    } else if (cut)
+        copyn(g_msg, "The page was too long: its end is not here", sizeof g_msg);
+    return 0;
+}
+
+// ---- the history: a file of records, the address and where the page was ----
+int g_nhist;
+
+void push()
+{
+    if (!url[0])
+        return;
+    char r[UL + 4];
+    copyn(r, url, UL);
+    r[UL] = g_top;
+    r[UL + 1] = g_top >> 8;
+    r[UL + 2] = g_sel;
+    r[UL + 3] = g_sel >> 8;
+    int fd = open(g_hn, O_WRONLY | O_CREAT, 0600);
+    if (fd < 0)
+        return;
+    SEEK(fd, g_nhist * (UL + 4));
+    write(fd, r, UL + 4);
+    close(fd);
+    g_nhist++;
+}
+
+void first_link()                       // the first link in the window, if the chosen one is not
+{
+    if (g_sel >= 0 && (int)lk_line[g_sel] >= g_top && (int)lk_line[g_sel] < g_top + ROWS)
+        return;
+    g_sel = -1;
+    for (int k = 0; k < nlinks; k++)
+        if ((int)lk_line[k] >= g_top && (int)lk_line[k] < g_top + ROWS) {
+            g_sel = k;
+            return;
+        }
+}
+
+// u shown: from the cache when it is there (and not `fresh`), else fetched
+int open_page(const char *u, int fresh)
+{
+    int s = fresh ? -1 : slot_of(u, 0);
+    if (s >= 0 && show_slot(s) == 0) {
+        copyn(url, u, sizeof url);
+        slot_set(s, u);
+        g_top = 0;
+        g_sel = -1;
+        redraw_all();
+        return 0;
+    }
+    if (load(u) < 0)
+        return -1;
+    if (!g_stopped) {                   // whole: into the cache, and shown from there
+        int top = g_top, sel = g_sel;
+        s = keep(url);
+        if (s >= 0 && show_slot(s) == 0) {
+            unlink(g_tn);
+            unlink(g_on);
+            unlink(g_ln);
+            g_top = top;
+            g_sel = sel;
+        }
+    }
+    return 0;
+}
+
+int go(const char *u)                   // a new page, the one shown kept in the history
+{                                       // (u is not url: push and load would change it)
+    push();
+    if (open_page(u, 0) < 0) {
+        g_nhist--;
+        return -1;
+    }
+    first_link();
+    return 0;
+}
+
+void back()
+{
+    if (!g_nhist) {
+        copyn(g_msg, "This is the first page", sizeof g_msg);
+        return;
+    }
+    char r[UL + 4];
+    int fd = open(g_hn, O_RDONLY, 0);
+    g_nhist--;
+    if (fd < 0 || rd(fd, g_nhist * (UL + 4), r, UL + 4) < UL + 4) {
+        if (fd >= 0)
+            close(fd);
+        return;
+    }
+    close(fd);
+    r[UL - 1] = 0;
+    if (open_page(r, 0) == 0) {
+        int top = (r[UL] & 255) | (r[UL + 1] & 255) << 8, sel = (r[UL + 2] & 255) | r[UL + 3] << 8;
+        g_top = top < (int)g_nlines ? top : 0;
+        g_sel = sel < nlinks ? sel : -1;
+        first_link();
+    }
+}
+
+void search(const char *words)
+{
+    char u[UL];
+    copyn(u, FROG, sizeof u);
+    addn(u, "?q=", sizeof u);
+    urlencode(u, words, sizeof u);
+    go(u);
+}
+
+void submit(int k, const char *value)   // a form sent: its fields, the button, the hidden fields
+{
+    char u[UL], rec[100], *p;
+    int f = lk_form[k];
+    if (f < 0 || f >= nforms) {
+        copyn(g_msg, "That is not in a form", sizeof g_msg);
+        return;
+    }
+    if (f_action[f] != 0xFFFF) {
+        lread(f_action[f], rec, sizeof rec);
+        resolve_url(rec, u);
+    } else
+        copyn(u, url, sizeof u);
+    int i = find(u, "?");
+    if (i >= 0)
+        u[i] = 0;
+    addn(u, "?", sizeof u);
+    int first = 1;
+    for (i = 0; i < nlinks; i++) {
+        if (lk_form[i] != f || (lk_kind[i] == SUBMIT && i != k) || lk_kind[i] == LINK)
+            continue;
+        lread(lk_off[i], rec, sizeof rec);
+        p = strchr(rec, 1);
+        if (!p || p == rec)
+            continue;
+        *p++ = 0;
+        if (!first)
+            addn(u, "&", sizeof u);
+        first = 0;
+        urlencode(u, rec, sizeof u);
+        addn(u, "=", sizeof u);
+        urlencode(u, i == k && value ? value : p, sizeof u);
+    }
+    if (f_hidden[f][0]) {
+        if (!first)
+            addn(u, "&", sizeof u);
+        addn(u, f_hidden[f], sizeof u);
+    }
+    go(u);
+}
+
+// ---- the field at the top: an address, a search, or a form's field ----
+enum { F_NONE, F_ADDR, F_SEARCH, F_FORM };
+int g_fmode, g_fk;
+
+void ask(int mode, const char *what, const char *text)
+{
+    g_fmode = mode;
+    ctl_text(g_win, g_field, text);
+    win_keys(g_win, g_field);
+    status(what);
+}
+
+void follow()
+{
+    char h[UL], u[UL];
+    if (g_sel < 0) {
+        copyn(g_msg, "No link chosen", sizeof g_msg);
+        return;
+    }
+    lread(lk_off[g_sel], h, sizeof h);
+    if (lk_kind[g_sel] == FIELD) {
+        char *p = strchr(h, 1);
+        g_fk = g_sel;
+        ask(F_FORM, "Type the text, then RETURN: the form is sent", p ? p + 1 : "");
+        return;
+    }
+    if (lk_kind[g_sel] == SUBMIT) {
+        submit(g_sel, 0);
+        return;
+    }
+    resolve_url(h, u);
+    if (starts(u, "mailto:") || starts(u, "javascript:") || starts(u, "ftp:")) {
+        copyn(g_msg, "Not possible here: ", sizeof g_msg);
+        addn(g_msg, u, sizeof g_msg);
+        return;
+    }
+    go(u);
+}
+
+void down()                             // the next link, or the text further on
+{
+    if (g_sel + 1 < nlinks && g_sel >= 0 && (int)lk_line[g_sel + 1] < g_top + ROWS) {
+        g_sel++;
+        return;
+    }
+    if (g_sel < 0 && nlinks && (int)lk_line[0] >= g_top && (int)lk_line[0] < g_top + ROWS) {
+        g_sel = 0;
+        return;
+    }
+    if (g_top + ROWS < (int)g_nlines) {
+        g_top += ROWS / 2;
+        if (g_sel + 1 < nlinks && (int)lk_line[g_sel + 1] >= g_top && (int)lk_line[g_sel + 1] < g_top + ROWS)
+            g_sel++;
+        else if (g_sel >= 0 && (int)lk_line[g_sel] < g_top)
+            first_link();
+    }
+}
+
+void up()
+{
+    if (g_sel > 0 && (int)lk_line[g_sel - 1] >= g_top) {
+        g_sel--;
+        return;
+    }
+    if (g_top > 0) {
+        g_top -= ROWS / 2;
+        if (g_top < 0)
+            g_top = 0;
+        if (g_sel > 0 && (int)lk_line[g_sel - 1] >= g_top)
+            g_sel--;
+        else if (g_sel >= 0 && (int)lk_line[g_sel] >= g_top + ROWS)
+            first_link();
+    }
+}
+
+void page(int d)                        // a window's height on (1) or back (-1)
+{
+    if (d > 0 && g_top + ROWS < (int)g_nlines)
+        g_top += ROWS - 1;
+    else if (d < 0) {
+        g_top -= ROWS - 1;
+        if (g_top < 0)
+            g_top = 0;
+    }
+    first_link();
+}
+
+// ---- events ----
+int g_kesc;                             // in ESC [ x
+int g_quit;
+
+int key_move(int c)                     // a key that moves about the page: 1 (done)
+{
+    if (c == 'A' + 128)
+        up();
+    else if (c == 'B' + 128)
+        down();
+    else if (c == ' ')
+        page(1);
+    else if (c == '-')
+        page(-1);
+    else
+        return 0;
+    return 1;
+}
+
+int keys_of(const char *p, int *k, int n)       // the keys of a message, ESC [ x as x + 128
+{
+    int m = 0;
+    for (; *p && m < n; p++) {
+        int c = *p & 255;
+        if (g_kesc == 1) {
+            g_kesc = c == '[' ? 2 : 0;
+            if (!g_kesc)
+                k[m++] = 27;
+            continue;
+        }
+        if (g_kesc == 2) {
+            g_kesc = 0;
+            if (c >= '0' && c <= '9')   // (ESC [ 3: CLR)
+                c = 'Z';
+            k[m++] = c + 128;
+            continue;
+        }
+        if (c == 27) {
+            g_kesc = 1;
+            if (!p[1])                  // ESC alone
+                g_kesc = 0, k[m++] = 27;
+            continue;
+        }
+        k[m++] = c;
+    }
+    return m;
+}
+
+// while loading: an event that only moves about the page is done (1); another waits (0)
+int event_moves(struct DeskEvent *e)
+{
+    if (e->kind == EV_SCROLL) {
+        int d = e->key == SCROLL_UP ? -1 : e->key == SCROLL_DOWN ? 1
+                : e->key == SCROLL_PAGEUP ? -(ROWS - 1) : ROWS - 1;
+        g_top += d;
+        if (g_top > (int)g_nlines - 1)
+            g_top = g_nlines ? g_nlines - 1 : 0;
+        if (g_top < 0)
+            g_top = 0;
+        first_link();
+        draw();
+        return 1;
+    }
+    if (e->kind == EV_KEY) {
+        int k[16], n = keys_of(e->text, k, 16), i;
+        for (i = 0; i < n; i++)         // (RETURN with no link chosen: nothing to follow, as a
+            if (!key_move(k[i]) && !((k[i] == 13 || k[i] == 10) && g_sel < 0))  // held key repeats it)
+                break;
+        draw();
+        show_status();
+        if (i == n)
+            return 1;
+        if (k[i] == 27) {               // ESC: just stop
+            e->kind = EV_NONE;
+            return 0;
+        }
+        e->text[0] = k[i] >= 128 ? 27 : k[i];   // (the key that stops it, done afterwards)
+        e->text[1] = k[i] >= 128 ? '[' : 0;
+        e->text[2] = k[i] >= 128 ? k[i] - 128 : 0;
+        e->text[3] = 0;
+        return 0;
+    }
+    if (e->kind == EV_GRID && link_at(e->key, e->col) < 0)
+        return 1;                       // (a click beside the links: nothing to stop for)
+    return e->kind != EV_MENU && e->kind != EV_ENTER && e->kind != EV_CLOSE && e->kind != EV_GRID;
+}
+
+void key(int c)                         // a key, not while a page loads
+{
+    char t[2];
+    if (key_move(c))
+        return;
+    if (c == 13 || c == 10 || c == 'C' + 128)
+        follow();
+    else if (c == 'D' + 128 || c == 127 || c == 8 || c == 'Z' + 128 || c == 'b')
+        back();
+    else if (c == 's' || c == '/')
+        ask(F_SEARCH, "Search FrogFind: type the words, then RETURN", "");
+    else if (c == 'g')
+        ask(F_ADDR, "An address (or a file), then RETURN", "http://");
+    else if (c == 'h')
+        go(FROG);
+    else if (c == 'r') {
+        int top = g_top, sel = g_sel;
+        char u[UL];
+        copyn(u, url, sizeof u);
+        if (open_page(u, 1) == 0) {
+            g_top = top < (int)g_nlines ? top : 0;
+            g_sel = sel < nlinks ? sel : -1;
+        }
+    } else if (c == 'q')
+        g_quit = 1;
+    else if (c == 'H' + 128) {
+        g_top = 0;
+        first_link();
+    }
+    (void)t;
+}
+
+void enter(const char *text)            // RETURN in the field at the top
+{
+    int mode = g_fmode;
+    g_fmode = F_NONE;
+    win_keys(g_win, 0);
+    if (mode == F_FORM)
+        submit(g_fk, text);
+    else if (mode == F_SEARCH && text[0])
+        search(text);
+    else if (text[0] && strcmp(text, "http://")) {
+        char u[UL];
+        copyn(u, text, sizeof u);
+        if (local(u) && strchr(u, '.') && u[0] != '/') {
+            copyn(u, "http://", sizeof u);
+            addn(u, text, sizeof u);
+        }
+        go(u);
+    }
+}
+
+void event(struct DeskEvent *e)
+{
+    if (e->kind == EV_KEY) {
+        int k[16], n = keys_of(e->text, k, 16);
+        for (int i = 0; i < n && !g_quit; i++)
+            key(k[i]);
+    } else if (e->kind == EV_ENTER)
+        enter(e->text);
+    else if (e->kind == EV_GRID) {      // a click on a link follows it
+        int k = link_at(e->key, e->col);
+        if (k >= 0) {
+            g_sel = k;
+            draw();
+            follow();
+        }
+    } else if (e->kind == EV_SCROLL)
+        event_moves(e);
+    else if (e->kind == EV_MENU) {
+        if (e->ctl == 0) {              // Web: Back, Reload, FrogFind, Quit
+            if (e->key == 0)
+                back();
+            else if (e->key == 1)
+                key('r');
+            else if (e->key == 2)
+                go(FROG);
+            else
+                g_quit = 1;
+        } else if (e->key == 0)         // Go: Address, Search
+            key('g');
+        else
+            key('s');
+    } else if (e->kind == EV_CLOSE)
+        g_quit = 1;
+}
+
+void dump(const char *u)                // -dump: the page's lines on the output, and where it came from
+{
+    char b[COLS + 2];
+    int cached = slot_of(u, 0) >= 0;
+    if (open_page(u, 0) < 0) {
+        printf("deskweb: %s\n", g_msg);
+        return;
+    }
+    if (g_slotfd < 0)
+        flush_all();
+    printf("== %s: %u lines, %d links%s\n", u, g_nlines, nlinks,
+           cached ? ", from the cache" : g_slotfd >= 0 ? ", kept" : "");
+    for (unsigned l = 0; l < g_nlines; l++) {
+        unsigned s = line_at(l), e = line_at(l + 1);
+        int n = rd(g_rt, g_bt + s, b, e > s && e - s <= COLS + 1 ? e - s : COLS + 1);
+        b[n] = 0;
+        printf("%s", b);
+    }
+}
+
+void names()                            // /tmp/web/PIDt, o, l, h
+{
+    char d[8];
+    num(d, getpid());
+    mkdir("/tmp/web", 0700);
+    copyn(g_tn, "/tmp/web/", sizeof g_tn);
+    addn(g_tn, d, sizeof g_tn);
+    copyn(g_on, g_tn, sizeof g_on);
+    copyn(g_ln, g_tn, sizeof g_ln);
+    copyn(g_hn, g_tn, sizeof g_hn);
+    addn(g_tn, "t", sizeof g_tn);
+    addn(g_on, "o", sizeof g_on);
+    addn(g_ln, "l", sizeof g_ln);
+    addn(g_hn, "h", sizeof g_hn);
+    g_t.fd = g_o.fd = g_l.fd = -1;
+}
+
+int main(int argc, char **argv)
+{
+    names();
+    if (argc > 2 && !strcmp(argv[1], "-dump")) {        // (no window: for tests)
+        for (int a = 2; a < argc; a++)
+            dump(argv[a]);
+        close_page();
+        unlink(g_tn);
+        unlink(g_on);
+        unlink(g_ln);
+        return 0;
+    }
+    if (desk_join(4) < 0) {
+        printf("deskweb: no desktop runs (startx)\n");
+        return 1;
+    }
+    g_win = win_new("Web", 4, 6, COLS + 5, 14 + ROWS * 7 + 11);
+    win_menu(g_win, "Web|Back (LEFT)|Reload (r)|FrogFind (h)|Quit");
+    win_menu(g_win, "Go|Address (g)|Search (s)");
+    g_grid = ctl_sgrid(g_win, 1, 14, COLS, ROWS);
+    g_bar = ctl_scroll(g_win, COLS + 2, 14, ROWS * 7);
+    ctl_label(g_win, 1, 2, "Go:");
+    g_field = ctl_field(g_win, 5, 0, COLS - 4, "");
+    g_status = ctl_label(g_win, 1, 14 + ROWS * 7 + 2, "");
+    win_show(g_win);
+    copyn(url, argc > 1 ? argv[1] : FROG, sizeof url);  // (load takes a copy of it first)
+    if (open_page(url, 0) < 0) {
+        start_page();
+        end_page();
+    }
+    first_link();
+    for (;;) {
+        if (g_has_pend) {               // the event that stopped a page loading
+            g_has_pend = 0;
+            event(&g_pend);
+        } else {
+            draw();
+            show_status();
+            struct DeskEvent e;
+            if (g_quit || desk_event(&e, -1) <= 0)
+                break;
+            event(&e);
+        }
+        if (g_quit)
+            break;
+    }
+    close_page();
+    unlink(g_tn);
+    unlink(g_on);
+    unlink(g_ln);
+    unlink(g_hn);
+    win_close(g_win);
+    desk_close();
+    return 0;
+}
