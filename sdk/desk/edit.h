@@ -159,8 +159,76 @@ void up_down(int d)
     g_cur = at + col < end ? at + col : end;
 }
 
+#ifdef ED_DOCX
+// Document (docedit.cpp): the file is a .docx, the text its Markdown; docx (docx.cpp) makes the one
+// of the other, in a process of its own while this waits (its memory is not ours)
+char g_md[20];                          // /tmp/docPID.md, and .e for what docx says when it fails
+
+int run_docx(const char *a, const char *b, const char *c)     // 0, or -1 with why in the status
+{
+    char args[140];
+    strcpy(args, a);
+    strcat(args, " \"");
+    strcat(args, b);
+    strcat(args, "\" \"");
+    strcat(args, c);
+    strcat(args, "\"");
+    int k = strlen(g_md);
+    g_md[k - 1] = 'e';
+    int efd = open(g_md, O_WRONLY | O_CREAT | O_TRUNC, 0600);
+    char fds[4];
+    fds[0] = 255;
+    fds[1] = 255;
+    fds[2] = efd < 0 ? 255 : efd;
+    fds[3] = 0;
+    desk_busy(1);
+    int pid = spawnfd("/usr/bin/docx", args[0] == ' ' ? args + 1 : args, fds);
+    if (efd >= 0)
+        close(efd);
+    int st = 1;
+    if (pid > 0)
+        while (wait(&st) != pid)
+            ;
+    desk_busy(0);
+    int n = 0;
+    if (!(pid > 0 && !st)) {
+        int fd = open(g_md, O_RDONLY, 0);
+        n = fd >= 0 ? read(fd, u_buf, 64) : 0;
+        if (fd >= 0)
+            close(fd);
+    }
+    unlink(g_md);
+    g_md[k - 1] = 'd';
+    if (pid > 0 && !st)
+        return 0;
+    u_buf[n > 0 ? n : 0] = 0;
+    char *nl = strchr(u_buf, '\n');
+    if (nl)
+        *nl = 0;
+    const char *m = u_buf;
+    if (pid <= 0)
+        m = "docx is not there (/usr/bin/docx)";
+    else if (u_buf[0] == 'd' && u_buf[4] == ':')        // "docx: why"
+        m = u_buf + 6;
+    status(m);
+    return -1;
+}
+#endif
+
 void load(const char *path)
 {
+#ifdef ED_DOCX
+    struct stat st;
+    if (path[0] && !stat(path, &st)) {  // the document as Markdown, read from there
+        if (run_docx("", path, g_md) < 0) {
+            g_len = g_cur = g_top = g_left = 0;
+            g_text[0] = 0;
+            g_changed = 0;
+            return;
+        }
+        path = g_md;
+    }
+#endif
     int fd = open(path, O_RDONLY, 0);
     g_len = g_cur = g_top = g_left = 0;
     if (fd >= 0) {
@@ -175,6 +243,10 @@ void load(const char *path)
             status("Opened");
     } else
         status(path[0] ? "A new file" : "");
+#ifdef ED_DOCX
+    if (path == g_md)
+        unlink(g_md);
+#endif
     for (int i = 0; i < g_len; i++)     // (a 0 would end the text)
         if (!g_text[i])
             g_text[i] = ' ';
@@ -190,7 +262,12 @@ void save()
         g_naming = 1;
         return;
     }
-    int fd = open(g_path, O_WRONLY | O_CREAT | O_TRUNC, 0644);
+#ifdef ED_DOCX
+    const char *to = g_md;              // the Markdown, then docx -w makes the document of it
+#else
+    const char *to = g_path;
+#endif
+    int fd = open(to, O_WRONLY | O_CREAT | O_TRUNC, 0644);
     if (fd < 0 || write(fd, g_text, g_len) != g_len) {
         status("Not saved: cannot write there");
         if (fd >= 0)
@@ -198,6 +275,12 @@ void save()
         return;
     }
     close(fd);
+#ifdef ED_DOCX
+    int r = run_docx("-w", g_md, g_path);
+    unlink(g_md);
+    if (r < 0)
+        return;
+#endif
     g_changed = 0;
     status("Saved");
 }
@@ -249,6 +332,14 @@ void set_path(const char *s)            // a name: from the home directory unles
             strcat(g_path, "/");
         strcat(g_path, s);
     }
+#ifdef ED_DOCX
+    const char *b = g_path;             // a name without .something: .docx
+    for (const char *q = g_path; *q; q++)
+        if (*q == '/')
+            b = q + 1;
+    if (*b && !strchr(b, '.') && strlen(g_path) < 58)
+        strcat(g_path, ".docx");
+#endif
 }
 
 void ed_click(int row, int col)         // a click in the grid: the cursor goes there

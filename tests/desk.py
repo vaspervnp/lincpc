@@ -51,7 +51,8 @@ def build():
                             ("sdk/desk/settings.cpp", "DESKSET", "10"), ("sdk/desk/tasks.cpp", "DESKTSK", "10"),
                             ("sdk/desk/term.cpp", "DESKTERM", "14"), ("sdk/desk/notepad.cpp", "DESKNOTE", "26"),
                             ("sdk/desk/files.cpp", "DESKFILE", "16"), ("sdk/desk/markdown.cpp", "DESKMD", "25"),
-                            ("sdk/desk/calc.cpp", "DESKCALC", "25"), ("sdk/desk/xlsx.cpp", "XLSX", "40")):
+                            ("sdk/desk/calc.cpp", "DESKCALC", "25"), ("sdk/desk/xlsx.cpp", "XLSX", "40"),
+                            ("sdk/desk/docedit.cpp", "DESKDOC", "25"), ("sdk/desk/docx.cpp", "DOCX", "40")):
         subprocess.run([py, "tools/lcc.py", src, "-o", os.path.join(BUILD, out), "-I", "build/desk",
                         "--pages", pages], cwd=ROOT, check=True, stdout=subprocess.DEVNULL)
     subprocess.run([py, "tools/lcs.py", "sdk/desk/hellocs.cs", "-o", os.path.join(BUILD, "DESKHICS"), "--pages",
@@ -64,6 +65,12 @@ def build():
         '<c r="B3"><v>2.25</v></c><c r="C3"><v>2</v></c><c r="D3"><f>B3*C3</f><v>4.5</v></c></row><row r="4">'
         '<c r="A4" t="s"><v>6</v></c><c r="D4"><f>SUM(D2:D3)</f><v>10.5</v></c></row>',
         ["<si><t>%s</t></si>" % w for w in ("Item", "Price", "Qty", "Total", "Apples", "Pears", "Sum")]))
+    import docx as dxtest               # a document for Document (plan item 97), as Word writes one
+    open(os.path.join(BUILD, "LETTER.DOC"), "wb").write(dxtest.document(
+        dxtest.p(dxtest.r("Letter"), dxtest.ps("Title"))
+        + dxtest.p(dxtest.r("Dear ") + dxtest.r("friend", "<w:b/>") + dxtest.r(", hello."))
+        + dxtest.p(dxtest.r("one item"), dxtest.li(1)),
+        styles=dxtest.STYLES, numbering=dxtest.NUMBERING))
     shutil.copy(os.path.join(BUILD, "kmod.bin"), os.path.join(BUILD, "DESKMOD"))
     km = bytearray(open(os.path.join(BUILD, "kmod.bin"), "rb").read())   # one built for another
     km[7 + 2 * (km[5] | km[6] << 8) + 11] ^= 0x5A                       # kernel: its stamp differs
@@ -78,14 +85,17 @@ def main():
     dsk = os.path.join(BUILD, "desk.dsk")
     shutil.copy(os.path.join(ROOT, "dist", "lincpc.dsk"), dsk)
     cpctest.disc_remove(dsk, "FM", "NEOFETCH", "SERVICE", "CPK")
-    dsk2 = os.path.join(BUILD, "desk2.dsk")     # (the boot disc has no room for them all: a second one)
-    if os.path.exists(dsk2):
-        os.remove(dsk2)
-    subprocess.run(["iDSK", "desk2.dsk", "-n"], cwd=BUILD, check=True, stdout=subprocess.DEVNULL,
-                   stderr=subprocess.DEVNULL)
+    dsk2 = os.path.join(BUILD, "desk2.dsk")     # (the boot disc has no room for them all: a second one,
+    dsk3 = os.path.join(BUILD, "desk3.dsk")     #  and a third)
+    for d in (dsk2, dsk3):
+        if os.path.exists(d):
+            os.remove(d)
+        subprocess.run(["iDSK", os.path.basename(d), "-n"], cwd=BUILD, check=True, stdout=subprocess.DEVNULL,
+                       stderr=subprocess.DEVNULL)
     for disc, files in ((dsk, ("DESKMOD", "DESK", "STARTX", "DESKHI", "DESKABT", "DESKSET", "DESKTSK", "DESKTERM")),
                         (dsk2, ("DESKNOTE", "DESKFILE", "DESKHICS", "DESKMODX", "DESKMD", "DESKCALC", "XLSX",
-                                "BOOK.XLS"))):
+                                "BOOK.XLS")),
+                        (dsk3, ("DESKDOC", "DOCX", "LETTER.DOC"))):
         for f in files:                 # (iDSK with cwd set: it mangles long paths)
             subprocess.run(["iDSK", os.path.basename(disc), "-i", f, "-t", "2"], cwd=BUILD, check=True,
                            stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
@@ -111,9 +121,11 @@ def main():
                            "cp /media/fd0/deskmodx /tmp/kmodx",
                            "cp /media/fd0/deskmd /usr/bin/deskmd", "chmod 755 /usr/bin/deskmd",
                            "cp /media/fd0/deskcalc /usr/bin/deskcalc", "cp /media/fd0/xlsx /usr/bin/xlsx",
-                           "chmod 755 /usr/bin/deskcalc /usr/bin/xlsx", "cp /media/fd0/book.xls /root/book.xlsx"]):
-        if c == "disc2":
-            cctest.swap(s, dsk2)
+                           "chmod 755 /usr/bin/deskcalc /usr/bin/xlsx", "cp /media/fd0/book.xls /root/book.xlsx",
+                           "disc3", "cp /media/fd0/deskdoc /usr/bin/deskdoc", "cp /media/fd0/docx /usr/bin/docx",
+                           "chmod 755 /usr/bin/deskdoc /usr/bin/docx", "cp /media/fd0/letter.doc /root/letter.docx"]):
+        if c in ("disc2", "disc3"):
+            cctest.swap(s, dsk2 if c == "disc2" else dsk3)
             continue
         r = until(s, c, "i%d" % i)
         ok = ok and (r or i < 2)
@@ -665,6 +677,53 @@ def main():
         s.frames(60)
         press((4 + 4) * 4, 8 + 10 + 9 - 1 + 2 + 30 + 4)
         s.frames(200)
+    # Document: letter.docx in Files, a second click opens it in Document (at (6, 8), as Markdown), on
+    # its page; RETURN its text as Markdown, a line typed, CTRL+S: docx -w
+    rows = [grid_text(11, 41 + 7 * r, 40) for r in range(8)]
+    row = [r for r, t in enumerate(rows) if "letter.docx" in t]
+    check("Files lists letter.docx", row != [], lambda: rows)
+    if row:
+        y = 41 + 7 * row[0] + 3
+        press(45 * 4, y)
+        s.frames(60)
+        press(45 * 4, y)
+        for waited in range(200):
+            s.frames(25)
+            if grid_text(7, 48, 20).startswith("Dear "):
+                break
+        print("      (Document showed its page %.1f s after the click)" % ((waited + 1) * 0.5))
+        shot("document")
+        ram = s.screen_ram()
+        r1 = grid_text(7, 48, 30)
+        check("a .docx file opens in Document, on its page: the marks gone", r1.startswith("Dear ")
+              and r1[11:19] == ", hello." and "*" not in r1, lambda: r1)
+        check("its title: a heading, pale yellow on blue across the page", ram[at(7 + 30, 41 + 3)] == 0xFF,
+              lambda: hex(ram[at(37, 44)]))
+        check("its list's item: a bullet", grid_text(7, 55, 10)[2:] == "one item", lambda: grid_text(7, 55, 10))
+        s.press(0x0D)                   # RETURN: its text, as Markdown
+        for _ in range(40):
+            s.frames(25)
+            if "**friend**" in grid_text(7, 48, 30):
+                break
+        check("RETURN: the document as Markdown", grid_text(7, 41, 8)[1:] == " Letter" and   # (# : the cursor)
+              grid_text(7, 48, 23) == "Dear **friend**, hello." and grid_text(7, 55, 10) == "- one item",
+              lambda: [grid_text(7, 41 + 7 * k, 30) for k in range(3)])
+        s.type("Hi there")
+        s.press(0x0D)
+        for _ in range(40):
+            s.frames(25)
+            if grid_text(7, 41, 8)[1:] == "i there":
+                break
+        s.ctrl("s")                     # saved through docx -w
+        s.frames(100)
+        for w in range(100):
+            s.frames(25)
+            if line_text(7, 162, 5) == "Saved":
+                break
+        print("      (Document saved it %.1f s after CTRL+S)" % ((w + 5) * 0.5))
+        check("a line typed, CTRL+S: Saved", line_text(7, 162, 5) == "Saved", lambda: line_text(7, 162, 30))
+        menu(3)                         # Quit
+        s.frames(200)
     press((10 + 45 - 3) * 4, 8)         # Files' close box
     s.frames(150)
     item(7)                             # Leave the desktop
@@ -684,6 +743,13 @@ def main():
     if not ok:
         until(s, "cat /tmp/book.txt", "xc")
     check("Spreadsheet saved the workbook: xlsx reads its new cells", ok, s.text)
+    ok = until(s, "docx /root/letter.docx /tmp/letter.md", "dr", 6000)
+    ok = ok and until(s, "grep 'Hi there' /tmp/letter.md", "dg") and until(s, "grep friend /tmp/letter.md", "dh")
+    if not ok:
+        until(s, "cat /tmp/letter.md", "dc")
+    check("Document saved the document: docx reads it with the new line", ok, s.text)
+    until(s, "rm /tmp/letter.md /tmp/book.txt /root/letter.docx", "rmd")    # (a stored document is
+    #                                       larger than Word's deflated one: the file system's pages)
     free1 = free_k()
     check("the picture's banks are free again (%dK before, %dK after)" % (free0, free1),
           free0 > 0 and abs(free1 - free0) <= 4, s.text)

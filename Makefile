@@ -455,9 +455,16 @@ $(BUILD)/desk/DESKMD: sdk/include/lincpc.inc $(SDKSRC) sdk/desk/markdown.cpp sdk
 $(BUILD)/desk/DESKCALC: sdk/include/lincpc.inc $(SDKSRC) sdk/desk/calc.cpp sdk/include/desk.h
 	@mkdir -p $(BUILD)/desk
 	$(PYTHON) tools/lcc.py sdk/desk/calc.cpp -o $@ --pages 25
-$(BUILD)/desk/XLSX: sdk/include/lincpc.inc $(SDKSRC) sdk/desk/xlsx.cpp
+$(BUILD)/desk/XLSX: sdk/include/lincpc.inc $(SDKSRC) sdk/desk/xlsx.cpp sdk/desk/ooxml.h
 	@mkdir -p $(BUILD)/desk
 	$(PYTHON) tools/lcc.py sdk/desk/xlsx.cpp -o $@ --pages 40
+# Document (plan item 97): the package document, deskdoc (Markdown's editor on a .docx) and docx
+$(BUILD)/desk/DESKDOC: sdk/include/lincpc.inc $(SDKSRC) sdk/desk/docedit.cpp sdk/desk/markdown.cpp sdk/desk/edit.h sdk/desk/util.h sdk/include/desk.h
+	@mkdir -p $(BUILD)/desk
+	$(PYTHON) tools/lcc.py sdk/desk/docedit.cpp -o $@ --pages 25
+$(BUILD)/desk/DOCX: sdk/include/lincpc.inc $(SDKSRC) sdk/desk/docx.cpp sdk/desk/ooxml.h
+	@mkdir -p $(BUILD)/desk
+	$(PYTHON) tools/lcc.py sdk/desk/docx.cpp -o $@ --pages 40
 $(BUILD)/desk/DESKFILE: sdk/include/lincpc.inc $(SDKSRC) sdk/desk/files.cpp sdk/desk/util.h sdk/include/desk.h
 	@mkdir -p $(BUILD)/desk
 	$(PYTHON) tools/lcc.py sdk/desk/files.cpp -o $@ --pages 16
@@ -494,7 +501,8 @@ $(REPO)/INDEX: $(BUILD)/cpk/CPK $(CCDISC)/CC $(CODEPRG) $(BUILD)/csc/CSC $(BUILD
                $(BUILD)/games/VROUVES $(wildcard sdk/vrouves/data/*.DAT) \
                $(BUILD)/lang/LANG $(BUILD)/lang/kmod.bin $(LANGPK) $(DESKPRG) $(wildcard sdk/desk/apps/*) \
                $(BUILD)/WORKBNCH sdk/hellendb/workbench.app $(BUILD)/sshd/SSHD $(BUILD)/desk/DESKMD sdk/desk/markdown.app \
-               $(BUILD)/desk/DESKCALC $(BUILD)/desk/XLSX sdk/desk/calc.app
+               $(BUILD)/desk/DESKCALC $(BUILD)/desk/XLSX sdk/desk/calc.app \
+               $(BUILD)/desk/DESKDOC $(BUILD)/desk/DOCX sdk/desk/docedit.app
 	$(PYTHON) tools/mkrepo.py --repo $(REPO)
 
 # ---- 3. ROM images ---------------------------------------------------------------
@@ -649,6 +657,10 @@ test-desk: $(DSK) $(BUILD)/cpcemu1m/libcpcheadless.so
 test-xlsx: $(DSK) $(BUILD)/cpcemu576/libcpcheadless.so
 	CPCEMU_DIR=$(BUILD)/cpcemu576 $(PYTHON) tests/xlsx.py
 
+# docx (plan item 97): documents read and written, on the PC and in the headless emulator
+test-docx: $(DSK) $(BUILD)/cpcemu576/libcpcheadless.so
+	CPCEMU_DIR=$(BUILD)/cpcemu576 $(PYTHON) tests/docx.py
+
 # browse: on the PC, in the headless emulator; with EMU1984=/path/to/1984 on the network too, in 1984
 test-browse: $(DSK) $(NETDSK) $(BUILD)/cpcemu576/libcpcheadless.so
 	CPCEMU_DIR=$(BUILD)/cpcemu576 $(PYTHON) tests/browse.py $(EMU1984)
@@ -723,4 +735,4 @@ clean:
 	rm -rf $(DIST)
 
 .PHONY: all dsk rom src hdb games apps sprites hellendb check test test-sh test-csspeed test-sdk test-parts test-cc test-cc-native test-fm \
-	test-hdb test-hdb-cpc test-neofetch test-service test-cs test-snake test-code test-csc test-where test-areas test-trace test-cdb test-gfx test-snd test-romboot test-crypto test-sshd sshd sshd-pc test-vrouves test-editmd test-curl test-browse test-mail test-desk test-xlsx test-lang test-pccs pc-vrouves pc-comet lang desk code csc net sdk clean rvm win1984
+	test-hdb test-hdb-cpc test-neofetch test-service test-cs test-snake test-code test-csc test-where test-areas test-trace test-cdb test-gfx test-snd test-romboot test-crypto test-sshd sshd sshd-pc test-vrouves test-editmd test-curl test-browse test-mail test-desk test-xlsx test-docx test-lang test-pccs pc-vrouves pc-comet lang desk code csc net sdk clean rvm win1984

@@ -18,9 +18,17 @@
 // Each line of the file starts a line on the page (as V-OS's); a long one wraps at a space. The
 // cursor keys and the scroll bar move the page, RETURN or CTRL+P go back to the text, at the line
 // the page was at.
+#ifdef ED_DOCX
+enum { TMAX = 2400, COLS = 56, ROWS = 17 };     // (Document: docedit.cpp)
+#define ED_FULL "The document is full (2400 bytes)"
+#define ED_LONG "Too long: Document holds 2400 bytes of text"
+#define ED_TITLE "Document"
+#else
 enum { TMAX = 2600, COLS = 56, ROWS = 17 };
 #define ED_FULL "The file is full (2600 bytes)"
 #define ED_LONG "Too long: Markdown holds 2600 bytes"
+#define ED_TITLE "Markdown"
+#endif
 #include "edit.h"
 #ifdef __LINCPC__
 #pragma everypart status ctl_text ctl_label win_menu win_new printf puts_a desk_text desk_ctl
@@ -415,10 +423,15 @@ void pv_key(int c)
 int main(int argc, char **argv)
 {
     if (desk_join(4) < 0) {             // (a page is some 20 messages: room for 16 at once)
-        printf("deskmd: no desktop runs (startx)\n");
+        printf("%s: no desktop runs (startx)\n", argv[0]);
         return 1;
     }
-    g_win = win_new("Markdown", 6, 8, COLS + 5, 14 + ROWS * 7 + 11);
+#ifdef ED_DOCX
+    strcpy(g_md, "/tmp/doc");
+    itoa(getpid(), g_md + 8);
+    strcat(g_md, ".md");
+#endif
+    g_win = win_new(ED_TITLE, 6, 8, COLS + 5, 14 + ROWS * 7 + 11);
     win_menu(g_win, "File|New|Open|Save|Quit");
     win_menu(g_win, "View|Text|Page (CTRL+P)");
     g_grid = ctl_sgrid(g_win, 1, 14, COLS, ROWS);
@@ -432,6 +445,11 @@ int main(int argc, char **argv)
         load(g_path);
     }
     win_show(g_win);
+#ifdef ED_DOCX
+    if (g_len)                          // a document opens as it reads
+        pv_on(1);
+    else
+#endif
     show();
     struct DeskEvent e;
     while (!g_quit && desk_event(&e, -1) > 0) {
