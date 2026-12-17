@@ -11,6 +11,9 @@
 #     tools/cpcemu576.sh 1m       build/cpcemu1m: a second 512K on port #7Exx (the port's
 #                                 A10-A8 pick the segment, as bank_set does), 1088K in all:
 #                                 what the desktop wants (tests/desk.py)
+#     tools/cpcemu576.sh 2m       build/cpcemu2m: four 512K segments (#7Fxx-#7Cxx), 2112K: a
+#                                 large machine, as the 4MB board's banking (bits 7-6 of the
+#                                 gate array's byte hold the segment, so four at most)
 #
 # Both have a ROM board too, as a SYMBiFACE II's: cpcemu_set_rom(h, slot, data) puts 16K in an upper
 # ROM slot 0-31 (tests/romboot.py boots LinCPC from its ROMs that way).
@@ -20,6 +23,7 @@ src=${CPCEMU_SRC:-$HOME/cpcemu}
 dst=build/cpcemu576
 segs=1
 if [ "$1" = 1m ]; then dst=build/cpcemu1m; segs=2; fi
+if [ "$1" = 2m ]; then dst=build/cpcemu2m; segs=4; fi
 [ -f "$src/cpcheadless.c" ] || { echo "cpcemu576: no emulator sources in $src" >&2; exit 1; }
 rm -rf "$dst"
 mkdir -p "$dst"

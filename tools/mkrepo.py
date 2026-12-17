@@ -92,7 +92,7 @@ PACKAGES = {
                  "service", "ram", lambda: prog(os.path.join(B, "hdb", "HELLENDB"), "/usr/bin/hellendb")
                  + [(os.path.join(ROOT, "tests", "hdb", "shop.sql"), "/usr/share/hellendb/shop.sql", 0o644)], []),
     # (sshd --install puts it in /etc/svctab: service sshd start)
-    "sshd": ("1.0", "An SSH server: log in with ssh or Bitvise over the network (a login takes some minutes)",
+    "sshd": ("1.1", "An SSH server: log in with ssh or Bitvise over the network (a login takes some minutes)",
              "service", "ram", lambda: prog(os.path.join(B, "sshd", "SSHD"), "/usr/bin/sshd"),
              ['X "/usr/bin/sshd --install"']),
     "service": ("1.0", "Starts, stops and lists services (/etc/svctab)",
@@ -141,7 +141,7 @@ PACKAGES = {
                 "lang", "ram", lambda: [(os.path.join(B, "lang", "latin2.lp"), "/usr/share/lang/latin2.lp", 0o644)],
                 ["X lang"]),
     # (desk -k loads the kernel's desktop module now, and adds itself to /etc/rc for the next boots)
-    "desk": ("1.8", "A graphical desktop for 1MB of RAM and more: startx, windows, a start menu, Terminal, Files, Notepad, Apps (desk)",
+    "desk": ("1.9", "A graphical desktop for 1MB of RAM and more: startx, windows, a start menu, Terminal, Files, Notepad, Apps (desk)",
              "", "ram", lambda: prog(os.path.join(B, "desk", "DESK"), "/usr/bin/desk")
              + prog(os.path.join(B, "desk", "STARTX"), "/usr/bin/startx")
              + prog(os.path.join(B, "desk", "DESKHI"), "/usr/bin/deskhello")

@@ -1236,7 +1236,7 @@ sock_write:
         ld hl,C_NETSEND
         call m4_cmd1
         or a
-        jr nz,.err
+        jr nz,.full
         ld hl,net_txp
         inc (hl)
         jr nz,.cnt
@@ -1270,6 +1270,18 @@ sock_write:
         jp .loop
 .done   ld bc,(mr_cnt)
         xor a
+        ret
+.full   ld a,(ns_sock)                  ; the board took none of it: with the socket still
+        call sock_stat                  ; open its queue is full (the peer reads slowly;
+        cp SK_CLOSED                    ; 1984 says so of a send that would block): the
+        jr z,.err                       ; same piece again after a nap. A piece lost here
+        cp SK_ERROR                     ; would break the stream (sshd: a wrong tag)
+        jr nc,.err
+        ld de,2
+        call sock_wait
+        pop bc
+        pop hl
+        jp nc,.loop
         ret
 .err    pop bc
         pop hl

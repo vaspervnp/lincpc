@@ -295,6 +295,7 @@ struct Win {
 };
 Win g_win[NW];
 int g_dirty;                            // some window has dirty controls (the main loop looks only then)
+long g_dsince;                          // since when
 char g_items[NLB * LMAX * ITW];         // the lines of the lists, a block of LMAX for each
 char g_lbown[NLB];                      // 1: the block is a list's
 
@@ -338,8 +339,14 @@ char g_tab[16];                         // a glyph's 4 pixels -> the byte, for t
 char g_gtab[32];                        // a grid's glyphs: 1 on 0, 0 on 1 (inverse); chosen: 1 on 2, 2 on 1
 char g_gcache[665];                     // the 95 glyphs, 7 bytes each, as g_gtab draws them (ctext)
 
+int g_pfg = -1, g_pbg;                  // the pens g_tab holds
+
 void pens(int fg, int bg)
 {
+    if (fg == g_pfg && bg == g_pbg)     // (the same as the last time: most labels and buttons)
+        return;
+    g_pfg = fg;
+    g_pbg = bg;
     for (int m = 0; m < 16; m++) {
         int n = ~m & 15, b = 0;
         if (fg & 1) b |= m << 4;
@@ -573,6 +580,8 @@ int menu_title(int i, int m, char *t)
     return n;
 }
 
+int ctl_h(Ctl *c);
+
 void draw_win(int i)
 {
     Win *w = &g_win[i];
@@ -620,8 +629,14 @@ void draw_win(int i)
             bfill(w->x, y + MH - 1, w->w, 1, P1);
         }
     }
-    for (int k = 0; k < w->nctl; k++)
+    for (int k = 0; k < w->nctl; k++) {     // the controls that meet the band
+        Ctl *c = &w->ctl[k];
+        int cy = ctop(w) + c->y, cx = w->x + c->x;
+        int cw = c->kind == C_LABEL ? w->w - c->x : c->kind == C_ICON ? 2 : c->w;
+        if (cy >= by + bh || cy + ctl_h(c) <= by || cx >= bx + bw || cx + cw <= bx)
+            continue;
         draw_ctl(w, k);
+    }
 }
 
 // ---- each window's own picture (desktop.md section 10) -------------------------------------
@@ -793,7 +808,13 @@ void redraw(int x, int y, int w, int h)
         bw = w;
         bh = y + h - yy < lines ? y + h - yy : lines;
         char *p = g_band;
-        for (int r = 0; r < bh; r++, p += bw)       // the desktop: blue, dotted with black
+        int covered = 0;                // (a window over all of the band: no dots under it)
+        for (int k = 0; k < g_nz && !covered; k++) {
+            Win *o = &g_win[g_z[k]];
+            covered = o->state >= W_SHOWN && o->x <= bx && o->y <= by && o->x + o->w >= bx + bw
+                      && o->y + o->h >= by + bh;
+        }
+        for (int r = 0; r < bh && !covered; r++, p += bw)  // the desktop: blue, dotted with black
             memset(p, (by + r) & 1 ? 0xF5 : 0xFA, bw);
         for (int k = 0; k < g_nz; k++) {
             int j = g_z[k];
@@ -1248,7 +1269,7 @@ void keys_to(int i, int k)              // the keys of window i: to its field k,
         redraw_ctl(i, k);
 }
 
-// The hourglass: from a start in the menu until the program shows a window (ten seconds at
+// The hourglass: from a start in the menu until the program shows a window (thirty seconds at
 // most), and while a program says it is at work (desk_busy, message 'D'), until it says it is
 // done or it ends
 int g_lpid;                             // a program started from the menu, not yet shown
@@ -1273,7 +1294,7 @@ void wait_set()
 
 void wait_check()                       // (once a second) the ones that ended, the start that took long
 {
-    if (g_lpid && jiffies() - g_ltime >= 500)
+    if (g_lpid && jiffies() - g_ltime >= 1500)
         g_lpid = 0;
     for (int k = 0; k < 4; k++)
         if (g_bpid[k] && (kill(g_bpid[k] & 255, 0) < 0 || waitpid(g_bpid[k] & 255, WNOHANG) > 0))
@@ -1537,10 +1558,28 @@ int icon_named(char *n)                 // icon + 1, 0 none
     return 0;
 }
 
+// The entries are read again only when the directory's names are not those of the last time:
+// on an SD card each file is a few commands to the M4 Board, and the menu opened slowly
+char g_anames[160];                     // the names, as readdir gave them
+
 void read_apps()
 {
-    int d = opendir("/usr/share/desk/apps");
-    char name[16], path[48], b[100];
+    char name[16], path[48], b[100], names[160];
+    int d = opendir("/usr/share/desk/apps"), len = 0;
+    names[0] = 0;
+    while (d >= 0 && readdir(d, name))
+        if (len + (int)strlen(name) + 1 < 160) {
+            strcpy(names + len, name);
+            len += strlen(name);
+            names[len++] = '/';
+            names[len] = 0;
+        }
+    if (d >= 0)
+        close(d);
+    if (g_napps && !strcmp(names, g_anames))
+        return;
+    strcpy(g_anames, names);
+    d = opendir("/usr/share/desk/apps");
     g_napps = 0;
     while (d >= 0 && g_napps < 9 && readdir(d, name)) {
         if (name[0] == '.')
@@ -2058,7 +2097,7 @@ int main(int argc, char **argv)
         // Asleep while nothing happens: a message or the mouse wakes it (the desktop's module,
         // in_wake), a key within three jiffies; a jiffy at a time while anything goes on
         int wait = idle > 25 ? 3 : 1;
-        int n = desk_sys(7, m, wait, 0), busy = n > 1;
+        int n = desk_sys(7, m, wait, 0), busy = n > 1, was = g_dirty;
         for (int k = 0; n > 1; k++) {   // (30 at most a turn: the 30th taken is the last, else
             message(m, n);              // one taken from the mailbox would be lost)
             ptr_poll();
@@ -2066,8 +2105,13 @@ int main(int argc, char **argv)
                 break;
             n = desk_sys(7, m, 0, 0);
         }
-        if (g_dirty) {                  // what the messages changed (a pointer that steps: an index
-            g_dirty = 0;                // into g_win multiplies, 12 times a turn of this loop)
+        if (g_dirty && !was)
+            g_dsince = jiffies();
+        // What the messages changed is drawn when they stop coming (a program that fills a list
+        // sends a line at a time: drawn once, not once a line), or five times a second while
+        // they keep coming
+        if (g_dirty && (!busy || jiffies() - g_dsince >= 10)) {
+            g_dirty = 0;                // (a pointer that steps: an index into g_win multiplies)
             Win *w = g_win;
             for (int i = 0; i < NW; i++, w++)
                 if (w->dirty) {

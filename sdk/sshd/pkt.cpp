@@ -192,6 +192,8 @@ int pkt_wait()
     }
 }
 
+extern int g_end;                       // (chan.cpp) the connection is over
+
 int pkt_send()
 {
     int n = g_on, pad, len;
@@ -212,7 +214,15 @@ int pkt_send()
         len += 16;
     }
     g_txd.seq++;
-    return pf_send(g_sock, g_tx, 4 + len);
+    if (pf_send(g_sock, g_tx, 4 + len) < 0) {
+        // the packet is not all out, and its sequence number and nonce are spent: what came
+        // after it would reach the client with a wrong tag; the connection ends here
+        if (!g_end)
+            say("the client cannot be written to: the connection ends");
+        g_end = 1;
+        return -1;
+    }
+    return 0;
 }
 
 void disconnect(int reason, const char *why)

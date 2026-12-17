@@ -906,6 +906,8 @@ void assign(void)
             apply(op - P_ORA + P_OR, t, 0, 0);
         }
         store(k, t, v);
+        if (byte(t))            /* the value is the char stored: 250 + 10 is 4 */
+            emit(I_ZEXT);
     }
 }
 

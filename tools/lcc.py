@@ -2682,7 +2682,7 @@ class Compiler:
         elif k == "assign":
             self.assign(e, need)
         elif k == "opassign":
-            self.opassign(e)
+            self.opassign(e, need)
         elif k in ("pre", "post"):
             self.incdec(e, need)
         elif k == "cond":
@@ -2793,7 +2793,7 @@ class Compiler:
             self.emit("pop de")
             self.store(t)
 
-    def opassign(self, e):
+    def opassign(self, e, need=True):
         op, t, tr = e[1], self.etype(e[2]), self.etype(e[3])
         if not (t.wide() or (tr.wide() and op not in ("<<", ">>"))):
             if self.simple(e[2]):
@@ -2808,6 +2808,8 @@ class Compiler:
                 self.operate(op, t, tr, True)
                 self.emit("pop de")
                 self.store(t)
+            if need and t.kind == "char":
+                self.emit("ld h,0")         # (c += 10 is the char stored: 250 + 10 is 4)
             return
         ct = t if op in ("<<", ">>") else self.arith_type(t, tr)
         if self.simple(e[2]):
@@ -2880,6 +2882,10 @@ class Compiler:
             self.add_const(-step)
             if t.kind == "char":
                 self.emit("ld h,0")
+        elif need and t.kind == "char":
+            # ++c is the char that was stored: 255 + 1 is 0, not 256 (sshd's nonce counted with
+            # if (++iv[i]) break, and its carry never went on)
+            self.emit("ld h,0")
 
     def store_const(self, target, t, n):
         """target = n when the value is not needed afterwards: True if done here."""
