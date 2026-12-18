@@ -145,7 +145,7 @@ PACKAGES = {
                 "lang", "ram", lambda: [(os.path.join(B, "lang", "latin2.lp"), "/usr/share/lang/latin2.lp", 0o644)],
                 ["X lang"]),
     # (desk -k loads the kernel's desktop module now, and adds itself to /etc/rc for the next boots)
-    "desk": ("2.6", "A graphical desktop for 1MB of RAM and more: startx, windows, a start menu, Terminal, Files, Notepad, Apps (desk)",
+    "desk": ("2.7", "A graphical desktop for 1MB of RAM and more: startx, windows, a start menu, Terminal, Files, Notepad, Apps (desk)",
              "", "ram", lambda: prog(os.path.join(B, "desk", "DESK"), "/usr/bin/desk")
              + prog(os.path.join(B, "desk", "STARTX"), "/usr/bin/startx")
              + prog(os.path.join(B, "desk", "DESKHI"), "/usr/bin/deskhello")
@@ -161,41 +161,41 @@ PACKAGES = {
              + [(os.path.join(ROOT, "sdk", "desk", "apps", f), "/usr/share/desk/apps/" + f, 0o644)
                 for f in sorted(os.listdir(os.path.join(ROOT, "sdk", "desk", "apps")))],
              ['X "/usr/bin/desk -k"']),
-    "markdown": ("1.2", "Markdown: .md files written on the desktop, and their page shown as it reads (deskmd)",
+    "markdown": ("1.3", "Markdown: .md files written on the desktop, and their page shown as it reads (deskmd)",
                  "desk", "ram",
                  lambda: prog(os.path.join(B, "desk", "DESKMD"), "/usr/bin/deskmd")
                  + [(os.path.join(ROOT, "sdk", "desk", "markdown.app"), "/usr/share/desk/apps/markdown", 0o644)],
                  []),
-    "spreadsheet": ("1.2", "Spreadsheet: a sheet of cells and formulas on the desktop, opened and saved as .xlsx "
+    "spreadsheet": ("1.3", "Spreadsheet: a sheet of cells and formulas on the desktop, opened and saved as .xlsx "
                     "(deskcalc); xlsx, the cells of a workbook as lines of text and back",
                     "desk", "ram",
                     lambda: prog(os.path.join(B, "desk", "DESKCALC"), "/usr/bin/deskcalc")
                     + prog(os.path.join(B, "desk", "XLSX"), "/usr/bin/xlsx")
                     + [(os.path.join(ROOT, "sdk", "desk", "calc.app"), "/usr/share/desk/apps/spreadsheet", 0o644)],
                     []),
-    "document": ("1.2", "Document: documents (.docx) on the desktop, written as Markdown, shown as they read "
+    "document": ("1.3", "Document: documents (.docx) on the desktop, written as Markdown, shown as they read "
                  "(deskdoc); docx, a document as Markdown and back",
                  "desk", "ram",
                  lambda: prog(os.path.join(B, "desk", "DESKDOC"), "/usr/bin/deskdoc")
                  + prog(os.path.join(B, "desk", "DOCX"), "/usr/bin/docx")
                  + [(os.path.join(ROOT, "sdk", "desk", "docedit.app"), "/usr/share/desk/apps/document", 0o644)],
                  []),
-    "deskmail": ("1.1", "Mail: email on the desktop, local and IMAP, over mail (deskmail)",
+    "deskmail": ("1.2", "Mail: email on the desktop, local and IMAP, over mail (deskmail)",
                  "mail desk", "ram",
                  lambda: prog(os.path.join(B, "desk", "DESKMAIL"), "/usr/bin/deskmail")
                  + [(os.path.join(ROOT, "sdk", "desk", "mail.app"), "/usr/share/desk/apps/mail", 0o644)],
                  []),
-    "deskweb": ("1.2", "Web: a browser on the desktop for FrogFind, its pages kept for Back (deskweb)",
+    "deskweb": ("1.3", "Web: a browser on the desktop for FrogFind, its pages kept for Back (deskweb)",
                 "desk", "ram",
                 lambda: prog(os.path.join(B, "desk", "DESKWEB"), "/usr/bin/deskweb")
                 + [(os.path.join(ROOT, "sdk", "desk", "web.app"), "/usr/share/desk/apps/web", 0o644)],
                 []),
-    "desksnake": ("1.0", "Snake on the desktop: the game in a window of its own (desksnake)",
+    "desksnake": ("1.1", "Snake on the desktop: the game in a window of its own (desksnake)",
                   "desk", "ram",
                   lambda: prog(os.path.join(B, "desk", "DESKSNAKE"), "/usr/bin/desksnake")
                   + [(os.path.join(ROOT, "sdk", "desk", "snake.app"), "/usr/share/desk/apps/snake", 0o644)],
                   []),
-    "workbench": ("1.1", "HellenDB Workbench: the databases of HellenDB on the desktop, their tables, SQL (workbench)",
+    "workbench": ("1.2", "HellenDB Workbench: the databases of HellenDB on the desktop, their tables, SQL (workbench)",
                   "hellendb desk", "ram",
                   lambda: prog(os.path.join(B, "WORKBNCH"), "/usr/bin/workbench")
                   + [(os.path.join(ROOT, "sdk", "hellendb", "workbench.app"), "/usr/share/desk/apps/workbench", 0o644)],

@@ -98,11 +98,11 @@ void desk_close(void)
 int desk_text(int at, const char *s)     /* s into desk_msg from at, with its 0: the length
                                            (62 bytes at most, what the module takes: s is cut short) */
 {
-    int n = 0;
-    while (s[n] && at + n < 61) {
-        desk_msg[at + n] = s[n];
-        n++;
-    }
+    int n = strlen(s);                    /* (strlen and memcpy: a loop of C a byte at a time
+                                             was a good part of a key's time in Notepad) */
+    if (n > 61 - at)
+        n = 61 - at;
+    memcpy(desk_msg + at, s, n);
     desk_msg[at + n] = 0;
     return at + n + 1;
 }

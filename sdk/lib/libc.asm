@@ -1522,6 +1522,7 @@ _memset:
         push hl
         push af
         push hl
+ifdef CC_LIB                            ; (cc's library, in every program it builds: 6 bytes less)
 .loop   ld a,b
         or c
         jr z,.end
@@ -1529,6 +1530,20 @@ _memset:
         inc hl
         dec bc
         jr .loop
+else
+        ld a,b                          ; the first byte, then ldir copies it on (21 T-states a
+        or c                            ; byte, not 46: the desktop fills its band with this)
+        jr z,.end
+        ld (hl),e
+        dec bc
+        ld a,b
+        or c
+        jr z,.end
+        ld d,h
+        ld e,l
+        inc de
+        ldir
+endif
 .end    pop hl
         ret
 endif

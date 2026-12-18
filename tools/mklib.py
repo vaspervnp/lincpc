@@ -72,7 +72,7 @@ def build():
     with tempfile.TemporaryDirectory() as tmp:
         open(os.path.join(tmp, "libcall.asm"), "w").write(whole)
         src = os.path.join(tmp, "lib.asm")
-        open(src, "w").write('_main   equ 0\n        include "crt0.asm"\n        include "%s"\n'
+        open(src, "w").write('_main   equ 0\nCC_LIB  equ 1\n        include "crt0.asm"\n        include "%s"\n'
                              % os.path.join(tmp, "libcall.asm"))
         a, symfile = assemble(src, 0, tmp, "a")
         sym = {}

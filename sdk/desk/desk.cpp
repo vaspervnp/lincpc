@@ -392,6 +392,10 @@ void bfill(int x, int y, int w, int h, int byte)
     if (w <= 0 || h <= 0)
         return;
     char *p = g_band + (y - by) * bw + (x - bx);
+    if (w == bw) {                      // (the band's lines follow each other: one memset)
+        memset(p, byte, w * h);
+        return;
+    }
     for (int i = 0; i < h; i++) {
         memset(p, byte, w);
         p += bw;
@@ -587,8 +591,8 @@ void draw_grid(Ctl *c, int x, int y)
 // icon k (8x7, icons.h) at x, y: its pixels over what is there
 void bicon(int x, int y, int k)
 {
-    if (k < 0 || k >= NICON)
-        return;
+    if (k < 0 || k >= NICON || y + 7 <= by || y >= by + bh || x + 2 <= bx || x >= bx + bw)
+        return;                         // (not in the band: most of a window's icons, a row drawn)
     const unsigned char *d = icons + k * 14, *m = icon_mask + k * 14;
     for (int r = 0; r < 7; r++, d += 2, m += 2) {
         int yy = y + r;
@@ -748,16 +752,18 @@ void draw_win(int i)
         }
         return;
     }
-    int act = i == g_focus;
-    bfill(w->x, w->y, w->w, TH, act ? P2 : P3);
-    pens(act ? 1 : 0, act ? 2 : 3);
-    btext(w->x + 2, w->y + 1, w->title, w->w - 13);
-    bfill(w->x + w->w - 9, w->y + 1, 2, 8, P0);              // minimize
-    bicon(w->x + w->w - 9, w->y + 2, I_DOWN);
-    bfill(w->x + w->w - 6, w->y + 1, 2, 8, P0);              // to the next desktop
-    bicon(w->x + w->w - 6, w->y + 2, I_RIGHT);
-    bfill(w->x + w->w - 3, w->y + 1, 2, 8, P0);              // the close box
-    bicon(w->x + w->w - 3, w->y + 2, I_CLOSE);
+    if (w->y + TH > by) {               // the title bar (not when a row below it is drawn)
+        int act = i == g_focus;
+        bfill(w->x, w->y, w->w, TH, act ? P2 : P3);
+        pens(act ? 1 : 0, act ? 2 : 3);
+        btext(w->x + 2, w->y + 1, w->title, w->w - 13);
+        bfill(w->x + w->w - 9, w->y + 1, 2, 8, P0);          // minimize
+        bicon(w->x + w->w - 9, w->y + 2, I_DOWN);
+        bfill(w->x + w->w - 6, w->y + 1, 2, 8, P0);          // to the next desktop
+        bicon(w->x + w->w - 6, w->y + 2, I_RIGHT);
+        bfill(w->x + w->w - 3, w->y + 1, 2, 8, P0);          // the close box
+        bicon(w->x + w->w - 3, w->y + 2, I_CLOSE);
+    }
     bfill(w->x, w->y + TH, w->w, w->h - TH, P0);
     bframe(w->x, w->y, w->w, w->h);
     bfill(w->x, w->y + TH - 1, w->w, 1, P1);
@@ -1216,6 +1222,7 @@ void ptr_hide()
 // the mouse, read between messages too (a Terminal pouring out output sends many): the pointer
 // moves, and what the buttons did wait for the main loop
 int g_mb;                               // the buttons: low byte now, high byte pressed since
+char g_nokeys[10];                      // gfx_keys with none down
 int g_moved;
 
 void ptr_move(int dx, int dy)
@@ -1635,9 +1642,8 @@ void message(char *m, int n)
                     tput(TB_GRID + c->lb * 2048 + r * c->w + col, m + 6, len);
                 }
                 grid_dirty(c, r, r);
-                for (int q = 0; q < len && !c->text[2]; q++)
-                    if (m[6 + q] > 0 && m[6 + q] < 32)
-                        c->text[2] = 1;
+                if (!c->text[2] && desk_call(g_pic + 35, (int)(m + 6), len, 0, 0, 0))
+                    c->text[2] = 1;         // (an icon in it: its cells are looked at when drawn)
             }
         } else if (k == 'U') {          // the cursor (row 255: none)
             if ((c->top & 255) < rows)
@@ -2555,23 +2561,25 @@ int main(int argc, char **argv)
     int oldb = 0, held = 0, idle = 0;
     long tclock = jiffies();
     while (!g_quit) {
-        // Asleep while nothing happens: a message or the mouse wakes it (the desktop's module,
-        // in_wake), a key within three jiffies; a jiffy at a time while anything goes on
-        int wait = idle > 25 ? 3 : 1;
-        int n = desk_sys(7, m, wait, 0), busy = n > 1, was = g_dirty;
-        for (int k = 0; n > 1; k++) {   // (30 at most a turn: the 30th taken is the last, else
+        // Asleep while nothing happens: a message, the mouse or a key wakes it (the desktop's
+        // module and the kernel, in_wake); a jiffy at a time while anything goes on. (Asleep, it
+        // leaves the machine to the programs: a turn of this loop takes some 7 ms.) The joystick
+        // wakes nothing: it is looked at five times a second.
+        int wait = idle > 25 ? 10 : 1;
+        int n = desk_sys(7, m, wait, 0), busy = 0, was = g_dirty;
+        for (; n > 1; busy++) {         // (30 at most a turn: the 30th taken is the last, else
             message(m, n);              // one taken from the mailbox would be lost)
             ptr_poll();
-            if (k == 29)
+            if (busy == 29)
                 break;
             n = desk_sys(7, m, 0, 0);
         }
         if (g_dirty && !was)
             g_dsince = jiffies();
-        // What the messages changed is drawn when they stop coming (a program that fills a list
-        // sends a line at a time: drawn once, not once a line), or five times a second while
-        // they keep coming
-        if (g_dirty && (!busy || jiffies() - g_dsince >= 10)) {
+        // What the messages changed is drawn at once when they were few (a key typed: a row and
+        // the cursor), else when they stop coming (a program that fills a list sends a line at a
+        // time: drawn once, not once a line), or five times a second while they keep coming
+        if (g_dirty && (busy < 8 || jiffies() - g_dsince >= 10)) {
             g_dirty = 0;                // (a pointer that steps: an index into g_win multiplies)
             Win *w = g_win;
             for (int i = 0; i < NW; i++, w++)
@@ -2609,9 +2617,7 @@ int main(int argc, char **argv)
         g_moved = 0;
         ptr_poll();
         gfx_keys(keys);
-        int down = 0;                   // (most turns no key is down: ten gfx_key less)
-        for (int k = 0; k < 10; k++)
-            down |= keys[k];
+        int down = memcmp(keys, g_nokeys, 10);  // (most turns no key is down: ten gfx_key less)
         if (down) {                     // the cursor keys and the joystick move it too, COPY and fire click
             int step = held > 10 ? 4 : 2, dx = 0, dy = 0;
             if (gfx_key(keys, KEY_LEFT) || gfx_key(keys, KEY_JOY_LEFT)) dx -= step;

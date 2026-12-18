@@ -33,6 +33,7 @@ p_font: dw 0                            ; +25 the 4x8 font (desk's font4)
         jp p_copy                       ; +27 copy(bank + 256 * bank2, from, to, w, h): bank to bank
         jp p_ctext                      ; +30 ctext(at, s, n + 256 * r0, bw + 256 * r1, tab): text, cached
 p_gc:   dw 0                            ; +33 the glyphs' bytes for the grids' pens (desk's g_gcache)
+        jp p_ctl                        ; +35 ctl(s, n): 1 if one of the n bytes is 1-31 (an icon), else 0
 p_old:  db 0
 p_w:    dw 0
 p_src:  dw 0
@@ -538,4 +539,30 @@ p_text: push ix
         dec (ix+4)
         jr nz,.char
 .end    pop ix
+        ret
+
+; p_ctl - whether n bytes at s hold an icon's character (1-31): desk looks at each row of text a
+; program sends to a grid, and a loop of C a byte at a time took milliseconds a row
+p_ctl:  push ix
+        ld ix,6
+        add ix,sp
+        ld l,(ix+0)
+        ld h,(ix+1)
+        ld c,(ix+2)
+        ld b,(ix+3)
+.loop   ld a,b
+        or c
+        jr z,.no
+        ld a,(hl)
+        dec a
+        cp 31
+        jr c,.yes
+        inc hl
+        dec bc
+        jr .loop
+.yes    ld hl,1
+        pop ix
+        ret
+.no     ld hl,0
+        pop ix
         ret

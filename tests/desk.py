@@ -1180,12 +1180,12 @@ def main():
     check("y: a new game, the snake back in the middle", row[22:28] == "??????" and row[28:50] == " " * 22,
           lambda: row)
     s.type("x")
-    s.press(cpctest.K_UP)               # up, into the wall above
-    for waited in range(80):
-        s.frames(10)
-        if "??" in snake_row(1)[26:30]:
+    s.press(cpctest.K_UP)               # up, into the wall above (from the middle, a square or two
+    for waited in range(80):            # on as the keys come in one message or in two: not on to
+        s.frames(10)                    # the right wall at 48)
+        if "??" in snake_row(1)[22:38]:
             break
-    check("UP turns it: up to the top of the field", "??" in snake_row(1)[26:30],
+    check("UP turns it: up to the top of the field", "??" in snake_row(1)[22:38],
           lambda: [snake_row(r) for r in range(10)])
     s.frames(100)
     s.type("n")                         # no more: the window goes

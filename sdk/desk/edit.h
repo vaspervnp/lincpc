@@ -20,7 +20,8 @@ int g_top, g_left;                      // the first line and column shown
 int g_changed, g_quit;
 int g_naming;                           // RETURN in the name: 0 opens it, 1 saves under it, 2 opens
                                         // it although the text was changed
-char g_shown[ROWS][COLS + 1];           // what the desktop shows
+char g_shown[ROWS][COLS + 1];           // what the desktop shows (spaces after the text)
+int g_slen[ROWS];                       // how much of each is text
 int g_ocl = -1, g_occ = -1;
 int g_win, g_grid, g_name, g_status, g_bar;
 int g_follow = 1;                       // the view goes where the cursor is (not after the scroll bar)
@@ -169,24 +170,32 @@ void show()                             // the lines that changed, and the curso
     g_follow = 1;
     char t[COLS + 1];
     int at = line_start(g_top);
-    for (int r = 0; r < ROWS; r++) {
-        memset(t, ' ', COLS);
-        t[COLS] = 0;
+    for (int r = 0; r < ROWS; r++) {    // (a row the same as before costs a memcmp of its text:
+        const char *p = g_text;         // building every row and comparing all its columns
+        int n = 0;                      // took most of a key's time)
         if (at < g_len || (at == g_len && r == 0)) {
             char *e = strchr(g_text + at, '\n');
             int end = e ? e - g_text : g_len;
-            for (int c = 0; c < COLS && at + g_left + c < end; c++)
-                t[c] = g_text[at + g_left + c];
+            p = g_text + at + g_left;
+            n = end - at - g_left;
+            if (n > COLS)
+                n = COLS;
+            if (n < 0)
+                n = 0;
             at = e ? end + 1 : g_len + 1;
         }
-        if (strcmp(t, g_shown[r])) {
-            strcpy(g_shown[r], t);
+        if (g_slen[r] == n && (g_shown[r][0] & 255) > 2 && !memcmp(g_shown[r], p, n))
+            continue;                   // (1 or 2 in its first byte: to be drawn again)
+        memset(t, ' ', COLS);
+        t[COLS] = 0;
+        memcpy(t, p, n);
+        g_slen[r] = n;
+        strcpy(g_shown[r], t);
 #ifdef ED_GREEK
-            ed_putrow(r, t);
+        ed_putrow(r, t);
 #else
-            grid_put(g_win, g_grid, r, 0, t);
+        grid_put(g_win, g_grid, r, 0, t);
 #endif
-        }
     }
     int cl = line - g_top >= 0 && line - g_top < ROWS ? line - g_top : -1;
     if (cl != g_ocl || col - g_left != g_occ) {

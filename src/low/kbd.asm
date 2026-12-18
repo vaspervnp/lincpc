@@ -282,6 +282,10 @@ key_event:
         and #5F
         ld c,a
 .deliver
+        ld hl,(in_wake)                 ; the desktop asleep for its messages: up, as for the
+        ld a,h                          ; mouse (k1/proc.asm gx_macc), so that it takes the key at
+        or l                            ; once and can sleep long while nothing happens (wakeup
+        call nz,wakeup                  ; keeps BC, DE, HL)
         ld a,(kbd_focus)
         cp #FF
         ret z
