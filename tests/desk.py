@@ -393,7 +393,16 @@ def main():
     check("the icons named: About's is info, Terminal's terminal",
           icon_at(0) == idata[11 * 14:12 * 14] and icon_at(6) == idata[7 * 14:8 * 14],
           lambda: (icon_at(0), idata[11 * 14:12 * 14]))
-    press(8, 195)                       # and closes again
+    s.press(cpctest.K_UP)               # a cursor key (ESC [ A on the terminal) moves the pointer: it
+    s.frames(60)                        # is not the ESC that closes the menu (with no mouse, the menu
+    ram = s.screen_ram()                # closed under the pointer on its way to a line)
+    check("a cursor key leaves the start menu open", ram[at(2, 191)] == 0xF0, lambda: hex(ram[at(2, 191)]))
+    s.press(27)                         # ESC alone closes it
+    s.frames(60)
+    ram = s.screen_ram()
+    check("ESC closes the start menu", ram[at(2, 191)] != 0xF0, lambda: hex(ram[at(2, 191)]))
+    press(8, 195)                       # (open again) and closes again
+    press(8, 195)
     def item(k):                        # the start menu's line k (About, Files, Hello, Notepad, Settings,
         press(8, 195)                   # Tasks, Terminal, Leave)
         press(12, 189 - 84 + 2 + 10 * k + 4)

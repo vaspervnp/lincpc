@@ -53,7 +53,7 @@ The disk space is on the SD card when `/usr` is mounted there (as `/etc/fstab` h
 | `ram` | the programs in RAM from now on (also on a machine of 1088K or less: it is the choice then) |
 | `ram -s` | where they are, and why |
 
-The choice is a file: `/etc/noram` or `/etc/ram`; without either, RAM above 1088K. `ram` and `noram` come with `cpk` (1.4): `cpk upgrade` brings them, adds the line of `ram -b` to an older `/etc/rc`, and the programs move into RAM at the next boot (or at once with `ram`). The copy reads each directory whole before it goes into the next (the M4 Board lists one directory at a time).
+The choice is a file: `/etc/noram` or `/etc/ram`; without either, RAM above 1088K. `ram` and `noram` come with `cpk` (1.5; 1.4 moved the programs into RAM as it was installed, its `ram -i` having lost its `-i`): `cpk upgrade` brings them, adds the line of `ram -b` to an older `/etc/rc`, and the programs move into RAM at the next boot (or at once with `ram`). The copy reads each directory whole before it goes into the next (the M4 Board lists one directory at a time).
 
 `update` fetches the list of packages, `install` the packages and what they need, in the right order. Downloads go to the SD card (`/mnt/cpk/cache`, or the top of the card where no directory can be made, as with Retro Virtual Machine's M4; `/tmp` if there is no card, and then they are deleted after the install); `cpk clean` empties the cache.
 

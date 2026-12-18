@@ -74,11 +74,12 @@ def cc_files():
 
 # name: (version, description, needs, machine, files, control lines)
 PACKAGES = {
-    # (ram and noram with it, plan item 117: the programs in RAM above 1088K; X: /etc/rc runs ram -b)
-    "cpk": ("1.4", "The package manager: installs, upgrades and removes the packages of LinCPC (cpk ram noram)",
+    # (ram and noram with it, plan item 117: the programs in RAM above 1088K; X: /etc/rc runs ram -b.
+    # 1.5: 1.4's X line was not in quotes, and installing it moved /usr to RAM at once)
+    "cpk": ("1.5", "The package manager: installs, upgrades and removes the packages of LinCPC (cpk ram noram)",
             "", "", lambda: prog(os.path.join(B, "cpk", "CPK"), "/usr/bin/cpk")
             + prog(os.path.join(B, "cpk", "RAM"), "/usr/bin/ram") + prog(os.path.join(B, "cpk", "NORAM"), "/usr/bin/noram"),
-            ["X /usr/bin/ram -i"]),
+            ['X "/usr/bin/ram -i"']),
     # (linpk was cpk's name until 2026-12-15: linpk upgrade on an older system brings cpk with this)
     "linpk": ("2.0", "The package manager's old name: it is cpk now, and this brings it",
               "cpk", "", lambda: [(os.path.join(ROOT, "sdk", "cpk", "linpk.txt"), "/usr/share/doc/linpk.txt", 0o644)],
@@ -144,7 +145,7 @@ PACKAGES = {
                 "lang", "ram", lambda: [(os.path.join(B, "lang", "latin2.lp"), "/usr/share/lang/latin2.lp", 0o644)],
                 ["X lang"]),
     # (desk -k loads the kernel's desktop module now, and adds itself to /etc/rc for the next boots)
-    "desk": ("2.5", "A graphical desktop for 1MB of RAM and more: startx, windows, a start menu, Terminal, Files, Notepad, Apps (desk)",
+    "desk": ("2.6", "A graphical desktop for 1MB of RAM and more: startx, windows, a start menu, Terminal, Files, Notepad, Apps (desk)",
              "", "ram", lambda: prog(os.path.join(B, "desk", "DESK"), "/usr/bin/desk")
              + prog(os.path.join(B, "desk", "STARTX"), "/usr/bin/startx")
              + prog(os.path.join(B, "desk", "DESKHI"), "/usr/bin/deskhello")
@@ -219,6 +220,10 @@ def build(name):
     files = PACKAGES[name][4]()
     if len(files) > 40:
         sys.exit("mkrepo: %s: %d files, cpk takes 40 at most" % (name, len(files)))
+    for line in PACKAGES[name][5]:      # (cpk runs an X line as sh -c LINE, and sh -c takes one word:
+        cmd = line[2:]                  # unquoted, `ram -i` ran as `ram`, cpk 1.4)
+        if line[:2] in ("X ", "Y ") and " " in cmd and not (cmd[0] == '"' and cmd[-1] == '"'):
+            sys.exit("mkrepo: %s: %r has more than one word: put it in quotes" % (name, line))
     ctl = control(name).encode()
     out = bytearray(b"LPK\x01") + len(ctl).to_bytes(2, "little") + ctl
     total = 0

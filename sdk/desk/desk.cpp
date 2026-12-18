@@ -2601,7 +2601,10 @@ int main(int argc, char **argv)
         char kb[8];
         int nk = read(0, kb, 8);
         for (int k = 0; k < nk; k++)
-            key(kb[k] & 255);
+            if (kb[k] == 27 && g_menu >= 0 && k + 2 < nk && kb[k + 1] == '[')
+                k += 2;                 // a cursor key (ESC [ x): it moves the pointer to the menu's
+            else                        // lines, and is not the ESC that closes the menu
+                key(kb[k] & 255);
         keys_send();
         g_moved = 0;
         ptr_poll();
