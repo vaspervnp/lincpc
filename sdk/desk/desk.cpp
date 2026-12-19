@@ -445,8 +445,13 @@ void btext(int x, int y, const char *s, int n)
         return;
     if (g_pfg < 0)                      // (no pens() yet)
         pens(1, 0);
-    for (; x < bx && *s && n > 0; x++, n--)            // (left of the band)
-        u8next(&s);
+    if (x < bx && n > 0) {              // (left of the band: pic.asm's skip)
+        int k = desk_call(g_pic + 62, (int)s, bx - x < n ? bx - x : n, 0, 0, 0);
+        s += k & 255;
+        k = (k >> 8) & 255;
+        x += k;
+        n -= k;
+    }
     if (n > bx + bw - x)
         n = bx + bw - x;
     char *at = g_band + (y + r0 - by) * bw + (x - bx);

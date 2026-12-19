@@ -45,6 +45,7 @@ p_gc:   dw 0                            ; +33 the glyphs' bytes for the grids' p
                                         ;   Greek letters (cells of 32 + the letter, font glyphs 95 on)
         jp p_gcells                     ; +59 gcells(cells, styles, utf8, room): a styled grid's text
                                         ;   from UTF-8 -> how many cells
+        jp p_skip                       ; +62 skip(utf8, n): n characters on -> bytes + 256 * characters
 p_old:  db 0
 p_w:    dw 0
 p_src:  dw 0
@@ -571,7 +572,7 @@ p_text: xor a
         add ix,sp
         ld a,(ix+4)
         or a
-        jr z,.end
+        jp z,.end
 .char   ld l,(ix+2)                     ; the character
         ld h,(ix+3)
         ld a,(hl)
@@ -605,40 +606,48 @@ p_text: xor a
         add hl,de
         inc hl                          ; (row 0 of the font is not drawn)
         ex de,hl                        ; DE = the glyph's row
-        ld l,(ix+0)
-        ld h,(ix+1)
-        push hl
         ld a,(ix+7)                     ; r1 - r0 rows
         sub (ix+5)
         jr z,.next
         jr c,.next
-.row    push af
-        push bc
-        ld a,(de)
+        push bc                         ; the row loop keeps the table in BC' and the band in HL'
+        exx                             ; (plan item 128: with both on the stack and the line's
+        pop bc                          ; length through IX a row was 161 T-states, now 115)
+        ld l,(ix+0)
+        ld h,(ix+1)
+        exx
+        ld b,a
+        ld c,(ix+6)                     ; the band's line
+.row    ld a,(de)
         inc de
         rlca                            ; bits 7-5 -> 2-0
         rlca
         rlca
         and 7
+        exx
         add a,c
-        ld c,a
-        jr nc,.nc
-        inc b
-.nc     ld a,(bc)
+        ld e,a
+        adc a,b
+        sub e
+        ld d,a
+        ld a,(de)
         ld (hl),a
-        ld c,(ix+6)                     ; the next line of the band
-        ld b,0
-        add hl,bc
-        pop bc
-        pop af
-        dec a
-        jr nz,.row
-.next   pop hl
+        exx
+        ld a,c
+        exx
+        add a,l                         ; the next line of the band
+        ld l,a
+        jr nc,.nc
+        inc h
+.nc     exx
+        djnz .row
+.next   ld l,(ix+0)
+        ld h,(ix+1)
         inc hl
         ld (ix+0),l
         ld (ix+1),h
         dec (ix+4)
-        jr nz,.char
+        jp nz,.char
 .end    pop ix
         ret
 
@@ -800,6 +809,51 @@ p_btext: push ix
         jr .char
 .end    ld h,b
         ld l,c
+        pop ix
+        ret
+
+; p_skip - skip(s, n): past n characters of UTF-8 at s, or to its 0 -> the bytes passed + 256 * the
+; characters (both under 256): btext's text left of the band, which a loop of C with u8next walked
+p_skip: push ix
+        ld ix,6
+        add ix,sp
+        ld l,(ix+0)
+        ld h,(ix+1)
+        ld b,(ix+2)
+        ld de,0                         ; E = bytes, D = characters
+        inc b
+        dec b
+        jr z,.end
+.char   ld a,(hl)
+        or a
+        jr z,.end
+        inc hl
+        inc e
+        cp #C2
+        jr c,.one
+        cp #F0
+        jr nc,.one
+        ld c,a
+        ld a,(hl)
+        and #C0
+        cp #80
+        jr nz,.one
+        ld a,c
+        cp #E0
+        jr c,.two
+        inc hl                          ; three bytes, if the third goes on too
+        ld a,(hl)
+        and #C0
+        cp #80
+        jr z,.three
+        dec hl
+        jr .one
+.three  inc e
+.two    inc hl
+        inc e
+.one    inc d
+        djnz .char
+.end    ex de,hl
         pop ix
         ret
 
