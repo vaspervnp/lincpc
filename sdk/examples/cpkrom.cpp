@@ -1,12 +1,12 @@
 // cpkrom.cpp - cpk out of the ROMs (plan item 77)
 //
-//      cpkrom          write /usr/bin/cpk from the ROMs LCP1 and LCP2
+//      cpkrom          write /usr/bin/cpk from the ROMs LCP1, LCP2 and LCP3
 //      cpkrom -b       the same at boot (/etc/rc): only when /usr/bin/cpk is not there; quiet
 //                      without the ROMs, and then it deletes itself to give its memory back
 //                      (a 128K CPC counts its pages)
 //
-// The package manager is 32K: it does not fit in the boot ROM beside the kernel and the seed,
-// so it has two ROMs of its own, LCP1 and LCP2 (src/rom/roms.asm), in any slots 0-31: the
+// The package manager is 35K: it does not fit in the boot ROM beside the kernel and the seed,
+// so it has three ROMs of its own, LCP1 to LCP3 (src/rom/roms.asm), in any slots 0-31: the
 // signature at #C004, the length of the part at #C008, the bytes from #C010. System call 62
 // (romread) reads them 128 bytes at a time. With an M4 Board /usr is the SD card, so this
 // happens once; it lives in the seed root file system, as /etc/cpkrom.
@@ -58,7 +58,7 @@ int copy(int fd, int slot)              // a ROM's part of the program into fd: 
 int main(int argc, char **argv)
 {
     int boot = argc > 1 && strcmp(argv[1], "-b") == 0;
-    int s1, s2, fd;
+    int s1, s2, s3, fd;
     if (boot) {
         fd = open(g_to, O_RDONLY, 0);
         if (fd >= 0) {
@@ -68,16 +68,17 @@ int main(int argc, char **argv)
     }
     s1 = find("LCP1");
     s2 = find("LCP2");
-    if (s1 < 0 || s2 < 0) {
+    s3 = find("LCP3");
+    if (s1 < 0 || s2 < 0 || s3 < 0) {
         if (boot) {
             unlink("/etc/cpkrom");
             return 0;
         }
-        say("cpkrom: no ROMs LCP1 and LCP2\n");
+        say("cpkrom: no ROMs LCP1 to LCP3\n");
         return 1;
     }
     fd = open(g_to, O_WRONLY | O_CREAT | O_TRUNC, 0755);
-    if (fd < 0 || copy(fd, s1) || copy(fd, s2)) {
+    if (fd < 0 || copy(fd, s1) || copy(fd, s2) || copy(fd, s3)) {
         if (fd >= 0)
             close(fd);
         unlink(g_to);

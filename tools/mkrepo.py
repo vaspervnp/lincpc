@@ -75,8 +75,9 @@ def cc_files():
 # name: (version, description, needs, machine, files, control lines)
 PACKAGES = {
     # (ram and noram with it, plan item 117: the programs in RAM above 1088K; X: /etc/rc runs ram -b.
-    # 1.5: 1.4's X line was not in quotes, and installing it moved /usr to RAM at once)
-    "cpk": ("1.5", "The package manager: installs, upgrades and removes the packages of LinCPC (cpk ram noram)",
+    # 1.5: 1.4's X line was not in quotes, and installing it moved /usr to RAM at once;
+    # 1.6: progress as apt-get shows it, plan item 124)
+    "cpk": ("1.6", "The package manager: installs, upgrades and removes the packages of LinCPC (cpk ram noram)",
             "", "", lambda: prog(os.path.join(B, "cpk", "CPK"), "/usr/bin/cpk")
             + prog(os.path.join(B, "cpk", "RAM"), "/usr/bin/ram") + prog(os.path.join(B, "cpk", "NORAM"), "/usr/bin/noram"),
             ['X "/usr/bin/ram -i"']),
@@ -145,7 +146,7 @@ PACKAGES = {
                 "lang", "ram", lambda: [(os.path.join(B, "lang", "latin2.lp"), "/usr/share/lang/latin2.lp", 0o644)],
                 ["X lang"]),
     # (desk -k loads the kernel's desktop module now, and adds itself to /etc/rc for the next boots)
-    "desk": ("2.7", "A graphical desktop for 1MB of RAM and more: startx, windows, a start menu, Terminal, Files, Notepad, Apps (desk)",
+    "desk": ("2.10", "A graphical desktop for 1MB of RAM and more: startx, windows, a start menu, Terminal, Files, Notepad, Apps (desk)",
              "", "ram", lambda: prog(os.path.join(B, "desk", "DESK"), "/usr/bin/desk")
              + prog(os.path.join(B, "desk", "STARTX"), "/usr/bin/startx")
              + prog(os.path.join(B, "desk", "DESKHI"), "/usr/bin/deskhello")
@@ -161,31 +162,31 @@ PACKAGES = {
              + [(os.path.join(ROOT, "sdk", "desk", "apps", f), "/usr/share/desk/apps/" + f, 0o644)
                 for f in sorted(os.listdir(os.path.join(ROOT, "sdk", "desk", "apps")))],
              ['X "/usr/bin/desk -k"']),
-    "markdown": ("1.3", "Markdown: .md files written on the desktop, and their page shown as it reads (deskmd)",
+    "markdown": ("1.6", "Markdown: .md files written on the desktop, and their page shown as it reads (deskmd)",
                  "desk", "ram",
                  lambda: prog(os.path.join(B, "desk", "DESKMD"), "/usr/bin/deskmd")
                  + [(os.path.join(ROOT, "sdk", "desk", "markdown.app"), "/usr/share/desk/apps/markdown", 0o644)],
                  []),
-    "spreadsheet": ("1.3", "Spreadsheet: a sheet of cells and formulas on the desktop, opened and saved as .xlsx "
+    "spreadsheet": ("1.4", "Spreadsheet: a sheet of cells and formulas on the desktop, opened and saved as .xlsx "
                     "(deskcalc); xlsx, the cells of a workbook as lines of text and back",
                     "desk", "ram",
                     lambda: prog(os.path.join(B, "desk", "DESKCALC"), "/usr/bin/deskcalc")
                     + prog(os.path.join(B, "desk", "XLSX"), "/usr/bin/xlsx")
                     + [(os.path.join(ROOT, "sdk", "desk", "calc.app"), "/usr/share/desk/apps/spreadsheet", 0o644)],
                     []),
-    "document": ("1.3", "Document: documents (.docx) on the desktop, written as Markdown, shown as they read "
+    "document": ("1.4", "Document: documents (.docx) on the desktop, written as Markdown, shown as they read "
                  "(deskdoc); docx, a document as Markdown and back",
                  "desk", "ram",
                  lambda: prog(os.path.join(B, "desk", "DESKDOC"), "/usr/bin/deskdoc")
                  + prog(os.path.join(B, "desk", "DOCX"), "/usr/bin/docx")
                  + [(os.path.join(ROOT, "sdk", "desk", "docedit.app"), "/usr/share/desk/apps/document", 0o644)],
                  []),
-    "deskmail": ("1.2", "Mail: email on the desktop, local and IMAP, over mail (deskmail)",
+    "deskmail": ("1.5", "Mail: email on the desktop, local and IMAP, over mail (deskmail)",
                  "mail desk", "ram",
                  lambda: prog(os.path.join(B, "desk", "DESKMAIL"), "/usr/bin/deskmail")
                  + [(os.path.join(ROOT, "sdk", "desk", "mail.app"), "/usr/share/desk/apps/mail", 0o644)],
                  []),
-    "deskweb": ("1.3", "Web: a browser on the desktop for FrogFind, its pages kept for Back (deskweb)",
+    "deskweb": ("1.5", "Web: a browser on the desktop for FrogFind, its pages kept for Back (deskweb)",
                 "desk", "ram",
                 lambda: prog(os.path.join(B, "desk", "DESKWEB"), "/usr/bin/deskweb")
                 + [(os.path.join(ROOT, "sdk", "desk", "web.app"), "/usr/share/desk/apps/web", 0o644)],

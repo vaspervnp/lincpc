@@ -34,6 +34,17 @@ p_font: dw 0                            ; +25 the 4x8 font (desk's font4)
         jp p_ctext                      ; +30 ctext(at, s, n + 256 * r0, bw + 256 * r1, tab): text, cached
 p_gc:   dw 0                            ; +33 the glyphs' bytes for the grids' pens (desk's g_gcache)
         jp p_ctl                        ; +35 ctl(s, n): 1 if one of the n bytes is 1-31 (an icon), else 0
+        jp p_pens                       ; +38 pens(tab, fg, bg): the 16 bytes of a glyph's 4 pixels in them
+        jp p_btext                      ; +41 btext(at, s, n + 256 * rows, line + 256 * r0, tab): ASCII
+                                        ;   glyphs of the 4x8 font -> how many characters it drew
+        jp p_col                        ; +44 col(at, h, keep + 256 * set, line): a byte of h lines
+        jp p_icon                       ; +47 icon(at, data, mask, line): an icon's 7 rows of 2 bytes
+        jp p_bshow                      ; +50 bshow(at, from, w, h, line): the band (HIGH) straight to the screen
+        jp p_grows                      ; +53 grows(params): whole rows of a plain grid (see p_grows)
+        jp p_gtext                      ; +56 gtext(at, s, n + 256 * r0, bw + 256 * r1, tab): as text, of
+                                        ;   Greek letters (cells of 32 + the letter, font glyphs 95 on)
+        jp p_gcells                     ; +59 gcells(cells, styles, utf8, room): a styled grid's text
+                                        ;   from UTF-8 -> how many cells
 p_old:  db 0
 p_w:    dw 0
 p_src:  dw 0
@@ -323,6 +334,83 @@ p_ctext: push ix
         ld a,(ix+4)
         or a
         jp z,.end
+        ld a,(ix+5)                     ; All seven rows of plain characters (a row of a grid drawn
+        or a                            ; again: nearly every call): the cell, the line's length and
+        jr nz,.char                     ; the text stay in registers, HL BC and HL' B'. With them in
+        ld a,(ix+7)                     ; the arguments (IX) a character took 200 microseconds, of
+        cp 7                            ; which 60 are its seven bytes; now 125 (plan item 127).
+        jr nz,.char
+        ld l,(ix+0)
+        ld h,(ix+1)
+        ld c,(ix+6)
+        ld b,0
+        exx
+        ld l,(ix+2)
+        ld h,(ix+3)
+        ld b,(ix+4)
+.fc     ld a,(hl)
+        bit 7,a
+        jr nz,.fslow
+        inc hl
+        exx
+        sub 32
+        jr nc,.f1
+        xor a
+.f1     cp 95
+        jr c,.f2
+        xor a
+.f2     push hl
+        ld l,a
+        ld h,0
+        ld e,l
+        ld d,h
+        add hl,hl
+        add hl,hl
+        add hl,hl
+        sbc hl,de                       ; * 7 (no carry from the ADDs)
+        ld de,(p_gc)
+        add hl,de
+        ex de,hl
+        pop hl
+        push hl
+        ld a,(de)
+        inc de
+        ld (hl),a
+        add hl,bc
+        ld a,(de)
+        inc de
+        ld (hl),a
+        add hl,bc
+        ld a,(de)
+        inc de
+        ld (hl),a
+        add hl,bc
+        ld a,(de)
+        inc de
+        ld (hl),a
+        add hl,bc
+        ld a,(de)
+        inc de
+        ld (hl),a
+        add hl,bc
+        ld a,(de)
+        inc de
+        ld (hl),a
+        add hl,bc
+        ld a,(de)
+        ld (hl),a
+        pop hl
+        inc hl
+        exx
+        djnz .fc
+        pop ix
+        ret
+.fslow  ld (ix+2),l                     ; one in inverse video: the rest the slow way
+        ld (ix+3),h
+        ld (ix+4),b
+        exx
+        ld (ix+0),l
+        ld (ix+1),h
 .char   ld l,(ix+2)                     ; the character
         ld h,(ix+3)
         ld a,(hl)
@@ -465,7 +553,20 @@ p_ctext: push ix
 ; a band of bw bytes a line at `at`, which is the place of the glyphs' row r0; rows r0 to r1-1 of
 ; 0-6 are drawn (the band may hold only part of a line of text). tab: 16 bytes, 8 for the pixels
 ; of a character and 8 for one in inverse video (bit 7 of the character).
-p_text: push ix
+; p_gtext - the same for cells of Greek letters (plan item 128: the loop of C took 3 ms a letter, a
+; row of Greek 175 ms): the cell is 32 + the letter (0-56), its glyph 95 + the letter, another
+; cell U+03A2's dot (17)
+p_gtext: ld a,95
+        ld hl,17 * 256 + 57
+        jr p_text.set
+p_text: xor a
+        ld hl,95                        ; (a cell outside: a space)
+.set    ld (.base + 1),a
+        ld a,l
+        ld (.lim + 1),a
+        ld a,h
+        ld (.def + 1),a
+        push ix
         ld ix,6
         add ix,sp
         ld a,(ix+4)
@@ -487,12 +588,12 @@ p_text: push ix
         ld c,l
 .norm   and #7F
         sub 32
-        jr nc,.ok
-        xor a                           ; (a control character: a space)
-.ok     cp 95
-        jr c,.in
-        xor a
-.in     ld l,a
+        jr c,.def                       ; (a control character: a space)
+.lim    cp 95
+        jr c,.base
+.def    ld a,0
+.base   add a,0
+        ld l,a
         ld h,0
         add hl,hl
         add hl,hl
@@ -565,4 +666,596 @@ p_ctl:  push ix
         ret
 .no     ld hl,0
         pop ix
+        ret
+
+; p_pens - pens(tab, fg, bg): tab's byte m (the font's 4 pixels as bits 3-0) in pen fg where a bit is
+; set and bg where it is not, as Mode 1 has them (pen bit 0 the high nibble, bit 1 the low one)
+p_pens: push ix
+        ld ix,6
+        add ix,sp
+        ld l,(ix+0)
+        ld h,(ix+1)
+        ld c,0                          ; m
+.m      ld b,0
+        ld a,c
+        cpl
+        and 15
+        ld e,a                          ; ~m
+        ld a,(ix+2)
+        bit 0,a
+        jr z,.f1
+        ld a,c
+        rlca
+        rlca
+        rlca
+        rlca
+        or b
+        ld b,a
+.f1     ld a,(ix+2)
+        bit 1,a
+        jr z,.b0
+        ld a,c
+        or b
+        ld b,a
+.b0     ld a,(ix+4)
+        bit 0,a
+        jr z,.b1
+        ld a,e
+        rlca
+        rlca
+        rlca
+        rlca
+        or b
+        ld b,a
+.b1     ld a,(ix+4)
+        bit 1,a
+        jr z,.put
+        ld a,e
+        or b
+        ld b,a
+.put    ld (hl),b
+        inc hl
+        inc c
+        ld a,c
+        cp 16
+        jr nz,.m
+        pop ix
+        ret
+
+; p_btext - btext(at, s, n + 256 * rows, line + 256 * r0, tab): up to n characters of s, ASCII
+; (32-126), from rows r0 to r0 + rows - 1 of the 4x8 font (its left pixels, bits 7-4), each byte
+; through tab, a cell a byte into the band at `at` (a band's line `line` bytes); it stops at the
+; first other byte (Greek, UTF-8, the end): HL = how many it drew. (desk's btext did this in C, a
+; glyph's rows made and kept for each pen: 0.15 ms a statement)
+p_btext: push ix
+        ld ix,6
+        add ix,sp
+        ld bc,0                         ; C = cells drawn, B = the Greek letters among them
+.char   ld a,(ix+4)
+        or a
+        jr z,.end
+        ld l,(ix+2)
+        ld h,(ix+3)
+        ld a,(hl)
+        cp 32
+        jr c,.end
+        inc hl
+        cp 127
+        jr c,.asc
+        call p_grk                      ; a Greek letter of UTF-8 (two bytes): its glyph, after ASCII's
+        jr c,.end
+        inc hl
+        inc b
+        add a,95 + 32
+.asc    ld (ix+2),l
+        ld (ix+3),h
+        push bc
+        sub 32
+        ld l,a
+        ld h,0
+        add hl,hl
+        add hl,hl
+        add hl,hl
+        ld de,(p_font)
+        add hl,de
+        ld e,(ix+7)                     ; r0
+        ld d,0
+        add hl,de
+        ex de,hl                        ; DE = its rows from r0
+        ld l,(ix+0)
+        ld h,(ix+1)                     ; HL = the band
+        ld b,(ix+5)                     ; rows
+.row    push bc
+        push hl
+        ld a,(de)
+        inc de
+        rrca
+        rrca
+        rrca
+        rrca
+        and 15
+        ld l,(ix+8)
+        ld h,(ix+9)
+        add a,l
+        ld l,a
+        adc a,h
+        sub l
+        ld h,a
+        ld a,(hl)                       ; tab's byte
+        pop hl
+        ld (hl),a
+        ld c,(ix+6)
+        ld b,0
+        add hl,bc
+        pop bc
+        djnz .row
+        ld l,(ix+0)                     ; the next cell
+        ld h,(ix+1)
+        inc hl
+        ld (ix+0),l
+        ld (ix+1),h
+        dec (ix+4)
+        pop bc
+        inc c
+        jr .char
+.end    ld h,b
+        ld l,c
+        pop ix
+        ret
+
+; p_grk - A the first byte of a character past ASCII, (HL) its second: A = the Greek letter 0-56 it
+; is (U+0386 to U+03CE, as desk's greek()), or carry: not one. Keeps HL, BC, DE.
+p_grk:  push bc
+        ld b,a
+        ld a,(hl)
+        and #C0
+        cp #80
+        jr nz,.no
+        ld a,(hl)
+        and 63
+        ld c,a
+        ld a,b
+        cp #CE
+        jr z,.ce
+        cp #CF
+        jr nz,.no
+        ld a,c                          ; U+03C0 + C: 03CE the last
+        cp #0F
+        jr nc,.no
+        add a,#3A
+        jr .look
+.ce     ld a,c                          ; U+0380 + C: 0386 the first
+        sub 6
+        jr c,.no
+.look   push hl
+        ld hl,p_grkt
+        add a,l
+        ld l,a
+        jr nc,.nc
+        inc h
+.nc     ld a,(hl)
+        pop hl
+        pop bc
+        cp 255
+        ccf                             ; (255: carry)
+        ret nz
+        scf
+        ret
+.no     pop bc
+        scf
+        ret
+p_grkt: db 0,255,4,6,8,255,14,255,20,24,33                      ; U+0386-0390
+        db 0,1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,16,17,18,19,20,21,22,23,24     ; U+0391-03A9
+        db 8,20,50,51,52,53,45                                  ; U+03AA-03B0
+        db 25,26,27,28,29,30,31,32,33,34,35,36,37,38,39,40,41,42,43,44,45,46,47,48,49   ; U+03B1-03C9
+        db 33,45,54,55,56                                       ; U+03CA-03CE
+
+; p_gcells - gcells(cells, styles, utf8, room): the text of a styled grid's row from UTF-8, a cell a
+; character: ASCII as it is with style 0, a Greek letter 32 + it with style 16 (desk's GA_GREEK),
+; any other character a ? -> how many cells. (In C, with u8next and greek a character at a time:
+; 1.3 ms a letter.)
+p_gcells: push ix
+        ld ix,6
+        add ix,sp
+        ld e,(ix+0)
+        ld d,(ix+1)
+        ld l,(ix+2)
+        ld h,(ix+3)
+        push hl
+        exx
+        pop hl                          ; HL' = the styles
+        exx
+        ld l,(ix+4)
+        ld h,(ix+5)
+        ld b,(ix+6)
+        ld c,0
+        inc b
+        dec b
+        jr z,.end
+.char   ld a,(hl)
+        or a
+        jr z,.end
+        inc hl
+        cp 128
+        jr c,.plain
+        cp #E0
+        jr nc,.three
+        ld (ix+7),a                     ; (the first byte, kept in the argument's high byte)
+        call p_grk
+        jr c,.two
+        inc hl
+        add a,32
+        ld (de),a
+        ld a,16
+        jr .sty
+.two    ld a,(ix+7)                     ; two bytes of another character: both are passed; a byte
+        cp #C2                          ; that begins nothing is a character of its own
+        jr c,.q
+        ld a,(hl)
+        and #C0
+        cp #80
+        jr nz,.q
+        inc hl
+        jr .q
+.three  cp #F0
+        jr nc,.q
+        ld a,(hl)
+        and #C0
+        cp #80
+        jr nz,.q
+        inc hl
+        ld a,(hl)
+        and #C0
+        cp #80
+        jr z,.t2
+        dec hl
+        jr .q
+.t2     inc hl
+        jr .q
+.q      ld a,"?"
+.plain  ld (de),a
+        xor a
+.sty    exx
+        ld (hl),a
+        inc hl
+        exx
+        inc de
+        inc c
+        djnz .char
+.end    ld l,c
+        ld h,0
+        pop ix
+        ret
+
+; p_col - col(at, h, keep + 256 * set, line): h lines of the band, a byte each: (byte & keep) | set
+p_col:  push ix
+        ld ix,6
+        add ix,sp
+        ld l,(ix+0)
+        ld h,(ix+1)
+        ld c,(ix+6)
+        ld b,(ix+7)                     ; BC = a line
+        ld e,(ix+4)                     ; keep
+        ld d,(ix+5)                     ; set
+        ld a,(ix+2)
+        or a
+        jr z,.end
+.line   push af
+        ld a,(hl)
+        and e
+        or d
+        ld (hl),a
+        add hl,bc
+        pop af
+        dec a
+        jr nz,.line
+.end    pop ix
+        ret
+
+; p_icon - icon(at, data, mask, line): 7 rows of 2 bytes, each (byte & ~mask) | data (all of it in
+; the band: desk clips the rest in C)
+p_icon: push ix
+        ld ix,6
+        add ix,sp
+        ld l,(ix+0)
+        ld h,(ix+1)
+        ld e,(ix+2)
+        ld d,(ix+3)                     ; DE = the data
+        ld c,(ix+4)
+        ld b,(ix+5)                     ; BC = the mask
+        ld a,7
+.row    push af
+        ld a,(bc)
+        cpl
+        and (hl)
+        ex de,hl
+        or (hl)
+        ex de,hl
+        ld (hl),a
+        inc hl
+        inc bc
+        inc de
+        ld a,(bc)
+        cpl
+        and (hl)
+        ex de,hl
+        or (hl)
+        ex de,hl
+        ld (hl),a
+        inc bc
+        inc de
+        push de
+        ld e,(ix+6)
+        ld d,(ix+7)
+        dec de
+        add hl,de                       ; (the next line, back the cell's second byte)
+        pop de
+        pop af
+        dec a
+        jr nz,.row
+        pop ix
+        ret
+
+; p_bshow - bshow(at, from, w, h, line): h lines of w bytes from memory (the band, in HIGH: seen
+; whatever the window holds), `line` bytes apart, to the screen at `at`. What is drawn went to the
+; desktop's picture and from there to the screen (show: two copies a line, the window switched twice
+; a line); now the band goes to both.
+p_bshow: push ix
+        ld ix,6
+        add ix,sp
+        call p_args
+        ld a,(ix+4)                     ; (the width is the third word here, not the fourth)
+        ld (p_w),a
+        ld a,(p_scr)
+        call p_bank
+        ld l,(ix+2)
+        ld h,(ix+3)
+        ld (p_src),hl
+        ld l,(ix+0)
+        ld h,(ix+1)
+        ld b,(ix+6)
+.line   push bc
+        push hl
+        ex de,hl
+        ld hl,(p_src)
+        ld bc,(p_w)
+        ldir
+        ld hl,(p_src)
+        ld c,(ix+8)
+        ld b,0
+        add hl,bc
+        ld (p_src),hl
+        pop hl
+        call p_next
+        pop bc
+        djnz .line
+        jp p_done
+
+; p_grows - grows(params): rows of a plain grid, all of each in the band, each read from the text
+; bank (p_get) and drawn (p_ctext): what desk's draw_grid did a row at a time in C. params, words:
+; +0 the band at the first row, +2 the text bank's address of its text, +4 the cells, +6 the rows,
+; +8 the band from row to row (7 lines), +10 the text from row to row, +12 a line of the band,
+; +14 tab (g_gtab), +16 the text bank, +18 a buffer of a row
+p_gpar: dw 0
+p_grows: push ix
+        ld ix,6
+        add ix,sp
+        ld l,(ix+0)
+        ld h,(ix+1)
+        ld (p_gpar),hl
+.row    ld a,6
+        call p_gw
+        ld a,h
+        or l
+        jp z,.end
+        ld hl,0                         ; get(bank, from, to, n, 0)
+        push hl
+        ld a,4
+        call p_gw
+        push hl
+        ld a,18
+        call p_gw
+        push hl
+        ld a,2
+        call p_gw
+        push hl
+        ld a,16
+        call p_gw
+        push hl
+        push hl                         ; (where desk_call's address would be)
+        call p_get
+        ld hl,12
+        add hl,sp
+        ld sp,hl
+        ld a,14                         ; ctext(at, s, n, bw + 256 * 7, tab)
+        call p_gw
+        push hl
+        ld a,12
+        call p_gw
+        ld h,7
+        push hl
+        ld a,4
+        call p_gw
+        ld h,0
+        push hl
+        ld a,18
+        call p_gw
+        push hl
+        ld a,0
+        call p_gw
+        push hl
+        push hl
+        call p_ctext
+        ld hl,12
+        add hl,sp
+        ld sp,hl
+        ld a,20                         ; a grid with icons (Files): characters 1-31 of the row
+        call p_gw
+        ld a,h
+        or l
+        call nz,p_gicons
+        ld hl,(p_gpar)                  ; the next row: the band, the text, one row less
+        ld e,(hl)
+        inc hl
+        ld d,(hl)
+        push hl
+        ld a,8
+        call p_gw
+        add hl,de
+        ex de,hl
+        pop hl
+        ld (hl),d
+        dec hl
+        ld (hl),e
+        inc hl
+        inc hl
+        ld e,(hl)
+        inc hl
+        ld d,(hl)
+        push hl
+        ld a,10
+        call p_gw
+        add hl,de
+        ex de,hl
+        pop hl
+        ld (hl),d
+        dec hl
+        ld (hl),e
+        ld a,6
+        call p_gw
+        dec hl
+        ex de,hl
+        ld hl,(p_gpar)
+        ld bc,6
+        add hl,bc
+        ld (hl),e
+        inc hl
+        ld (hl),d
+        jp .row
+.end    pop ix
+        ret
+
+; p_gicons - the icons of the row in the buffer (params +20 icons, +22 their masks, +24 how many):
+; icon k + 1 two cells wide over the glyphs (the last cell of the band: its first byte alone)
+p_gn:   db 0                            ; the cells
+p_gcell: db 0                           ; this one
+p_gicons:
+        ld a,4
+        call p_gw
+        ld a,l
+        ld (p_gn),a
+        xor a
+        ld (p_gcell),a
+.cell   ld a,18
+        call p_gw                       ; the row's text
+        ld a,(p_gcell)
+        ld e,a
+        ld d,0
+        add hl,de
+        ld a,(hl)
+        or a
+        jr z,.next
+        cp 32
+        jr nc,.next
+        dec a
+        ld e,a                          ; k
+        ld a,24
+        call p_gw
+        ld a,e
+        cp l
+        jr nc,.next
+        ld l,e                          ; DE = k * 14
+        ld h,0
+        add hl,hl
+        ld d,h
+        ld e,l
+        add hl,hl
+        add hl,hl
+        add hl,hl
+        or a
+        sbc hl,de
+        ex de,hl
+        ld a,12                         ; icon(at, data, mask, line)
+        call p_gw
+        push hl
+        ld a,22
+        call p_gw
+        add hl,de
+        push hl
+        ld a,20
+        call p_gw
+        add hl,de
+        push hl
+        ld a,0
+        call p_gw
+        ld a,(p_gcell)
+        ld e,a
+        ld d,0
+        add hl,de
+        push hl
+        push hl                         ; (where desk_call's address would be)
+        ld a,(p_gcell)
+        inc a
+        ld hl,p_gn
+        cp (hl)
+        jr nc,.one
+        call p_icon
+        jr .done
+.one    call p_icon1
+.done   ld hl,10
+        add hl,sp
+        ld sp,hl
+.next   ld hl,p_gcell
+        inc (hl)
+        ld a,(hl)
+        ld hl,p_gn
+        cp (hl)
+        jr c,.cell
+        ret
+
+; p_icon1 - icon1(at, data, mask, line): an icon's first column only (the band ends after it)
+p_icon1: push ix
+        ld ix,6
+        add ix,sp
+        ld l,(ix+0)
+        ld h,(ix+1)
+        ld e,(ix+2)
+        ld d,(ix+3)
+        ld c,(ix+4)
+        ld b,(ix+5)
+        ld a,7
+.row    push af
+        ld a,(bc)
+        cpl
+        and (hl)
+        ex de,hl
+        or (hl)
+        ex de,hl
+        ld (hl),a
+        inc bc
+        inc bc
+        inc de
+        inc de
+        push de
+        ld e,(ix+6)
+        ld d,(ix+7)
+        add hl,de
+        pop de
+        pop af
+        dec a
+        jr nz,.row
+        pop ix
+        ret
+
+; p_gw - A = an offset into grows' params -> HL = the word there
+p_gw:   ld hl,(p_gpar)
+        add a,l
+        ld l,a
+        adc a,h
+        sub l
+        ld h,a
+        ld a,(hl)
+        inc hl
+        ld h,(hl)
+        ld l,a
         ret

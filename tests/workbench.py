@@ -59,7 +59,8 @@ def main():
     if os.path.exists(wbd):
         os.remove(wbd)
     subprocess.run(["iDSK", wbd, "-n"], check=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-    for disc, names in ((dsk, ("DESKMOD", "DESK", "STARTX")), (wbd, ("WORKBNCH", "WORKBNCH.1"))):
+    for disc, names in ((wbd, ("DESK", "WORKBNCH", "WORKBNCH.1", "DESKMOD", "STARTX")),):   # (the boot disc has
+                                                                                    # no room for desk)
         for f in names:
             if os.path.exists(os.path.join(D, f)):
                 subprocess.run(["iDSK", disc, "-i", f, "-t", "2"], cwd=D, check=True,     # (iDSK spoils
@@ -73,10 +74,8 @@ def main():
     two = os.path.exists(os.path.join(D, "WORKBNCH.1"))
     for i, c in enumerate(["mkdir /usr/lib; mkdir /usr/share", "mkdir /usr/share/desk",
                            "mkdir /usr/lib/desk; mkdir /usr/share/desk/apps",
-                           "cp /media/fd0/deskmod /usr/lib/desk/kmod.bin",
-                           "cp /media/fd0/desk /usr/bin/desk", "cp /media/fd0/startx /usr/bin/startx",
                            "cp /media/fd0/cpk /usr/bin/cpk",
-                           "chmod 755 /usr/bin/desk /usr/bin/startx /usr/bin/cpk",
+                           "chmod 755 /usr/bin/cpk",
                            "echo Workbench > /usr/share/desk/apps/workbench",
                            "echo /usr/bin/workbench >> /usr/share/desk/apps/workbench",
                            "echo size screen > /root/.deskrc"]):
@@ -84,7 +83,10 @@ def main():
         ok = ok and (r or i < 3)
     s.has_cpk = True
     cctest.swap(s, wbd)
-    for i, c in enumerate(["cp /media/fd0/workbnch /usr/bin/workbench", "chmod 755 /usr/bin/workbench"]
+    for i, c in enumerate(["cp /media/fd0/workbnch /usr/bin/workbench", "chmod 755 /usr/bin/workbench",
+                           "cp /media/fd0/desk /usr/bin/desk", "chmod 755 /usr/bin/desk",
+                           "cp /media/fd0/deskmod /usr/lib/desk/kmod.bin",
+                           "cp /media/fd0/startx /usr/bin/startx", "chmod 755 /usr/bin/startx"]
                           + (["cp /media/fd0/workbnch.1 /usr/bin/workbench.1"] if two else [])):
         ok = until(s, c, "w%d" % i) and ok
     check("the desktop and the Workbench installed", ok, s.text)

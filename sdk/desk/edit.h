@@ -20,6 +20,12 @@ int g_top, g_left;                      // the first line and column shown
 int g_changed, g_quit;
 int g_naming;                           // RETURN in the name: 0 opens it, 1 saves under it, 2 opens
                                         // it although the text was changed
+#ifdef ED_UTF8
+enum { SW = 2 * COLS };                 // (ED_UTF8, Mail: the text is UTF-8, a column a character;
+int g_usum[ROWS];                       // a Greek letter two bytes: a row is known by a sum of its
+#else                                   // text, not kept, which took three pages of Mail's memory)
+enum { SW = COLS };
+#endif
 char g_shown[ROWS][COLS + 1];           // what the desktop shows (spaces after the text)
 int g_slen[ROWS];                       // how much of each is text
 int g_ocl = -1, g_occ = -1;
@@ -50,8 +56,30 @@ int cur_line(int *col)                  // the cursor's line, and its column
         at = e - g_text + 1;
         line++;
     }
+#ifdef ED_UTF8
+    *col = 0;                           // (UTF-8: a column a character)
+    for (int i = at; i < g_cur; i++)
+        if ((g_text[i] & 0xC0) != 0x80)
+            ++*col;
+#else
     *col = g_cur - at;
+#endif
     return line;
+}
+
+int ed_adv(int at, int end, int col)    // col columns from at, at most to end
+{
+#ifdef ED_UTF8
+    while (at < end && col > 0) {
+        at++;
+        while (at < end && (g_text[at] & 0xC0) == 0x80)
+            at++;
+        col--;
+    }
+    return at;
+#else
+    return at + col < end ? at + col : end;
+#endif
 }
 
 void status(const char *s)
@@ -59,15 +87,13 @@ void status(const char *s)
     ctl_text(g_win, g_status, s);
 }
 
-int lines()                             // how many lines the text has
+int lines()                             // how many lines the text has (memcount: plan item 128)
 {
-    int n = 1;
-    for (char *p = strchr(g_text, '\n'); p; p = strchr(p + 1, '\n'))
-        n++;
-    return n;
+    return 1 + memcount(g_text, g_len, '\n');
 }
 
 #ifdef ED_GREEK
+#define ED_PUTROW 1
 // Greek (plan item 116): a file whose characters past ASCII are all Greek letters (UTF-8, U+0386 to
 // 03CE) is kept with a byte a letter, 0x80 and the low bits of U+0380 + it, so that the editor's
 // columns are characters; it goes back to the file and to the desktop as UTF-8. A file with any other
@@ -75,76 +101,87 @@ int lines()                             // how many lines the text has
 int g_greek;
 
 int ed_in(int n)                        // g_text[0..n) so, when it can be: its length then
-{
-    g_greek = 0;
-    for (int i = 0; i < n; i++) {
-        int c = g_text[i] & 255;
-        if (c < 128)
-            continue;
-        if ((c == 0xCE || c == 0xCF) && i + 1 < n && (g_text[i + 1] & 0xC0) == 0x80) {
-            int cp = (c & 31) << 6 | (g_text[i + 1] & 63);
-            if (cp >= 0x386 && cp <= 0x3CE) {
-                i++;
-                continue;
-            }
-        }
-        return n;
-    }
-    int j = 0;
-    for (int i = 0; i < n; i++) {
-        int c = g_text[i] & 255;
-        if (c >= 128) {
-            int cp = (c & 31) << 6 | (g_text[++i] & 63);
-            c = 0x80 | (cp & 0x7F);
-        }
-        g_text[j++] = c;
-    }
-    g_greek = 1;
-    return j;
+{                                       // (grpack, grunpack of the library: plan item 128)
+    int j = grpack(g_text, n);
+    g_greek = j >= 0;
+    return g_greek ? j : n;
 }
 
 // n bytes of the text from `from` as UTF-8: into fd (0, or -1), or with fd -1 into to (its length)
 int ed_out(const char *from, int n, int fd, char *to)
 {
     char b[64];
-    int k = 0, all = 0;
-    for (int i = 0; i < n; i++) {
-        int c = from[i] & 255;
-        if (c >= 128 && g_greek) {
-            int cp = 0x380 | (c & 0x7F);
-            b[k++] = 0xC0 | (cp >> 6);
-            b[k++] = 0x80 | (cp & 63);
+    int all = 0;
+    while (n > 0) {
+        int used = n > 62 ? 62 : n, k = used;
+        if (g_greek) {
+            k = grunpack(b, from, used, 62);
+            used = k & 255;
+            k = (k >> 8) & 255;
+            if (!used)
+                break;
         } else
-            b[k++] = c;
-        if (k >= 62 || i == n - 1) {
-            if (fd >= 0 && write(fd, b, k) != k)
-                return -1;
-            if (fd < 0)
-                memcpy(to + all, b, k);
-            all += k;
-            k = 0;
-        }
+            memcpy(b, from, k);
+        if (fd >= 0 && write(fd, b, k) != k)
+            return -1;
+        if (fd < 0)
+            memcpy(to + all, b, k);
+        all += k;
+        from += used;
+        n -= used;
     }
     return fd >= 0 ? 0 : all;
 }
 
 // row r of the grid: t (COLS bytes of the text), as UTF-8, in messages of whole characters (55 bytes
 // is what one holds; a last column of a space alone is left as it is, as before)
-void ed_putrow(int r, const char *t)
+void ed_putrow(int r, int col, const char *t)   // (from column col on)
 {
     char piece[56];
-    int col = 0;
+    int first = 1;
     while (*t) {
-        int b = 0, c = 0;
-        while (t[c] && b + ((t[c] & 0x80) && g_greek ? 2 : 1) <= 55) {
-            b += ed_out(t + c, 1, -1, piece + b);
-            c++;
-        }
-        if (col >= COLS - 1 && t[0] == ' ' && !t[1])
+        if (!first && col >= COLS - 1 && t[0] == ' ' && !t[1])
             break;
-        piece[b] = 0;
+        first = 0;
+        int c;                          // (a Greek letter is two bytes: grunpack)
+        if (g_greek)
+            c = grunpack(piece, t, 255, 55) & 255;
+        else {
+            c = strlen(t);
+            if (c > 55)
+                c = 55;
+            memcpy(piece, t, c);
+            piece[c] = 0;
+        }
         grid_put(g_win, g_grid, r, col, piece);
         t += c;
+        col += c;
+    }
+}
+#endif
+
+#ifdef ED_UTF8
+#define ED_PUTROW 1
+// row r of the grid: t, UTF-8, in messages of whole characters (55 bytes is what one holds; a 56th
+// column of nothing but a space is left as it is, as before)
+void ed_putrow(int r, int col, const char *t)
+{
+    char piece[56];
+    while (*t) {
+        int b = 0, c = 0;
+        while (t[b]) {
+            int l = (t[b] & 0xE0) == 0xC0 ? 2 : (t[b] & 0xF0) == 0xE0 ? 3 : 1;
+            if (b + l > 55)
+                break;
+            b += l;
+            c++;
+        }
+        if (col && col + c >= COLS && t[0] == ' ' && !t[1])
+            break;
+        memcpy(piece, t, b);
+        piece[b] = 0;
+        grid_put(g_win, g_grid, r, col, piece);
+        t += b;
         col += c;
     }
 }
@@ -168,33 +205,68 @@ void show()                             // the lines that changed, and the curso
         if (col >= g_left + COLS) g_left = col - COLS + 1;
     }
     g_follow = 1;
-    char t[COLS + 1];
+    char t[SW + 1];
     int at = line_start(g_top);
     for (int r = 0; r < ROWS; r++) {    // (a row the same as before costs a memcmp of its text:
         const char *p = g_text;         // building every row and comparing all its columns
-        int n = 0;                      // took most of a key's time)
+        int n = 0, k = 0;               // took most of a key's time)
         if (at < g_len || (at == g_len && r == 0)) {
             char *e = strchr(g_text + at, '\n');
             int end = e ? e - g_text : g_len;
+#ifdef ED_UTF8
+            int a = ed_adv(at, end, g_left), z = a;
+            p = g_text + a;
+            for (k = 0; z < end && k < COLS; k++)       // (k: its characters)
+                z = ed_adv(z, end, 1);
+            n = z - a;
+#else
             p = g_text + at + g_left;
             n = end - at - g_left;
             if (n > COLS)
                 n = COLS;
             if (n < 0)
                 n = 0;
+            k = n;
+#endif
             at = e ? end + 1 : g_len + 1;
         }
+#ifdef ED_UTF8
+        int sum = n;
+        for (int i = 0; i < n; i++)
+            sum = ((sum << 3) | ((sum >> 13) & 7)) ^ (p[i] & 255);
+        if (g_slen[r] == n && (g_shown[r][0] & 255) > 2 && g_usum[r] == sum)
+            continue;
+        g_usum[r] = sum;
+        g_shown[r][0] = 3;
+#else
         if (g_slen[r] == n && (g_shown[r][0] & 255) > 2 && !memcmp(g_shown[r], p, n))
             continue;                   // (1 or 2 in its first byte: to be drawn again)
-        memset(t, ' ', COLS);
-        t[COLS] = 0;
+#endif
+        memset(t, ' ', n + COLS - k);
+        t[n + COLS - k] = 0;
         memcpy(t, p, n);
+        int from = 0;
+#ifndef ED_UTF8
+        // Only the part of the row that changed goes to the desktop (plan item 127): from the first
+        // column that differs to the end of the longer of the two texts (spaces in both behind it).
+        // A letter typed at the end of a line is a message of one character, not two of a whole row.
+        if ((g_shown[r][0] & 255) > 2) {
+            int end = n > g_slen[r] ? n : g_slen[r];
+            from = memdiff(g_shown[r], t, COLS);
+            if (from < end && end <= COLS) {
+                strcpy(g_shown[r], t);
+                t[end] = 0;
+            } else
+                from = 0;
+        }
+        if (!from)
+            strcpy(g_shown[r], t);
+#endif
         g_slen[r] = n;
-        strcpy(g_shown[r], t);
-#ifdef ED_GREEK
-        ed_putrow(r, t);
+#ifdef ED_PUTROW
+        ed_putrow(r, from, t + from);
 #else
-        grid_put(g_win, g_grid, r, 0, t);
+        grid_put(g_win, g_grid, r, from, t + from);
 #endif
     }
     int cl = line - g_top >= 0 && line - g_top < ROWS ? line - g_top : -1;
@@ -252,7 +324,7 @@ void up_down(int d)
         return;
     char *e = strchr(g_text + at, '\n');
     int end = e ? e - g_text : g_len;
-    g_cur = at + col < end ? at + col : end;
+    g_cur = ed_adv(at, end, col);
 }
 
 #ifdef ED_DOCX
@@ -389,6 +461,27 @@ void save()
 }
 
 int g_esc;                              // where we are in ESC [ x
+int g_lead;                             // the first byte of a character of UTF-8 typed
+
+int ed_next(int at)                     // past the character at `at`
+{
+    at++;
+#ifdef ED_UTF8
+    while (at < g_len && (g_text[at] & 0xC0) == 0x80)
+        at++;
+#endif
+    return at;
+}
+
+int ed_prev(int at)                     // the character before `at`
+{
+    at--;
+#ifdef ED_UTF8
+    while (at > 0 && (g_text[at] & 0xC0) == 0x80)
+        at--;
+#endif
+    return at;
+}
 
 void ed_key(int c)
 {
@@ -403,20 +496,54 @@ void ed_key(int c)
         else if (c == 'B')
             up_down(1);
         else if (c == 'C' && g_cur < g_len)
-            g_cur++;
+            g_cur = ed_next(g_cur);
         else if (c == 'D' && g_cur > 0)
-            g_cur--;
+            g_cur = ed_prev(g_cur);
         else if (c == '3')              // CLR (the consoles send ESC [ 3)
-            erase(g_cur);
+            for (int e = ed_next(g_cur); g_cur < g_len && e > g_cur; e--)
+                erase(g_cur);
         return;
     }
+    if (c >= 128) {                     // UTF-8 (the language module's keyboard, CTRL+SPACE):
+        if (c >= 0xC0) {                // Greek letters (plan item 121)
+            g_lead = c;
+            return;
+        }
+        int lead = g_lead;
+        g_lead = 0;
+        if (!lead)
+            return;
+#ifdef ED_GREEK
+        int cp = (lead & 31) << 6 | (c & 63);
+        if (lead >= 0xE0 || cp < 0x386 || cp > 0x3CE)
+            return;
+        if (!g_greek) {                 // a file with nothing past ASCII yet can take them
+            for (int i = 0; i < g_len; i++)
+                if (g_text[i] & 0x80) {
+                    status("Greek cannot go into this file");
+                    return;
+                }
+            g_greek = 1;
+        }
+        insert(0x80 | (cp & 0x7F));
+#endif
+#ifdef ED_UTF8
+        if (lead < 0xE0 && g_len + 1 < TMAX) {
+            insert(lead);
+            insert(c);
+        }
+#endif
+        return;
+    }
+    g_lead = 0;
     if (c == 27)
         g_esc = 1;
     else if (c == 13 || c == 10)
         insert('\n');
-    else if (c == 127 || c == 8)
-        erase(g_cur - 1);
-    else if (c == 19)                   // CTRL+S
+    else if (c == 127 || c == 8) {
+        for (int a = ed_prev(g_cur); g_cur > 0 && g_cur > a; )
+            erase(g_cur - 1);
+    } else if (c == 19)                 // CTRL+S
         save();
     else if (c == 9 || (c >= 32 && c < 127))
         insert(c);
@@ -451,7 +578,7 @@ void ed_click(int row, int col)         // a click in the grid: the cursor goes 
     char *n = strchr(g_text + at, '\n');
     int end = n ? n - g_text : g_len;
     if (at <= g_len)
-        g_cur = at + g_left + col < end ? at + g_left + col : end;
+        g_cur = ed_adv(at, end, g_left + col);
 }
 
 int ed_scroll(int how)                  // the scroll bar: the view moves, the cursor stays (1)

@@ -348,7 +348,7 @@ void pv_show()                          // the rows of the page that changed
             if (strcmp(t, g_shown[r]) || sum != g_psum[r]) {
                 strcpy(g_shown[r], t);
                 g_psum[r] = sum;
-                ed_putrow(r, t);
+                ed_putrow(r, 0, t);
                 if (sum)                // (grid_put made the row plain)
                     grid_style(g_win, g_grid, r, 0, a, COLS);
             }

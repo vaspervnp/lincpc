@@ -122,6 +122,11 @@ m4_cmdn:                                ; DE = how much of the answer is wanted
         call m4_rom_copy
         ld hl,m4_ans
         ret
+m4_eio2: pop bc                         ; (with two words on the stack)
+        pop hl
+m4_eio: ld a,EIO
+        scf
+        ret
 m4_done:                                ; keeps every register
         push af
         push bc
@@ -133,11 +138,19 @@ m4_done:                                ; keeps every register
         ret
 
 ; m4_rom_copy - BC bytes at HL in the M4's ROM to DE (below #C000)
+; SP leaves the process's area while the ROM is in: an emulator (1984, and
+; the 1985 fork, for SymbOS's sake) takes a read at SP or SP+1 for a POP and
+; answers it from RAM, not from the board. A process whose stack stood in
+; #E800-#F3FF (cpk under a program of 16 pages: Apps) got two bytes of its
+; stack in every answer: a package "damaged", or an HTTP head that never
+; ended. Nothing is pushed here.
 m4_rom_copy:
         ld (m4_cnt),bc
         ld a,i                          ; P/V: were interrupts on?
         push af
         di
+        ld (m4_sp),sp
+        ld sp,#C000                     ; (below the board's window)
         ld bc,#7F00
         ld a,(ga_mode)                  ; the screen's mode (a game's), upper ROM in
         and #F7
@@ -147,6 +160,7 @@ m4_rom_copy:
         ld bc,#7F00
         ld a,(ga_mode)
         out (c),a
+        ld sp,(m4_sp)
         pop af
         ret po
         ei
@@ -208,9 +222,7 @@ fr_errno:
         jr z,.exist
         cp 18
         jr z,.nfile
-        ld a,EIO
-        scf
-        ret
+        jp m4_eio
 .noent  ld a,ENOENT
         scf
         ret
@@ -406,9 +418,7 @@ m4fs_open:
         ld a,d
         call fr_errno
         ret c
-        ld a,EIO
-        scf
-        ret
+        jp m4_eio
 .ok     ld (mo_fd),a
         ld (m4buf+3),a                  ; its size: reads stop there
         ld a,1
@@ -472,7 +482,7 @@ m4f_read:
         ld (mr_cnt),de
 .loop   ld a,b
         or c
-        jp z,.done
+        jp z,m4_rdone
         push hl
         push bc
         ld a,b                          ; chunk = min(len, 128, left)
@@ -515,20 +525,15 @@ m4f_read:
         ld (m4buf+5),a
         ld a,3
         ld hl,C_READ
-        call m4_cmd
+        ld de,132                       ; (the answer's head and 128 bytes)
+        call m4_cmdn
         inc hl
         inc hl
         inc hl
         ld a,(hl)
         or a
         jr nz,.err
-        inc hl
-        ld de,kbuf
-        ld a,(mr_n)
-        ld c,a
-        ld b,0
-        ldir
-        call m4_done
+        call m4_done                    ; (the bytes stay in m4_ans: nothing sleeps before uto)
         ld hl,(mr_left)                 ; left -= n (32 bit)
         ld a,(mr_n)
         ld c,a
@@ -555,7 +560,7 @@ m4f_read:
         ld a,(mr_n)
         ld c,a
         ld b,0
-        ld hl,kbuf
+        ld hl,m4_ans+4
         call uto
         ld a,(mr_n)
         ld e,a
@@ -571,16 +576,13 @@ m4f_read:
         pop hl                          ; user buffer
         add hl,de
         jp .loop
+.err    call m4_done
+        jp m4_eio2
 .eof    pop bc
         pop hl
-.done   ld bc,(mr_cnt)
+m4_rdone:                               ; (sock_read ends here too)
+        ld bc,(mr_cnt)
         xor a
-        ret
-.err    call m4_done
-        pop bc
-        pop hl
-        ld a,EIO
-        scf
         ret
 
 ; m4f_write - A = handle, HL = user buffer, BC = length -> BC = written
@@ -589,7 +591,7 @@ m4f_write:
         ld (mr_cnt),bc
 .loop   ld a,b
         or c
-        jr z,.done
+        jp z,.done
         push hl
         push bc
         ld a,b
@@ -621,7 +623,7 @@ m4f_write:
         ld hl,C_WRITE
         call m4_cmd1
         or a
-        jr nz,.err
+        jp nz,.err
         call m4_less                    ; written over what was there: that much less to read
         ld a,(mr_n)
         ld e,a
@@ -637,11 +639,7 @@ m4f_write:
 .done   ld bc,(mr_cnt)
         xor a
         ret
-.err    pop bc
-        pop hl
-        ld a,EIO
-        scf
-        ret
+.err    jp m4_eio2
 
 ; m4_less - what is left to read of file mo_fd, less mr_n bytes (not below 0)
 m4_less:
@@ -725,9 +723,7 @@ m4f_seek:
         ld (hl),d
         xor a
         ret
-.err    ld a,EIO
-        scf
-        ret
+.err    jp m4_eio
 
 ; m4fs_readdir - next name of the open listing -> kbuf. CF=1 at the end.
 m4fs_readdir:
@@ -1019,9 +1015,7 @@ net_listen:
         call m4_cmd1
         or a
         ret z
-        ld a,EIO
-        scf
-        ret
+        jp m4_eio
 
 ; net_accept - A = socket: wait until a peer connects (the listening socket
 ; then is the connection). With a time limit the wait may end with ETIMEDOUT:
@@ -1064,9 +1058,7 @@ net_accept:
         ret
 .err    call acc_flag
         ld (hl),0
-        ld a,EIO
-        scf
-        ret
+        jp m4_eio
 acc_nap: db 3
 
 ; sock_ioctl - A = socket -> A = status, HL = bytes waiting to be read
@@ -1091,7 +1083,7 @@ sock_read:
         cp SK_CLOSED
         jr z,.eof
         cp SK_ERROR
-        jr nc,.err
+        jp nc,m4_eio2
         ld de,2
         call sock_wait
         jr nc,.wait
@@ -1103,38 +1095,38 @@ sock_read:
         ld bc,0
         xor a
         ret
-.err    pop bc
+; Bytes wait. All that the caller has room for are taken now, nothing slept
+; meanwhile: a read took 128 at most, and a program that asked for 512 paid
+; a system call, a look at the socket's state and 256 bytes of answer out of
+; the ROM for each 128 (16K a second at best; plan item 126). The board is
+; asked for 250 at a time (what m4_ans holds beside the answer's head), until
+; it has no more; they go from there, in LOW, straight to the caller.
+.data   pop hl
+        ld (sr_len),hl
         pop hl
-        ld a,EIO
-        scf
-        ret
-.data   pop bc                          ; n = min(len, waiting, 128)
-        push bc                         ; (kept: we may have to wait again)
-        ld a,b
+        ld (sr_buf),hl
+        ld hl,0
+        ld (mr_cnt),hl
+.next   ld hl,(sr_len)                  ; n = min(room, 250)
+        ld a,h
         or a
-        jr z,.n1
-        ld c,128
-.n1     ld a,c
-        cp 129
-        jr c,.n2
-        ld c,128
-.n2     ld a,h
-        or a
-        jr nz,.n3
-        ld a,l
-        cp c
-        jr nc,.n3
-        ld c,a
-.n3     ld a,(ns_sock)
-        ld hl,m4buf+3
-        ld (hl),a
-        inc hl
-        ld (hl),c
-        inc hl
+        jr nz,.big
+        or l
+        jr z,.fin
+        cp 251
+        jr c,.m2
+.big    ld a,250
+.m2     ld hl,m4buf+5
         ld (hl),0
+        dec hl
+        ld (hl),a
+        dec hl
+        ld a,(ns_sock)
+        ld (hl),a
         ld a,3
         ld hl,C_NETRECV
-        call m4_cmd
+        call m4_cmd                     ; (its answer whole: 256 bytes, m4_ans)
+        call m4_done                    ; (the answer stays in m4_ans: nothing sleeps before uto)
         inc hl
         inc hl
         inc hl
@@ -1144,25 +1136,24 @@ sock_read:
         inc hl
         ld b,(hl)
         inc hl
-        or a
+        or b
         jr nz,.rerr
-        ld a,b
-        or a
-        jr nz,.rerr
-        ld a,c
-        or a
+        or c
         jr z,.none
         push bc
-        ld de,kbuf
-        ldir
-        call m4_done
-        pop bc
-        pop hl                          ; drop the requested length
-        pop de                          ; user buffer
-        push bc
-        ld hl,kbuf
+        ld de,(sr_buf)
         call uto
         pop bc
+        ld hl,(sr_buf)
+        add hl,bc
+        ld (sr_buf),hl
+        ld hl,(mr_cnt)
+        add hl,bc
+        ld (mr_cnt),hl
+        ld hl,(sr_len)
+        or a
+        sbc hl,bc
+        ld (sr_len),hl
         ld hl,net_rxp                   ; interface counters
         inc (hl)
         jr nz,.cnt
@@ -1170,16 +1161,21 @@ sock_read:
         inc (hl)
 .cnt    ld hl,net_rxb
         call add32
-        xor a
-        ret
-.none   call m4_done
+        jr .next
+.none   ld hl,(mr_cnt)                  ; no more: what came, or (nothing at all) wait again
+        ld a,h
+        or l
+        jr nz,.fin
+        ld hl,(sr_buf)
+        push hl
+        ld hl,(sr_len)
+        push hl
         jp .wait
-.rerr   call m4_done
-        pop bc
-        pop hl
-        ld a,EIO
-        scf
-        ret
+.rerr   ld hl,(mr_cnt)                  ; what came before the error, or the error
+        ld a,h
+        or l
+        jp z,m4_eio
+.fin    jp m4_rdone
 
 ; add32 - 32 bit counter at HL += BC
 add32:  ld a,(hl)

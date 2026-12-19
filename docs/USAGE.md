@@ -315,9 +315,9 @@ The session is the same as telnet's: a login on its own terminal, 80x24. Once in
 
 ## 10. ROM boot (SYMBiFACE II)
 
-Insert `dist/lincpc-rom.dsk` (or enter it on the M4's SD card) and type `RUN"ROMINST"`. It writes `LINCPC.ROM` and the four code ROMs into slots 1–5, and the two ROMs of `cpk` into slots 8 and 9 (6 is the M4's, 7 AMSDOS'). After a reset the CPC announces ` LinCPC 0.9 ROM - type |LINCPC to boot`, and `|LINCPC` starts the system without touching a disc. On other ROM boards, load the seven files from `dist/rom/` into any free slots with the board's own tools; if a code ROM is missing, `|LINCPC` stops with a red border.
+Insert `dist/lincpc-rom.dsk` (or enter it on the M4's SD card) and type `RUN"ROMINST"`. It writes `LINCPC.ROM` and the four code ROMs into slots 1–5, and the three ROMs of `cpk` into slots 8, 9 and 10 (6 is the M4's, 7 AMSDOS'). After a reset the CPC announces ` LinCPC 0.9 ROM - type |LINCPC to boot`, and `|LINCPC` starts the system without touching a disc. On other ROM boards, load the eight files from `dist/rom/` into any free slots with the board's own tools; if a code ROM is missing, `|LINCPC` stops with a red border.
 
-**cpk from the ROMs.** The package manager is 32K, too much beside the kernel in the boot ROM, so it has two ROMs of its own, `LCP1.ROM` and `LCP2.ROM`, found by their signatures in any slot. At boot `/etc/rc` runs `/etc/cpkrom -b`: when `/usr/bin/cpk` is not there, it writes it from the ROMs (system call 62 reads a ROM, 128 bytes at a time), so `cpk update` works at the first login. With an M4 Board `/usr` is the SD card and this happens once; without one, `/usr/bin/cpk` is in RAM and is written at every boot. `/etc/cpkrom` by hand writes it again (after `cpk` was removed, say). A system without the two ROMs (a disc boot, or a ROM board with only the five) has no use for `cpkrom`: it deletes itself at the first boot and gives its memory back.
+**cpk from the ROMs.** The package manager is 35K, too much beside the kernel in the boot ROM, so it has three ROMs of its own, `LCP1.ROM`, `LCP2.ROM` and `LCP3.ROM` (two until cpk 1.6), found by their signatures in any slot. At boot `/etc/rc` runs `/etc/cpkrom -b`: when `/usr/bin/cpk` is not there, it writes it from the ROMs (system call 62 reads a ROM, 128 bytes at a time), so `cpk update` works at the first login. With an M4 Board `/usr` is the SD card and this happens once; without one, `/usr/bin/cpk` is in RAM and is written at every boot. `/etc/cpkrom` by hand writes it again (after `cpk` was removed, say). A system without the three ROMs (a disc boot, or a ROM board with only the five) has no use for `cpkrom`: it deletes itself at the first boot and gives its memory back.
 
 ## 11. Discs
 
@@ -649,7 +649,7 @@ cpc@lincpc:/home/cpc$ code notes.txt        (any file)
 
 ## 20. Packages: cpk
 
-The software that is not part of the system image comes as packages: `cc`, `code`, `csc`, `hellendb`, `service`, `src`, `editmd`, the games. `cpk` installs them over the M4's network, like `apt-get`, or from the extra discs, which are repositories. Booted from the ROMs with `LCP1` and `LCP2`, it is in `/usr/bin` already (section 10). Otherwise copy it from the SD card once, as root (the boot disc has it too: `/media/fd0` for `/mnt`), then:
+The software that is not part of the system image comes as packages: `cc`, `code`, `csc`, `hellendb`, `service`, `src`, `editmd`, the games. `cpk` installs them over the M4's network, like `apt-get`, or from the extra discs, which are repositories. Booted from the ROMs with `LCP1` to `LCP3`, it is in `/usr/bin` already (section 10). Otherwise copy it from the SD card once, as root (the boot disc has it too: `/media/fd0` for `/mnt`), then:
 
 ```
 root@lincpc:/root# mount /mnt; cp /mnt/cpk /usr/bin/cpk; chmod 755 /usr/bin/cpk

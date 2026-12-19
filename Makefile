@@ -29,7 +29,7 @@
 #    make test-crypto  X25519, SHA-256, ChaCha20, Poly1305, AES, GHASH: right, and how long they take
 #    make test-sshd  the SSH server against OpenSSH (and Bitvise): on the PC; EMU1984=... also on LinCPC in 1984
 #    make test-autosave  init's automatic save, in 1984 (EMU1984=...)
-#    make test-romboot  LinCPC from its ROMs on a ROM board, and cpk out of the ROMs LCP1 and LCP2
+#    make test-romboot  LinCPC from its ROMs on a ROM board, and cpk out of the ROMs LCP1 to LCP3
 #    make test-snd   the sound (notes on the AY's three channels, the bell) and the joystick as cursor keys
 #    make test-cpk the package manager: install, remove, upgrade, refusals, from a disc and a damaged one
 #    make test-vrouves  Let's Go for Vrouves: installed from its disc, played through its keys, its high scores
@@ -119,7 +119,7 @@ $(BUILD)/SERVICE: sdk/include/lincpc.inc $(SDKSRC)
 	$(PYTHON) tools/lcc.py sdk/examples/service.cpp -o $(BUILD)/SERVICE
 
 # more, a screen at a time (ps | more): on the boot disc, and the package more
-# cpkrom, in the seed root file system as /etc/cpkrom: cpk out of the ROMs LCP1 and LCP2
+# cpkrom, in the seed root file system as /etc/cpkrom: cpk out of the ROMs LCP1 to LCP3
 $(BUILD)/CPKROM: sdk/include/lincpc.inc $(SDKSRC) sdk/examples/cpkrom.cpp
 	@mkdir -p $(BUILD)
 	$(PYTHON) tools/lcc.py sdk/examples/cpkrom.cpp -o $(BUILD)/CPKROM
@@ -476,11 +476,11 @@ $(BUILD)/desk/DOCX: sdk/include/lincpc.inc $(SDKSRC) sdk/desk/docx.cpp sdk/desk/
 # Mail (plan item 98): the package deskmail, a window over mail
 $(BUILD)/desk/DESKMAIL: sdk/include/lincpc.inc $(SDKSRC) sdk/desk/mailwin.cpp sdk/desk/edit.h sdk/desk/util.h sdk/include/desk.h
 	@mkdir -p $(BUILD)/desk
-	$(PYTHON) tools/lcc.py sdk/desk/mailwin.cpp -o $@ --pages 28
+	$(PYTHON) tools/lcc.py sdk/desk/mailwin.cpp -o $@ --pages 30
 # Web (plan item 99): the package deskweb, a browser for FrogFind
 $(BUILD)/desk/DESKWEB: sdk/include/lincpc.inc $(SDKSRC) sdk/desk/web.cpp sdk/include/desk.h
 	@mkdir -p $(BUILD)/desk
-	$(PYTHON) tools/lcc.py sdk/desk/web.cpp -o $@ --pages 25
+	$(PYTHON) tools/lcc.py sdk/desk/web.cpp -o $@ --pages 29
 # Snake on the desktop (plan item 102): the package desksnake
 $(BUILD)/desk/DESKSNAKE: sdk/include/lincpc.inc $(SDKSRC) sdk/desk/snake.cpp sdk/include/desk.h
 	@mkdir -p $(BUILD)/desk
@@ -538,7 +538,7 @@ $(ROMS): $(BUILD)/LCLOW.BIN $(BUILD)/cpk/CPK src/rom/stub.asm src/rom/roms.asm s
 	$(RASM) src/rom/stub.asm -o $(BUILD)/romstub
 	$(RASM) src/rom/roms.asm -o $(BUILD)/roms
 	$(RASM) src/rom/install.asm -o $(BUILD)/rominst
-	@$(PYTHON) -c "import sys; a, b, c = (open(f, 'rb').read() for f in sys.argv[1:]); n, m = a[8] | a[9] << 8, b[8] | b[9] << 8; sys.exit(0 if a[16:16 + n] + b[16:16 + m] == c else 'LCP1 + LCP2 are not cpk')" $(DIST)/rom/LCP1.ROM $(DIST)/rom/LCP2.ROM $(BUILD)/cpk/CPK
+	@$(PYTHON) -c "import sys; r = [open(f, 'rb').read() for f in sys.argv[1:]]; sys.exit(0 if b''.join(a[16:16 + (a[8] | a[9] << 8)] for a in r[:3]) == r[3] else 'LCP1 + LCP2 + LCP3 are not cpk')" $(DIST)/rom/LCP1.ROM $(DIST)/rom/LCP2.ROM $(DIST)/rom/LCP3.ROM $(BUILD)/cpk/CPK
 	@ls -l $(DIST)/rom
 # A second disc carries the ROM files and ROMINST.BAS, which writes them into
 # SYMBiFACE II ROM slots 1-5:  RUN"ROMINST", reset, |LINCPC
@@ -553,6 +553,7 @@ $(ROMS): $(BUILD)/LCLOW.BIN $(BUILD)/cpk/CPK src/rom/stub.asm src/rom/roms.asm s
 	$(IDSK) $(ROMDSK) -i $(DIST)/rom/LCU2.ROM -t 1 -c 4000
 	$(IDSK) $(ROMDSK) -i $(DIST)/rom/LCP1.ROM -t 1 -c 4000
 	$(IDSK) $(ROMDSK) -i $(DIST)/rom/LCP2.ROM -t 1 -c 4000
+	$(IDSK) $(ROMDSK) -i $(DIST)/rom/LCP3.ROM -t 1 -c 4000
 	$(IDSK) $(ROMDSK) -l
 
 check: $(DSK) $(ROMS)

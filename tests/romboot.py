@@ -1,11 +1,11 @@
 #!/usr/bin/env python3
-"""LinCPC from its ROMs, and cpk out of the ROMs LCP1 and LCP2 (plan item 77).
+"""LinCPC from its ROMs, and cpk out of the ROMs LCP1 to LCP3 (plan items 77, 124).
 
     CPCEMU_DIR=build/cpcemu576 python3 tests/romboot.py      (or: make test-romboot)
 
 Our emulator copies (tools/cpcemu576.sh) have a ROM board: dist/rom's seven ROMs go
 into slots 1-5, 8 and 9, as ROMINST.BAS puts them, and |LINCPC boots. /etc/rc runs
-/etc/cpkrom -b, which writes /usr/bin/cpk from LCP1 and LCP2 (system call 62); it must
+/etc/cpkrom -b, which writes /usr/bin/cpk from LCP1 to LCP3 (system call 62); it must
 be the very program of the boot disc, and it must run. Then the same without the
 cpk ROMs (cpkrom quiet, and gone; /usr/bin/cpk not there), and a boot from the disc,
 where cpkrom deletes itself so a 128K machine keeps its memory.
@@ -18,7 +18,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import cpctest
 import cc as cctest
 
-ROMS = [(1, "LINCPC"), (2, "LCK1"), (3, "LCK2"), (4, "LCU1"), (5, "LCU2"), (8, "LCP1"), (9, "LCP2")]
+ROMS = [(1, "LINCPC"), (2, "LCK1"), (3, "LCK2"), (4, "LCU1"), (5, "LCU2"), (8, "LCP1"), (9, "LCP2"), (10, "LCP3")]
 bad = 0
 
 
@@ -86,7 +86,7 @@ def main():
     s = rom_boot(cpk_roms=False)
     if s:
         r = rows(s, "ls /usr/bin/cpk /etc")
-        check("without LCP1 and LCP2: no /usr/bin/cpk, and cpkrom deleted itself",
+        check("without LCP1 to LCP3: no /usr/bin/cpk, and cpkrom deleted itself",
               any("No such file" in l for l in r) and not any("cpkrom" in l for l in r[1:]), s)
     s = cctest.login(os.path.join(ROOT, "dist", "lincpc.dsk"))
     r = rows(s, "ls /etc /usr/bin")

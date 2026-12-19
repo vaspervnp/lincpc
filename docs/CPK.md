@@ -31,17 +31,27 @@ With an M4 Board `/usr` is the SD card's (`/etc/rc` mounts it at boot), so `cpk`
 
 ```
 root@lincpc:/root# cpk update
-http://lincpc.revive8bit.com/repo/0.9.0/
+Get:1 lincpc.revive8bit.com INDEX [4K]
   12 packages
+Fetched 4K in 2s (2K/s)
 root@lincpc:/root# cpk install code
 2 to install: cc 1.0 code 1.0
 132K to read, 132K of disk space.
 Go on? [Y/n]
-cc 1.0: fetching unpacking
+Get:1 lincpc.revive8bit.com cc 1.0 [58K]
+Unpacking cc 1.0 ...
 cc 1.0 is installed
-code 1.0: fetching fetching unpacking
+Get:2 lincpc.revive8bit.com code 1.0 (1/2) [60K]
+Get:3 lincpc.revive8bit.com code 1.0 (2/2) [14K]
+Unpacking code 1.0 ...
 code 1.0 is installed
+Fetched 132K in 41s (3K/s)
 ```
+
+On a terminal (and in Apps' window) a line under the last one shows how far it is, drawn again
+in place twice a second as apt-get does: `45% [code 27K/60K] 3K/s` while a file comes (the share
+of all there is to fetch, this file, the speed so far), `80% [unpacking code]` while it is put in
+place, from a disc too. Sent to a file or a pipe, cpk writes only the lines above.
 
 The disk space is on the SD card when `/usr` is mounted there (as `/etc/fstab` has it with an M4 Board), else on the RAM file system.
 

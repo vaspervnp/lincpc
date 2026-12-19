@@ -284,9 +284,8 @@ int main(int argc, char **argv)
                 }
                 // most of it: plain characters of a line, copied as a run (a character at a
                 // time cost half a millisecond)
-                int e = j + 1, room = W - 1 - g_cx;
-                while (e < n && e - j < room && (buf[e] & 255) >= 32 && (buf[e] & 255) < 127)
-                    e++;
+                int room = W - 1 - g_cx;
+                int e = j + (room > 0 ? memrun(buf + j, n - j < room ? n - j : room, 32, 126) : 1);
                 if (room <= 0) {
                     put(c);
                     j++;

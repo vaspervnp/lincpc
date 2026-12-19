@@ -1226,7 +1226,7 @@ void menu(int m, int k)
     }
 }
 
-int g_esc;
+int g_esc, g_lead;
 
 void key(int c, int last)               // a key; last: nothing came after it in this message
 {
@@ -1259,6 +1259,18 @@ void key(int c, int last)               // a key; last: nothing came after it in
         move(dr, dc);
         return;
     }
+    if (c >= 128) {                     // UTF-8 (the language module's keyboard, CTRL+SPACE): a
+        if (c >= 0xC0) {                // Greek letter goes in as its byte (plan item 121)
+            g_lead = c;
+            return;
+        }
+        int cp = (g_lead & 31) << 6 | (c & 63), ok = g_lead && g_lead < 0xE0 && g_greek;
+        g_lead = 0;
+        if (!ok || cp < 0x386 || cp > 0x3CE)
+            return;
+        c = 0x80 | (cp & 0x7F);
+    } else
+        g_lead = 0;
     if (c == 27) {
         if (last)                       // ESC alone: as it was
             g_edit = 0;
@@ -1291,7 +1303,7 @@ void key(int c, int last)               // a key; last: nothing came after it in
     } else if (c == 22) {               // CTRL+V
         commit();
         paste();
-    } else if (c >= 32 && c < 127) {
+    } else if (c >= 32 && c != 127) {
         if (!g_edit)
             edit_begin(1);
         int n = strlen(g_eb);

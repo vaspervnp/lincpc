@@ -16,5 +16,15 @@ char *memchr(const char *s, int c, int n);    /* the first byte c of the n, or 0
 char *memmove(char *to, const char *from, int n);       /* the two may overlap */
 int memcmp(const char *a, const char *b, int n);
 char *strerror_r(int err, char *buf, int size);    /* the text of an error number (40 bytes are enough) */
+int memsum(const char *s, int n);       /* a sum of n bytes that depends on their order; lcc only */
+int memcount(const char *s, int n, int c);      /* how many of the n bytes at s are c; lcc only */
+int grpack(char *s, int n);             /* UTF-8 of ASCII and Greek letters to a byte a character, in
+                                           place: its length, or -1 (untouched); lcc only */
+int grunpack(char *to, const char *from, int n, int max);  /* back to UTF-8: characters taken + 256 *
+                                           bytes written, a 0 after them (n, max < 256); lcc only */
+int memdiff(const char *a, const char *b, int n);   /* how many of the first n bytes of a and b are the
+                                           same; lcc only (libx.asm), not cc */
+int memrun(const char *s, int n, int lo, int hi);  /* how many of the n bytes from s, one after the
+                                           other, are lo to hi (unsigned); lcc only (libx.asm), not cc */
 
 #endif

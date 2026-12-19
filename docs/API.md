@@ -751,7 +751,7 @@ With the operations at the C level (`desk_sys(6, msg, 0, n << 8 | pid)` and so o
 | errors | `EINVAL` (a slot, an address or a count out of range, or a read past `#FFFF`) |
 | C | `int romread(int slot, unsigned addr, void *buf, int n)` (in `libc.asm`; a program declares it) |
 
-Pages the ROM in with interrupts off, copies, and puts the M4 Board's slot back. `/etc/cpkrom` reads the package manager out of the ROMs `LCP1` and `LCP2` this way ([CPK.md](CPK.md)).
+Pages the ROM in with interrupts off, copies, and puts the M4 Board's slot back. `/etc/cpkrom` reads the package manager out of the ROMs `LCP1` to `LCP3` this way ([CPK.md](CPK.md)).
 
 ## 14. Numbers
 

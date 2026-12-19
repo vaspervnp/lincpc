@@ -2,7 +2,7 @@
 //
 //      deskmail [-i]                   the local mailbox (-i: the IMAP INBOX first)
 //
-//      on the PC:   tools/lcc.py sdk/desk/mailwin.cpp -o DESKMAIL --pages 28
+//      on the PC:   tools/lcc.py sdk/desk/mailwin.cpp -o DESKMAIL --pages 30
 //
 // The work is mail's (sdk/examples/mail.cpp, the package mail): this window runs it while it waits,
 // as Spreadsheet runs xlsx, so that its 80 pages are not ours: mail -T gives the list, mail -p N -w 56
@@ -18,9 +18,10 @@
 enum { TMAX = 3200, COLS = 56, ROWS = 16 };
 #define ED_FULL "The message is full (3200 bytes)"
 #define ED_LONG "Too long"
+#define ED_UTF8                         // (the text UTF-8, a column a character: plan item 121)
 #include "edit.h"
 #ifdef __LINCPC__
-#pragma everypart status ctl_text ctl_label win_menu win_new
+#pragma everypart status ctl_text ctl_label win_menu win_new desk_text desk_ctl
 #endif
 
 enum { M_LIST, M_READ, M_WRITE, RW = 80, MAXN = 40 };    // RW: a row of the list in its file, UTF-8
@@ -299,31 +300,6 @@ void seen(int k)                        // message k is read: its N goes
 }
 
 // ---------------------------------------------------------------- the rows of the list and a message
-// row r of the grid: t, UTF-8, in messages of whole characters (55 bytes is what one holds; a 56th
-// column of nothing but a space is left as it is, as before)
-void put_row(int r, const char *t)
-{
-    char piece[56];
-    int col = 0;
-    while (*t) {
-        int b = 0, c = 0;
-        while (t[b]) {
-            int l = (t[b] & 0xE0) == 0xC0 ? 2 : (t[b] & 0xF0) == 0xE0 ? 3 : 1;
-            if (b + l > 55)
-                break;
-            b += l;
-            c++;
-        }
-        if (col && col + c >= COLS && t[0] == ' ' && !t[1])
-            break;
-        memcpy(piece, t, b);
-        piece[b] = 0;
-        grid_put(g_win, g_grid, r, col, piece);
-        t += b;
-        col += c;
-    }
-}
-
 void rows()
 {
     if (g_mode == M_LIST) {
@@ -394,7 +370,7 @@ void rows()
             g_shown[r][0] = 2;          // (mine: edit.h's view draws its rows again)
             g_shown[r][1] = 0;
             g_psum[r] = sum;
-            put_row(r, t);
+            ed_putrow(r, 0, t);
             if (sum)
                 grid_style(g_win, g_grid, r, 0, a, COLS);
         }
@@ -482,6 +458,7 @@ void write_msg(int reply)               // a new message, or a reply to message 
     g_top = g_left = 0;
     g_quitw = 0;
     redraw_all();
+    grid_mark(g_win, g_grid, -1);       // (the list's chosen row is not the message's first)
     ctl_text(g_win, g_name, reply ? "A reply" : "A new message");
     status("CTRL+X sends it, ESC gives it up");
     show();

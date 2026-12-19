@@ -54,8 +54,8 @@ def build():
                             ("sdk/desk/files.cpp", "DESKFILE", "16"), ("sdk/desk/markdown.cpp", "DESKMD", "25"),
                             ("sdk/desk/calc.cpp", "DESKCALC", "25"), ("sdk/desk/xlsx.cpp", "XLSX", "40"),
                             ("sdk/desk/docedit.cpp", "DESKDOC", "25"), ("sdk/desk/docx.cpp", "DOCX", "40"),
-                            ("sdk/desk/mailwin.cpp", "DESKMAIL", "28"), ("sdk/examples/mail.cpp", "MAIL", "80"),
-                            ("sdk/desk/web.cpp", "DESKWEB", "25"), ("sdk/desk/snake.cpp", "DESKSNK", "8")):
+                            ("sdk/desk/mailwin.cpp", "DESKMAIL", "30"), ("sdk/examples/mail.cpp", "MAIL", "80"),
+                            ("sdk/desk/web.cpp", "DESKWEB", "29"), ("sdk/desk/snake.cpp", "DESKSNK", "8")):
         subprocess.run([py, "tools/lcc.py", src, "-o", os.path.join(BUILD, out), "-I", "build/desk",
                         "--pages", pages], cwd=ROOT, check=True, stdout=subprocess.DEVNULL)
     subprocess.run([py, "tools/lcs.py", "sdk/desk/hellocs.cs", "-o", os.path.join(BUILD, "DESKHICS"), "--pages",
@@ -731,8 +731,9 @@ def main():
         press(45 * 4, y)
         for waited in range(120):
             s.frames(25)
-            if grid_text(7, 41, 20)[1:].startswith(" Title"):
-                break
+            if grid_text(7, 41, 20)[1:].startswith(" Title") and \
+                    grid_text(7, 41 + 7 * 7, 14) == reads_as("Γεια σου κόσμε"):    # (its rows may come
+                break                                                          # in two draws)
         print("      (Markdown showed its text %.1f s after the click)" % ((waited + 1) * 0.5))
         shot("markdown")
         check("a .md file opens in Markdown: its text, marks and all",
@@ -1011,8 +1012,8 @@ def main():
     shot("mail")
     check("Mail from the start menu: the local mailbox, one message, new",
           label() == "Local mail: 1 message, 1 new", lambda: label())
-    s.press(0x0D)                       # read it
-    for waited in range(240):
+    s.press(0x0D)                       # read it (mail, 80 pages beside desk's 86 and Mail's
+    for waited in range(480):           # 28, is copied in and out: 20 to 90 s)
         s.frames(25)
         rows = [grid_text(7, 41 + 7 * r, 30) for r in range(8)]
         if any(r.startswith(reads_as("Meet at one. Γεια σου, ώρα μία.")[:30]) for r in rows):
@@ -1047,7 +1048,7 @@ def main():
           rows[1].startswith("Subject: Test") and rows[2] == " " * 14 and rows[3].startswith("Hi bac"),
           lambda: rows)
     s.ctrl("x")                         # sent: local, so it is in the list
-    for waited in range(240):
+    for waited in range(480):
         s.frames(25)
         if label().startswith("Local mail: 2") and line_text(7, 155, 4) == "Sent":
             break
@@ -1059,7 +1060,7 @@ def main():
     s.type("d")                         # d twice: the newest, the one sent, deleted
     for waited in range(240):
         s.frames(25)
-        if label().startswith("Local mail: 1"):
+        if label() == "Local mail: 1 message":     # (whole: a label is drawn a band at a time)
             break
     check("d twice deletes it", label() == "Local mail: 1 message", lambda: label())
     s.type("q")

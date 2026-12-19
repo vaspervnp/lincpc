@@ -45,7 +45,10 @@ mr_left:        ds 2
 mr_n:           ds 1
 m4d_busy:       ds 1
 m4_alen:        ds 2            ; bytes of the board's answer m4_cmd copies
+m4_sp:          ds 2            ; (m4_rom_copy: SP while the ROM is in)
 m4_left:        ds M4_NFD*4     ; unread bytes of each open SD file
+sr_buf:         ds 2            ; sock_read: where the next bytes go, the room left
+sr_len:         ds 2
 ns_sock:        ds 1
 ns_port:        ds 2
 ns_acc:         ds 8            ; per socket of the board: an accept is on (one that ran out of time stays on)

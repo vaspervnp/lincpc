@@ -11,6 +11,280 @@
 ; numbers below 1.2e-38 count as 0 and there is no NaN.
 ;=============================================================================
 
+;---- for C: string.h (the compiler on the PC only) --------------------------
+ifused _memrun                          ; int memrun(const char *s, int n, int lo, int hi)
+_memrun:                                ;   how many of the n bytes from s, one after the other, are
+        ld hl,2                         ;   lo to hi (unsigned): runs of plain text found at once
+        add hl,sp                       ;   (Terminal's output, the editors' rows) instead of a loop
+        ld e,(hl)                       ;   of C a byte at a time
+        inc hl
+        ld d,(hl)
+        inc hl
+        ld c,(hl)
+        inc hl
+        ld b,(hl)                       ; BC = n
+        inc hl
+        ld a,(hl)
+        inc hl
+        inc hl
+        ld h,(hl)
+        ld l,a
+        ex de,hl                        ; HL = s, E = lo, D = hi
+        push hl
+        bit 7,b
+        jr nz,.end
+.loop   ld a,b
+        or c
+        jr z,.end
+        ld a,(hl)
+        cp e
+        jr c,.end
+        cp d
+        jr z,.in
+        jr nc,.end
+.in     inc hl
+        dec bc
+        jr .loop
+.end    pop de
+        or a
+        sbc hl,de
+        ret
+endif
+ifused _memsum                          ; int memsum(const char *s, int n)
+_memsum:                                ;   a sum of n bytes that depends on their order (each
+        pop bc                          ;   turned one bit further): a row of a window told from
+        pop de                          ;   what it showed before, 30 microseconds a byte instead
+        pop hl                          ;   of a loop of C
+        push hl
+        push de
+        push bc
+        ld b,h
+        ld c,l                          ; BC = n, DE = s
+        ld hl,0
+        bit 7,b
+        ret nz
+.loop   ld a,b
+        or c
+        ret z
+        add hl,hl
+        jr nc,.nc
+        inc l
+.nc     ld a,(de)
+        xor l
+        ld l,a
+        inc de
+        dec bc
+        jr .loop
+endif
+ifused _memcount                        ; int memcount(const char *s, int n, int c)
+_memcount:                              ;   how many of the n bytes at s are c (an editor's lines:
+        ld hl,2                         ;   a strchr a line in C was 7 ms a key in a page of text)
+        add hl,sp
+        ld e,(hl)
+        inc hl
+        ld d,(hl)
+        inc hl
+        ld c,(hl)
+        inc hl
+        ld b,(hl)
+        inc hl
+        ld a,(hl)
+        ex de,hl                        ; HL = s, BC = n, A = c
+        ld de,0
+        inc b
+        dec b
+        jp m,.end
+        jr nz,.loop
+        inc c
+        dec c
+        jr z,.end
+.loop   cpir
+        jr nz,.end
+        inc de
+        jp pe,.loop
+.end    ex de,hl
+        ret
+endif
+ifused _grpack                          ; int grpack(char *s, int n)
+_grpack:                                ;   UTF-8 whose characters past ASCII are all Greek letters
+        ld hl,2                         ;   (U+0386 to 03CE) becomes a byte a character in place,
+        add hl,sp                       ;   #80 + the low 7 bits of the letter -> its length then;
+        ld e,(hl)                       ;   -1, and nothing changed, if it holds anything else
+        inc hl                          ;   (an editor reading a Greek file: 20 ms a line in C)
+        ld d,(hl)
+        inc hl
+        ld c,(hl)
+        inc hl
+        ld b,(hl)
+        push de
+        push bc
+        ex de,hl
+.chk    ld a,b
+        or c
+        jr z,.pack
+        ld a,(hl)
+        inc hl
+        dec bc
+        cp 128
+        jr c,.chk
+        ld d,a
+        ld a,b
+        or c
+        jr z,.bad
+        ld a,(hl)
+        inc hl
+        dec bc
+        ld e,a
+        and #C0
+        cp #80
+        jr nz,.bad
+        ld a,e
+        and 63
+        ld e,a
+        ld a,d
+        cp #CE
+        jr z,.ce
+        cp #CF
+        jr nz,.bad
+        ld a,e                          ; U+03C0 + E
+        cp #0F
+        jr c,.chk
+.bad    pop bc
+        pop de
+        ld hl,-1
+        ret
+.ce     ld a,e                          ; U+0380 + E
+        cp 6
+        jr c,.bad
+        jr .chk
+.pack   pop bc
+        pop hl
+        push hl
+        ld d,h
+        ld e,l
+.next   ld a,b
+        or c
+        jr z,.done
+        ld a,(hl)
+        inc hl
+        dec bc
+        cp 128
+        jr c,.put
+        and 1                           ; #CE or #CF: bit 6 of the letter
+        rrca
+        rrca
+        or #80
+        push bc
+        ld b,a
+        ld a,(hl)
+        and 63
+        or b
+        pop bc
+        inc hl
+        dec bc
+.put    ld (de),a
+        inc de
+        jr .next
+.done   pop hl
+        ex de,hl
+        or a
+        sbc hl,de
+        ret
+endif
+ifused _grunpack                        ; int grunpack(char *to, const char *from, int n, int max)
+_grunpack:                              ;   the other way: at most n characters of from (to its 0),
+        push ix                         ;   as UTF-8 in at most max bytes, whole characters, and a 0
+        ld ix,4                         ;   -> characters taken + 256 * bytes written (n, max < 256)
+        add ix,sp
+        ld e,(ix+0)
+        ld d,(ix+1)
+        ld l,(ix+2)
+        ld h,(ix+3)
+        ld b,(ix+4)
+        ld c,(ix+6)
+        inc b
+        dec b
+        jr z,.end
+.char   ld a,(hl)
+        or a
+        jr z,.end
+        cp 128
+        jr nc,.grk
+        inc c
+        dec c
+        jr z,.end
+        dec c
+.put    ld (de),a
+        inc de
+        inc hl
+        djnz .char
+        jr .end
+.grk    ld a,c
+        cp 2
+        jr c,.end
+        dec c
+        dec c
+        ld a,(hl)
+        rlca
+        rlca
+        and 1
+        or #CE
+        ld (de),a
+        inc de
+        ld a,(hl)
+        and 63
+        or #80
+        jr .put
+.end    xor a
+        ld (de),a
+        ld a,(ix+4)
+        sub b
+        ld l,a
+        ld a,(ix+6)
+        sub c
+        ld h,a
+        pop ix
+        ret
+endif
+ifused _memdiff                         ; int memdiff(const char *a, const char *b, int n)
+_memdiff:                               ;   how many of the first n bytes of a and b are the same:
+        ld hl,2                         ;   an editor sends the desktop the part of a row that
+        add hl,sp                       ;   changed, found at once and not by a loop of C
+        ld e,(hl)
+        inc hl
+        ld d,(hl)                       ; DE = a
+        inc hl
+        ld c,(hl)
+        inc hl
+        ld b,(hl)                       ; (b)
+        inc hl
+        ld a,(hl)
+        inc hl
+        ld h,(hl)
+        ld l,a                          ; HL = n
+        push hl
+        ld h,b
+        ld l,c                          ; HL = b
+        pop bc                          ; BC = n
+        push bc
+        bit 7,b
+        jr nz,.end
+.loop   ld a,b
+        or c
+        jr z,.end
+        ld a,(de)
+        cp (hl)
+        jr nz,.end
+        inc de
+        inc hl
+        dec bc
+        jr .loop
+.end    pop hl
+        or a
+        sbc hl,bc
+        ret
+endif
+
 ;---- for C: stdlib.h and math.h -------------------------------------------
 ifused _atof                            ; float atof(const char *s)
 _atof:  pop bc

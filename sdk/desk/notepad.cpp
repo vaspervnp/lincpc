@@ -13,6 +13,7 @@
 enum { TMAX = 3000, COLS = 56, ROWS = 17 };
 #define ED_FULL "The file is full (3000 bytes)"
 #define ED_LONG "Too long: Notepad holds 3000 bytes"
+#define ED_GREEK                        // (Greek letters a byte each, as Markdown: plan item 121)
 #include "edit.h"
 
 int main(int argc, char **argv)
@@ -23,7 +24,7 @@ int main(int argc, char **argv)
     }
     g_win = win_new("Notepad", 6, 8, COLS + 5, 14 + ROWS * 7 + 11);
     win_menu(g_win, "File|New|Open|Save|Quit");
-    g_grid = ctl_grid(g_win, 1, 14, COLS, ROWS);
+    g_grid = ctl_sgrid(g_win, 1, 14, COLS, ROWS);
     g_bar = ctl_scroll(g_win, COLS + 2, 14, ROWS * 7);
     ctl_label(g_win, 1, 2, "File:");
     g_name = ctl_field(g_win, 7, 0, COLS - 6, "");

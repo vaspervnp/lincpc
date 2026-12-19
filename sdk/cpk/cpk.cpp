@@ -151,6 +151,129 @@ void put_k(long n)                      // a size in K, rounded up
     putchar('K');
 }
 
+// ---- progress, as apt-get shows it (plan item 124) ----
+// A line per download (Get:N host name version [size]), at the end how much came in how long
+// (Fetched 21K in 6s (3K/s)), and on a terminal a line that is drawn again in place at most twice
+// a second: the share of all there is to fetch, this file's K and the speed, or how far
+// unpacking is. (Apps shows the terminal's last rows: the line fits its 70 columns.)
+int g_tty;                              // the output is a terminal: the line in place
+long g_pg_total, g_pg_done;             // bytes to fetch in all (0: unknown), fetched before this file
+long g_pg_t0 = -1, g_pg_jif, g_pg_last; // jiffies: this fetch's start (-1: none yet), the fetches
+                                        // before it together (not unpacking), the line last drawn
+int g_pg_n, g_pg_w;                     // Get's number; how wide the line in place is now
+char g_pl[48];
+int g_pn;
+const char *g_up_name = "";            // the package being unpacked
+
+void pl_s(const char *s)
+{
+    while (*s && g_pn < 46)
+        g_pl[g_pn++] = *s++;
+}
+
+void pl_l(long n)
+{
+    char d[12];
+    int i = 0;
+    do {
+        d[i++] = '0' + n % 10;
+        n /= 10;
+    } while (n);
+    while (i && g_pn < 46)
+        g_pl[g_pn++] = d[--i];
+}
+
+void pl_k(long n) { pl_l((n + 1023) / 1024); pl_s("K"); }
+
+void pl_rate(long bytes, long jif)      // 3K/s, or 700B/s
+{
+    long r = jif > 0 ? bytes * 50 / jif : bytes;
+    if (r >= 1024) {
+        pl_l(r / 1024);
+        pl_s("K/s");
+    } else {
+        pl_l(r);
+        pl_s("B/s");
+    }
+}
+
+void pl_show()                          // the line in place, over what was there
+{
+    int n = g_pn;
+    while (g_pn < g_pg_w && g_pn < 46)
+        g_pl[g_pn++] = ' ';
+    g_pl[g_pn] = 0;
+    printf("\r%s\r", g_pl);
+    g_pg_w = n;
+    g_pg_last = jiffies();
+}
+
+void pl_clear()
+{
+    g_pn = 0;
+    if (g_pg_w)
+        pl_show();
+    g_pg_w = 0;
+}
+
+int pl_due()                            // time for the line again (half a second)
+{
+    return g_tty && jiffies() - g_pg_last >= 25;
+}
+
+void pg_get(const char *url, const char *what)  // Get:1 host what
+{
+    const char *h = url;
+    int i;
+    if (!memcmp(h, "http://", 7))
+        h += 7;
+    for (i = 0; h[i] && h[i] != '/' && i < 30; i++)
+        ;
+    g_pg_t0 = jiffies();
+    printf("Get:%d ", ++g_pg_n);
+    for (int k = 0; k < i; k++)
+        putchar(h[k]);
+    printf(" %s", what);
+}
+
+void pg_fetch(const char *what, long got, long len)     // the line while a file comes
+{
+    long all = g_pg_total, now = g_pg_done + got;
+    if (all < now)
+        all = g_pg_done + (len > got ? len : got);
+    g_pn = 0;
+    pl_l(all ? now * 100 / all : 0);
+    pl_s("% [");
+    pl_s(what);
+    pl_s(" ");
+    pl_k(got);
+    if (len > 0) {
+        pl_s("/");
+        pl_k(len);
+    }
+    pl_s("] ");
+    pl_rate(now, g_pg_jif + jiffies() - g_pg_t0);
+    pl_show();
+}
+
+void pg_fetched()                       // Fetched 21K in 6s (3K/s)
+{
+    long j;
+    if (g_pg_t0 < 0)
+        return;
+    j = g_pg_jif;
+    g_pn = 0;
+    pl_s("Fetched ");
+    pl_k(g_pg_done);
+    pl_s(" in ");
+    pl_l((j + 25) / 50);
+    pl_s("s (");
+    pl_rate(g_pg_done, j);
+    pl_s(")");
+    g_pl[g_pn] = 0;
+    printf("%s\n", g_pl);
+}
+
 void strncpy0(char *to, const char *from, int size)     // at most size - 1 characters, and the 0
 {
     int i;
@@ -511,10 +634,10 @@ void list_path(const char *name, char *out)
 class Reader {
     char pieces[4][64];
     int npiece, cur, fd;
-    long size, done, inpiece, want;
+    long size, done, inpiece, want, next;
 public:
     int bad;                            // the files could not be read
-    Reader(long total) { npiece = 0; cur = -1; fd = -1; size = total; done = 0; bad = 0; }
+    Reader(long total) { npiece = 0; cur = -1; fd = -1; size = total; done = 0; bad = 0; next = 1024; }
     ~Reader() { if (fd >= 0) close(fd); }
     void add(const char *path) { if (npiece < 4) strcpy(pieces[npiece++], path); }
     int get(char *buf, int n);          // n bytes (fewer only at the end), and into the CRC
@@ -558,6 +681,17 @@ int Reader::get(char *buf, int n)
         got += k;
         inpiece += k;
         done += k;
+        if (done >= next) {             // (the clock looked at every K)
+            next = done + 1024;
+            if (pl_due()) {
+                g_pn = 0;
+                pl_l(done * 100 / size);
+                pl_s("% [unpacking ");
+                pl_s(g_up_name);
+                pl_s("]");
+                pl_show();
+            }
+        }
     }
     return got;
 }
@@ -569,16 +703,32 @@ int Reader::byte()
 }
 
 // ---- fetching ----
-int fetch(const char *url, const char *to, long *len)  // 0, or says why not and -1
+// what: the name for the progress line (Get:N was said already), 0 for none
+int fetch(const char *url, const char *to, long *len, const char *what)  // 0, or says why not and -1
 {
     struct http h;
     int r, out, n;
     long total = 0;
     r = http_open(&h, url);
     if (r != 200) {
+        if (what)
+            printf("\n");
         printf("cpk: %s: %s\n", url, http_error(r));
         http_close(&h);
         return -1;
+    }
+    if (what) {                         // [12K]: what the server says comes
+        if (h.length >= 0) {
+            g_pn = 0;
+            pl_s(" [");
+            pl_k(h.length);
+            pl_s("]");
+            g_pl[g_pn] = 0;
+            printf("%s", g_pl);
+        }
+        printf("\n");
+        if (g_tty)
+            pg_fetch(what, 0, h.length);
     }
     out = open(to, O_WRONLY | O_CREAT | O_TRUNC, 0644);
     if (out < 0) {
@@ -593,9 +743,16 @@ int fetch(const char *url, const char *to, long *len)  // 0, or says why not and
             break;
         }
         total += n;
+        if (what && pl_due())
+            pg_fetch(what, total, h.length);
     }
     close(out);
     http_close(&h);
+    if (what) {
+        pl_clear();
+        g_pg_done += total;
+        g_pg_jif += jiffies() - g_pg_t0;
+    }
     if (n < 0 || (h.length >= 0 && total != h.length)) {
         if (n == -1)
             printf("cpk: %s: the connection broke off\n", url);
@@ -693,26 +850,28 @@ int cmd_update()
         return 1;
     mkdir("/var/lib", 0755);
     mkdir(g_lib, 0755);
+    g_tty = isatty(1);
     for (n = 0; n < g_nsrc; n++) {
-        printf("%s\n", g_src[n]);
         if (is_http(g_src[n])) {
             index_path(n, path);
             strcpy(tmp, path);
             strcat(tmp, "~");
             path2(url, g_src[n], "INDEX");
-            if (fetch(url, tmp, &len) < 0) {
+            pg_get(url, "INDEX");
+            if (fetch(url, tmp, &len, "INDEX") < 0) {
                 bad = 1;
                 continue;
             }
             path2(url, g_src[n], "INDEX.sum");
             strcpy(sum, g_lib);
             strcat(sum, "/sum~");
-            if (fetch(url, sum, 0) < 0) {
+            if (fetch(url, sum, 0, 0) < 0) {
                 unlink(tmp);
                 bad = 1;
                 continue;
             }
         } else {
+            printf("%s\n", g_src[n]);
             index_path(n, tmp);
             path2(sum, g_src[n], "INDEX.sum");
         }
@@ -759,6 +918,7 @@ int cmd_update()
         }
         printf("  %d packages\n", count);
     }
+    pg_fetched();
     return bad;
 }
 
@@ -1092,7 +1252,10 @@ int install_one(const char *name)
     Pkg p;
     if (!find(name, &p))
         return 1;
-    printf("%s %s: ", p.name, p.ver);
+    char what[40];
+    strcpy(what, p.name);
+    strcat(what, " ");
+    strcat(what, p.ver);
     Reader r(p.size);
     if (is_http(g_src[p.src])) {        // fetched into the cache first, all of it
         cache_dir();
@@ -1101,8 +1264,17 @@ int install_one(const char *name)
             strcpy(path, g_cache);
             strcat(path, "/dl0.lpk");
             path[strlen(g_cache) + 3] = '0' + k;
-            printf("fetching ");
-            if (fetch(url, path, 0) < 0) {
+            pg_get(url, what);
+            if (word(p.files, 1, path + 60, 8)) {  // (in pieces: which)
+                printf(" (%d/", k + 1);
+                for (bad = k; word(p.files, bad, path + 60, 8); bad++)
+                    ;
+                printf("%d)", bad);
+            }
+            strcpy(path, g_cache);
+            strcat(path, "/dl0.lpk");
+            path[strlen(g_cache) + 3] = '0' + k;
+            if (fetch(url, path, 0, p.name) < 0) {
                 while (!strcmp(g_cache, "/tmp") && k--) {      // (what came already: not kept in RAM)
                     path[7] = '0' + k;
                     unlink(path);
@@ -1116,8 +1288,10 @@ int install_one(const char *name)
             path2(path, g_src[p.src], piece);
             r.add(path);
         }
-    printf("unpacking\n");
+    printf("Unpacking %s ...\n", what);
+    g_up_name = p.name;
     bad = unpack(&p, &r);
+    pl_clear();
     if (!strcmp(g_cache, "/tmp") && is_http(g_src[p.src]))
         for (k = 0; word(p.files, k, piece, 40); k++) {    // (in RAM: not kept)
             strcpy(path, "/tmp/dl0.lpk");
@@ -1161,6 +1335,8 @@ int cmd_install(int argc, char **argv, int upgrade)
         printf(" %s %s", p.name, p.ver);
         fetch_sz += p.size;
         inst_sz += p.inst;
+        if (is_http(g_src[p.src]))
+            g_pg_total += p.size;
     }
     printf("\n");
     put_k(fetch_sz);
@@ -1171,9 +1347,11 @@ int cmd_install(int argc, char **argv, int upgrade)
         return 1;
     mkdir("/var/lib", 0755);
     mkdir(g_lib, 0755);
+    g_tty = isatty(1);
     for (k = 0; k < g_ntodo; k++)
         if (install_one(g_todo[k]))
             return 1;
+    pg_fetched();
     return 0;
 }
 

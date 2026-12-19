@@ -7,10 +7,11 @@
 ;   dist/rom/LCK2.ROM     kernel bank 2         the firmware never calls
 ;   dist/rom/LCU1.ROM     user bank 1           them; |LINCPC finds them by
 ;   dist/rom/LCU2.ROM     user bank 2           signature in any slot 0-31)
-;   dist/rom/LCP1.ROM     cpk, the package manager, in two parts: /etc/cpkrom
+;   dist/rom/LCP1.ROM     cpk, the package manager, in three parts: /etc/cpkrom
 ;   dist/rom/LCP2.ROM     (sdk/examples/cpkrom.cpp) writes it to /usr/bin/cpk
-;                         at boot when it is not there. The part's length is
-;                         at #C008, its bytes from #C010.
+;   dist/rom/LCP3.ROM     at boot when it is not there. The part's length is
+;                         at #C008, its bytes from #C010. (Two parts until
+;                         cpk 1.6, which is 35K: plan item 124.)
 ;
 ; CPC ROM header: type, mark, version, modification, address of the name
 ; table, then one JP per name. The first entry of a background ROM is its
@@ -144,9 +145,21 @@ lcp1_end:
         db "LCP2"
         dw lcp2_end-lcp2
         ds 6,0
-lcp2:   incbin "../../build/cpk/CPK",CPK_PART
+lcp2:   incbin "../../build/cpk/CPK",CPK_PART,CPK_PART
 lcp2_end:
-        print "cpk ROM bytes: ",lcp1_end-lcp1," + ",lcp2_end-lcp2," (",#4000-#10-(lcp2_end-lcp2)," free)"
-        assert lcp2_end <= #10000, "cpk is too big for its two ROMs"
         ds #10000-$,#FF
         save "dist/rom/LCP2.ROM",#C000,#4000
+
+        bank 7
+        org #C000
+        db 2
+        db LINCPC_VER_MAJ,LINCPC_VER_MIN,0
+        db "LCP3"
+        dw lcp3_end-lcp3
+        ds 6,0
+lcp3:   incbin "../../build/cpk/CPK",2*CPK_PART
+lcp3_end:
+        print "cpk ROM bytes: ",lcp1_end-lcp1," + ",lcp2_end-lcp2," + ",lcp3_end-lcp3," (",#4000-#10-(lcp3_end-lcp3)," free)"
+        assert lcp3_end <= #10000, "cpk is too big for its three ROMs"
+        ds #10000-$,#FF
+        save "dist/rom/LCP3.ROM",#C000,#4000

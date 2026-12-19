@@ -23,6 +23,9 @@
 #include <errno.h>
 #include <gfx.h>
 #include <lincpc.h>
+// Small routines that every part calls: each part has its own copy, since a call into another
+// part costs about half a millisecond (plan item 127: a row drawn again made some twenty)
+#pragma everypart ctl_h ctop win_of
 #include "pic.h"
 #include "font4.h"
 #include "icons.h"
@@ -238,15 +241,16 @@ int scr_at(int x, int y)                // a place on the screen, mapped in the 
 
 int setup_pic()
 {
-    char *p = (char *)malloc(pic_size + 256);
-    if (!p)
-        return 1;
-    unsigned a = ((unsigned)p + 255) & 0xFF00;
+    // pic.asm's code runs where it is, in desk's data (plan item 128: a copy at a whole page of the
+    // heap took 2.7K more of desk's 86 pages, and with the Greek routines there was no room for it).
+    // tools/mkblob.py lists the high bytes of its own addresses; each is the second byte of a word,
+    // to which the code's address is added.
+    unsigned a = (unsigned)pic_code;
     char *q = (char *)a;
-    for (int i = 0; i < pic_size; i++)
-        q[i] = pic_code[i];
-    for (int i = 0; i < pic_nrel; i++)
-        q[pic_rel[i]] += a >> 8;
+    for (int i = 0; i < pic_nrel; i++) {
+        unsigned *w = (unsigned *)(q + pic_rel[i] - 1);
+        *w += a;
+    }
     int nb = 2;                         // (the picture's bank, then the text bank)
     g_tbank = g_bank[nb - 1] & 255;
     for (int i = 0; i < g_nwb; i++)     // then the windows' pictures'
@@ -353,14 +357,6 @@ char g_gcache[665];                     // the 95 glyphs, 7 bytes each, as g_gta
 
 int g_pfg = -1, g_pbg;                  // the pens g_tab holds
 
-// btext's glyphs, made as they are needed for the pens of pens() (most text is black on pale
-// yellow): the 8 bytes of each of the 95 characters of ASCII, and which are there. (One pair of
-// pens: desk's private memory must stay at 86 pages, or the desktop, Files and Markdown no longer
-// fit in HIGH together and trade pages at every message)
-char g_bgl[95 * 8];
-char g_bok[95];
-int g_bkey = -1;                        // the pens they are for (fg + 4 bg)
-char *g_bcur = g_bgl, *g_bcok = g_bok;
 
 void pens(int fg, int bg)
 {
@@ -368,9 +364,9 @@ void pens(int fg, int bg)
         return;
     g_pfg = fg;
     g_pbg = bg;
-    if (g_bkey != fg + 4 * bg) {        // other pens: the glyphs made again as they come
-        g_bkey = fg + 4 * bg;
-        memset(g_bok, 0, 95);
+    if (g_pic) {                        // (pic.asm: the loop of C took 4 ms; titles, buttons and
+        desk_call(g_pic + 38, (int)g_tab, fg, bg, 0, 0);       // labels change pens all the time)
+        return;
     }
     for (int m = 0; m < 16; m++) {
         int n = ~m & 15, b = 0;
@@ -410,6 +406,10 @@ void bcol(int x, int y, int h, int keep, int set)
     if (y < by) { h -= by - y; y = by; }
     if (y + h > by + bh) h = by + bh - y;
     char *p = g_band + (y - by) * bw + (x - bx);
+    if (g_pic && h > 0) {               // (pic.asm's col: the frames of every window and control)
+        desk_call(g_pic + 44, (int)p, h, (keep & 255) | set << 8, bw, 0);
+        return;
+    }
     for (int i = 0; i < h; i++) {
         *p = (*p & keep) | set;
         p += bw;
@@ -434,28 +434,7 @@ int u8next(const char **s)
     return c;
 }
 
-// a Greek letter -> its glyph after the 95 of ASCII in font4 (0-56; tools/mkfont4.py), -1 none:
-// capitals U+0391-03A9, small letters U+03B1-03C9, ά έ ή ί ό ύ ώ; the other forms as their letter
-char g_gacc[42] = {0, -1, 4, 6, 8, -1, 14, -1, 20, 24, 33,          // U+0386-0390: Ά Έ Ή Ί Ό Ύ Ώ ΐ
-                   -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1,       // U+0391-03A9: (the
-                   -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1,           // range above)
-                   8, 20, 50, 51, 52, 53};                         // U+03AA-03AF: Ϊ Ϋ ά έ ή ί
-int greek(int cp)
-{
-    if (cp >= 0x391 && cp <= 0x3A9)
-        return cp - 0x391;
-    if (cp >= 0x3B1 && cp <= 0x3C9)
-        return cp - 0x3B1 + 25;
-    if (cp >= 0x386 && cp <= 0x3AF)
-        return g_gacc[cp - 0x386];
-    if (cp == 0x3B0) return 45;         // ΰ
-    if (cp == 0x3CA) return 33;         // ϊ
-    if (cp == 0x3CB) return 45;         // ϋ
-    if (cp == 0x3CC) return 54;         // ό
-    if (cp == 0x3CD) return 55;         // ύ
-    if (cp == 0x3CE) return 56;         // ώ
-    return -1;
-}
+// (A Greek letter's glyph, after the 95 of ASCII in font4: pic.asm's p_grk, tools/mkfont4.py.)
 
 // text in the 4x8 font, in the pens of pens(), at most n characters (UTF-8: Greek letters drawn,
 // other characters past ASCII a ?)
@@ -464,7 +443,7 @@ void btext(int x, int y, const char *s, int n)
     int r0 = y < by ? by - y : 0, r1 = y + 8 > by + bh ? by + bh - y : 8;
     if (r0 >= r1)
         return;
-    if (g_bkey < 0)                     // (no pens() yet)
+    if (g_pfg < 0)                      // (no pens() yet)
         pens(1, 0);
     for (; x < bx && *s && n > 0; x++, n--)            // (left of the band)
         u8next(&s);
@@ -473,30 +452,22 @@ void btext(int x, int y, const char *s, int n)
     char *at = g_band + (y + r0 - by) * bw + (x - bx);
     int rows = r1 - r0, line = bw;
     for (; n > 0 && *s; n--, at++) {
-        int c = u8next(&s) - 32;
-        if (c > 94) {                   // (Greek: straight from the font, not kept)
-            int k = greek(c + 32);
-            if (k >= 0) {
-                const unsigned char *f = font4 + ((95 + k) << 3) + r0;
-                char *p = at;
-                for (int r = rows; r > 0; r--, p += line)
-                    *p = g_tab[*f++ >> 4];
-                continue;
-            }
+        if ((*s & 255) >= 32) {         // ASCII and Greek letters: pic.asm's btext, glyphs straight
+            int k = desk_call(g_pic + 41, (int)at, (int)s, n | rows << 8, line | r0 << 8, (int)g_tab);
+            int cells = k & 255;        // from the font (the loop of C, and the glyphs it kept for
+            s += cells + (k >> 8);      // one pair of pens, took most of a window's time; a Greek
+            at += cells;                // letter is two bytes: the high byte counts them)
+            n -= cells;
+            if (n <= 0 || !*s)
+                break;
         }
+        int c = u8next(&s) - 32;
         if (c < 0 || c > 94)
             c = '?' - 32;
-        char *g = g_bcur + (c << 3);
-        if (!g_bcok[c]) {               // (the first time for these pens)
-            const unsigned char *f = font4 + (c << 3);
-            for (int r = 0; r < 8; r++)
-                g[r] = g_tab[f[r] >> 4];
-            g_bcok[c] = 1;
-        }
-        g += r0;
+        const unsigned char *f = font4 + (c << 3) + r0;
         char *p = at;
         for (int r = rows; r > 0; r--, p += line)
-            *p = *g++;
+            *p = g_tab[*f++ >> 4];
     }
 }
 
@@ -519,18 +490,8 @@ enum { GA_GREEK = 16 };                 // in a styled grid's styles: the cell's
 // n cells of Greek letters (as GA_GREEK says) into the band at `at`, its rows r0 to r1 - 1, in the
 // grid's way (the glyph's rows 1-7, a pixel to the right, by pic.asm's tables: tab)
 void gtext(char *at, const char *s, int n, int r0, int r1, const char *tab)
-{
-    for (int i = 0; i < n; i++, at++) {
-        int ch = s[i] & 255;
-        const char *t = ch & 0x80 ? tab + 8 : tab;
-        int k = (ch & 0x7F) - 32;
-        if (k < 0 || k > 56)
-            k = 17;                     // (U+03A2's dot)
-        const unsigned char *g = font4 + ((95 + k) << 3) + 1 + r0;
-        char *p = at;
-        for (int r = r0; r < r1; r++, p += bw)
-            *p = t[*g++ >> 5];
-    }
+{                                       // (pic.asm's gtext: the loop of C here took 3 ms a letter,
+    desk_call(g_pic + 56, (int)at, (int)s, n | r0 << 8, bw | r1 << 8, (int)tab);     // plan item 128)
 }
 
 void draw_grid(Ctl *c, int x, int y)
@@ -539,8 +500,41 @@ void draw_grid(Ctl *c, int x, int y)
     int c0 = x < bx ? bx - x : 0, c1 = x + cols > bx + bw ? bx + bw - x : cols;
     if (c0 >= c1)
         return;
-    int at = TB_GRID + c->lb * 2048;
-    for (int r = 0; r < rows; r++) {
+    int at = TB_GRID + c->lb * 2048, bs = 0, bn = 0;
+    int rf = by > y ? (by - y) / 7 : 0, rl = (by + bh - 1 - y) / 7 + 1;   // (the rows that meet the
+    if (rl > rows)                                                      // band: one, when a key
+        rl = rows;                                                      // changed one)
+    int simple = g_pic && !c->text[3];     // (icons too: grows draws them)
+    for (int r = rf; r <= rl; r++) {
+        // Rows of a plain grid that lie whole in the band, not chosen and without the cursor and
+        // icons, go to pic.asm's grows together (a loop of C here, a row at a time, cost about
+        // as much as the drawing itself)
+        if (r < rl && simple && r != c->sel && r != c->top && y + r * 7 >= by && y + r * 7 + 7 <= by + bh) {
+            if (!bn)
+                bs = r;
+            bn++;
+            continue;
+        }
+        if (bn) {
+            int par[13];
+            par[0] = (int)(g_band + (y + bs * 7 - by) * bw + x + c0 - bx);
+            par[1] = at + bs * cols + c0;
+            par[2] = c1 - c0;
+            par[3] = bn;
+            par[4] = 7 * bw;
+            par[5] = cols;
+            par[6] = bw;
+            par[7] = (int)g_gtab;
+            par[8] = g_tbank;
+            par[9] = (int)g_row;
+            par[10] = c->text[2] ? (int)icons : 0;
+            par[11] = (int)icon_mask;
+            par[12] = NICON;
+            desk_call(g_pic + 53, (int)par, 0, 0, 0, 0);
+            bn = 0;
+        }
+        if (r == rl)
+            break;
         int ry = y + r * 7;
         if (ry + 7 <= by || ry >= by + bh)
             continue;
@@ -553,9 +547,8 @@ void draw_grid(Ctl *c, int x, int y)
             int ul = ry + 6 >= by && ry + 6 < by + bh;
             char *under = g_band + (ry + 6 - by) * bw + x + c0 - bx;
             for (int s = 0, e; s < c1 - c0; s = e) {
-                int a = g_rowa[s] & 31;
-                for (e = s + 1; e < c1 - c0 && (g_rowa[e] & 31) == a; e++)
-                    ;
+                int a = g_rowa[s] & 31;         // (the run by memrun: the loop of C was 8 ms a row)
+                e = s + memrun(g_rowa + s, c1 - c0 - s, g_rowa[s] & 255, g_rowa[s] & 255);
                 int st = a & 7;
                 if (st > 4)
                     st = 0;
@@ -594,6 +587,10 @@ void bicon(int x, int y, int k)
     if (k < 0 || k >= NICON || y + 7 <= by || y >= by + bh || x + 2 <= bx || x >= bx + bw)
         return;                         // (not in the band: most of a window's icons, a row drawn)
     const unsigned char *d = icons + k * 14, *m = icon_mask + k * 14;
+    if (g_pic && x >= bx && x + 2 <= bx + bw && y >= by && y + 7 <= by + bh) {    // all of it: pic.asm
+        desk_call(g_pic + 47, (int)(g_band + (y - by) * bw + x - bx), (int)d, (int)m, bw, 0);
+        return;
+    }
     for (int r = 0; r < 7; r++, d += 2, m += 2) {
         int yy = y + r;
         if (yy < by || yy >= by + bh)
@@ -681,9 +678,15 @@ void draw_ctl(Win *w, int k)
     } else if (c->kind == C_FIELD) {
         bfill(x, y, c->w, 12, P0);
         bframe(x, y, c->w, 12);
-        int n = strlen(c->text), vis = c->w - 3, off = n > vis ? n - vis : 0;
+        const char *t = c->text;        // (UTF-8: a column a character)
+        int n = 0, vis = c->w - 3;
+        for (const char *q = t; *q; q++)
+            n += (*q & 0xC0) != 0x80;
+        int off = n > vis ? n - vis : 0;
+        for (int j = off; j > 0; j--)
+            u8next(&t);
         pens(1, 0);
-        btext(x + 1, y + 2, c->text + off, vis);
+        btext(x + 1, y + 2, t, vis);
         if (w->kf == k && &g_win[g_focus] == w)            // the cursor, where typing goes
             bfill(x + 1 + n - off, y + 9, 1, 1, P1);
         bfill(x + 1, y + 11, c->w - 2, 1, P1);
@@ -910,8 +913,11 @@ void wcopy(int i)
 
 // ---- a rectangle of the desktop, drawn into the picture and shown -------------------------
 int g_ptr_on;
+int g_ux, g_uy;                         // where the pointer is shown: its byte across, its line
 void ptr_hide();
 void ptr_show();
+void ptr_poll();
+void band_show(int more);
 
 void show(int x, int y, int w, int h)   // what the screen shows of it, from the picture
 {
@@ -987,8 +993,27 @@ void redraw(int x, int y, int w, int h)
             ly += m;
             n -= m;
         }
+        band_show(yy + lines < y + h);
     }
-    show(x, y, w, h);
+}
+
+// the band onto the screen (pic.asm's bshow: not read back from the picture); the pointer off
+// only while a band under it is shown, and, between bands (more: more come), the mouse read
+// (plan item 125: a window drawn whole took up to two seconds with Web loading, and the pointer
+// stood still meanwhile)
+void band_show(int more)
+{
+    if (!g_shown)
+        return;
+    int on = g_ptr_on && g_ux < bx - x0 + bw && bx - x0 < g_ux + 3 && g_uy < by - y0 + bh
+             && by - y0 < g_uy + 10;
+    if (on)
+        ptr_hide();
+    desk_call(g_pic + 50, scr_at(bx - x0, by - y0), (int)g_band, bw, bh, bw);
+    if (on)
+        ptr_show();
+    if (more)
+        ptr_poll();
 }
 
 // window i drawn again whole: into its own picture, if it can have one, and the desktop's
@@ -1093,8 +1118,8 @@ void redraw_in(int i, int x, int y, int ww, int hh)
                 ly += m;
                 n -= m;
             }
+            band_show(yy + lines < y + hh);
         }
-        show(x, y, ww, hh);
         return;
     } else if (got && !w->stale)        // (a stale one is drawn whole by redraw)
         paint(i, x, y, ww, hh);
@@ -1164,7 +1189,6 @@ char g_ptr[4][60];                      // four shifts: 3 bytes x 10 lines of ma
 char g_hptr[4][60];                     // the same of the hourglass
 int g_wait;                             // the hourglass is shown
 char g_under[30];
-int g_ux, g_uy;
 
 void ptr_make1(const char **shape, char *out)
 {
@@ -1627,13 +1651,9 @@ void message(char *m, int n)
             int len = strlen(m + 6);
             if (col < c->w) {
                 if (sat) {              // a styled grid's text is UTF-8: a cell a character, plain
-                    const char *u = m + 6;      // again; Greek letters GA_GREEK
-                    len = 0;
-                    while (*u && len < c->w - col) {
-                        int cp = u8next(&u), k = cp < 128 ? -1 : greek(cp);
-                        g_row[len] = cp < 128 ? cp : k >= 0 ? 32 + k : '?';
-                        g_rowa[len++] = k >= 0 ? GA_GREEK : 0;
-                    }
+                    // again; Greek letters GA_GREEK: pic.asm's gcells (plan item 128; with
+                    // u8next and greek a character at a time a Greek letter was 1.3 ms)
+                    len = desk_call(g_pic + 59, (int)g_row, (int)g_rowa, (int)(m + 6), c->w - col, 0);
                     tput(TB_GRID + c->lb * 2048 + r * c->w + col, g_row, len);
                     tput(sat + r * c->w + col, g_rowa, len);
                 } else {
@@ -1803,27 +1823,24 @@ int icon_named(char *n)                 // icon + 1, 0 none
     return 0;
 }
 
-// The entries are read again only when the directory's names are not those of the last time:
-// on an SD card each file is a few commands to the M4 Board, and the menu opened slowly
-char g_anames[160];                     // the names, as readdir gave them
+// The entries are read again only when cpk's list of what is installed (/var/lib/cpk/status, in
+// the root file system: its stat is quick) is not as it was the last time: on an SD card the
+// directory is a command to the M4 Board for every name, and even reading the names alone at
+// every opening made the menu slow (plan item 123)
+unsigned g_akey[3];                     // the list's size, time and date when they were read
 
 void read_apps()
 {
-    char name[16], path[48], b[100], names[160];
-    int d = opendir("/usr/share/desk/apps"), len = 0;
-    names[0] = 0;
-    while (d >= 0 && readdir(d, name))
-        if (len + (int)strlen(name) + 1 < 160) {
-            strcpy(names + len, name);
-            len += strlen(name);
-            names[len++] = '/';
-            names[len] = 0;
-        }
-    if (d >= 0)
-        close(d);
-    if (g_napps && !strcmp(names, g_anames))
+    char name[16], path[48], b[100];
+    struct stat st;
+    if (stat("/var/lib/cpk/status", &st) < 0)
+        memset(&st, 0, sizeof st);
+    if (g_napps && st.st_size == g_akey[0] && st.st_time == g_akey[1] && st.st_date == g_akey[2])
         return;
-    strcpy(g_anames, names);
+    g_akey[0] = st.st_size;
+    g_akey[1] = st.st_time;
+    g_akey[2] = st.st_date;
+    int d;
     d = opendir("/usr/share/desk/apps");
     g_napps = g_ncat = 0;
     int di = -1;                        // where the file is in the directory
@@ -2438,9 +2455,11 @@ void key(int c)
             tell(w->pid, 'e', w->cid, f->id, 0, f->text);
             return;
         }
-        if ((c == 127 || c == 8) && n)
+        if ((c == 127 || c == 8) && n) {
+            while (n > 1 && (f->text[n - 1] & 0xC0) == 0x80)  // (a character of UTF-8 whole)
+                n--;
             f->text[n - 1] = 0;
-        else if (c >= 32 && c < 127 && n < TXT - 2) {
+        } else if (c >= 32 && c != 127 && n < TXT - 2 - (c >= 0xC0) * 2) {     // (UTF-8: Greek)
             f->text[n] = c;
             f->text[n + 1] = 0;
         } else
@@ -2564,12 +2583,15 @@ int main(int argc, char **argv)
         // Asleep while nothing happens: a message, the mouse or a key wakes it (the desktop's
         // module and the kernel, in_wake); a jiffy at a time while anything goes on. (Asleep, it
         // leaves the machine to the programs: a turn of this loop takes some 7 ms.) The joystick
-        // wakes nothing: it is looked at five times a second.
-        int wait = idle > 25 ? 10 : 1;
+        // wakes nothing: it is looked at five times a second. A jiffy at a time only while a key or
+        // the button is held (the pointer moved by keys), a window dragged or something waits to
+        // be drawn, and for two turns after: twenty-five turns after every key cost 120 ms.
+        int wait = held || oldb || g_drag >= 0 || g_dirty || idle < 2 ? 1 : 10;
         int n = desk_sys(7, m, wait, 0), busy = 0, was = g_dirty;
         for (; n > 1; busy++) {         // (30 at most a turn: the 30th taken is the last, else
             message(m, n);              // one taken from the mailbox would be lost)
-            ptr_poll();
+            if ((busy & 3) == 3)        // (the mouse: a system call, not after every message)
+                ptr_poll();
             if (busy == 29)
                 break;
             n = desk_sys(7, m, 0, 0);

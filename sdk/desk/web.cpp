@@ -3,7 +3,7 @@
 //      deskweb [address | file]        FrogFind's first page, or that page
 //      deskweb -dump address ...       (no window) each page's lines, and whether it was cached
 //
-//      on the PC:   tools/lcc.py sdk/desk/web.cpp -o DESKWEB --pages 25
+//      on the PC:   tools/lcc.py sdk/desk/web.cpp -o DESKWEB --pages 29
 //
 // browse's way (sdk/examples/browse.cpp): FrogFind (http://frogfind.com/) searches the web and
 // its reader turns any page, https ones too, into plain HTML over HTTP, which the M4 Board can
@@ -12,7 +12,7 @@
 // (or another key) stops it and does what it asks.
 //
 // Its lines, their places, its links' addresses go to files of /tmp/web as they come, not into
-// memory (25 pages: what the desktop and Files leave). A page that came whole is kept there in
+// memory (29 pages: what the desktop and Files leave). A page that came whole is kept there in
 // one file, a slot of the cache: Back and a page seen before come from it at once; up to NSLOT
 // pages, the one used longest ago given up for a new one, none kept while less than 300K is
 // free. Reload (r) fetches the page again.
@@ -28,7 +28,7 @@
 #include <fcntl.h>
 #include <desk.h>
 #ifdef __LINCPC__
-#pragma everypart status copyn addn starts find ctl_text is attr ask
+#pragma everypart status copyn addn starts find ctl_text is attr ask desk_text
 #endif
 
 enum { COLS = 56, ROWS = 17, W = COLS, UL = 200, MAXLINKS = 120, MAXFORMS = 2, NSLOT = 8 };
@@ -52,12 +52,13 @@ char *num(char *p, unsigned v)          // v in digits at p: where they end
 
 void copyn(char *to, const char *from, int size)        // at most size - 1 bytes, and a 0
 {
-    int i = 0;
-    while (from[i] && i < size - 1) {
-        to[i] = from[i];
-        i++;
-    }
-    to[i] = 0;
+    int n = strlen(from);               // (the library's: a loop of C was 0.3 ms a character,
+    if (n > size - 1)                   // and a page's addresses pass here many times)
+        n = size - 1;
+    if (n < 0)
+        n = 0;
+    memcpy(to, from, n);
+    to[n] = 0;
 }
 
 void addn(char *to, const char *from, int size)
@@ -80,13 +81,12 @@ int starts(const char *s, const char *with)     // does s start with this (lette
 
 int find(const char *s, const char *part)       // where part is in s, or -1
 {
-    for (int i = 0; s[i]; i++) {
-        int j = 0;
-        while (part[j] && s[i + j] == part[j])
-            j++;
-        if (!part[j])
-            return i;
-    }
+    int n = strlen(part);               // (its first character by strchr, the rest by memcmp)
+    if (!n)
+        return 0;
+    for (const char *p = s; (p = strchr(p, part[0])) != 0; p++)
+        if (!memcmp(p, part, n))
+            return p - s;
     return -1;
 }
 
@@ -442,8 +442,22 @@ int attr(const char *name, char *to, int size)
         int match = i - j == n && starts(tag + j, name), k = 0;
         if (tag[i] == '=') {
             i++;
-            int q = tag[i] == '"' || tag[i] == '\'' ? tag[i++] : 0;
-            while (tag[i] && (q ? tag[i] != q : tag[i] != ' ' && tag[i] != '\t' && tag[i] != '\n')) {
+            int q = tag[i] == '"' || tag[i] == '\'' ? tag[i++] : 0, fast = 0;
+            if (q) {                    // A value in quotes that is not asked for, or has no & in
+                const char *eq = strchr(tag + i, q);    // it: passed over or copied at once (a loop
+                int len = eq ? eq - (tag + i) : strlen(tag + i);    // of C over every address of
+                if (!match || !memchr(tag + i, '&', len)) {         // a page was most of its time:
+                    if (match) {                                    // plan item 127)
+                        k = len < size - 1 ? len : size - 1;
+                        if (k < 0)
+                            k = 0;
+                        memcpy(to, tag + i, k);
+                    }
+                    i += len;
+                    fast = 1;
+                }
+            }
+            while (!fast && tag[i] && (q ? tag[i] != q : tag[i] != ' ' && tag[i] != '\t' && tag[i] != '\n')) {
                 int c = tag[i++];
                 if (c == '&') {
                     int m = 0;
@@ -809,18 +823,45 @@ void html_byte(int c)                   // a byte of the page
 
 void feed(const char *p, int n)         // bytes of the page; the usual letters without a call
 {
+    // Runs of bytes that html_byte would only put away are found by the library and copied at
+    // once (plan item 127: a loop of C took about a millisecond a letter): the letters of a
+    // word, what stands between a tag's quotes, a tag's letters.
     while (n > 0) {
         if (state == S_TEXT && !u8left && !plain && !skipping[0] && !in_select && !in_title) {
-            while (n > 0) {
-                int c = *p & 255;
-                if (c <= 32 || c >= 127 || c == '<' || c == '&' || wlen >= (int)sizeof word - 2)
-                    break;
-                word[wlen++] = c;
-                p++;
-                n--;
+            int lim = (int)sizeof word - 2 - wlen;
+            if (lim > n)
+                lim = n;
+            int r = memrun(p, lim, 33, 126);
+            if (r) {
+                const char *q = memchr(p, '<', r);
+                if (q)
+                    r = q - p;
+                q = memchr(p, '&', r);
+                if (q)
+                    r = q - p;
+                memcpy(word + wlen, p, r);
+                wlen += r;
+                p += r;
+                n -= r;
             }
             if (n <= 0)
                 return;
+        } else if (state == S_TAG && !plain && tlen >= 3) {
+            int r, room = (int)sizeof tag - 1 - tlen;
+            if (tquote) {               // to the quote that ends it (html_byte takes that one)
+                const char *q = memchr(p, tquote, n);
+                r = q ? q - p : n;
+            } else
+                r = memrun(p, n, 63, 255);      // (letters: not > nor a quote)
+            if (r) {
+                int k = r < room ? r : room > 0 ? room : 0;
+                memcpy(tag + tlen, p, k);
+                tlen += k;
+                p += r;
+                n -= r;
+                if (n <= 0)
+                    return;
+            }
         }
         html_byte(*p++);
         n--;
@@ -1335,6 +1376,7 @@ int keep(const char *u)                 // the page that came, into a slot of th
 int g_top, g_sel = -1;                  // the first line shown, the chosen link
 int g_tsum[ROWS], g_psum[ROWS];         // what each row shows, summed: its text, its styles
 int g_dlines = -1, g_dtop = -1;         // what the scroll bar was told
+int g_tlines = -1, g_tlinks = -1;       // what tick() drew last
 
 void redraw_all()
 {
@@ -1357,7 +1399,8 @@ void put_row(int r, const char *t)
     char piece[56];
     int col = 0;
     while (*t) {
-        int b = 0, c = 0;
+        int b = memrun(t, 55, 1, 127), c = b;   // (plain text as it is: memrun, not a loop of C)
+        memcpy(piece, t, b);
         while (t[c] && b + ((t[c] & 0x80) ? 2 : 1) <= 55) {
             int ch = t[c] & 255;
             if (ch & 0x80) {
@@ -1377,39 +1420,75 @@ void put_row(int r, const char *t)
     }
 }
 
+// The rows of the window come with two reads, the places of its lines and their text (three
+// seeks and reads a row before: a hundred system calls a time), and what was a loop of C over
+// a row's columns is the library's: memchr, memcpy, memset, memsum (plan item 127: each time
+// took 0.7 s, and while the window fills it is done for every line that comes).
+char g_dtext[ROWS * (COLS + 1)];
+
 void draw()                             // the rows that changed
 {
-    char t[COLS + 1], a[COLS], b[COLS + 2];
+    char t[COLS + 1], a[COLS], ob[2 * ROWS + 2];
+    unsigned at[ROWS + 1];
     if (g_slotfd < 0)
         flush_all();
+    int have = g_nlines > (unsigned)g_top ? g_nlines - g_top : 0, got = 0;
+    if (have > ROWS)
+        have = ROWS;
+    if (have) {
+        int no = (unsigned)(g_top + have) < g_nlines ? have + 1 : have;     // (the last line ends
+        int k = rd(g_ro, g_bo + 2 * g_top, ob, 2 * no) >> 1;                // where the text does)
+        for (int i = 0; i <= have; i++)
+            at[i] = i < k ? (ob[2 * i] & 255) | (ob[2 * i + 1] & 255) << 8 : g_tsize;
+        unsigned n = at[have] > at[0] ? at[have] - at[0] : 0;
+        if (n > sizeof g_dtext)
+            n = sizeof g_dtext;
+        got = rd(g_rt, g_bt + at[0], g_dtext, n);
+    }
+    int k0 = 0, hi = nlinks;            // the first link that reaches the window (they are in order)
+    while (k0 < hi) {
+        int m = (k0 + hi) >> 1;
+        if (lk_eline[m] < (unsigned)g_top)
+            k0 = m + 1;
+        else
+            hi = m;
+    }
     for (int r = 0; r < ROWS; r++) {
         unsigned l = g_top + r;
+        int any = 0;
         memset(t, ' ', COLS);
         memset(a, 0, COLS);
         t[COLS] = 0;
-        if (l < g_nlines) {
-            unsigned s = line_at(l), e = line_at(l + 1);
-            int n = e > s ? e - s : 0;
-            if (n > COLS + 1)
-                n = COLS + 1;
-            n = rd(g_rt, g_bt + s, b, n);
-            for (int c = 0; c < n && c < COLS && b[c] != '\n'; c++)
-                t[c] = b[c];
-            for (int k = 0; k < nlinks; k++) {          // the links in this line
+        if (r < have) {
+            unsigned rel = at[r] - at[0];
+            int n = at[r + 1] > at[r] ? at[r + 1] - at[r] : 0;
+            if (rel < (unsigned)got) {
+                if (n > got - (int)rel)
+                    n = got - rel;
+                if (n > COLS)
+                    n = COLS;
+                const char *p = g_dtext + rel, *nl = memchr(p, '\n', n);
+                if (nl)
+                    n = nl - p;
+                memcpy(t, p, n);
+            }
+            for (int k = k0; k < nlinks; k++) {         // the links in this line
                 if (lk_line[k] > l)
                     break;
                 if (lk_eline[k] < l)
                     continue;
                 int c0 = lk_line[k] == l ? lk_col[k] : 0, c1 = lk_eline[k] == l ? lk_ecol[k] : COLS;
-                for (int c = c0; c < c1 && c < COLS; c++)
-                    a[c] = k == g_sel ? GA_CODE : lk_kind[k] == LINK ? GA_STRONG | GA_LINE : GA_EM;
+                if (c1 > COLS)
+                    c1 = COLS;
+                if (c0 < c1) {
+                    memset(a + c0, k == g_sel ? GA_CODE : lk_kind[k] == LINK ? GA_STRONG | GA_LINE : GA_EM,
+                           c1 - c0);
+                    any = 1;
+                }
             }
         }
-        int sum = 0;
-        for (int i = 0; i < COLS; i++)
-            if (a[i])
-                sum = (((sum << 3) | ((sum >> 13) & 7)) ^ (a[i] + i)) | 0x4000;
-        int ts = sum_of(t);
+        int sum = any ? (memsum(a, COLS) & 0x3FFF) | 0x4000 : 0;
+        int ts = memsum(t, COLS) & 0x7FFF;
         if (ts != g_tsum[r] || sum != g_psum[r]) {
             g_tsum[r] = ts;
             g_psum[r] = sum;
@@ -1442,7 +1521,12 @@ void show_status()                      // the link chosen's address, or the pag
               : "A button: RETURN sends the form", sizeof s);
     else
         copyn(s, title[0] ? title : url, sizeof s);
-    s[COLS + 2] = 0;
+    int n = 0, k = 0;                   // (the status line holds 33 bytes: whole characters of
+    while (s[k] && k < 34) {            // UTF-8, a Greek title cut short)
+        n = k;
+        k += (s[k] & 0xE0) == 0xC0 ? 2 : (s[k] & 0xF0) == 0xE0 ? 3 : 1;
+    }
+    s[k <= 33 ? k : n] = 0;
     status(s);
 }
 
@@ -1479,6 +1563,7 @@ void start_page()
     g_top = 0;
     g_sel = -1;
     g_dlines = -1;
+    g_tlines = -1;
     redraw_all();
 }
 
@@ -1508,10 +1593,15 @@ int event_moves(struct DeskEvent *e);
 
 void tick()                             // between pieces of the page: what came, and the events
 {
-    if ((int)g_nlines > g_top && g_dlines < g_top + ROWS)     // the window not full yet: what came
-        draw();
-    else if ((int)g_nlines != g_dlines)
-        scroll_set(g_win, g_bar, g_top, g_dlines = g_nlines, ROWS);
+    if ((int)g_nlines > g_top && g_dlines < g_top + ROWS) {   // the window not full yet: what came
+        if ((int)g_nlines != g_tlines || nlinks != g_tlinks) {  // (only when a line or a link came:
+            g_tlines = g_nlines;                                // every row read and summed again
+            g_tlinks = nlinks;                                  // at every 64 bytes was most of
+            draw();                                             // a page's time, plan item 121)
+        }
+    }
+    else if ((int)g_nlines - g_dlines >= 8)     // (the bar: not at every line, each is a message
+        scroll_set(g_win, g_bar, g_top, g_dlines = g_nlines, ROWS);     // and a piece drawn again)
     struct DeskEvent e;
     while (!g_stopped && desk_event(&e, 0) > 0)
         if (!event_moves(&e)) {         // not a move about the page: it stops the loading
@@ -2076,6 +2166,11 @@ int main(int argc, char **argv)
         printf("deskweb: no desktop runs (startx)\n");
         return 1;
     }
+    // The last priority (plan item 125): Web's turns are a jiffy, not six, and desk, which draws
+    // the pointer, comes between them; while a page loads both want the machine, and with turns
+    // of 120 ms the pointer moved in 6 to 31 frames of 150, after 2 seconds at worst. Alone,
+    // Web has the whole machine all the same.
+    setnice(0, 19);
     g_win = win_new("Web", 4, 6, COLS + 5, 14 + ROWS * 7 + 11);
     win_menu(g_win, "Web|Back (LEFT)|Reload (r)|FrogFind (h)|Quit");
     win_menu(g_win, "Go|Address (g)|Search (s)");
