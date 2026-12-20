@@ -76,6 +76,7 @@ k2_end:
         include "k2/snd.asm"
         include "k2/place.asm"                  ; kernel code: where process areas go
         include "k2/rom.asm"                    ; kernel code: reading the upper ROMs
+        include "u1/lowx1.asm"                  ; kernel code: routines copied into LOW at the boot
 u1_end:
         print "U1 bytes: ",u1_end-WIN_BASE
         assert u1_end <= CODE_LIMIT, "user bank 1 is full"
@@ -90,6 +91,7 @@ u1_end:
         include "u2/net.asm"
         include "u2/telnetd.asm"
         include "k1/trace0.asm"                 ; kernel code: what every machine needs of ptrace
+        include "u2/lowx.asm"                   ; kernel code: routines copied into LOW at the boot
         align 256                               ; kernel code, for a RAM expansion only:
 area_start:                                     ; a plain 6128 gives its pages to the pool
         include "k2/area.asm"

@@ -169,10 +169,8 @@ kinit:
         ld hl,(pages_free)
         call kput_dec
         KMSG " free pages\n"
-        ld hl,fixn_src
-        ld de,ld_fixn
-        ld bc,FIXN_LEN
-        ldir
+        FARCALL lowx_init               ; LOW's routines that its stored part has no room for
+        FARCALL lowx1_init
         FARCALL k2_init                 ; M4, SYMBiFACE II, clock, display
         call proc_init1                 ; PID 1 as a kernel thread
         di
@@ -181,57 +179,6 @@ kinit:
 
 str_hostname:
         db "lincpc",0
-
-; ld_fixn, the loader's (k1/exec.asm), as it is copied to LOW at the boot (this
-; bank and a program's are never in the window together, and LOW's stored part
-; is full): a relocation table's bytes at IX, B of them (0: 256),
-; HL = where the table has come to in the window, DE = what it adds, A = the
-; part's bank, fx_lim = where a word may not start. out: HL further, CF=1 if a
-; word lies outside the part. Relative jumps only: it runs where it is copied.
-; (A word at a time through ld_fix, two bank switches each, was a quarter of
-; the time a program took to load: plan item 135.)
-fixn_src:
-        ld c,a
-        ld a,(cur_bank)
-        push af
-        ld a,c
-        call bank_set
-.l      ld a,(ix+0)
-        inc ix
-        ld c,a
-        add a,l
-        ld l,a
-        jr nc,.n
-        inc h
-.n      inc c
-        jr z,.s                         ; 255: further, and no word yet
-        push hl
-        push de
-        ex de,hl
-        ld hl,(fx_lim)
-        scf
-        sbc hl,de
-        pop de
-        pop hl
-        jr c,.out
-        ld a,(hl)
-        add a,e
-        ld (hl),a
-        inc hl
-        ld a,(hl)
-        adc a,d
-        ld (hl),a
-        inc hl
-.s      djnz .l
-        or a
-.out    pop bc                          ; B = the bank that was there
-        push af
-        ld a,b
-        call bank_set
-        pop af
-        ret
-FIXN_LEN        equ $-fixn_src
-        assert FIXN_LEN <= 56, "ld_fixn is larger than its place in LOW"
 
 
 ; proc_init1 - build PID 1: a kernel thread that finishes the boot (clock)

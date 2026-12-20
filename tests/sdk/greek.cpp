@@ -1,5 +1,6 @@
 // the library's routines for Greek text and for counting bytes (libx.asm, lcc only: plan item 128)
 // expect: 6:61 93 ce 20 62 86 | 6 9:61 ce 93 cf 8e 20 62 ce 86 | 2 3| 2 3| -1 -1| 3 0 3
+// expect: 6 0 3 0
 #include <stdio.h>
 #include <string.h>
 int main()
@@ -21,6 +22,8 @@ int main()
     printf("| %d", grpack(t, 4));
     strcpy(t, "x\xCE");
     printf(" %d", grpack(t, 2));
-    printf("| %d %d %d\n", memcount("a\nb\n\nc", 6, '\n'), memcount("abc", 0, 'a'), memcount("aaa", 3, 'a'));
+    printf("| %d %d %d", memcount("a\nb\n\nc", 6, '\n'), memcount("abc", 0, 'a'), memcount("aaa", 3, 'a'));
+    printf("\n%d %d %d %d\n", memcspn("plain *x", 8, "\\`*_"), memcspn("_a", 2, "\\`*_"), memcspn("abc", 3, "*"),
+           memcspn("abc", 0, "*"));
     return 0;
 }

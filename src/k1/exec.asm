@@ -475,7 +475,7 @@ ld_go:  call ld_abort
         ld hl,(ld_p)
         ld de,(ld_add)
         ld a,(ld_bank)
-        call ld_fixn                    ; (LOW; k1/boot.asm, fixn_src) the part's bank mapped once
+        call ld_fixn                    ; (LOW; u2/lowx.asm) the part's bank mapped once
         ld (ld_p),hl
         jr nc,.t1
 .terr   scf
@@ -487,13 +487,15 @@ ld_go:  call ld_abort
         sbc hl,de
         jr c,.f1
         jr z,.f1
+        ld hl,#FF00                     ; (through ld_fixn, as a table of one byte, 0: LOW has no
+        ld (fx_lim),hl                  ; room for a routine of version 1's own; that byte is
+        ld ix,fx_lim                    ; fx_lim's first, and no word starts as high as #FF00)
         ld hl,(ld_base)
         add hl,de
         ld de,(ld_add)
+        ld b,1
         ld a,(ld_bank)
-        call ld_fix
-        or a
-        ret
+        jp ld_fixn
 .f1     scf
         ret
 

@@ -80,6 +80,9 @@ int run_mail(const char *args, int o, int i)
     fds[3] = 0;
     status("mail is at work ...");
     desk_busy(1);
+    msleep(100);                        // (desk draws that now: mail's area lies over desk's, and a
+                                        // turn of desk's while mail works costs 160 pages copied,
+                                        // half a second: plan item 139)
     int pid = spawnfd("/usr/bin/mail", args, fds);
     if (ofd >= 0)
         close(ofd);

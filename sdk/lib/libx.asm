@@ -76,6 +76,52 @@ _memsum:                                ;   a sum of n bytes that depends on the
         dec bc
         jr .loop
 endif
+ifused _memcspn                         ; int memcspn(const char *s, int n, const char *set)
+_memcspn:                               ;   how many of the n bytes from s, one after the other, are
+        ld hl,2                         ;   none of the bytes of set (a string): the plain text of a
+        add hl,sp                       ;   line of Markdown up to its next mark, found in one call
+        ld e,(hl)                       ;   (plan item 137: by ranges with memrun, a call a word and
+        inc hl                          ;   a call a space, the page took a quarter longer)
+        ld d,(hl)
+        inc hl
+        ld c,(hl)
+        inc hl
+        ld b,(hl)                       ; BC = n
+        inc hl
+        ld a,(hl)
+        inc hl
+        ld h,(hl)
+        ld l,a                          ; HL = set, DE = s
+        push de
+        bit 7,b
+        jr nz,.end
+.loop   ld a,b
+        or c
+        jr z,.end
+        push hl
+        push bc
+        ld a,(de)
+        ld b,a
+.set    ld a,(hl)
+        or a
+        jr z,.no
+        cp b
+        jr z,.hit
+        inc hl
+        jr .set
+.no     pop bc
+        pop hl
+        inc de
+        dec bc
+        jr .loop
+.hit    pop bc
+        pop hl
+.end    pop hl                          ; where it started
+        ex de,hl
+        or a
+        sbc hl,de
+        ret
+endif
 ifused _memcount                        ; int memcount(const char *s, int n, int c)
 _memcount:                              ;   how many of the n bytes at s are c (an editor's lines:
         ld hl,2                         ;   a strchr a line in C was 7 ms a key in a page of text)

@@ -5,6 +5,7 @@
 ; a window (pts0-7). Each owns a far block in a data bank:
 ;       +0   64 byte raw input ring
 ;       +64  64 byte canonical line buffer
+;       +127 the row of the cells the terminal's first row is in (t_row: a ring)
 ;       +128 w*h character cells (bit 7 = inverse video)
 ;       +128+w*h  w*h second bytes, once a language is on (lang.asm)
 ; Output always updates the cells; it also draws when the terminal may paint
@@ -237,18 +238,31 @@ t_cells:
         add hl,de
         ret
 
-; t_setcp - recompute the cell pointer from the cursor position
-t_setcp:
-        call t_cells
-        ld a,(ix+T_Y)
-        or a
-        jr z,.x
+; t_row - A = a row of terminal IX -> HL = its first cell (block mapped). The rows are a
+; ring: the byte before the cells (the far block's 128th) says in which of them the
+; terminal's first row is, and a scroll moves that on instead of moving every row up (1840
+; bytes for a line scrolled on a console: plan item 140). Keeps C.
+t_row:  call t_cells
+        dec hl
+        add a,(hl)
+        inc hl
+        cp (ix+T_H)
+        jr c,.in
+        sub (ix+T_H)
+.in     or a
+        ret z
         ld b,a
         ld e,(ix+T_W)
         ld d,0
 .mul    add hl,de
         djnz .mul
-.x      ld e,(ix+T_X)
+        ret
+
+; t_setcp - recompute the cell pointer from the cursor position
+t_setcp:
+        ld a,(ix+T_Y)
+        call t_row
+        ld e,(ix+T_X)
         ld d,0
         add hl,de
         ld (ix+T_CP),l
@@ -332,8 +346,18 @@ term_out:
         jr z,.vis
         ld a,1
         ld (wm_dirty),a
-.vis    call cur_show
-        call ptr_show
+.vis    push ix                         ; the cursor: not drawn now but by the next bottom half
+        pop de                          ; (kbd_process), a jiffy later at most, so that output a
+        ld hl,(cur_pend)                ; piece at a time (ls: a write a field) does not draw
+        or a                            ; and take it away for every piece (plan item 141). Only
+        sbc hl,de                       ; one terminal waits for its cursor: another's is drawn
+        jr z,.same                      ; first
+        add hl,de
+        ld a,h
+        or l
+        call nz,cur_due
+        ld (cur_pend),ix
+.same   call ptr_show
         jp tunmap
 
 ; t_run - the printable bytes at HL (BC of them; block mapped) that go on the row before its
@@ -461,19 +485,45 @@ rend
 ; its output ring as they are, for the process that serves the line. What
 ; does not fit is dropped: tty_write waits for room first, echo does not.
 rt_out: call tmap
-.loop   ld a,(ix+T_OH)
-        inc a
-        cp (ix+T_OT)
-        jr z,.full
+.loop   ld a,(ix+T_OT)                  ; as many at once as there is room for, up to the ring's
+        dec a                           ; end (a byte at a time, with the ring's place worked
+        sub (ix+T_OH)                   ; out for each, was a tenth of a terminal's time on the
+        jr z,.full                      ; desktop: plan item 142)
+        ld e,a
+        ld a,(ix+T_OH)
+        neg
+        jr z,.e1
+        cp e
+        jr nc,.e1
+        ld e,a
+.e1     ld a,b
+        or a
+        jr nz,.e2
+        ld a,c
+        cp e
+        jr nc,.e2
+        ld e,a
+.e2     push bc
         push hl
+        ld c,e                          ; C = how many now
+        ld a,(ix+T_OH)
+        inc a
         call rt_slot
         ex de,hl
         pop hl
-        ld a,(hl)
-        ld (de),a
-        inc hl
-        inc (ix+T_OH)
-        dec bc
+        ld b,0
+        ld a,c
+        add a,(ix+T_OH)
+        ld (ix+T_OH),a
+        push bc
+        ldir
+        pop de
+        ex (sp),hl
+        or a
+        sbc hl,de
+        ld b,h
+        ld c,l                          ; what is left
+        pop hl
         ld a,b
         or c
         jr nz,.loop
@@ -514,50 +564,8 @@ rt_wait:
 
 ; rt_take - HL = user buffer, C = its size: move what waits on the ring of
 ; remote terminal IX there. A = bytes moved (0: nothing waits). Writers that
-; waited for room go on.
-rt_take:
-        push hl
-        ld a,c
-        cp 129
-        jr c,.n
-        ld c,128
-.n      call tmap
-        ld de,kbuf
-        ld b,0
-.loop   ld a,b
-        cp c
-        jr z,.done
-        ld a,(ix+T_OT)
-        cp (ix+T_OH)
-        jr z,.done
-        push de
-        inc a
-        call rt_slot
-        pop de
-        ld a,(hl)
-        ld (de),a
-        inc de
-        inc (ix+T_OT)
-        inc b
-        jr .loop
-.done   call tunmap
-        ld c,b
-        ld b,0
-        pop de                          ; user buffer
-        push bc
-        ld a,c
-        or a
-        jr z,.none
-        ld hl,kbuf
-        call uto
-.none   push ix
-        pop hl
-        inc hl
-        call wakeup
-        pop bc
-        ld a,c
-        or a
-        ret
+; waited for room go on. (In LOW's data: u1/lowx1.asm.)
+rt_take equ lx_rttake
 
 ; tputc - one character through the ANSI/VT state machine
 tputc:
@@ -895,18 +903,9 @@ t_clear_span:
         ret z
         push bc
         push de
-        call t_cells
         ld a,c
-        or a
-        jr z,.r0
-        push de
-        ld e,(ix+T_W)
-        ld d,0
-.mul    add hl,de
-        dec a
-        jr nz,.mul
+        call t_row
         pop de
-.r0     pop de
         push de
         ld d,0
         add hl,de
@@ -935,6 +934,9 @@ term_reset:
         set TF_CURSOR,(ix+T_FLAGS)
 term_clear:
         call t_cells
+        dec hl
+        ld (hl),0                       ; (the ring of rows: from its first)
+        inc hl
         ld c,(ix+T_H)
 .row    ld b,(ix+T_W)
 .cell   ld (hl),32
@@ -1092,16 +1094,22 @@ ptr_xor:
 
 ; term_scroll - scroll terminal IX up by one line
 term_scroll:
-        call t_cells                    ; ---- cells
-        ld a,32
-        call ts_move
-        ld a,(lg_ext)                   ; and their second bytes
-        or a
-        jr z,.screen
-        call t_cells
-        call t_ext
+        call t_cells                    ; ---- cells: the ring's first row is the next one
+        dec hl                          ; (t_row), and what was the first is the last, blank
+        ld a,(hl)
+        inc a
+        cp (ix+T_H)
+        jr c,.top
         xor a
-        call ts_move
+.top    ld (hl),a
+        ld a,(ix+T_H)
+        dec a
+        call t_row
+        ld b,(ix+T_W)
+        call t_ext0                     ; (and its second bytes)
+.blank  ld (hl),32
+        inc hl
+        djnz .blank
 .screen bit TF_VISIBLE,(ix+T_FLAGS)     ; ---- screen
         ret z
         ld a,(ix+T_DESK)
@@ -1118,7 +1126,7 @@ term_scroll:
         ld h,a
         ld (scr_off),hl
         call crtc_set_off
-        call status_draw
+        call lx_status                  ; (the bar, copied: u2/lowx.asm)
         ld d,24
         ld e,0
         ld b,80
@@ -1172,50 +1180,24 @@ term_scroll:
         ld c,0
         jp scr_fill_cells
 
-; ts_move - the rows from HL up by one, A into the last one
-ts_move:
-        push af
-        push hl
-        ld e,(ix+T_W)
-        ld d,0
-        ld a,(ix+T_H)
-        dec a
-        ld hl,0
-        jr z,.cnt0
-.cnt    add hl,de
-        dec a
-        jr nz,.cnt
-.cnt0   ld b,h
-        ld c,l                          ; BC = (h-1)*w
-        pop de                          ; DE = first cell
-        ld a,b
-        or c
-        jr z,.last
-        ld h,0
-        ld l,(ix+T_W)
-        add hl,de                       ; HL = second row
-        ldir
-.last   pop af
-        ld b,(ix+T_W)                   ; DE = last row
-.blank  ld (de),a
-        inc de
-        djnz .blank
-        ret
-
 ; term_repaint - draw every cell of terminal IX. C = 0 skips blanks (the
 ; screen was cleared), C <> 0 paints them too (windows over other windows).
 ; The far block must NOT be mapped by the caller.
 term_repaint:
         call tmap
         res TF_CURDRAWN,(ix+T_FLAGS)
-        call t_cells
+        ld d,(ix+T_SY)
+        ld b,(ix+T_H)
+.row    push bc
+        push de
+        ld a,(ix+T_H)
+        sub b
+        call t_row                      ; (a row at a time: they are a ring)
         push hl
         call t_ext
         ld (rp_ext),hl                  ; the second bytes, if a language is on
         pop hl
-        ld d,(ix+T_SY)
-        ld b,(ix+T_H)
-.row    push bc
+        pop de
         ld e,(ix+T_SX)
         ld b,(ix+T_W)
 .cell   ld a,(lg_ext)

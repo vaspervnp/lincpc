@@ -2600,16 +2600,19 @@ int main(int argc, char **argv)
     read_apps();                        // (now, with the desktop on the screen, not at the first
                                         // click on the start button: plan item 133)
     char keys[10], m[64];
-    int oldb = 0, held = 0, idle = 0;
+    int oldb = 0, held = 0;
     long tclock = jiffies();
     while (!g_quit) {
         // Asleep while nothing happens: a message, the mouse or a key wakes it (the desktop's
         // module and the kernel, in_wake); a jiffy at a time while anything goes on. (Asleep, it
         // leaves the machine to the programs: a turn of this loop takes some 7 ms.) The joystick
-        // wakes nothing: it is looked at five times a second. A jiffy at a time only while a key or
+        // wakes it as a key does (the kernel, for every key that goes down: plan item 138; it was
+        // looked at five times a second, and each look took the pages of a program that lies over
+        // desk's): five seconds at a time, for the clock's minute and the programs that ended
+        // (a second at a time still cut a program over desk in pieces). A jiffy only while a key or
         // the button is held (the pointer moved by keys), a window dragged or something waits to
         // be drawn, and for two turns after: twenty-five turns after every key cost 120 ms.
-        int wait = held || oldb || g_drag >= 0 || g_dirty || idle < 2 ? 1 : 10;
+        int wait = held || oldb || g_drag >= 0 || g_dirty ? 1 : 250;
         int n = desk_sys(7, m, wait, 0), busy = 0, was = g_dirty;
         int more = 0;
         g_more = 0;
@@ -2699,8 +2702,6 @@ int main(int argc, char **argv)
             click(b);
         g_mb &= 0xFF;
         oldb = b;
-        busy |= nk > 0 || down || b || g_moved || g_drag >= 0;
-        idle = busy ? 0 : idle + 1;
         long now = jiffies();
         if (now - tclock >= 50) {       // the clock, once a second
             tclock = now;

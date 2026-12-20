@@ -41,7 +41,7 @@ import cpctest, cc as cctest
 B = os.path.join(ROOT, "build", "desk")
 PROF = os.path.join(ROOT, "build", "prof")
 STEP = 400                              # microseconds between two looks
-LIBF = set("memset memcpy memmove memcmp memchr memrun memdiff memsum memcount strlen strcpy strcmp "
+LIBF = set("memset memcpy memmove memcmp memchr memrun memcspn memdiff memsum memcount strlen strcpy strcmp "
            "strchr strncmp strncpy grpack grunpack atoi".split())
 # a program: its file in build/desk, its name in /usr/bin (the process's name), its start-menu line
 PROGRAMS = {

@@ -184,8 +184,11 @@ fd_de:          ds 32           ; cpmfs: one directory entry of the disc
 proctab:        ds NPROC*P_SIZE
         align 256
 dirbuf:         ds 256          ; one directory page (page aligned)
-ld_fixn:        ds 56           ; the loader's relocation routine, copied here (k1/exec.asm, fixn_src)
+ld_fixn:        ds 56           ; the loader's relocation routine, copied here at the boot (u2/lowx.asm)
 fx_lim:         ds 2            ;   and where a word of the part may not start
+lx_rttake:      ds 100           ; rt_take, copied here at the boot (u1/lowx1.asm)
+cur_pend:       ds 2            ; the terminal whose cursor is to be drawn by the bottom half, 0 none
+lx_status:      ds 72           ; the status bar after a scroll, copied here at the boot (u2/lowx.asm)
 fd_buf:         ds 512          ; the floppy's sector buffer (page aligned)
 ; (added at the end: what is above keeps its places, and the buffers their pages)
 fs_dirty:       ds 1            ; the root file system changed since the last save (2: since

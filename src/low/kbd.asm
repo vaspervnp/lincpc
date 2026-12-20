@@ -206,6 +206,10 @@ mouse_poll:
 ; kbd_process - bottom half: translate and deliver queued key events
 ;-----------------------------------------------------------------------------
 kbd_process:
+        ld hl,(cur_pend)                ; a terminal's cursor that waits to be drawn (term_out)
+        ld a,h
+        or l
+        call nz,cur_due
 .loop   ld a,(kev_tail)
         ld hl,kev_head
         cp (hl)
@@ -223,10 +227,25 @@ kbd_process:
         call key_event
         jr .loop
 
+; cur_due - HL = the terminal whose cursor waits: drawn, and none waits. Keeps IX.
+cur_due:
+        push ix
+        push hl
+        pop ix
+        call cur_show
+        ld hl,0
+        ld (cur_pend),hl
+        pop ix
+        ret
+
 ; key_event - C = matrix key number, B = modifiers
 key_event:
-        ld a,c
-        cp KEY_CAPS
+        ld hl,(in_wake)                 ; the desktop asleep for its messages: up, as for the
+        ld a,h                          ; mouse (k1/proc.asm gx_macc), so that it takes the key at
+        or l                            ; once and can sleep long while nothing happens (wakeup
+        call nz,wakeup                  ; keeps BC, DE, HL). For every key that goes down, the
+        ld a,c                          ; joystick's too, which type nothing: desk no longer
+        cp KEY_CAPS                     ; wakes to look at it (plan item 138)
         jr nz,.xl
         ld a,(kbd_caps)
         xor 1
@@ -282,10 +301,6 @@ key_event:
         and #5F
         ld c,a
 .deliver
-        ld hl,(in_wake)                 ; the desktop asleep for its messages: up, as for the
-        ld a,h                          ; mouse (k1/proc.asm gx_macc), so that it takes the key at
-        or l                            ; once and can sleep long while nothing happens (wakeup
-        call nz,wakeup                  ; keeps BC, DE, HL)
         ld a,(kbd_focus)
         cp #FF
         ret z

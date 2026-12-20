@@ -219,8 +219,13 @@ def main():
     press(s, K_UP)                              # A -> the last of the letters
     ok = wait(s, lambda: area(s, 114, 130, 34, 38) != first, 500)
     check("UP: another letter", ok, s)
-    for _ in range(3):
+    def taken():                                # the game has looked at the press (GFX_PRESS takes
+        return not any(s.cpc.read_ram(s.sym["KBD_HIT"], 10))    # the kernel's note of it)
+    wait(s, taken, 500, 1)                      # (UP above: the letters' area changes before the game
+    s.frames(10)                                # takes it, and a RIGHT in the same look was lost: a
+    for _ in range(3):                          # change of the kernel's timing showed it, plan item 141)
         press(s, K_RIGHT)
+        wait(s, taken, 500, 1)
         s.frames(20)
     ok = wait(s, lambda: lit(s, 58, 66) > 30 and lit(s, 114, 130, 34, 46) < 10, 2000)
     check("three times RIGHT: the table, the new score at the top", ok, s)

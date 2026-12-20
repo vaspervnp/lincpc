@@ -108,9 +108,15 @@ void inl(const char *s, int n, int base)
     for (int i = 0; i < n;) {
         int c = s[i] & 255;
         int a = strong ? GA_STRONG : em ? GA_EM : base;
-        if (c >= 'a' && c <= 'z') {             // a word's small letters mean nothing here: at once
-            int run = memrun(s + i, n - i, 'a', 'z');
-            putn(s + i, run, a);
+        // Characters that mean nothing here, at once: up to the next \ ` * _ [ ! < or tab, found
+        // by the library in one call (plan items 131 and 137: a space or a capital went through
+        // all the questions below, 0.5 ms each)
+        int run = memcspn(s + i, n - i, "\\`*_[!<\t");
+        if (run) {
+            if (run == 1)
+                put(c, a);
+            else
+                putn(s + i, run, a);
             i += run;
             continue;
         }

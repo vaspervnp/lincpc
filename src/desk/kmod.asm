@@ -382,9 +382,12 @@ dk_recv:
         ld (in_wake),hl
 .sleep  call ksleep
         push af
-        ld hl,0
+        ld a,(dm_srv)                   ; (the desktop's own to clear: a program that waited for
+        cp (ix+P_PID)                   ; its messages a few jiffies at a time, Terminal, cleared
+        jr nz,.nw                       ; it each time, and the desktop slept through keys and
+        ld hl,0                         ; the mouse until its own time ran out: plan item 138)
         ld (in_wake),hl
-        pop af
+.nw     pop af
         jr c,.intr
         ld a,(iy+5)
         or a

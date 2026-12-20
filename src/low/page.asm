@@ -451,26 +451,6 @@ sw_slot:
         or a
         ret
 
-; ld_fix - add DE to the word at HL in the bank of descriptor A (the loader
-; relocating a program, see k1/exec.asm)
-ld_fix: push bc
-        ld c,a
-        ld a,(cur_bank)
-        ld b,a
-        ld a,c
-        call bank_set
-        ld a,(hl)
-        add a,e
-        ld (hl),a
-        inc hl
-        ld a,(hl)
-        adc a,d
-        ld (hl),a
-        ld a,b
-        call bank_set
-        pop bc
-        ret
-
 ; far_rd - copy from a page to kernel memory.
 ;   HL = page id, A = offset in page, DE = destination (LOW/HIGH), BC = length
 far_rd:
