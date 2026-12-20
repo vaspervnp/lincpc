@@ -33,6 +33,7 @@ static int gettime(struct lc_time *t)
 }
 static int lseek(int fd, unsigned p) { return (int)lseek(fd, (off_t)p, SEEK_SET); }
 static int ttymode(int, int) { return 0; }
+static void rerun(const char *) { _exit(3); }   /* (mail --serve: LinCPC's only) */
 static int resolve(const char *h, char *a)
 {
     struct hostent *e = gethostbyname(h);

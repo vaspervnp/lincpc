@@ -248,6 +248,8 @@ class Parts:
         # a program that calls stackguard() wants the check in every part's __enter, not only in that of the
         # part that calls it (libc.asm decides with "ifused _stackguard", part by part)
         self.guard = any("_stackguard" in words(u) for u in list(units) + self.each)
+        # a program that calls rerun() gets what crt0.asm needs for a second start; the others pay nothing
+        self.rerun = any("_rerun" in words(u) for u in list(units) + self.each)
         self.n = 0
         self.symbols = []                   # of every part as link() made it: its labels -> offsets
 
@@ -288,6 +290,7 @@ class Parts:
         L += self.data
         L += ['__arg0: db "prog",0', "_errno: dw 0", "__seed: dw 12345", "__ofd: db 1", "__dzero:",
               "__brk:  dw 0", "__argv: ds 26", "__olen: db 0", "__obuf: ds 64"]
+        L += ["__sp0: dw 0"] if self.rerun else []
         L += self.bss
         L += ["__fstk: ds %d" % (3 * self.farstack), "__fstk_end:", "__dend:"]
         seen = (set(["_main"]) if k == 0 else set()) | self.names(parts[k])
@@ -316,7 +319,10 @@ class Parts:
         open(src, "w").write(text)
         if keep:
             open(keep, "w").write(text)
-        if rasm(src, {"LX_ORG": org, "LX_DORG": dorg, "LX_PARTS": 1, "LX_PART": part, "LX_NPARTS": nparts},
+        defs = {"LX_ORG": org, "LX_DORG": dorg, "LX_PARTS": 1, "LX_PART": part, "LX_NPARTS": nparts}
+        if self.rerun:
+            defs["LX_RERUN"] = 1
+        if rasm(src, defs,
                 self.incs, d, fatal=fatal) is None:
             return None
         return [open(os.path.join(d, f), "rb").read() for f in ("c.bin", "d.bin", "i.bin")] + [d]

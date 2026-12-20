@@ -52,6 +52,9 @@ int spawnfd(const char *path, const char *args, const char *fds);
                                         /* the same with other descriptors: fds is 4 bytes, the descriptors of this
                                            process that become 0, 1 and 2 of the program (255: closed), then 1 for a
                                            process group of its own, else 0 */
+void rerun(const char *args);           /* this program again from its start with these arguments (one text,
+                                           as spawn's), its data as new, not loaded again: the same pid and
+                                           descriptors. It does not return. lcc, programs of several parts */
 int ptyopen(void);                      /* a remote terminal of the caller's: n of /dev/ptsn, or -1. It has no
                                            screen: what programs write to it waits for ptyread, and
                                            ioctl(fd, TIOCSTI, c) types c into it (fd: /dev/ptsn opened) */

@@ -3043,7 +3043,7 @@ void usage()
         "has no TLS: for a service that wants it, tools/mailbridge.py on a PC (docs/MAIL.md).\n");
 }
 
-int main(int argc, char **argv)
+int once(int argc, char **argv)
 {
     char info[64], d[8];
     int a, tty, imap = 0, list = 0, pr = 0, sending = 0, del = 0, rep = 0, wide = 79;
@@ -3177,4 +3177,74 @@ int main(int argc, char **argv)
     unlink(tname);
     unlink(rname);
     return 0;
+}
+
+// ---- mail --serve: one mail for many commands (plan item 145) ----
+// Mail's window on the desktop starts mail for everything it does, and loading mail was 2 of
+// the 5 seconds a message took. So it starts `mail --serve` once and writes it a line for each
+// thing: where the output goes, where the input comes from, where what mail says of a failure
+// goes ("-": nowhere), and the arguments, with a TAB between them. mail does that as if it had
+// been started with those arguments (rerun: the program from its start, its data as new, not
+// loaded again) and answers with one digit, how it ended. The lines come on descriptor 3, the
+// answers go to 4; when the lines end, mail ends.
+char sv[200], sv2[160];
+
+void serve_next(int st)
+{
+    char c = 0;
+    int n = 0, f, at = 0;
+    if (st >= 0) {                      // the one before: its files closed, then how it ended
+        oflush();
+        close(0);
+        close(1);
+        close(2);
+        c = '0' + (st > 9 ? 9 : st);
+        write(4, &c, 1);
+        c = 0;
+    }
+    while (read(3, &c, 1) == 1 && c != '\n')
+        if (n < (int)sizeof sv - 1)
+            sv[n++] = c;
+    if (c != '\n')
+        exit(0);                        // the window is gone
+    sv[n] = 0;
+    for (f = 0; f < 3; f++) {           // output, input, errors: descriptors 1, 0, 2
+        int to = f == 0 ? 1 : f == 1 ? 0 : 2, e = at, fd;
+        while (sv[e] && sv[e] != '\t')
+            e++;
+        if (sv[e])
+            sv[e++] = 0;
+        if (sv[at] != '-' || sv[at + 1]) {
+            fd = f == 1 ? open(sv + at, O_RDONLY, 0) : open(sv + at, O_WRONLY | O_CREAT | O_TRUNC, 0600);
+            if (fd >= 0 && fd != to) {
+                dup2(fd, to);
+                close(fd);
+            }
+        }
+        at = e;
+    }
+    copyn(sv2, "--served ", sizeof sv2);
+    addn(sv2, sv + at, sizeof sv2);
+    rerun(sv2);
+}
+
+int main(int argc, char **argv)
+{
+    int served = argc > 1 && !strcmp(argv[1], "--served"), r;
+    if (argc > 1 && !strcmp(argv[1], "--serve")) {
+        dup2(0, 3);
+        dup2(1, 4);
+        close(0);
+        close(1);
+        serve_next(-1);
+    }
+    if (served) {
+        argv[1] = argv[0];
+        argv++;
+        argc--;
+    }
+    r = once(argc, argv);
+    if (served)
+        serve_next(r);
+    return r;
 }

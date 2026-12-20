@@ -27,7 +27,34 @@ ifdef LX_PARTS
 ; A program in several parts (tools/mklx.py): its data is in private memory,
 ; where every part finds it. Part 0 carries what the data starts as behind
 ; its code; the rest starts as zeroes, and behind that is the heap.
-_start: push hl
+; rerun() (libc.asm) comes here again, through the far call record of part 0, to start the
+; program anew without loading it: IX is 130 then and the word #A55A is on the stack under
+; the far call's return address, which both go; below where the stack began are the new
+; arguments, 128 bytes, and the return to the kernel again.
+ifdef LX_RERUN
+_start: push ix                         ; (IX is anything when the kernel starts a program: so a
+        pop bc                          ; mark on the stack as well, which rerun puts there)
+        ld a,c
+        cp 130
+        jr nz,.new
+        ld a,b
+        or a
+        jr nz,.new
+        pop bc                          ; the far call's return
+        pop de
+        ld a,e
+        cp #5A
+        jr nz,.not
+        ld a,d
+        cp #A5
+        jr z,.first
+.not    push de
+        push bc
+.new    ld ix,0
+else
+_start:
+endif
+.first  push hl
         ld hl,__dimg
         ld de,__data
         ld bc,__dzero-__data
@@ -40,6 +67,15 @@ _start: push hl
         ldir
         ld hl,__dend
         ld (__brk),hl
+ifdef LX_RERUN
+        ld hl,2                         ; where the stack began: for rerun()
+        add hl,sp
+        push ix
+        pop bc
+        add hl,bc
+        ld (__sp0),hl
+        ld ix,0
+endif
         pop de                          ; DE = the arguments, one string
 else
 _start: ld (__brk),iy

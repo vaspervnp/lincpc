@@ -66,34 +66,103 @@ char *strstr2(char *s)                  // the first "\n\n" in s
 
 char g_err[64];                         // what mail said when it failed last
 
+// One mail for everything the window does (plan item 145): started once as `mail --serve`, it
+// takes a line for each thing (see the end of mail.cpp) and answers with a digit, and is not
+// loaded again each time, 2 of the 5 seconds a message took. When it cannot be started, or is
+// gone, mail is started for the one thing as before.
+int g_spid, g_sto = -1, g_sfrom = -1;   // the served mail: its pid, the lines to it, its answers
+int g_stried;
+
+void serve_gone()
+{
+    close(g_sto);
+    close(g_sfrom);
+    g_sto = g_sfrom = -1;
+}
+
+int served(const char *args, int o, int i)     // how mail ended (0: well), or -1: no served mail
+{
+    char line[200], c, fds[4];
+    int a[2], b[2];
+    if (g_sto < 0 && g_stried)
+        return -1;
+    strcpy(line, o ? tmp(o) : "-");
+    strcat(line, "\t");
+    strcat(line, i ? tmp(i) : "-");
+    strcat(line, "\t");
+    strcat(line, tmp('e'));
+    strcat(line, "\t");
+    strcat(line, args);
+    strcat(line, "\n");
+    if (g_sto < 0) {                    // the first time: the line is in the pipe before mail starts,
+        g_stried = 1;                   // so that mail finds it and does not wait (a wait gave desk a
+        if (pipe(a) < 0)                // turn, and the pages of the two went round once more)
+            return -1;
+        if (pipe(b) < 0) {
+            close(a[0]);
+            close(a[1]);
+            return -1;
+        }
+        write(a[1], line, strlen(line));
+        fds[0] = a[0];
+        fds[1] = b[1];
+        fds[2] = 255;
+        fds[3] = 0;
+        g_spid = spawnfd("/usr/bin/mail", "--serve", fds);
+        close(a[0]);
+        close(b[1]);
+        g_sto = a[1];
+        g_sfrom = b[0];
+        if (g_spid <= 0) {
+            serve_gone();
+            return -1;
+        }
+    } else {
+        if (waitpid(g_spid, WNOHANG) == g_spid) {       // (it ended: a line written to it would end us)
+            serve_gone();
+            return -1;
+        }
+        write(g_sto, line, strlen(line));
+    }
+    if (read(g_sfrom, &c, 1) != 1) {
+        serve_gone();
+        return -1;
+    }
+    return c - '0';
+}
+
 // mail with these arguments: its output into file o (0: none), its input from file i (0: none);
 // 0, or -1 with why in the status
 int run_mail(const char *args, int o, int i)
 {
-    int ofd = o ? open(tmp(o), O_WRONLY | O_CREAT | O_TRUNC, 0600) : -1;
-    int ifd = i ? open(tmp(i), O_RDONLY, 0) : -1;
-    int efd = open(tmp('e'), O_WRONLY | O_CREAT | O_TRUNC, 0600);
-    char fds[4];
-    fds[0] = ifd < 0 ? 255 : ifd;
-    fds[1] = ofd < 0 ? 255 : ofd;
-    fds[2] = efd < 0 ? 255 : efd;
-    fds[3] = 0;
+    int pid = 1, st;
     status("mail is at work ...");
     desk_busy(1);
     msleep(100);                        // (desk draws that now: mail's area lies over desk's, and a
                                         // turn of desk's while mail works costs 160 pages copied,
                                         // half a second: plan item 139)
-    int pid = spawnfd("/usr/bin/mail", args, fds);
-    if (ofd >= 0)
-        close(ofd);
-    if (ifd >= 0)
-        close(ifd);
-    if (efd >= 0)
-        close(efd);
-    int st = 1;
-    if (pid > 0)
-        while (wait(&st) != pid)
-            ;
+    st = served(args, o, i);
+    if (st < 0) {
+        int ofd = o ? open(tmp(o), O_WRONLY | O_CREAT | O_TRUNC, 0600) : -1;
+        int ifd = i ? open(tmp(i), O_RDONLY, 0) : -1;
+        int efd = open(tmp('e'), O_WRONLY | O_CREAT | O_TRUNC, 0600);
+        char fds[4];
+        fds[0] = ifd < 0 ? 255 : ifd;
+        fds[1] = ofd < 0 ? 255 : ofd;
+        fds[2] = efd < 0 ? 255 : efd;
+        fds[3] = 0;
+        pid = spawnfd("/usr/bin/mail", args, fds);
+        if (ofd >= 0)
+            close(ofd);
+        if (ifd >= 0)
+            close(ifd);
+        if (efd >= 0)
+            close(efd);
+        st = 1;
+        if (pid > 0)
+            while (wait(&st) != pid)
+                ;
+    }
     desk_busy(0);
     int n = 0;
     if (!(pid > 0 && !st)) {

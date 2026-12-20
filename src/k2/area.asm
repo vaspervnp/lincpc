@@ -430,6 +430,11 @@ as_alloc:
         inc (hl)
         pop bc
         djnz .e1
+        ld a,(as_k)                     ; and it keeps them as one that brought them in (AS_KEEP):
+        ld (as_hold),a                  ; a program started over another's area got one turn before
+        ld a,(jiffies)                  ; that one took its pages back, and the pages went round
+        add a,AS_KEEP                   ; once more (plan item 145)
+        ld (as_holdt),a
         ld a,(as_p)
         pop bc
         or a

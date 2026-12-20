@@ -2131,6 +2131,37 @@ ifused _stackguard                      ; void stackguard(void)   from now on a 
 _stackguard:                            ; for its variables ends the program (the check itself is in __enter)
         ret
 endif
+ifdef LX_PARTS
+ifused _rerun                           ; void rerun(const char *args)   the program again from its start, with
+_rerun: pop bc                          ; these arguments (120 characters) and its data as a new program has
+        pop de                          ; them, without being loaded again: it keeps its descriptors and its
+        ld hl,(__sp0)                   ; pid, and does not come back. (A program that another one starts
+        ld c,(hl)                       ; over and over: Mail's window and mail, plan item 145.) lcc only, and
+        inc hl                          ; programs of several parts only. The arguments are copied to where
+        ld b,(hl)                       ; the stack began before anything of the old program goes; below
+        dec hl                          ; them the return to the kernel again; then part 0 from its start
+        ld sp,hl                        ; (crt0.asm) through its part record.
+        ld hl,-128
+        add hl,sp
+        ld sp,hl
+        push bc
+        push hl
+        ld b,127
+.copy   ld a,(de)
+        ld (hl),a
+        or a
+        jr z,.end
+        inc de
+        inc hl
+        djnz .copy
+        ld (hl),0
+.end    pop hl
+        ld bc,#A55A                     ; (crt0.asm knows the second start by this and by IX)
+        push bc
+        ld ix,130
+        jp __prec
+endif
+endif
 ifused _setbrk                          ; void setbrk(char *p)   where the program's own heap ends now:
 _setbrk: pop de                         ; malloc goes on from there, and the stack may come down to it
         pop hl

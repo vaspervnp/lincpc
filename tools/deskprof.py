@@ -303,11 +303,12 @@ class Desk:
                 print("   %-9s %s" % (w, "".join(".123456789#"[min(10, round(10 * b.get(w, 0) / b["n"]))] for b in line)))
         return {"title": title, "result": result, "ms": ms}
 
-    def alive(self, name):
+    def alive(self, name, busy=False):
+        """is there such a process (busy: one that runs or is ready to)"""
         s, sym = self.s, self.sym
         for k in range(24):
             e = s.cpc.read_ram(sym["PROCTAB"] + 64 * k, 64)
-            if e[0] and e[52:60].split(b"\0")[0] == name.encode():
+            if e[0] and e[52:60].split(b"\0")[0] == name.encode() and (not busy or e[0] in (1, 2)):
                 return True
         return False
 
@@ -439,16 +440,16 @@ def sc_mail(d, run):
     run("Mail opened on the local mailbox", lambda: "last change %d frames after the click" % d.launch("mail", 400)[1])
     print("   areas: " + d.areas())
 
-    def read():                         # (until `mail` has ended, not until the screen rests: with its
+    def read():                         # (until `mail` rests, not until the screen does: with its
         d.s.press(0x0D)                 # area over desk's it once made no progress for minutes, the
         prev = d.screen(); last = f = 0  # screen still all the while: plan item 134)
         while f < 15000:
             d.s.frames(1); f += 1; now = d.screen()
             if now != prev:
                 last = f; prev = now
-            elif f - last >= 400 and not d.alive("mail"):
+            elif f - last >= 400 and not d.alive("mail", True):
                 break
-        r = "last change after %d frames%s" % (last, " (and mail still at work)" if d.alive("mail") else "")
+        r = "last change after %d frames%s" % (last, " (and mail still at work)" if d.alive("mail", True) else "")
         d.s.cpc.screenshot(os.path.join(PROF, "work", "mail.png"), scale=2, aspect=True)
         return r
     run("Mail: a message read (RETURN)", read)
