@@ -235,9 +235,10 @@ int ctl_sgrid(int win, int x, int y, int cols, int rows)
    GA_CODE black on orange, GA_HEAD pale yellow on blue; + GA_LINE: underlined */
 enum { GA_PLAIN, GA_STRONG, GA_EM, GA_CODE, GA_HEAD, GA_LINE = 8 };
 
-/* the styles of cells col to col + n - 1 of a row of a styled grid, one byte each (grid_put
-   makes what it writes plain); runs of one style go in a message, 18 to a message */
-void grid_style(int win, int ctl, int row, int col, const char *st, int n)
+/* the styles of cells col to col + n - 1 of a row of a styled grid, one byte each; runs of one
+   style go in a message, 18 to a message. all 0: the plain cells are not sent (grid_put made what
+   it wrote plain); 1: they are, for a row whose text stays and whose styles change */
+void desk_styles(int win, int ctl, int row, int col, const char *st, int n, int all)
 {
     int i = 0;
     while (i < n) {
@@ -246,7 +247,7 @@ void grid_style(int win, int ctl, int row, int col, const char *st, int n)
             int e = n - i < 255 ? n - i : 255;      /* (the library's memrun: this loop of C was 7 ms a
                                                        row, between a row's text and its styles) */
             e = i + memrun(st + i, e, st[i] & 255, st[i] & 255);
-            if (st[i]) {
+            if (st[i] || all) {
                 desk_msg[at] = col + i;
                 desk_msg[at + 1] = e - i;
                 desk_msg[at + 2] = st[i];
@@ -264,6 +265,18 @@ void grid_style(int win, int ctl, int row, int col, const char *st, int n)
             desk_send(at);
         }
     }
+}
+
+void grid_style(int win, int ctl, int row, int col, const char *st, int n)
+{
+    desk_styles(win, ctl, row, col, st, n, 0);
+}
+
+/* the same with the plain cells too: the styles of a row whose text is as it was (the row of the
+   cell chosen in a sheet), one message instead of the text again and its styles */
+void grid_restyle(int win, int ctl, int row, int col, const char *st, int n)
+{
+    desk_styles(win, ctl, row, col, st, n, 1);
 }
 
 int desk_cell(int kind, int win, int ctl, int row, int col)

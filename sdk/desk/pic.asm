@@ -30,7 +30,7 @@ p_curb: dw 0                            ; +20 that of cur_bank
 p_scr:  db 0                            ; +22 the screen's bank byte
 p_strd: dw 160                          ; +23 the picture's line, in bytes
 p_font: dw 0                            ; +25 the 4x8 font (desk's font4)
-        ds 3                            ; +27 (copy, bank to bank)
+        jp p_tmove                      ; +27 tmove(bank, from, to, n): n bytes (a word) down inside a bank
         jp p_ctext                      ; +30 ctext(at, s, n + 256 * r0, bw + 256 * r1, tab): text, cached
 p_gc:   dw 0                            ; +33 the glyphs' bytes for the grids' pens (desk's g_gcache)
         jp p_ctl                        ; +35 ctl(s, n): 1 if one of the n bytes is 1-31 (an icon), else 0
@@ -241,6 +241,23 @@ p_back: ld b,(ix+6)                     ; to the bottom line first
         ld (p_dst),hl
         pop bc
         djnz .line
+        jp p_done
+
+; tmove(bank, from, to, n): n bytes of a bank (the text bank) to a lower place of it: the rows of a
+; grid that scrolls, in one go (they were read and written a row at a time, four calls a row)
+p_tmove: push ix
+        ld ix,6
+        add ix,sp
+        call p_args
+        ld a,(ix+0)
+        call p_bank
+        ld l,(ix+2)
+        ld h,(ix+3)
+        ld e,(ix+4)
+        ld d,(ix+5)
+        ld c,(ix+6)
+        ld b,(ix+7)
+        ldir
         jp p_done
 
 ; get(bank, from, to, n): n bytes (1-255) from a bank (the text bank of grids and menus) to HIGH

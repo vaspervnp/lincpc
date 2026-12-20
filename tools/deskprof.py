@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """deskprof - where the time goes on the desktop: a profiler for desk and its programs.
 
-    make profile-desk SCEN="notepad greek"            (notepad greek term md files mail win, or: all)
+    make profile-desk SCEN="notepad greek"            (notepad greek term md files mail win sheet, or: all)
     make profile-desk SCEN=notepad SAVE=before        keeps the numbers in build/prof/before.json
     make profile-desk SCEN=notepad COMPARE=before     the same again, beside those numbers
     CPCEMU_DIR=build/cpcemu1m python3 tools/deskprof.py [--top N] [--lines] [--timeline] [--save NAME]
@@ -50,6 +50,7 @@ PROGRAMS = {
     "markdown": ("DESKMD", "deskmd", "deskmd /root/t.md"),
     "terminal": ("DESKTERM", "deskterm", "deskterm"),
     "zgreek": ("DESKNOTE", "desknote", "desknote /root/g.txt"),    # (the menu is in the names' order)
+    "sheet": ("DESKCALC", "deskcalc", "deskcalc"),
     "mail": ("DESKMAIL", "deskmail", "deskmail"),       # (with `mail` itself, and a message to read)
 }
 MD = "# A heading\n\nSome **strong** text and *em* text, with `code` in it.\n\n" + "".join(
@@ -498,6 +499,30 @@ def sc_win(d, run):
     run("the window in front closed (its box)", close)
 
 
+def sc_sheet(d, run):
+    """Spreadsheet: its grid, the cell chosen moved, numbers typed, a screen further down"""
+    run("Spreadsheet opened, empty", lambda: "last change %d frames after the click" % d.launch("sheet")[1])
+
+    def moves(code, n):
+        out = []
+        for _ in range(n):
+            d.s.press(code); out.append(d.settle(900, 30)[1])
+        return frames_of(out)
+    run("the cell chosen moved down, 6 times", lambda: moves(cpctest.K_DOWN, 6))
+    run("and to the right, 6 times", lambda: moves(cpctest.K_RIGHT, 6))
+
+    def typed():
+        out = []
+        for k in range(6):
+            for ch in "12%d" % k:
+                d.s.press(ord(ch)); d.settle(900, 20)
+            d.s.press(0x0D); out.append(d.settle(900, 30)[1])
+        d.s.cpc.screenshot(os.path.join(PROF, "work", "sheet.png"), scale=2, aspect=True)
+        return "frames a RETURN after a number: %.1f %s" % (sum(out) / len(out), out)
+    run("6 numbers typed, RETURN after each", typed)
+    run("12 rows down: the sheet scrolls", lambda: moves(cpctest.K_DOWN, 12))
+
+
 def sc_mail(d, run):
     run("Mail opened on the local mailbox", lambda: "last change %d frames after the click" % d.launch("mail", 400)[1])
     print("   areas: " + d.areas())
@@ -529,6 +554,7 @@ SCENARIOS = {
     "md": (["markdown"], sc_md),
     "files": (["files"], sc_files),
     "mail": (["mail"], sc_mail),
+    "sheet": (["sheet"], sc_sheet),
     "win": (["files", "notepad"], sc_win),
 }
 

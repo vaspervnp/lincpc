@@ -120,7 +120,7 @@ def main():
     build()
     dsk = os.path.join(BUILD, "desk.dsk")
     shutil.copy(os.path.join(ROOT, "dist", "lincpc.dsk"), dsk)
-    cpctest.disc_remove(dsk, "FM", "NEOFETCH", "SERVICE", "CPK")
+    cpctest.disc_remove(dsk, "FM", "NEOFETCH", "SERVICE", "CPK", "MORE")    # (room: DESK is 65K)
     dsk2 = os.path.join(BUILD, "desk2.dsk")     # (the boot disc has no room for them all: a second one,
     dsk3 = os.path.join(BUILD, "desk3.dsk")     #  a third, and a fourth for the second session)
     dsk4 = os.path.join(BUILD, "desk4.dsk")

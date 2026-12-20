@@ -105,8 +105,11 @@ int number(const char *s)               // the whole of s is a number
 
 // what cell (row, col) holds: s (empty: nothing), and for a formula the value a workbook kept
 // (k). 0, or -1 when there is no room.
+int g_all = 1;                          // what the cells show may have changed: show() builds every
+                                        // row (0: only the rows of the cell chosen, before and now)
 int set(int row, int col, const char *s, const char *k)
 {
+    g_all = 1;
     int at, i = find(row << 5 | col, &at);
     int need = *s ? strlen(s) + strlen(k) + 2 : 0;
     int have = i >= 0 ? strlen(input(i)) + strlen(kept(i)) + 2 : 0;
@@ -510,6 +513,7 @@ float eval_cell(int i)                  // a formula's value, worked out once a 
 
 void recalc()
 {
+    g_all = 1;
     for (int i = 0; i < g_nc; i++)
         if ((g_st[i] & 3) == K_FORM)
             g_st[i] = K_FORM;
@@ -523,10 +527,15 @@ char *digits(long n, char *s)           // n >= 0 in decimal; the end
 {
     char b[12];
     int k = 0;
-    do {
+    while (n > 32767) {
         b[k++] = '0' + (int)(n % 10);
         n = n / 10;
-    } while (n);
+    }
+    int m = (int)n;                     // (a row's number, at every row shown: divided as a long
+    do {                                // it was 2.5 ms each)
+        b[k++] = '0' + m % 10;
+        m = m / 10;
+    } while (m);
     while (k)
         *s++ = b[--k];
     *s = 0;
@@ -632,6 +641,7 @@ int g_row, g_col;                       // the cell chosen
 int g_top, g_left;                      // the first row and column shown
 int g_sum1[ROWS], g_sum2[ROWS];         // what each row of the grid shows, summed
 int g_btop = -1;
+int g_srow, g_stop = -1, g_sleft;       // the cell's row, the first row and column at the last show()
 int g_edit;                             // 0, 1 typing anew (the arrows put it in), 2 editing (they move)
 char g_eb[LMAX + 1];
 int g_ep;                               // the cursor in g_eb
@@ -691,29 +701,36 @@ int greek_out(const char *s, int n, char *to)   // n bytes of s as UTF-8 into to
 
 void put_row(int r, char *t, char *a)   // a row of the grid, if it changed
 {
-    int s1 = 0, s2 = 0;
-    for (int i = 0; i < COLS; i++) {
-        s1 = (((s1 << 3) | ((s1 >> 13) & 7)) ^ (t[i] + i));
-        s2 = (((s2 << 5) | ((s2 >> 11) & 31)) ^ (a[i] * 7 + t[i]));
-    }
+    // (the library's memsum, a sum that depends on the order: two sums by loops of C, with shifts
+    // that are loops on a Z80, took a second for the 18 rows, at every key: plan item 148)
+    int s1 = memsum(t, COLS), s2 = memsum(a, COLS);
     if (s1 == g_sum1[r] && s2 == g_sum2[r])
         return;
-    g_sum1[r] = s1;
     g_sum2[r] = s2;
+    if (s1 == g_sum1[r]) {              // the text as it was: its styles alone, one message of three
+        grid_restyle(g_win, g_grid, r, 0, a, COLS);
+        return;
+    }
+    g_sum1[r] = s1;
     t[COLS] = 0;
     char piece[56];                     // (a message takes 55 bytes: whole characters, UTF-8)
-    for (int col = 0; col < COLS;) {
-        int b = 0, c = 0;
-        while (col + c < COLS && b + ((t[col + c] & 0x80) && g_greek ? 2 : 1) <= 55)
-            b += greek_out(t + col + c++, 1, piece + b);
-        piece[b] = 0;
-        grid_put(g_win, g_grid, r, col, piece);
-        col += c;
-    }
-    int any = 0;
-    for (int i = 0; i < COLS; i++)
-        any |= a[i];
-    if (any)
+    if (memrun(t, COLS, 0, 127) == COLS)    // ASCII alone: the pieces as they are
+        for (int col = 0; col < COLS; col += 55) {
+            int n = COLS - col < 55 ? COLS - col : 55;
+            memcpy(piece, t + col, n);
+            piece[n] = 0;
+            grid_put(g_win, g_grid, r, col, piece);
+        }
+    else
+        for (int col = 0; col < COLS;) {
+            int b = 0, c = 0;
+            while (col + c < COLS && b + ((t[col + c] & 0x80) && g_greek ? 2 : 1) <= 55)
+                b += greek_out(t + col + c++, 1, piece + b);
+            piece[b] = 0;
+            grid_put(g_win, g_grid, r, col, piece);
+            col += c;
+        }
+    if (memrun(a, COLS, 0, 0) < COLS)
         grid_style(g_win, g_grid, r, 0, a, COLS);
 }
 
@@ -727,6 +744,17 @@ void show()
         g_left = g_col;
     if (g_col >= g_left + VCOL)
         g_left = g_col - VCOL + 1;
+    // The sheet a few rows further down: the desktop moves the grid's rows up, and the sums go with
+    // them, so that only the two lines at the top, the rows that came in and the cell chosen's are
+    // sent (all 18 rows were, and drawn: over a second a key)
+    int up = g_top - g_stop;
+    if (g_stop >= 0 && g_left == g_sleft && up > 0 && up < VROW) {
+        grid_scroll(g_win, g_grid, up);
+        for (int r = 0; r < ROWS; r++) {
+            g_sum1[r] = r + up < ROWS ? g_sum1[r + up] : -1;
+            g_sum2[r] = r + up < ROWS ? g_sum2[r + up] : -1;
+        }
+    }
     char t[COLS + 1], a[COLS], v[LMAX + 1];
     // the top line: the cell's name and what it holds (or what is being typed)
     memset(t, ' ', COLS);
@@ -757,9 +785,13 @@ void show()
             memset(a + HW + c * CW, GA_STRONG | GA_LINE, CW - 1);
     }
     put_row(1, t, a);
-    // the rows
+    // the rows: all of them when a cell changed or the sheet moved, else the two that the cell
+    // chosen left and came to (building all 18 to find that 16 are as they were was 150 ms a key)
+    int all = g_all || g_top != g_stop || g_left != g_sleft;
     for (int r = 0; r < VROW; r++) {
         int row = g_top + r;
+        if (!all && row != g_row && row != g_srow)
+            continue;
         memset(t, ' ', COLS);
         memset(a, 0, COLS);
         digits(row + 1, v);
@@ -800,6 +832,10 @@ void show()
             memset(a + HW + (g_col - g_left) * CW, GA_CODE, CW - 1);
         put_row(r + 2, t, a);
     }
+    g_all = 0;
+    g_srow = g_row;
+    g_stop = g_top;
+    g_sleft = g_left;
     if (g_top != g_btop) {
         g_btop = g_top;
         scroll_set(g_win, g_bar, g_top, NROW, VROW);
@@ -808,6 +844,7 @@ void show()
 
 void redraw()
 {
+    g_all = 1;
     for (int r = 0; r < ROWS; r++)
         g_sum1[r] = g_sum2[r] = -1;
 }
@@ -1050,6 +1087,7 @@ void load(const char *path)
 {
     g_greek = 1;                        // (until a sheet says otherwise)
     g_nc = g_used = 0;
+    g_all = 1;
     g_row = g_col = g_top = g_left = 0;
     g_edit = 0;
     g_changed = 0;

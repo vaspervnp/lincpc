@@ -25,7 +25,7 @@
 #include <lincpc.h>
 // Small routines that every part calls: each part has its own copy, since a call into another
 // part costs about half a millisecond (plan item 127: a row drawn again made some twenty)
-#pragma everypart ctl_h ctop win_of pput tget tput scr_at set_stride pens bfill bcol u8next grid_part grid_dirty
+#pragma everypart ctl_h ctop win_of pput tget tput scr_at set_stride bfill bcol u8next grid_part grid_dirty grid_clean
 // What is used once, at the start or at the end, or seldom, fills part 0 (the library, the data and
 // 5K of functions), so that what draws a band (bfill, bcol, btext, the grids, the controls, the
 // windows) is in one part: bfill and its like were in part 0 and their callers in part 1, and
@@ -308,6 +308,7 @@ int g_more;                             // 1: the last message scrolled a grid: 
                                         // and its styles (or the cursor) follow: drawn at once, the
                                         // row was drawn twice (a page of Markdown, plan item 147)
 long g_dsince;                          // since when
+long g_drawn;                           // when the controls that changed were last drawn
 char g_items[NLB * LMAX * ITW];         // the lines of the lists, a block of LMAX for each
 char g_lbown[NLB];                      // 1: the block is a list's
 
@@ -318,6 +319,14 @@ char *item(Ctl *c, int i)
 char g_z[NW];                           // the order: g_z[0] at the back
 int g_nz;
 int g_focus = -1;                       // the window in front with the keyboard
+
+void grid_clean(Ctl *c)                 // no rows of a grid to draw again (see grid_part)
+{
+    char *t = c->text;
+    t[0] = t[4] = 255;
+    t[1] = t[5] = 0;
+    memset(t + 6, 0, 28);
+}
 
 int ctop(Win *w)                        // where the controls begin, under the title and the menus
 {
@@ -357,17 +366,7 @@ char g_gcache[665];                     // the 95 glyphs, 7 bytes each, as g_gta
 int g_pfg = -1, g_pbg;                  // the pens g_tab holds
 
 
-void pens(int fg, int bg)
-{
-    if (fg == g_pfg && bg == g_pbg)     // (the same as the last time: most labels and buttons)
-        return;
-    g_pfg = fg;
-    g_pbg = bg;
-    // (pic.asm: the loop of C took 4 ms; titles, buttons and labels change pens all the time. The
-    // loops of C that stood here and in bcol for a desk without pic.asm are gone: it runs where
-    // it lies since plan item 128, and cannot be missing.)
-    desk_call(g_pic + 38, (int)g_tab, fg, bg, 0, 0);
-}
+void pens(int fg, int bg);
 
 // a rectangle of one byte, clipped to the band
 void bfill(int x, int y, int w, int h, int byte)
@@ -451,6 +450,19 @@ void btext(int x, int y, const char *s, int n)
         for (int r = rows; r > 0; r--, p += line)
             *p = g_tab[*f++ >> 4];
     }
+}
+
+// (here, after btext: with what draws a window, in one part of the program)
+void pens(int fg, int bg)
+{
+    if (fg == g_pfg && bg == g_pbg)     // (the same as the last time: most labels and buttons)
+        return;
+    g_pfg = fg;
+    g_pbg = bg;
+    // (pic.asm: the loop of C took 4 ms; titles, buttons and labels change pens all the time. The
+    // loops of C that stood here and in bcol for a desk without pic.asm are gone: it runs where
+    // it lies since plan item 128, and cannot be missing.)
+    desk_call(g_pic + 38, (int)g_tab, fg, bg, 0, 0);
 }
 
 void bframe(int x, int y, int w, int h)  // a black line around a rectangle
@@ -994,11 +1006,8 @@ void redraw_win(int i)
     w->stale = 0;
     w->dirty = 0;                       // (what messages changed is drawn with the rest: a window
     for (int k = 0; k < w->nctl; k++)   // shown after its rows came drew its grid twice)
-        if (w->ctl[k].kind == C_GRID) {
-            char *t = w->ctl[k].text;
-            t[0] = t[4] = 255;
-            t[1] = t[5] = 0;
-        }
+        if (w->ctl[k].kind == C_GRID)
+            grid_clean(&w->ctl[k]);
     redraw_in(i, w->x, w->y, w->w, w->h);
 }
 
@@ -1316,10 +1325,9 @@ void redraw_ctl(int i, int k)
     if (c->kind == C_GRID) {            // only its rows that changed
         int r0 = c->text[0] & 255, r1 = c->text[1] & 255;
         int c0 = c->text[4] & 255, c1 = c->text[5] & 255;
-        c->text[0] = 255;
-        c->text[1] = 0;
-        c->text[4] = 255;
-        c->text[5] = 0;
+        char m[28];
+        memcpy(m, c->text + 6, 28);
+        grid_clean(c);
         if (c1 > (c->w & 255))
             c1 = c->w & 255;
         if (c->text[2] || c0 >= c1) {   // (icons are two cells wide: the whole rows)
@@ -1328,8 +1336,15 @@ void redraw_ctl(int i, int k)
         }
         if (w->state != W_SHOWN)
             w->stale = 1;
-        else if (r0 <= r1)
-            redraw_in(i, w->x + c->x + c0, ctop(w) + c->y + r0 * 7, c1 - c0, (r1 - r0 + 1) * 7);
+        else
+            for (int r = r0, e; r <= r1; r = e + 1) {       // each run of rows that changed (rows
+                e = r;                                      // from the 28th on: all up to the last)
+                if (r < 28 && !m[r])
+                    continue;
+                while (e < r1 && (e > 26 || m[e + 1]))
+                    e++;
+                redraw_in(i, w->x + c->x + c0, ctop(w) + c->y + r * 7, c1 - c0, (e - r + 1) * 7);
+            }
         return;
     }
     if (w->state != W_SHOWN)            // (on another desktop or minimized: its picture is behind
@@ -1338,6 +1353,10 @@ void redraw_ctl(int i, int k)
         redraw_in(i, w->x + c->x, ctop(w) + c->y, c->kind == C_LABEL ? w->w - c->x : c->w, ctl_h(c));
 }
 
+// A grid's rows to be drawn again are a byte each from text[6] on (the first 28 rows), between
+// the first, text[0], and the last, text[1]: the cell chosen in a sheet changes its row and the top
+// line, and the rows between them were drawn too when only the first and the last were kept (plan
+// item 148).
 // Columns c0 to c1 - 1 of rows r0 to r1 of a grid to be drawn again: the rows in text[0] and
 // text[1], the columns in text[4] and text[5] (one box round all that changed). A character typed
 // is a box of two cells, the letter and the cursor: drawn as the whole row of 56 it was 16 ms of
@@ -1352,6 +1371,8 @@ void grid_part(Ctl *c, int r0, int r1, int c0, int c1)
         c->text[4] = c0;
     if (c1 > (c->text[5] & 255))
         c->text[5] = c1 > 255 ? 255 : c1;
+    for (; r0 <= r1 && r0 < 28; r0++)
+        c->text[6 + r0] = 1;
 }
 
 void grid_dirty(Ctl *c, int r0, int r1)  // rows r0 to r1 of a grid to be drawn again, whole
@@ -1607,10 +1628,7 @@ void message(char *m, int n)
             c->lb = b;
             c->down = rows;
             c->top = 255;
-            c->text[0] = 255;
-            c->text[1] = 0;
-            c->text[4] = 255;           // (and no columns)
-            c->text[5] = 0;
+            grid_clean(c);              // (no rows to draw, no columns)
             c->text[2] = 0;             // (no icons in it yet)
             c->text[3] = 0;
             if (m[8] & 1) {             // styled (ctl_sgrid): its styles in a second slot, if any
@@ -1681,23 +1699,17 @@ void message(char *m, int n)
             g_more = 1;
             if (r < 1 || r > rows)
                 r = rows;
-            int at = TB_GRID + c->lb * 2048;
-            for (int y = 0; y + r < rows; y++) {
-                tget(at + (y + r) * c->w, g_row, c->w);
-                tput(at + y * c->w, g_row, c->w);
-                if (sat) {
-                    tget(sat + (y + r) * c->w, g_rowa, c->w);
-                    tput(sat + y * c->w, g_rowa, c->w);
-                }
+            int at = TB_GRID + c->lb * 2048, n = (rows - r) * c->w;
+            if (n) {                    // (pic.asm's tmove)
+                desk_call(g_pic + 27, g_tbank, at + r * c->w, at, n, 0);
+                if (sat)
+                    desk_call(g_pic + 27, g_tbank, sat + r * c->w, sat, n, 0);
             }
             if (r < rows && grid_up(i, c, r)) {
                 // its pixels moved up with the text: what was to be drawn again moved with
                 // them, and so did the cursor's and the chosen row's colours (drawn again)
                 int d0 = c->text[0] & 255, d1 = c->text[1] & 255;
-                c->text[0] = 255;
-                c->text[1] = 0;
-                c->text[4] = 255;
-                c->text[5] = 0;
+                grid_clean(c);
                 if (d0 <= d1 && d1 >= r)
                     grid_dirty(c, d0 > r ? d0 - r : 0, d1 - r);
                 int t = c->top & 255;
@@ -1722,8 +1734,11 @@ void message(char *m, int n)
                 if (cnt > c->w - col)
                     cnt = c->w - col;
                 tget(sat + r * c->w + col, g_rowa, cnt);    // (a cell stays Greek)
-                for (int a = 0; a < cnt; a++)
-                    g_rowa[a] = (g_rowa[a] & GA_GREEK) | (m[8 + q * 3] & 15);
+                if (memrun(g_rowa, cnt, 0, 15) == cnt)      // (none Greek: the loop was 0.3 ms a cell)
+                    memset(g_rowa, m[8 + q * 3] & 15, cnt);
+                else
+                    for (int a = 0; a < cnt; a++)
+                        g_rowa[a] = (g_rowa[a] & GA_GREEK) | (m[8 + q * 3] & 15);
                 tput(sat + r * c->w + col, g_rowa, cnt);
             }
             grid_dirty(c, r, r);
@@ -2605,6 +2620,11 @@ int main(int argc, char **argv)
         int more = 0;
         long t0 = 0;
         g_more = 0;
+        // Messages that come right after something was drawn are a program still sending (rows
+        // one after the other): drawn as each came, every row cost a turn of its own, some 50 ms,
+        // and whether they came together was luck (Terminal's cat 208 or 242 frames). desk waits
+        // a jiffy for the next, a fifth of a second at most (plan item 148).
+        int hold = n > 1 && jiffies() - g_drawn < 2;
         for (; n > 1; busy++) {         // (30 at most a turn: the 30th taken is the last, else
             message(m, n);              // one taken from the mailbox would be lost)
             if ((busy & 3) == 3)        // (the mouse: a system call, not after every message)
@@ -2617,16 +2637,16 @@ int main(int argc, char **argv)
             // then again as the rows came (plan item 131). desk waits for them, a jiffy at a time
             // while they come, five without any at most. The same for the styles of a styled
             // grid's row, a fifth of a second at most (rows that keep coming are shown meanwhile).
-            if (n <= 1 && g_more == 2) {
+            if (n <= 1 && (g_more == 2 || hold)) {
                 if (!t0)
                     t0 = jiffies();
                 if (jiffies() - t0 >= 10)
-                    g_more = 0;
+                    g_more = hold = 0;
             }
-            if (n <= 1 && g_more && more < 5) {
+            if (n <= 1 && (g_more ? more < 5 : hold && !more)) {
                 more++;
                 n = desk_sys(7, m, 1, 0);
-            } else if (n > 1 && g_more)
+            } else if (n > 1)
                 more = 0;
         }
         if (g_dirty && !was)
@@ -2647,6 +2667,7 @@ int main(int argc, char **argv)
                             ptr_poll();
                         }
                 }
+            g_drawn = jiffies();
         }
         int st = gfx_state();
         if (st == 1) {

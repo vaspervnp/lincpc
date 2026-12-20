@@ -678,7 +678,7 @@ test-desk: $(DSK) $(BUILD)/cpcemu1m/libcpcheadless.so
 	CPCEMU_DIR=$(BUILD)/cpcemu1m $(PYTHON) tests/desk.py
 
 # where the time goes on the desktop (tools/deskprof.py): make profile-desk SCEN="notepad greek"
-# [SAVE=name] [COMPARE=name] [TOP=n] [LINES=1] [TIMELINE=1]; the scenarios: notepad greek term md files mail win, or all
+# [SAVE=name] [COMPARE=name] [TOP=n] [LINES=1] [TIMELINE=1]; the scenarios: notepad greek term md files mail win sheet, or all
 SCEN ?= notepad
 profile-desk: all $(BUILD)/cpcemu1m/libcpcheadless.so
 	CPCEMU_DIR=$(BUILD)/cpcemu1m $(PYTHON) tools/deskprof.py $(if $(TOP),--top $(TOP)) $(if $(LINES),--lines) $(if $(TIMELINE),--timeline) \
