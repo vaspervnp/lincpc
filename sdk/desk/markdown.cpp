@@ -463,13 +463,16 @@ int main(int argc, char **argv)
         ctl_text(g_win, g_name, g_path);
         load(g_path);
     }
-    win_show(g_win);
 #ifdef ED_DOCX
-    if (g_len)                          // a document opens as it reads
+    if (g_len) {                        // a document opens as it reads
+        win_show(g_win);
         pv_on(1);
-    else
+    } else
 #endif
-    show();
+    {
+        show();
+        win_show(g_win);                // (with its text: drawn once)
+    }
     struct DeskEvent e;
     while (!g_quit && desk_event(&e, -1) > 0) {
         if (e.kind == EV_KEY) {

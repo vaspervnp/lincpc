@@ -34,8 +34,8 @@ int main(int argc, char **argv)
         ctl_text(g_win, g_name, g_path);
         load(g_path);
     }
-    win_show(g_win);
     show();
+    win_show(g_win);                    // (with its text: drawn once)
     struct DeskEvent e;
     while (!g_quit && desk_event(&e, -1) > 0) {
         if (e.kind == EV_KEY) {

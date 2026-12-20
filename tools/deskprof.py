@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """deskprof - where the time goes on the desktop: a profiler for desk and its programs.
 
-    make profile-desk SCEN="notepad greek"            (notepad greek term md files mail, or: all)
+    make profile-desk SCEN="notepad greek"            (notepad greek term md files mail win, or: all)
     make profile-desk SCEN=notepad SAVE=before        keeps the numbers in build/prof/before.json
     make profile-desk SCEN=notepad COMPARE=before     the same again, beside those numbers
     CPCEMU_DIR=build/cpcemu1m python3 tools/deskprof.py [--top N] [--lines] [--timeline] [--save NAME]
@@ -333,7 +333,8 @@ class Desk:
             s.cpc.write_ram(sym["MOUSE_EVT"], b"\x01"); s.frames(1)
             dx -= sx; dy -= sy; btn = None
 
-    def where(self):
+    def var(self, name, n=2, at=0):
+        """n bytes of desk's variable `name` (from its offset at)"""
         s, sym = self.s, self.sym
         p = None
         for k in range(24):
@@ -343,8 +344,24 @@ class Desk:
         if p is None:
             sys.exit("deskprof: desk is not running any more")
         base, bk = self.banks_of("desk", p)
-        data = self.maps["desk"][3]
-        return s.word(base + data["px"]), s.word(base + data["py"])
+        return s.cpc.read_ram(base + self.maps["desk"][3][name] + at, n)
+
+    def where(self):
+        return int.from_bytes(self.var("px"), "little"), int.from_bytes(self.var("py"), "little")
+
+    def windows(self):
+        """the windows shown, back to front: (number, x, y, w, h) in bytes across and lines"""
+        out = []
+        for i in self.var("g_z", self.var("g_nz", 1)[0]):
+            b = self.var("g_win", 18, 512 * i)
+            if b[0] == 3:
+                out.append((i,) + tuple(int.from_bytes(b[10 + 2 * k:12 + 2 * k], "little") for k in range(4)))
+        return out
+
+    def click_at(self, x, y, still=60):
+        """a click at byte x, line y -> frames until the screen's last change"""
+        self.point(4 * x + 1, y); self.s.frames(5); self.click()
+        return "last change after %d frames" % (self.settle(3000, still)[1])
 
     def point(self, x, y):
         s = self.s
@@ -436,6 +453,51 @@ def sc_files(d, run):
     run("Files opened on /root", lambda: "last change %d frames after the click" % d.launch("files")[1])
 
 
+def sc_win(d, run):
+    """the windows themselves: what desk draws when one comes to the front, moves, closes"""
+    d.launch("files"); d.launch("notepad")
+    ws = d.windows()
+    if len(ws) != 2:
+        sys.exit("deskprof: two windows were to be open, there are %r" % (ws,))
+    (bi, bx, by, bw, bh), (fi, fx, fy, fw, fh) = ws
+    def bare(a, b):                             # a place of window a that b does not cover (not the
+        return next(((x, y) for y in range(a[2] + 1, a[2] + a[4] - 2, 2)    # boxes of its title)
+                     for x in range(a[1] + 1, a[1] + a[3] - 11)
+                     if not (b[1] <= x < b[1] + b[3] and b[2] <= y < b[2] + b[4])), None)
+    spot = bare(ws[0], ws[1])
+    if not spot:
+        sys.exit("deskprof: the window behind is all covered: %r" % (ws,))
+    print("   windows, back to front: %r" % (ws,))
+    run("the window behind brought to the front (a click in it)", lambda: d.click_at(*spot))
+    run("and the other one again", lambda: d.click_at(*bare(ws[1], ws[0])))
+
+    def drag():
+        i, x, y, w, h = d.windows()[-1]
+        d.point(4 * (x + 3) + 1, y + 4); d.s.frames(5)
+        d.mouse(0, 0, 1); d.s.frames(5)
+        for _ in range(8):                      # (8 bytes left or right, 16 lines up or down: where there is room)
+            d.mouse(4 if x + w + 8 <= 80 else -4, -2 if y + h + 16 <= 189 else 2); d.s.frames(1)
+        d.s.frames(5); d.mouse(0, 0, 0)
+        r = "last change after %d frames" % d.settle(3000, 60)[1]
+        if d.windows()[-1][1:3] == (x, y):
+            sys.exit("deskprof: the window did not move")
+        return r
+    run("the window in front moved by 8 bytes and 16 lines", drag)
+    run("the start menu opened", lambda: d.click_at(2, 195))
+    run("the start menu closed", lambda: d.click_at(2, 195))
+    run("desktop 2 on the screen (empty)", lambda: d.click_at(67, 195))
+    run("desktop 1 again (two windows drawn)", lambda: d.click_at(65, 195))
+
+    def close():
+        i, x, y, w, h = d.windows()[-1]
+        r = d.click_at(x + w - 2, y + 4)
+        if len(d.windows()) != 1:
+            sys.exit("deskprof: the window did not close")
+        d.s.cpc.screenshot(os.path.join(PROF, "work", "win.png"), scale=2, aspect=True)
+        return r
+    run("the window in front closed (its box)", close)
+
+
 def sc_mail(d, run):
     run("Mail opened on the local mailbox", lambda: "last change %d frames after the click" % d.launch("mail", 400)[1])
     print("   areas: " + d.areas())
@@ -467,6 +529,7 @@ SCENARIOS = {
     "md": (["markdown"], sc_md),
     "files": (["files"], sc_files),
     "mail": (["mail"], sc_mail),
+    "win": (["files", "notepad"], sc_win),
 }
 
 

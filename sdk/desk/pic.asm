@@ -17,9 +17,9 @@
 ; picture starting at 0); a picture address #4000-#7EFF of its bank.
 ;=============================================================================
         org BLORG
-        jp p_show                       ; +0 show(bank, from, at, w, h): the picture to the screen
+        jp p_sfill                      ; +0 sfill(at, byte, w, h): a rectangle of the screen in one byte
         jp p_put                        ; +3 put(bank, at, from, w, h): memory (HIGH) to the picture
-        jp p_fill                       ; +6 fill(bank, at, byte, w, h): a rectangle of the picture
+        jp p_rfill                      ; +6 rfill(at, byte, w, h, line): a rectangle of the band in one byte
         jp p_move                       ; +9 move(at, from, w, h, back): screen to screen
         jp p_get                        ; +12 get(bank, from, to, n, 0): n bytes of a bank to memory;
                                         ;   get(bank, from, to, n + 256 * s, h): h lines of n, the
@@ -30,7 +30,7 @@ p_curb: dw 0                            ; +20 that of cur_bank
 p_scr:  db 0                            ; +22 the screen's bank byte
 p_strd: dw 160                          ; +23 the picture's line, in bytes
 p_font: dw 0                            ; +25 the 4x8 font (desk's font4)
-        jp p_copy                       ; +27 copy(bank + 256 * bank2, from, to, w, h): bank to bank
+        ds 3                            ; +27 (copy, bank to bank)
         jp p_ctext                      ; +30 ctext(at, s, n + 256 * r0, bw + 256 * r1, tab): text, cached
 p_gc:   dw 0                            ; +33 the glyphs' bytes for the grids' pens (desk's g_gcache)
         jp p_ctl                        ; +35 ctl(s, n): 1 if one of the n bytes is 1-31 (an icon), else 0
@@ -50,7 +50,6 @@ p_old:  db 0
 p_w:    dw 0
 p_src:  dw 0
 p_dst:  dw 0
-p_lbuf: ds 160
 
 ; p_bank - A = a bank byte into the window (through bank_set). Keeps HL, DE, BC.
 p_bank: push hl
@@ -88,42 +87,64 @@ p_prev: ld de,#F800
         add hl,de
         ret
 
-p_show: push ix
-        ld ix,6
-        add ix,sp
-        call p_args
-        ld l,(ix+2)
-        ld h,(ix+3)
-        ld (p_src),hl
-        ld l,(ix+4)
-        ld h,(ix+5)
-        ld (p_dst),hl
-        ld b,(ix+8)
-.line   push bc
-        ld a,(ix+0)
-        call p_bank
-        ld hl,(p_src)
-        ld de,p_lbuf
-        ld bc,(p_w)
-        ldir
-        ld a,(p_scr)
-        call p_bank
-        ld hl,p_lbuf
-        ld de,(p_dst)
-        ld bc,(p_w)
-        ldir
-        ld hl,(p_src)
-        ld de,(p_strd)
-        add hl,de
-        ld (p_src),hl
-        ld hl,(p_dst)
-        call p_next
-        ld (p_dst),hl
-        pop bc
-        djnz .line
 p_done: ld a,(p_old)
         call p_bank
         pop ix
+        ret
+
+; sfill(at, byte, w, h): h lines of w bytes of the screen, from `at`, set to one byte: the desktop
+; where no window is, without a band filled and copied there
+p_sfill: push ix
+        ld ix,6
+        add ix,sp
+        ld hl,(p_curb)
+        ld a,(hl)
+        ld (p_old),a
+        ld a,(p_scr)
+        call p_bank
+        ld l,(ix+0)
+        ld h,(ix+1)
+        ld b,(ix+6)
+.line   push bc
+        push hl
+        call p_fline
+        pop hl
+        call p_next
+        pop bc
+        djnz .line
+        jr p_done
+
+; rfill(at, byte, w, h, line): the same in memory (the band, in HIGH), its lines `line` bytes apart:
+; desk's bfill, which called memset for every line
+p_rfill: push ix
+        ld ix,6
+        add ix,sp
+        ld l,(ix+0)
+        ld h,(ix+1)
+        ld b,(ix+6)
+.line   push bc
+        push hl
+        call p_fline
+        pop hl
+        ld c,(ix+8)
+        ld b,(ix+9)
+        add hl,bc
+        pop bc
+        djnz .line
+        pop ix
+        ret
+
+; p_fline - (ix+4) bytes from HL set to (ix+2)
+p_fline: ld a,(ix+2)
+        ld (hl),a
+        ld c,(ix+4)
+        dec c
+        ret z
+        ld b,0
+        ld d,h
+        ld e,l
+        inc de
+        ldir
         ret
 
 p_put:  push ix
@@ -148,36 +169,7 @@ p_put:  push ix
         ex de,hl
         pop bc
         djnz .line
-        jr p_done
-
-p_fill: push ix
-        ld ix,6
-        add ix,sp
-        call p_args
-        ld a,(ix+0)
-        call p_bank
-        ld l,(ix+2)
-        ld h,(ix+3)
-        ld b,(ix+8)
-.line   push bc
-        push hl
-        ld a,(ix+4)
-        ld (hl),a
-        ld bc,(p_w)
-        dec bc
-        ld a,b
-        or c
-        jr z,.one
-        ld d,h
-        ld e,l
-        inc de
-        ldir
-.one    pop hl
-        ld bc,(p_strd)
-        add hl,bc
-        pop bc
-        djnz .line
-        jr p_done
+        jp p_done
 
 ; move(at, from, w, h, back): back = 0 top line first, each line forwards (what moves up or
 ; left); back = 1 the bottom line first, each line backwards (what moves down or right)
@@ -247,45 +239,6 @@ p_back: ld b,(ix+6)                     ; to the bottom line first
         ld hl,(p_dst)
         call p_prev
         ld (p_dst),hl
-        pop bc
-        djnz .line
-        jp p_done
-
-; copy(bank + 256 * bank2, from, to, w, h): h lines of w bytes (1-160), p_strd apart, from a place
-; in one bank to a place in another (or the same: lines moving up, the top line first), each line
-; through p_lbuf. A grid that scrolls moves its pixels so in the pictures, and draws only the
-; rows that came in.
-p_copy: push ix
-        ld ix,6
-        add ix,sp
-        call p_args
-        ld b,(ix+8)
-.line   push bc
-        ld a,(ix+0)
-        call p_bank
-        ld l,(ix+2)
-        ld h,(ix+3)
-        ld de,p_lbuf
-        ld bc,(p_w)
-        ldir
-        ld a,(ix+1)
-        call p_bank
-        ld hl,p_lbuf
-        ld e,(ix+4)
-        ld d,(ix+5)
-        ld bc,(p_w)
-        ldir
-        ld de,(p_strd)                  ; both a line on (in the arguments: the caller
-        ld l,(ix+2)                     ; removes them as they are)
-        ld h,(ix+3)
-        add hl,de
-        ld (ix+2),l
-        ld (ix+3),h
-        ld l,(ix+4)
-        ld h,(ix+5)
-        add hl,de
-        ld (ix+4),l
-        ld (ix+5),h
         pop bc
         djnz .line
         jp p_done

@@ -243,9 +243,9 @@ void grid_style(int win, int ctl, int row, int col, const char *st, int n)
     while (i < n) {
         int k = 0, at = 5;
         while (i < n && k < 18) {
-            int e = i + 1;
-            while (e < n && st[e] == st[i] && e - i < 255)
-                e++;
+            int e = n - i < 255 ? n - i : 255;      /* (the library's memrun: this loop of C was 7 ms a
+                                                       row, between a row's text and its styles) */
+            e = i + memrun(st + i, e, st[i] & 255, st[i] & 255);
             if (st[i]) {
                 desk_msg[at] = col + i;
                 desk_msg[at + 1] = e - i;

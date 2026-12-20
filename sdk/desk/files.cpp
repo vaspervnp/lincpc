@@ -202,7 +202,6 @@ int main(int argc, char **argv)
     g_grid = ctl_grid(g_win, 1, 27, COLS, ROWS);
     g_bar = ctl_scroll(g_win, COLS + 2, 27, ROWS * 7);
     g_info = ctl_label(g_win, 1, 28 + ROWS * 7, "");
-    win_show(g_win);
     if (argc > 1)
         go(argv[1]);
     else {
@@ -210,6 +209,8 @@ int main(int argc, char **argv)
         u_home(h);
         go(h);
     }
+    win_show(g_win);                    // (with the directory in it: shown first, it was drawn empty
+                                        // and then again)
     struct DeskEvent e;
     int esc = 0;
     while (desk_event(&e, -1) > 0) {

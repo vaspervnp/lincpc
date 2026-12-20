@@ -25,7 +25,12 @@
 #include <lincpc.h>
 // Small routines that every part calls: each part has its own copy, since a call into another
 // part costs about half a millisecond (plan item 127: a row drawn again made some twenty)
-#pragma everypart ctl_h ctop win_of
+#pragma everypart ctl_h ctop win_of pput tget tput scr_at set_stride pens bfill bcol u8next grid_part grid_dirty
+// What is used once, at the start or at the end, or seldom, fills part 0 (the library, the data and
+// 5K of functions), so that what draws a band (bfill, bcol, btext, the grids, the controls, the
+// windows) is in one part: bfill and its like were in part 0 and their callers in part 1, and
+// every call between parts goes through the kernel, some 0.2 ms, hundreds for a window (plan item 147)
+#pragma first flush has home u16 memk load setup_pic number_after read_rc ptr_make1 ptr_make leave win_banks clock_text launch
 #include "pic.h"
 #include "font4.h"
 #include "icons.h"
@@ -188,7 +193,7 @@ enum { P0 = 0x00, P1 = 0xF0, P2 = 0x0F, P3 = 0xFF };    // a byte of four pixels
 enum { VW = 80, VH = 189, TBY = 189, TBH = 11 };       // the screen above the taskbar, the taskbar
 enum { DW = VW, DH = VH, LPB = 200, STRIDE = DW };     // the desktop is the screen above the taskbar
                                         // (columns, lines), in one bank (lines a bank, bytes a line)
-char g_bank[16];                        // the picture's banks, the text bank, the windows', the screen's,
+char g_bank[16];                        // the text bank, the windows' pictures', the screen's,
                                         // &bank_set, &cur_bank
 int g_tbank;                            // the text bank: what grids and menus hold
 enum { NWB = 4 };                       // banks for the windows' own pictures, at most
@@ -199,11 +204,6 @@ enum { x0 = 0, y0 = 0 };                // where the screen is on the desktop: t
 int g_bg = P1;                          // the desktop's byte: one pen (~/.deskrc: background)
 int g_shown = 1;                        // the picture is on the screen (not another console)
 
-void pshow(int bank, int from, int at, int w, int h)
-{
-    desk_call(g_pic, bank, from, at, w, h);
-}
-
 void pput(int bank, int at, const char *from, int w, int h)
 {
     desk_call(g_pic + 3, bank, at, (int)from, w, h);
@@ -212,11 +212,6 @@ void pput(int bank, int at, const char *from, int w, int h)
 void pmove(int at, int from, int w, int h, int back)
 {
     desk_call(g_pic + 9, at, from, w, h, back);
-}
-
-void pcopy(int bank, int from, int bank2, int to, int w, int h)  // lines of a bank to a bank
-{
-    desk_call(g_pic + 27, (bank & 255) | (bank2 & 255) << 8, from, to, w, h);
 }
 
 // the text bank (#4000-#7EFF): the menus of window i at #4000 + 256 i (4 of 64 bytes), then the
@@ -251,7 +246,7 @@ int setup_pic()
         unsigned *w = (unsigned *)(q + pic_rel[i] - 1);
         *w += a;
     }
-    int nb = 2;                         // (the picture's bank, then the text bank)
+    int nb = 1;                         // (the text bank)
     g_tbank = g_bank[nb - 1] & 255;
     for (int i = 0; i < g_nwb; i++)     // then the windows' pictures'
         g_wb[i] = g_bank[nb + i];
@@ -308,8 +303,10 @@ Win g_win[NW];
 int g_ws;                               // the desktop on the screen, 0-3 (four of the screen's size: a
                                         // window remembers which it is on, nothing more is kept)
 int g_dirty;                            // some window has dirty controls (the main loop looks only then)
-int g_more;                             // the last message scrolled a grid: its new rows are on their
-                                        // way (plan item 131)
+int g_more;                             // 1: the last message scrolled a grid: its new rows are on their
+                                        // way (plan item 131); 2: a styled grid's row got its text,
+                                        // and its styles (or the cursor) follow: drawn at once, the
+                                        // row was drawn twice (a page of Markdown, plan item 147)
 long g_dsince;                          // since when
 char g_items[NLB * LMAX * ITW];         // the lines of the lists, a block of LMAX for each
 char g_lbown[NLB];                      // 1: the block is a list's
@@ -381,16 +378,8 @@ void bfill(int x, int y, int w, int h, int byte)
     if (y + h > by + bh) h = by + bh - y;
     if (w <= 0 || h <= 0)
         return;
-    char *p = g_band + (y - by) * bw + (x - bx);
-    if (w == bw) {                      // (the band's lines follow each other: one memset)
-        memset(p, byte, w * h);
-        return;
-    }
-    for (int i = 0; i < h; i++) {
-        memset(p, byte, w);
-        p += bw;
-    }
-}
+    desk_call(g_pic + 6, (int)(g_band + (y - by) * bw + (x - bx)), byte, w, h, bw);     // (pic.asm's rfill:
+}                                       // a memset a line here)
 
 // one column's pixels: keep is what stays of each byte, set what is added (a border)
 void bcol(int x, int y, int h, int keep, int set)
@@ -748,6 +737,14 @@ void draw_win(int i)
         }
         return;
     }
+    for (int k = 0; k < w->nctl; k++) {     // a band that lies in a grid (rows of it that changed):
+        Ctl *c = &w->ctl[k];                // the grid alone, which draws every cell (the window
+        int cx = w->x + c->x, cy = ctop(w) + c->y;      // under it was filled and framed first)
+        if (c->kind == C_GRID && cx <= bx && cy <= by && cx + c->w >= bx + bw && cy + c->down * 7 >= by + bh) {
+            draw_ctl(w, k);
+            return;
+        }
+    }
     if (w->y + TH > by) {               // the title bar (not when a row below it is drawn)
         int act = i == g_focus;
         bfill(w->x, w->y, w->w, TH, act ? P2 : P3);
@@ -910,40 +907,18 @@ int g_ux, g_uy;                         // where the pointer is shown: its byte 
 void ptr_hide();
 void ptr_show();
 void ptr_poll();
-void band_show(int more);
+void band_show(int more, int fill);
 
-void show(int x, int y, int w, int h)   // what the screen shows of it, from the picture
-{
-    if (x < x0) { w -= x0 - x; x = x0; }
-    if (y < y0) { h -= y0 - y; y = y0; }
-    if (x + w > x0 + VW) w = x0 + VW - x;
-    if (y + h > y0 + VH) h = y0 + VH - y;
-    if (w <= 0 || h <= 0 || !g_shown)
-        return;
-    int on = g_ptr_on;
-    if (on)
-        ptr_hide();
-    while (h > 0) {
-        int b = y / LPB, l = y - b * LPB, n = LPB - l;
-        if (n > h)
-            n = h;
-        if (n > 200)
-            n = 200;
-        pshow(g_bank[b], 0x4000 + l * STRIDE + x, scr_at(x - x0, y - y0), w, n);
-        y += n;
-        h -= n;
-    }
-    if (on)
-        ptr_show();
-}
-
+// The desktop has no picture of its own (it had one, a bank that every band was copied to as well
+// as to the screen: a tenth of all drawing, plan item 147): what the screen shows is made of the
+// windows' pictures and descriptions each time, and on another console nothing is drawn.
 void redraw(int x, int y, int w, int h)
 {
     if (x < 0) { w += x; x = 0; }
     if (y < 0) { h += y; y = 0; }
     if (x + w > DW) w = DW - x;
     if (y + h > DH) h = DH - y;
-    if (w <= 0 || h <= 0)
+    if (w <= 0 || h <= 0 || !g_shown)
         return;
     int lines = BUFSZ / w;
     if (lines > 200)
@@ -958,15 +933,24 @@ void redraw(int x, int y, int w, int h)
         by = yy;
         bw = w;
         bh = y + h - yy < lines ? y + h - yy : lines;
-        int covered = 0;                // (a window over all of the band: no desktop under it)
-        for (int k = 0; k < g_nz && !covered; k++) {
+        int k0 = -1, any = 0;           // the window furthest in front that is over all of the band:
+        for (int k = 0; k < g_nz; k++) {    // neither the desktop nor the windows behind it are drawn
             Win *o = &g_win[g_z[k]];
-            covered = o->state >= W_SHOWN && o->x <= bx && o->y <= by && o->x + o->w >= bx + bw
-                      && o->y + o->h >= by + bh;
+            if (o->state < W_SHOWN || o->x >= bx + bw || o->x + o->w <= bx || o->y >= by + bh || o->y + o->h <= by)
+                continue;
+            any = 1;
+            if (o->x <= bx && o->y <= by && o->x + o->w >= bx + bw && o->y + o->h >= by + bh)
+                k0 = k;
         }
-        if (!covered)                   // the desktop: one colour (the band at once)
+        if (!any) {                     // no window in it: the desktop's colour, on the screen itself
+            band_show(yy + lines < y + h, 1);
+            continue;
+        }
+        if (k0 < 0) {                   // the desktop: one colour (the band at once)
             memset(g_band, g_bg, bw * bh);
-        for (int k = 0; k < g_nz; k++) {
+            k0 = 0;
+        }
+        for (int k = k0; k < g_nz; k++) {
             int j = g_z[k];
             if (g_win[j].state < W_SHOWN)
                 continue;
@@ -975,18 +959,7 @@ void redraw(int x, int y, int w, int h)
             else
                 draw_win(j);
         }
-        int ly = by;
-        char *p = g_band;
-        for (int n = bh; n > 0;) {
-            int b = ly / LPB, l = ly - b * LPB, m = LPB - l;
-            if (m > n)
-                m = n;
-            pput(g_bank[b], 0x4000 + l * STRIDE + bx, p, bw, m);
-            p += m * bw;
-            ly += m;
-            n -= m;
-        }
-        band_show(yy + lines < y + h);
+        band_show(yy + lines < y + h, 0);
     }
 }
 
@@ -994,7 +967,7 @@ void redraw(int x, int y, int w, int h)
 // only while a band under it is shown, and, between bands (more: more come), the mouse read
 // (plan item 125: a window drawn whole took up to two seconds with Web loading, and the pointer
 // stood still meanwhile)
-void band_show(int more)
+void band_show(int more, int fill)       // (fill: not the band, the desktop's colour)
 {
     if (!g_shown)
         return;
@@ -1002,20 +975,31 @@ void band_show(int more)
              && by - y0 < g_uy + 10;
     if (on)
         ptr_hide();
-    desk_call(g_pic + 50, scr_at(bx - x0, by - y0), (int)g_band, bw, bh, bw);
+    if (fill)
+        desk_call(g_pic, scr_at(bx, by), g_bg, bw, bh, 0);
+    else
+        desk_call(g_pic + 50, scr_at(bx, by), (int)g_band, bw, bh, bw);
     if (on)
         ptr_show();
     if (more)
         ptr_poll();
 }
 
-// window i drawn again whole: into its own picture, if it can have one, and the desktop's
+void redraw_in(int i, int x, int y, int ww, int hh);
+
+// window i drawn again whole: into its own picture, if it can have one, and onto the screen
 void redraw_win(int i)
 {
     Win *w = &g_win[i];
-    if (pic_get(i))
-        paint(i, w->x, w->y, w->w, w->h);
-    redraw(w->x, w->y, w->w, w->h);
+    w->stale = 0;
+    w->dirty = 0;                       // (what messages changed is drawn with the rest: a window
+    for (int k = 0; k < w->nctl; k++)   // shown after its rows came drew its grid twice)
+        if (w->ctl[k].kind == C_GRID) {
+            char *t = w->ctl[k].text;
+            t[0] = t[4] = 255;
+            t[1] = t[5] = 0;
+        }
+    redraw_in(i, w->x, w->y, w->w, w->h);
 }
 
 // the rectangle lies inside window i, and no window in front of i covers any of it
@@ -1046,31 +1030,15 @@ int grid_up(int i, Ctl *c, int r)
         || !in_front(i, gx, gy, gw, gh))
         return 0;
     int n = gh - d;
-    if (w->pb)                          // the window's own picture: drawn again when something
-        w->stale = 1;                   // will copy from it (pic_fresh), not moved at every scroll
-    for (int ly = gy; ly < gy + n;) {   // the desktop's: LPB lines to a bank
-        int sy = ly + d, lb = ly / LPB, sb = sy / LPB;
-        int m = (lb + 1) * LPB - ly, m2 = (sb + 1) * LPB - sy;
-        if (m2 < m)
-            m = m2;
-        if (m > gy + n - ly)
-            m = gy + n - ly;
-        if (m > 255)
-            m = 255;
-        pcopy(g_bank[sb], 0x4000 + (sy - sb * LPB) * STRIDE + gx, g_bank[lb], 0x4000 + (ly - lb * LPB) * STRIDE + gx,
-              gw, m);
-        ly += m;
-    }
-    if (g_shown) {                      // the screen: moved too where it shows all of it
-        if (gx >= x0 && gy >= y0 && gx + gw <= x0 + VW && gy + gh <= y0 + VH) {
-            int on = g_ptr_on;
-            if (on)
-                ptr_hide();
-            pmove(scr_at(gx - x0, gy - y0), scr_at(gx - x0, gy + d - y0), gw, n, 0);
-            if (on)
-                ptr_show();
-        } else
-            show(gx, gy, gw, n);
+    w->stale = 1;                       // the window's own picture: drawn again when something
+                                        // will copy from it (pic_fresh), not moved at every scroll
+    if (g_shown) {                      // the screen
+        int on = g_ptr_on;
+        if (on)
+            ptr_hide();
+        pmove(scr_at(gx, gy), scr_at(gx, gy + d), gw, n, 0);
+        if (on)
+            ptr_show();
     }
     return 1;
 }
@@ -1080,12 +1048,16 @@ void redraw_in(int i, int x, int y, int ww, int hh)
 {
     Win *w = &g_win[i];
     int got = pic_get(i);
-    if (got == 2)                       // (a new picture: all of it)
-        paint(i, w->x, w->y, w->w, w->h);
-    else if (x >= 0 && y >= 0 && x + ww <= DW && y + hh <= DH && in_front(i, x, y, ww, hh)) {
+    if (got == 2) {                     // (a new picture: all of it)
+        x = w->x;
+        y = w->y;
+        ww = w->w;
+        hh = w->h;
+    }
+    if (x >= 0 && y >= 0 && x + ww <= DW && y + hh <= DH && in_front(i, x, y, ww, hh)) {
         // Nothing covers it: what is drawn into the band goes to the window's picture and the
-        // desktop's as it is, without the desktop's dots and the other windows under it (a
-        // Terminal's every change came through four copies of the band, now two)
+        // screen as it is, without the other windows under it (a window opened was drawn into
+        // its picture, read back from there and shown: now drawn and shown)
         int lines = BUFSZ / ww;
         if (lines > 200)
             lines = 200;
@@ -1100,21 +1072,11 @@ void redraw_in(int i, int x, int y, int ww, int hh)
                 pput(g_wb[w->pb - 1], w->pat + (by - w->y) * w->w + (bx - w->x), g_band, bw, bh);
                 set_stride(STRIDE);
             }
-            int ly = by;
-            char *p = g_band;
-            for (int n = bh; n > 0;) {
-                int b = ly / LPB, l = ly - b * LPB, m = LPB - l;
-                if (m > n)
-                    m = n;
-                pput(g_bank[b], 0x4000 + l * STRIDE + bx, p, bw, m);
-                p += m * bw;
-                ly += m;
-                n -= m;
-            }
-            band_show(yy + lines < y + hh);
+            band_show(yy + lines < y + hh, 0);
         }
         return;
-    } else if (got && !w->stale)        // (a stale one is drawn whole by redraw)
+    }
+    if (got && !w->stale)               // (a stale one is drawn whole by redraw)
         paint(i, x, y, ww, hh);
     redraw(x, y, ww, hh);
 }
@@ -1213,8 +1175,9 @@ void ptr_make()
 
 void ptr_show()
 {
-    if (!g_shown)
-        return;
+    if (!g_shown || g_ptr_on)           // (already there: shown again, what it kept as lying under
+        return;                         // it was the pointer itself, left behind at its next move:
+                                        // the mouse moved while the desktop was first drawn)
     g_ux = px >> 2;
     g_uy = py;
     int h = py + 10 > 200 ? 200 - py : 10;
@@ -1363,11 +1326,15 @@ void redraw_ctl(int i, int k)
             c0 = 0;
             c1 = c->w & 255;
         }
-        if (r0 <= r1 && w->state == W_SHOWN)
+        if (w->state != W_SHOWN)
+            w->stale = 1;
+        else if (r0 <= r1)
             redraw_in(i, w->x + c->x + c0, ctop(w) + c->y + r0 * 7, c1 - c0, (r1 - r0 + 1) * 7);
         return;
     }
-    if (w->state == W_SHOWN)
+    if (w->state != W_SHOWN)            // (on another desktop or minimized: its picture is behind
+        w->stale = 1;                   // from now, and good until now: plan item 147)
+    else
         redraw_in(i, w->x + c->x, ctop(w) + c->y, c->kind == C_LABEL ? w->w - c->x : c->w, ctl_h(c));
 }
 
@@ -1404,7 +1371,10 @@ void grid_blank(Ctl *c, int r0, int r1)  // rows r0 to r1 of spaces
     grid_dirty(c, r0, r1);
 }
 
-void focus(int i)
+// The keyboard to window i, which comes to the front. shown: it is on the screen as it is, with
+// nothing over it (the window left in front when another closed, went away or was minimized, after
+// the place of that one was drawn): only its title changes. It was drawn whole a second time.
+void focus2(int i, int shown)
 {
     int old = g_focus;
     g_focus = i;
@@ -1414,7 +1384,9 @@ void focus(int i)
         redraw_in(old, g_win[old].x, g_win[old].y, g_win[old].w, TH);
     if (i >= 0) {
         Win *w = &g_win[i];
-        if (w->pb && !w->stale) {       // its picture is up to date but for the title's pens
+        if (shown)
+            redraw_in(i, w->x, w->y, w->w, TH);
+        else if (w->pb && !w->stale) {  // its picture is up to date but for the title's pens
             if (old != i)
                 paint(i, w->x, w->y, w->w, TH);
             redraw(w->x, w->y, w->w, w->h);
@@ -1422,6 +1394,11 @@ void focus(int i)
             redraw_win(i);
     }
     taskbar();
+}
+
+void focus(int i)
+{
+    focus2(i, 0);
 }
 
 void menu_close();
@@ -1448,7 +1425,7 @@ void close_win(int i)
     if (sh)
         redraw(x, y, ww, h);
     if (g_focus < 0 && top() >= 0 && g_win[top()].state == W_SHOWN)
-        focus(top());
+        focus2(top(), sh);
     else
         taskbar();
 }
@@ -1587,6 +1564,7 @@ void message(char *m, int n)
             if (w->y + w->h > DH) w->y = DH - w->h;
             w->pb = 0;                  // (a picture of the new size)
         }
+        w->stale = 1;
         if (w->state == W_SHOWN)
             redraw_win(i);
         return;
@@ -1669,6 +1647,7 @@ void message(char *m, int n)
             int len = strlen(m + 6);
             if (col < c->w) {
                 if (sat) {              // a styled grid's text is UTF-8: a cell a character, plain
+                    g_more = 2;
                     // again; Greek letters GA_GREEK: pic.asm's gcells (plan item 128; with
                     // u8next and greek a character at a time a Greek letter was 1.3 ms)
                     len = desk_call(g_pic + 59, (int)g_row, (int)g_rowa, (int)(m + 6), c->w - col, 0);
@@ -1684,6 +1663,8 @@ void message(char *m, int n)
                     c->text[2] = 1;         // (an icon in it: its cells are looked at when drawn)
             }
         } else if (k == 'U') {          // the cursor (row 255: none)
+            if (g_more == 2)
+                g_more = 0;
             if ((c->top & 255) < rows)  // (its cell: the cursor is the character inverted)
                 grid_part(c, c->top & 255, c->top & 255, c->n & 255, (c->n & 255) + 1);
             c->top = r;
@@ -1732,6 +1713,8 @@ void message(char *m, int n)
         } else if (k == 'Z')
             grid_blank(c, 0, rows - 1);
         else if (k == 'E' && sat && r < rows) {    // styles of row r: runs of column, count, style
+            if (g_more == 2)
+                g_more = 0;
             for (int q = 0; q < (m[5] & 255) && 8 + q * 3 < n; q++) {
                 int col = m[6 + q * 3] & 255, cnt = m[7 + q * 3] & 255;
                 if (col >= c->w)
@@ -2212,7 +2195,7 @@ void focus_top()                        // the keyboard to the window in front, 
 {
     for (int k = g_nz - 1; k >= 0; k--)
         if (g_win[g_z[k]].state == W_SHOWN) {
-            focus(g_z[k]);
+            focus2(g_z[k], 1);
             return;
         }
     taskbar();
@@ -2225,10 +2208,9 @@ void ws_set(int d)                      // desktop d on the screen
     menu_close();
     for (int i = 0; i < NW; i++) {
         Win *w = &g_win[i];
-        if (w->state == W_SHOWN && w->ws != d) {
+        if (w->state == W_SHOWN && w->ws != d)
             w->state = W_AWAY;
-            w->stale = w->pb != 0;
-        } else if (w->state == W_AWAY && w->ws == d)
+        else if (w->state == W_AWAY && w->ws == d)
             w->state = W_SHOWN;
     }
     g_ws = d;
@@ -2243,7 +2225,6 @@ void ws_move(int i)                     // window i to the next desktop (the box
     menu_close();
     w->ws = (w->ws + 1) & 3;
     w->state = W_AWAY;
-    w->stale = w->pb != 0;
     if (g_focus == i)
         g_focus = -1;
     redraw(w->x, w->y, w->w, w->h);
@@ -2256,7 +2237,6 @@ void win_min(int i)                     // window i minimized: its button on the
     menu_close();
     w->state = W_HIDDEN;
     w->min = 1;
-    w->stale = w->pb != 0;
     if (g_focus == i)
         g_focus = -1;
     redraw(w->x, w->y, w->w, w->h);
@@ -2277,14 +2257,22 @@ void click(int down)
             int ox = w->x, oy = w->y;
             w->x = nx;
             w->y = ny;
-            if (nx != ox || ny != oy) {         // (not moved: nothing to draw)
-                int ux = nx < ox ? nx : ox, uy = ny < oy ? ny : oy;
-                int uw = (nx > ox ? nx - ox : ox - nx) + w->w, uh = (ny > oy ? ny - oy : oy - ny) + w->h;
-                if ((long)uw * uh < 2L * w->w * w->h)  // the two places overlap: both at once
-                    redraw(ux, uy, uw, uh);
+            if ((nx != ox || ny != oy) && g_shown) {    // (not moved: nothing to draw)
+                // It is in front and whole on the screen: its pixels move there (a copy a byte;
+                // both places were made again from the pictures, three), then what it leaves is
+                // drawn: a strip above or below, and one beside
+                int dx = nx - ox, dy = ny - oy, ww = w->w, hh = w->h;
+                ptr_hide();
+                pmove(scr_at(nx, ny), scr_at(ox, oy), ww, hh, dy > 0 || !dy && dx > 0);
+                ptr_show();
+                int ay = dy < 0 ? -dy : dy, ax = dx < 0 ? -dx : dx;
+                if (ay >= hh || ax >= ww)
+                    redraw(ox, oy, ww, hh);
                 else {
-                    redraw(ox, oy, w->w, w->h);
-                    redraw(w->x, w->y, w->w, w->h);   // (its picture is as it was)
+                    if (ay)
+                        redraw(ox, dy > 0 ? oy : ny + hh, ww, ay);
+                    if (ax)
+                        redraw(dx > 0 ? ox : nx + ww, dy > 0 ? ny : oy, ax, hh - ay);
                 }
             }
             g_drag = -1;
@@ -2554,11 +2542,11 @@ int main(int argc, char **argv)
         printf("desk: no desktop module (desk -k as root, with 1MB of RAM)\n");
         return 1;
     }
-    int nb = 2;                         // the picture's bank and the text bank, and for the
-    g_nwb = win_banks(nb);              // windows' pictures as many as leave 256K free
+    int nb = 1;                         // the text bank, and for the windows' pictures as many
+    g_nwb = win_banks(nb);              // as leave 256K free
     while (desk_sys(9, g_bank, 0, (nb + g_nwb) << 8) < 0)
         if (!g_nwb--) {
-            printf("desk: no memory for the desktop's picture (%d banks)\n", nb);
+            printf("desk: no memory for the desktop (a bank)\n");
             desk_sys(5, 0, 0, 0);
             return 1;
         }
@@ -2615,6 +2603,7 @@ int main(int argc, char **argv)
         int wait = held || oldb || g_drag >= 0 || g_dirty ? 1 : 250;
         int n = desk_sys(7, m, wait, 0), busy = 0, was = g_dirty;
         int more = 0;
+        long t0 = 0;
         g_more = 0;
         for (; n > 1; busy++) {         // (30 at most a turn: the 30th taken is the last, else
             message(m, n);              // one taken from the mailbox would be lost)
@@ -2626,7 +2615,14 @@ int main(int argc, char **argv)
             // A grid scrolled (a terminal's screen) is followed by its new rows, a message each,
             // from a program that got no turn yet: drawn at once, the grid was drawn empty and
             // then again as the rows came (plan item 131). desk waits for them, a jiffy at a time
-            // while they come, five without any at most.
+            // while they come, five without any at most. The same for the styles of a styled
+            // grid's row, a fifth of a second at most (rows that keep coming are shown meanwhile).
+            if (n <= 1 && g_more == 2) {
+                if (!t0)
+                    t0 = jiffies();
+                if (jiffies() - t0 >= 10)
+                    g_more = 0;
+            }
             if (n <= 1 && g_more && more < 5) {
                 more++;
                 n = desk_sys(7, m, 1, 0);
@@ -2661,7 +2657,7 @@ int main(int argc, char **argv)
         if (!g_shown) {                 // back from another console: the picture as it is
             g_shown = 1;
             gfx_inks(g_inks);
-            show(x0, y0, VW, VH);
+            redraw(0, 0, DW, DH);
             taskbar();
             ptr_show();
         }
