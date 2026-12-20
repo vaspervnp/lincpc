@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """deskprof - where the time goes on the desktop: a profiler for desk and its programs.
 
-    make profile-desk SCEN="notepad greek"            (or: all)
+    make profile-desk SCEN="notepad greek"            (notepad greek term md files mail, or: all)
     make profile-desk SCEN=notepad SAVE=before        keeps the numbers in build/prof/before.json
     make profile-desk SCEN=notepad COMPARE=before     the same again, beside those numbers
     CPCEMU_DIR=build/cpcemu1m python3 tools/deskprof.py [--top N] [--lines] [--timeline] [--save NAME]
@@ -19,7 +19,10 @@ What a night of wrong numbers taught (plan items 128 to 130), and this tool ther
     one in the same session measured half as slow again;
   - a phase ends when the screen has been still for some seconds, not at the first pause: a file
     of Greek was still being drawn when the first measure of it had ended;
-  - the taskbar's clock is not looked at: a minute that turns is not the program's work.
+  - the taskbar's clock is not looked at: a minute that turns is not the program's work;
+  - a phase that waits for a program to end looks at the process table, not only at the screen
+    (the `mail` scenario: a still screen was a program that got no turns, plan item 134), and
+    the time the scheduler spends copying areas that lie over each other is printed apart.
 And what it cannot do: two builds of the same source differ by up to a second in a phase of ten
 (how messages and time slices fall): compare a phase's work only when the difference is large, and
 the frames of a key, which repeat, rather than a long opening.
@@ -47,6 +50,7 @@ PROGRAMS = {
     "markdown": ("DESKMD", "deskmd", "deskmd /root/t.md"),
     "terminal": ("DESKTERM", "deskterm", "deskterm"),
     "zgreek": ("DESKNOTE", "desknote", "desknote /root/g.txt"),    # (the menu is in the names' order)
+    "mail": ("DESKMAIL", "deskmail", "deskmail"),       # (with `mail` itself, and a message to read)
 }
 MD = "# A heading\n\nSome **strong** text and *em* text, with `code` in it.\n\n" + "".join(
     "- item %d of the list, with a [link](http://x.org) and **bold** words\n" % k for k in range(1, 15))
@@ -100,6 +104,8 @@ class Desk:
                  "STARTX": os.path.join(B, "STARTX")}
         for a in self.apps:
             files[PROGRAMS[a][0]] = os.path.join(B, PROGRAMS[a][0])
+        if "mail" in self.apps:
+            files["MAIL"] = os.path.join(ROOT, "build", "MAIL")     # (the Makefile's; build/desk has the desk test's)
         for name, text in (("T.MD", MD), ("G.TXT", GREEK), ("LONG.TXT", LONG)):
             b = text.encode(); files[name] = os.path.join(work, name)
             open(files[name], "wb").write(b + b"\x1a" * (-len(b) % 128))
@@ -131,7 +137,11 @@ class Desk:
             f, binname, line = PROGRAMS[a]
             if f not in done:
                 cmds.append("cp /media/fd0/%s /usr/bin/%s" % (on_disc[f], binname)); done.add(f)
+        if "mail" in self.apps:
+            cmds.append("cp /media/fd0/%s /usr/bin/mail" % on_disc["MAIL"])
         cmds += [1, "chmod 755 /usr/bin/*"]
+        if "mail" in self.apps:
+            cmds += ["mail --setup", "echo Meet at one. | mail -s Lunch root"]
         for a in self.apps:
             for k, l in enumerate((a.capitalize(), "'/usr/bin/" + PROGRAMS[a][2] + "'", "notepad", "A")):
                 cmds.append("echo %s %s /usr/share/desk/apps/%s" % (l, ">>" if k else ">", a))
@@ -154,6 +164,8 @@ class Desk:
         for a in self.apps:
             self.maps[PROGRAMS[a][1][:8]] = load_map(os.path.join(B, PROGRAMS[a][0] + ".map"))    # (a process's
                                         # name is 8 characters)
+        if "mail" in self.apps:
+            self.maps["mail"] = load_map(os.path.join(ROOT, "build", "MAIL.map"))
         self.ksym = {}
         for l in open(os.path.join(ROOT, "build", "lincpc.sym")):
             f = l.split()
@@ -205,12 +217,12 @@ class Desk:
                 ok = len(r) == 4 * n and all(r[4 * k] == 0xE7 and 0x40 <= r[4 * k + 2] < 0x80 for k in range(n)) \
                     and len({r[4 * k + 3] for k in range(n)}) == n
                 return r if ok else None
-            for d in range(len(mem) - rec - 4 * n):
-                r = recs_at(d)
-                if r:
-                    base = area + d
-                    bk = {r[4 * k + 3]: (k, r[4 * k + 1] | r[4 * k + 2] << 8) for k in range(n)}
-                    break
+            r = recs_at(56)             # (a program's data starts at U_USER; looked for anywhere, a
+            if r:                       # process that was starting gave records that were not its own)
+                base = area + 56
+                bk = {r[4 * k + 3]: (k, r[4 * k + 1] | r[4 * k + 2] << 8) for k in range(n)}
+        if bk is None and len(parts) > 1:       # (not there yet: a process that starts, or the child
+            return base, {}             # a program made, before it is the program it runs)
         self.cache[name] = (base, bk)
         return self.cache[name]
 
@@ -290,6 +302,24 @@ class Desk:
             for w in names:
                 print("   %-9s %s" % (w, "".join(".123456789#"[min(10, round(10 * b.get(w, 0) / b["n"]))] for b in line)))
         return {"title": title, "result": result, "ms": ms}
+
+    def alive(self, name):
+        s, sym = self.s, self.sym
+        for k in range(24):
+            e = s.cpc.read_ram(sym["PROCTAB"] + 64 * k, 64)
+            if e[0] and e[52:60].split(b"\0")[0] == name.encode():
+                return True
+        return False
+
+    def areas(self):
+        """where each live process has its private memory: 127 pages for them all (src/k2/area.asm)"""
+        s, sym, out = self.s, self.sym, []
+        for k in range(24):
+            e = s.cpc.read_ram(sym["PROCTAB"] + 64 * k, 64)
+            if e[0] and e[0] != sym.get("ST_ZOMBIE", 255) and e[13]:
+                out.append((e[12], "%s %d-%d" % (e[52:60].split(b"\0")[0].decode(errors="replace"), e[12],
+                                                 e[12] + e[13] - 1)))
+        return ", ".join(t for _, t in sorted(out))
 
     # ---- the pointer, the screen, the menu ----
     def mouse(self, dx, dy, btn=None):
@@ -405,6 +435,26 @@ def sc_files(d, run):
     run("Files opened on /root", lambda: "last change %d frames after the click" % d.launch("files")[1])
 
 
+def sc_mail(d, run):
+    run("Mail opened on the local mailbox", lambda: "last change %d frames after the click" % d.launch("mail", 400)[1])
+    print("   areas: " + d.areas())
+
+    def read():                         # (until `mail` has ended, not until the screen rests: with its
+        d.s.press(0x0D)                 # area over desk's it once made no progress for minutes, the
+        prev = d.screen(); last = f = 0  # screen still all the while: plan item 134)
+        while f < 15000:
+            d.s.frames(1); f += 1; now = d.screen()
+            if now != prev:
+                last = f; prev = now
+            elif f - last >= 400 and not d.alive("mail"):
+                break
+        r = "last change after %d frames%s" % (last, " (and mail still at work)" if d.alive("mail") else "")
+        d.s.cpc.screenshot(os.path.join(PROF, "work", "mail.png"), scale=2, aspect=True)
+        return r
+    run("Mail: a message read (RETURN)", read)
+    print("   areas: " + d.areas())
+
+
 def frames_of(out):
     return "frames a key: %.1f %s" % (sum(out) / len(out), out)
 
@@ -415,6 +465,7 @@ SCENARIOS = {
     "term": (["terminal"], sc_term),
     "md": (["markdown"], sc_md),
     "files": (["files"], sc_files),
+    "mail": (["mail"], sc_mail),
 }
 
 
@@ -435,6 +486,11 @@ def report(ph, top, old=None):
     otot = {w: sum(v.values()) for w, v in old["ms"].items()} if old else {}
     print("   " + ", ".join("%s %s%.0f ms" % (w or "?", "%.0f -> " % otot[w] if w in otot else "", v)
                             for w, v in sorted(tot.items(), key=lambda x: -x[1]) if w.isprintable() and v >= 1))
+    def copied(p):                      # areas that lie over each other (src/k2/area.asm): the scheduler's
+        return sum(v for k, v in p["ms"].get("-", {}).items()      # copies, with no process running
+                   if k in ("LOW FAR_WR", "LOW FAR_RD", "LOW PG_ENTER", "LOW PG_LEAVE") or k.startswith("U2 AS_"))
+    if copied(ph) >= 20 or old and copied(old) >= 20:
+        print("   areas copied in and out: %s%.0f ms" % ("%.0f -> " % copied(old) if old else "", copied(ph)))
     for w in sorted(tot, key=lambda w: -tot[w]):
         if w in ("-", "init") or not w.isprintable() or tot[w] < 20:
             continue

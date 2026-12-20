@@ -13,7 +13,7 @@ The loader prints `Loading LinCPC`, then the kernel takes the screen:
 ```
 LinCPC 0.9 (Z80) - preemptive multi-user kernel for the Amstrad CPC
 console: Mode 2, 80x25, tty1-tty6, 4 desktops
-memory: 128K RAM, 5 switchable 16K banks, 78 free 256-byte pages
+memory: 128K RAM, 5 16K banks, 78 free pages
 sf2: no SYMBiFACE II
 m4: no M4 Board
 vfs: root ramfs ready; devfs, procfs, binfs and tmpfs mounted
@@ -21,7 +21,7 @@ rtc: no clock - set the date and time
 Enter the current date (dd/MM/yyyy):
 ```
 
-With the two boards the same lines read `576K RAM, 33 switchable 16K banks`, `SYMBiFACE II found (RTC #FD14/#FD15, PS/2 mouse #FD10)`, `M4 Board ROM in slot 6, SD storage and TCP/IP sockets available`, `date and time from the SYMBiFACE II RTC: ...` — and there is no prompt.
+With the two boards the same lines read `576K RAM, 33 16K banks`, `SYMBiFACE II found (RTC #FD14/#FD15, PS/2 mouse #FD10)`, `M4 Board ROM in slot 6, SD storage and TCP/IP sockets available`, `date and time from the SYMBiFACE II RTC: ...` — and there is no prompt.
 
 ## 2. The date prompt and its limit
 

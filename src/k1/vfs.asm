@@ -1044,16 +1044,23 @@ rf_read:
         call rf_chunk
         pop hl
         push bc
-        ld a,(rw_pos)
+        ld a,(rf_kern)                  ; (the loader: its buffer is the kernel's)
+        or a
         ld de,kbuf
+        jr z,.far
+        ld de,(rw_buf)
+.far    ld a,(rw_pos)
         call far_rd
         pop bc
+        ld a,(rf_kern)
+        or a
+        jr nz,.adv
         push bc
         ld hl,kbuf
         ld de,(rw_buf)
         call uto
         pop bc
-        call rf_advance
+.adv    call rf_advance
         jr .loop
 .none   or a
         ret

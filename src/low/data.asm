@@ -176,12 +176,16 @@ as_n:           ds 1            ; pages, or the best start found
 as_k:           ds 1            ; an owner tag, or the fewest pages found
 as_cur:         ds 1            ; the tag of the running process (0: none)
 as_bc:          ds 1            ; the fewest pages of others found
+as_hold:        ds 1            ; the tag of the process that brought pages in last (AS_HOLD)
+as_holdt:       ds 1            ; the jiffy (its low byte) until which it is not to lose them
 as_occ:         ds HIGH_MAXPG   ; per HIGH page: 0 free, 1 another's area, #FF the running one's
 
 fd_de:          ds 32           ; cpmfs: one directory entry of the disc
 proctab:        ds NPROC*P_SIZE
         align 256
 dirbuf:         ds 256          ; one directory page (page aligned)
+ld_fixn:        ds 56           ; the loader's relocation routine, copied here (k1/exec.asm, fixn_src)
+fx_lim:         ds 2            ;   and where a word of the part may not start
 fd_buf:         ds 512          ; the floppy's sector buffer (page aligned)
 ; (added at the end: what is above keeps its places, and the buffers their pages)
 fs_dirty:       ds 1            ; the root file system changed since the last save (2: since

@@ -83,12 +83,13 @@ char *lnum(char *p, long v)             // a long (an IMAP UID)
 
 void copyn(char *to, const char *from, int size)        // at most size - 1 bytes, and a 0
 {
-    int i = 0;
-    while (from[i] && i < size - 1) {
-        to[i] = from[i];
-        i++;
-    }
-    to[i] = 0;
+    int n = strlen(from);               // (the library's loops: mail spent a quarter of its time
+    if (n > size - 1)                   // on a message here and in rline, plan item 136)
+        n = size - 1;
+    if (n < 0)
+        n = 0;
+    memcpy(to, from, n);
+    to[n] = 0;
 }
 
 void addn(char *to, const char *from, int size)
@@ -1167,17 +1168,29 @@ int rline(char *to, int size, int *nl)  // a line (or as much as fits): its leng
     for (;;) {
         if (n == size - 1)
             break;
-        c = rbyte();
-        if (c < 0) {
-            if (!n)
-                return -1;
-            break;
+        if (rat == rn) {                // (the next 256 bytes of the file)
+            c = rbyte();
+            if (c < 0) {
+                if (!n)
+                    return -1;
+                break;
+            }
+            rat--;
         }
-        if (c == '\n') {
+        int k = rn - rat;               // what is there, to the end of the line at most
+        if (k > size - 1 - n)
+            k = size - 1 - n;
+        char *e = (char *)memchr(rbuf + rat, '\n', k);
+        if (e)
+            k = e - (rbuf + rat);
+        memcpy(to + n, rbuf + rat, k);
+        n += k;
+        rat += k;
+        if (e) {
+            rat++;
             *nl = 1;
             break;
         }
-        to[n++] = c;
     }
     if (*nl && n && to[n - 1] == '\r')
         n--;

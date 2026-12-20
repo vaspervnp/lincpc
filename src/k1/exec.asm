@@ -213,7 +213,19 @@ ld_go:  call ld_abort
         jr nz,.c1
         ld b,a
         ld c,l
-.c1     or a
+.c1     ld a,(rw_pos)                   ; to the end of the file's page at most: the
+        neg                             ; reads after it then take a page each, not
+        jr z,.c3                        ; the halves of two
+        ld e,a
+        ld a,b
+        or a
+        jr nz,.c2
+        ld a,e
+        cp c
+        jr nc,.c3
+.c2     ld b,0
+        ld c,e
+.c3     or a
         sbc hl,bc
         ld (ld_size),hl
         push bc
@@ -423,7 +435,11 @@ ld_go:  call ld_abort
         ld (rw_buf),hl
         ld hl,(ld_ino)
         ld (rw_ino),hl
+        ld a,1                          ; (dirbuf is the kernel's: straight into it)
+        ld (rf_kern),a
         call rf_read
+        xor a
+        ld (rf_kern),a
 .rhave  pop bc
         ld hl,(rw_cnt)
         or a
@@ -431,8 +447,12 @@ ld_go:  call ld_abort
         ret
 ; a relocation table of (ld_nrel) bytes: add (ld_add) to the words it names.
 ; CF=1: the file ends before it does, or a word lies outside the part
-.table  ld hl,0
+.table  ld hl,(ld_base)                 ; (ld_p: the address in the window)
         ld (ld_p),hl
+        ld de,(ld_len)
+        add hl,de
+        dec hl
+        ld (fx_lim),hl                  ; a word starts below this
 .t1     ld hl,(ld_nrel)
         ld a,h
         or l
@@ -450,32 +470,14 @@ ld_go:  call ld_abort
         call .read
         pop bc
         jr nz,.terr
-        ld hl,dirbuf
-        ld b,c
-.t3     ld a,(hl)
-        inc hl
-        push hl
-        push bc
+        ld b,c                          ; (256: 0)
+        ld ix,dirbuf
         ld hl,(ld_p)
-        ld e,a
-        ld d,0
-        add hl,de
-        inc a
-        jr z,.t4                        ; 255: a step and no word
-        ex de,hl
-        push de
-        call .fixw
-        pop hl
-        jr c,.t5
-        inc hl
-        inc hl
-.t4     ld (ld_p),hl
-        pop bc
-        pop hl
-        djnz .t3
-        jr .t1
-.t5     pop bc
-        pop hl
+        ld de,(ld_add)
+        ld a,(ld_bank)
+        call ld_fixn                    ; (LOW; k1/boot.asm, fixn_src) the part's bank mapped once
+        ld (ld_p),hl
+        jr nc,.t1
 .terr   scf
         ret
 ; add (ld_add) to the word at offset DE of the part. CF=1: it is not in it
@@ -495,8 +497,9 @@ ld_go:  call ld_abort
 .f1     scf
         ret
 
-; ld_run - B pages in one bank for the program that is being loaded, filled
-; with zeroes.  out: HL = the first; CF=1 if there is no room
+; ld_run - B pages in one bank for the program that is being loaded: those
+; the file does not fill (ld_size) filled with zeroes.
+; out: HL = the first; CF=1 if there is no room
 ld_run: ld hl,ld_tab
         ld c,LD_NRUN
 .find   ld a,(hl)
@@ -526,6 +529,14 @@ ld_run: ld hl,ld_tab
         ld (hl),b
         ex de,hl
         push hl
+        ld a,(ld_size+1)                ; (whole pages of code: not these)
+        ld c,a
+        add a,l
+        ld l,a
+        ld a,b
+        sub c
+        jr z,.zend
+        ld b,a
 .zero   push bc
         push hl
         call pg_zero
@@ -533,7 +544,7 @@ ld_run: ld hl,ld_tab
         pop bc
         inc l
         djnz .zero
-        pop hl
+.zend   pop hl
         or a
         ret
 

@@ -1013,7 +1013,8 @@ def main():
     check("Mail from the start menu: the local mailbox, one message, new",
           label() == "Local mail: 1 message, 1 new", lambda: label())
     s.press(0x0D)                       # read it (mail, 80 pages beside desk's 86 and Mail's
-    for waited in range(480):           # 28, is copied in and out: 20 to 90 s)
+    for waited in range(480):           # 30, lies over desk and is copied in and out: 11 s; 10 to
+                                        # 205 before plan item 134)
         s.frames(25)
         rows = [grid_text(7, 41 + 7 * r, 30) for r in range(8)]
         if any(r.startswith(reads_as("Meet at one. Γεια σου, ώρα μία.")[:30]) for r in rows):

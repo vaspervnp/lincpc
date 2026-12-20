@@ -117,7 +117,7 @@ PACKAGES = {
     "browse": ("1.3", "A web browser: searches with FrogFind, and reads any page through its reader",
                "", "ram", lambda: prog(os.path.join(B, "BROWSE"), "/usr/bin/browse"), []),
     # (the X line in quotes: cpk runs it as sh -c LINE, and sh -c takes one word)
-    "mail": ("1.2", "Email: between the users of this system, and a real mailbox over IMAP and SMTP (with mailbridge)",
+    "mail": ("1.3", "Email: between the users of this system, and a real mailbox over IMAP and SMTP (with mailbridge)",
              "", "ram", lambda: prog(os.path.join(B, "MAIL"), "/usr/bin/mail"), ['X "/usr/bin/mail --setup"']),
     "hello": ("1.0", "The smallest program of the SDK",
               "", "", lambda: prog(os.path.join(B, "HELLO"), "/usr/bin/hello"), []),
@@ -181,7 +181,7 @@ PACKAGES = {
                  + prog(os.path.join(B, "desk", "DOCX"), "/usr/bin/docx")
                  + [(os.path.join(ROOT, "sdk", "desk", "docedit.app"), "/usr/share/desk/apps/document", 0o644)],
                  []),
-    "deskmail": ("1.6", "Mail: email on the desktop, local and IMAP, over mail (deskmail)",
+    "deskmail": ("1.7", "Mail: email on the desktop, local and IMAP, over mail (deskmail)",
                  "mail desk", "ram",
                  lambda: prog(os.path.join(B, "desk", "DESKMAIL"), "/usr/bin/deskmail")
                  + [(os.path.join(ROOT, "sdk", "desk", "mail.app"), "/usr/share/desk/apps/mail", 0o644)],

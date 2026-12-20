@@ -168,7 +168,7 @@ void ed_putrow(int r, int col, const char *t)
 {
     char piece[56];
     while (*t) {
-        int b = 0, c = 0;
+        int b = memrun(t, 55, 1, 127), c = b;   // (plain letters: counted by the library)
         while (t[b]) {
             int l = (t[b] & 0xE0) == 0xC0 ? 2 : (t[b] & 0xF0) == 0xE0 ? 3 : 1;
             if (b + l > 55)

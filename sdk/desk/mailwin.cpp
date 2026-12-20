@@ -345,8 +345,8 @@ void rows()
             }
             at = e ? end + 1 : g_len;
         }
-        for (; cc < COLS; cc++)
-            t[b++] = ' ';
+        memset(t + b, ' ', COLS - cc);  // (the library's loops, not C's: a screen of text cost a
+        b += COLS - cc;                 // second here, plan item 136)
         t[b] = 0;
         if (g_mode == M_LIST && t[0] == 'N')
             memset(a, GA_STRONG, COLS);
@@ -359,12 +359,8 @@ void rows()
             } else if (t[0] == '>')
                 memset(a, GA_EM, len < COLS ? len : COLS);
         }
-        int sum = 0, ts = 1;
-        for (int i = 0; i < COLS; i++)
-            if (a[i])
-                sum = (((sum << 3) | ((sum >> 13) & 7)) ^ (a[i] + i)) | 0x4000;
-        for (int i = 0; t[i]; i++)
-            ts = ((ts << 3) | ((ts >> 13) & 7)) ^ (t[i] & 255);
+        int sum = memrun(a, COLS, 0, 0) < COLS ? memsum(a, COLS) | 0x4000 : 0;
+        int ts = memsum(t, b);
         if (ts != g_tsum[r] || g_shown[r][0] != 2 || sum != g_psum[r]) {
             g_tsum[r] = ts;
             g_shown[r][0] = 2;          // (mine: edit.h's view draws its rows again)

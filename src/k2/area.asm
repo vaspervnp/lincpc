@@ -49,6 +49,15 @@
 ; pages.
 ;=============================================================================
 AS_SLICE        equ 25                  ; jiffies of a turn that had to copy
+; A process that is woken takes the processor from the one that runs (need_resched), and a
+; desktop looks at its joystick five times a second: a program that lay over it got a jiffy
+; between two copies of 80 pages, a fortieth of the machine (Mail on the desktop: 10 to 200 s
+; for a message, by where the two happened to be in their turns; plan item 134). So the process
+; that brought pages in last keeps the processor from any other whose pages are out, for
+; AS_KEEP jiffies after the copy and while it is ready to run: as_in gives the scheduler that
+; process instead of the one it picked, which stays ready and is picked again. Processes all
+; in HIGH get their turns as before.
+AS_KEEP         equ 25
 
 ; as_tabp - A = slot -> HL = its word in as_tab. Keeps DE, BC.
 as_tabp:
@@ -491,7 +500,8 @@ as_drop:
 
 ;-----------------------------------------------------------------------------
 ; as_in - IX = a process that is about to run (sched), or one a debugger
-; reads (sys_ptrace): every page of its area back in HIGH. Keeps IX.
+; reads (sys_ptrace): every page of its area back in HIGH. Keeps IX, or for
+; the scheduler: IX = the process to run instead (AS_KEEP).
 ; CF=1: a page is the running process's, and stays where it is.
 ;-----------------------------------------------------------------------------
 as_in:  push ix
@@ -503,7 +513,38 @@ as_in:  push ix
         ld a,(hl)
         or a
         ret z                           ; none of its pages is out
-        ld a,(as_k)
+        ld hl,(cur_proc)                ; (a debugger's: the pages, now)
+        ld a,h
+        or l
+        jr nz,.in
+        ld hl,as_hold                   ; the one that brought its pages in last, less
+        ld a,(hl)                       ; than AS_KEEP jiffies ago and ready to go on,
+        or a                            ; runs in its place: see AS_KEEP
+        jr z,.in
+        dec a
+        ld c,a                          ; C = its slot
+        inc hl
+        ld a,(jiffies)
+        sub (hl)                        ; (as_holdt: -AS_KEEP..-1 while it lasts)
+        cp -AS_KEEP
+        jr c,.in
+        push ix
+        ld a,c
+        call proc_ix
+        ld a,(ix+P_STATE)
+        cp ST_READY
+        jr nz,.mine0
+        bit PF_STOPPED,(ix+P_FLAGS)
+        jr nz,.mine0
+        ld a,c
+        call as_cntp
+        ld a,(hl)
+        or a
+        jr nz,.mine0
+        pop hl                          ; IX = that one, all in HIGH
+        ret
+.mine0  pop ix
+.in     ld a,(as_k)
         dec a
         call as_tabp
         ld e,(hl)
@@ -521,7 +562,7 @@ as_in:  push ix
 .page   call as_map
         ld hl,as_k
         cp (hl)
-        jr z,.next                      ; in HIGH
+        jp z,.next                      ; in HIGH
         ld hl,(as_t)
         ld a,(as_p)
         call as_get                     ; DE = the pool page that keeps it
@@ -577,6 +618,11 @@ as_in:  push ix
         ld (hl),a
         ld a,AS_SLICE
         ld (slice),a
+        ld a,(as_k)
+        ld (as_hold),a
+        ld a,(jiffies)
+        add a,AS_KEEP
+        ld (as_holdt),a
 .next   ld hl,as_p
         inc (hl)
         ld hl,as_n

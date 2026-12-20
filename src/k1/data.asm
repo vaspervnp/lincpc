@@ -92,6 +92,7 @@ ld_base:        ds 2            ; the load address, the bank's descriptor,
 ld_bank:        ds 1
 ld_add:         ds 2            ; what a table adds, and how far it has come
 ld_p:           ds 2
+rf_kern:        ds 1            ; 1: rf_read's buffer is kernel memory (the loader's dirbuf)
 ld_segs:        ds LX_MAXSEG*2  ; every part: high byte of its address, bank
 ld_prog:        ds PG_SIZE      ; its entry, like one of prog_table
 fs_need:        ds 2            ; fs_load: pages the stored image will take
