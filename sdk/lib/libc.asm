@@ -2489,7 +2489,29 @@ __sar:  ld b,e
         ret
 endif
 ifused __mul                            ; HL = HL * DE
-__mul:  ld b,h
+__mul:
+ifndef CC_LIB                           ; (cc's library is whole in every program: the short one)
+        ld a,d                          ; One of the two under 256 (an index times a size, a line
+        or a                            ; times a width: nearly every product): only its bits, and
+        jr z,.small                     ; no more turns once they are done. 16 turns took 1000
+        ld a,h                          ; T-states; 80 * 7 takes 250 (plan item 132).
+        or a
+        jr nz,.big
+        ex de,hl
+.small  ld a,e
+        ld b,h
+        ld c,l
+        ld hl,0
+.bit    srl a
+        jr nc,.none
+        add hl,bc
+.none   ret z
+        sla c
+        rl b
+        jr .bit
+.big
+endif
+        ld b,h
         ld c,l
         ld hl,0
         ld a,16
@@ -2542,7 +2564,25 @@ __div:  ld a,d
         jr nz,.go
         ld hl,-1
         ret
-.go     ld b,h
+.go
+ifndef CC_LIB
+        ld a,h                          ; both under 256 (a line by a row's height, a column by a
+        or d                            ; width): 8 turns of bytes, 400 T-states instead of 1200
+        jr nz,.wide
+        ld b,8
+.b8     sla l
+        rla
+        jr c,.sub                       ; (nine bits: more than any divisor here)
+        cp e
+        jr c,.b9
+.sub    sub e
+        inc l
+.b9     djnz .b8
+        ld e,a                          ; DE = remainder (D is 0)
+        ret
+.wide
+endif
+        ld b,h
         ld c,l
         ld hl,0
         ld a,16

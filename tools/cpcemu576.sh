@@ -89,6 +89,8 @@ void cpcemu_set_rom(void* h, int slot, const uint8_t* data) {
     if (!sys->rom_board[slot]) sys->rom_board[slot] = malloc(0x4000);
     memcpy(sys->rom_board[slot], data, 0x4000);
 }
+// the Z80's stack pointer: tools/deskprof.py finds who called a routine of the library by it
+uint16_t cpcemu_get_sp(void* h) { return ((emu_t*)h)->cpc.cpu.sp; }
 """
 open(dst + "/cpcheadless.c", "w").write(s)
 PY

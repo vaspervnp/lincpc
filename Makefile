@@ -434,6 +434,7 @@ $(BUILD)/desk/font4.h: tools/mkfont4.py
 $(BUILD)/desk/DESK: sdk/include/lincpc.inc $(SDKSRC) sdk/desk/desk.cpp $(BUILD)/desk/pic.h $(BUILD)/desk/font4.h \
                    $(BUILD)/desk/icons.h
 	$(PYTHON) tools/lcc.py sdk/desk/desk.cpp -o $@ -I $(BUILD)/desk --pages 86
+	@$(PYTHON) -c "import os,sys; n=os.path.getsize('$@'); sys.exit('DESK is %d bytes, over 65408: a disc counts 128-byte records in 16 bits and exec refuses the program (plan item 132)' % n if n > 65408 else 0)"
 $(BUILD)/desk/STARTX: sdk/include/lincpc.inc $(SDKSRC) sdk/desk/startx.cpp
 	@mkdir -p $(BUILD)/desk
 	$(PYTHON) tools/lcc.py sdk/desk/startx.cpp -o $@
@@ -675,6 +676,13 @@ test-apps: $(DSK) $(BUILD)/cpcemu1m/libcpcheadless.so $(BUILD)/cpk/CPK $(BUILD)/
 
 test-desk: $(DSK) $(BUILD)/cpcemu1m/libcpcheadless.so
 	CPCEMU_DIR=$(BUILD)/cpcemu1m $(PYTHON) tests/desk.py
+
+# where the time goes on the desktop (tools/deskprof.py): make profile-desk SCEN="notepad greek"
+# [SAVE=name] [COMPARE=name] [TOP=n] [LINES=1] [TIMELINE=1]; the scenarios: notepad greek term md files, or all
+SCEN ?= notepad
+profile-desk: all $(BUILD)/cpcemu1m/libcpcheadless.so
+	CPCEMU_DIR=$(BUILD)/cpcemu1m $(PYTHON) tools/deskprof.py $(if $(TOP),--top $(TOP)) $(if $(LINES),--lines) $(if $(TIMELINE),--timeline) \
+	    $(if $(SAVE),--save $(SAVE)) $(if $(COMPARE),--compare $(COMPARE)) $(SCEN)
 
 # xlsx (plan item 96): workbooks read and written, on the PC and in the headless emulator
 test-xlsx: $(DSK) $(BUILD)/cpcemu576/libcpcheadless.so

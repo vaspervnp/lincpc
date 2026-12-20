@@ -337,10 +337,10 @@ p_ctext: push ix
         jp z,.end
         ld a,(ix+5)                     ; All seven rows of plain characters (a row of a grid drawn
         or a                            ; again: nearly every call): the cell, the line's length and
-        jr nz,.char                     ; the text stay in registers, HL BC and HL' B'. With them in
+        jp nz,.char                     ; the text stay in registers, HL BC and HL' B'. With them in
         ld a,(ix+7)                     ; the arguments (IX) a character took 200 microseconds, of
         cp 7                            ; which 60 are its seven bytes; now 125 (plan item 127).
-        jr nz,.char
+        jp nz,.char
         ld l,(ix+0)
         ld h,(ix+1)
         ld c,(ix+6)
@@ -355,6 +355,7 @@ p_ctext: push ix
         inc hl
         exx
         sub 32
+        jp z,.fsp
         jr nc,.f1
         xor a
 .f1     cp 95
@@ -399,6 +400,28 @@ p_ctext: push ix
         ld (hl),a
         add hl,bc
         ld a,(de)
+        ld (hl),a
+        pop hl
+        inc hl
+        exx
+        djnz .fc
+        pop ix
+        ret
+.fsp    push hl                         ; a space, a third or more of most rows (a terminal's 80
+        ld de,(p_gc)                    ; columns, a text's short lines): its seven bytes are one
+        ld a,(de)                       ; byte, stored without looking the glyph up (plan item 131:
+        ld (hl),a                       ; 125 microseconds a character, a space now 50)
+        add hl,bc
+        ld (hl),a
+        add hl,bc
+        ld (hl),a
+        add hl,bc
+        ld (hl),a
+        add hl,bc
+        ld (hl),a
+        add hl,bc
+        ld (hl),a
+        add hl,bc
         ld (hl),a
         pop hl
         inc hl

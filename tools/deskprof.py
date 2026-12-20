@@ -1,0 +1,502 @@
+#!/usr/bin/env python3
+"""deskprof - where the time goes on the desktop: a profiler for desk and its programs.
+
+    make profile-desk SCEN="notepad greek"            (or: all)
+    make profile-desk SCEN=notepad SAVE=before        keeps the numbers in build/prof/before.json
+    make profile-desk SCEN=notepad COMPARE=before     the same again, beside those numbers
+    CPCEMU_DIR=build/cpcemu1m python3 tools/deskprof.py [--top N] [--lines] [--timeline] [--save NAME]
+                                                        [--compare NAME] SCENARIO ...
+
+It boots LinCPC in the 1MB headless emulator, installs the desktop from build/desk, starts it and
+plays a scenario, stopping the machine every 0.4 ms to note which process runs and where: a function
+of C (from the program's .map), a routine of desk's pic.asm, the kernel (build/lincpc.sym), or a
+routine of the library, which is charged to the line of C that called it (the word on the stack).
+For each phase of a scenario it prints how many frames passed until the screen stopped changing,
+each process's time, desk's time by kind and the places that took most.
+
+What a night of wrong numbers taught (plan items 128 to 130), and this tool therefore does:
+  - every scenario runs in a machine of its own, booted for it: a scenario played after another
+    one in the same session measured half as slow again;
+  - a phase ends when the screen has been still for some seconds, not at the first pause: a file
+    of Greek was still being drawn when the first measure of it had ended;
+  - the taskbar's clock is not looked at: a minute that turns is not the program's work.
+And what it cannot do: two builds of the same source differ by up to a second in a phase of ten
+(how messages and time slices fall): compare a phase's work only when the difference is large, and
+the frames of a key, which repeat, rather than a long opening.
+
+A scenario is a function below, listed in SCENARIOS with the programs it needs: add one there.
+Needs the emulator copy to give the stack pointer (tools/cpcemu576.sh 1m adds cpcemu_get_sp);
+without it the library's routines stay under their own names.
+"""
+import bisect, ctypes, json, os, re, shutil, subprocess, sys, tempfile
+
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+sys.path.insert(0, os.path.join(ROOT, "tools"))
+sys.path.insert(0, os.path.join(ROOT, "tests"))
+import cpctest, cc as cctest
+
+B = os.path.join(ROOT, "build", "desk")
+PROF = os.path.join(ROOT, "build", "prof")
+STEP = 400                              # microseconds between two looks
+LIBF = set("memset memcpy memmove memcmp memchr memrun memdiff memsum memcount strlen strcpy strcmp "
+           "strchr strncmp strncpy grpack grunpack atoi".split())
+# a program: its file in build/desk, its name in /usr/bin (the process's name), its start-menu line
+PROGRAMS = {
+    "notepad": ("DESKNOTE", "desknote", "desknote"),
+    "files": ("DESKFILE", "deskfiles", "deskfiles"),
+    "markdown": ("DESKMD", "deskmd", "deskmd /root/t.md"),
+    "terminal": ("DESKTERM", "deskterm", "deskterm"),
+    "zgreek": ("DESKNOTE", "desknote", "desknote /root/g.txt"),    # (the menu is in the names' order)
+}
+MD = "# A heading\n\nSome **strong** text and *em* text, with `code` in it.\n\n" + "".join(
+    "- item %d of the list, with a [link](http://x.org) and **bold** words\n" % k for k in range(1, 15))
+LONG = "".join("line %d of a long text for Terminal, to see it scroll by\n" % k for k in range(60))
+GREEK = "".join("Γραμμή %d: η γρήγορη καφέ αλεπού πηδά πάνω από το σκυλί\n" % k for k in range(1, 19))
+
+
+def quiet(cmd, **kw):
+    subprocess.run(cmd, check=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, **kw)
+
+
+def load_map(path):
+    """a program's .map: per part its functions and lines by offset, and where its part records are"""
+    parts, lines, rec, part, data = {}, {}, 0, -1, {}
+    for l in open(path, encoding="latin1"):
+        if l.startswith("P "):
+            part = int(l[2:]); parts[part] = []; lines[part] = []
+        elif l.startswith("f ") and part >= 0:
+            parts[part].append((int(l[2:6], 16), l.split()[2]))
+        elif l.startswith("l ") and part >= 0:
+            f = l.split(); lines[part].append((int(f[1], 16), "%s:%s" % (f[2], f[3])))
+        elif l.startswith("R "):
+            rec = int(l[2:6], 16)
+        elif l.startswith("g "):        # (data: D: in a program of parts, else after the code, in
+            f = l.split()               # the list of functions too)
+            if f[1].startswith("D:") or f[2] not in data:
+                data[f[2]] = int(f[1].split(":")[1], 16)
+    for v in list(parts.values()) + list(lines.values()):
+        v.sort()
+    return parts, lines, rec, data
+
+
+def name_of(t, a):
+    i = bisect.bisect_right(t, (a, "\xff")) - 1
+    return t[i][1] if i >= 0 else "?"
+
+
+class Desk:
+    """a machine with the desktop running and the programs of one scenario in its start menu"""
+
+    def __init__(self, apps, work):
+        self.apps = sorted(apps)
+        os.makedirs(work, exist_ok=True)
+        dsk = os.path.join(work, "a.dsk"); shutil.copy(os.path.join(ROOT, "dist", "lincpc.dsk"), dsk)
+        cpctest.disc_remove(dsk, "FM", "NEOFETCH", "SERVICE", "MORE", "HELLO")
+        dsk2 = os.path.join(work, "b.dsk")
+        if os.path.exists(dsk2):
+            os.remove(dsk2)
+        quiet(["iDSK", "b.dsk", "-n"], cwd=work)
+        files = {"DESKMOD": os.path.join(B, "kmod.bin"), "DESK": os.path.join(B, "DESK"),
+                 "STARTX": os.path.join(B, "STARTX")}
+        for a in self.apps:
+            files[PROGRAMS[a][0]] = os.path.join(B, PROGRAMS[a][0])
+        for name, text in (("T.MD", MD), ("G.TXT", GREEK), ("LONG.TXT", LONG)):
+            b = text.encode(); files[name] = os.path.join(work, name)
+            open(files[name], "wb").write(b + b"\x1a" * (-len(b) % 128))
+        for n, p in files.items():
+            if p != os.path.join(work, n):
+                shutil.copy(p, os.path.join(work, n))
+            quiet(["iDSK", dsk2, "-i", os.path.join(work, n), "-t", "2"])
+        # (iDSK gives some files the type .A, by what their first bytes look like: the names as they are)
+        listing = subprocess.run(["iDSK", dsk2, "-l"], capture_output=True, text=True).stdout
+        on_disc = {}
+        for l in listing.splitlines():
+            m = re.match(r"^([A-Z0-9]+) *\.([A-Z0-9 ]{0,3}) +\d+ *$", l)
+            if m:
+                ext = m.group(2).strip()
+                on_disc.setdefault(m.group(1), (m.group(1) + ("." + ext if ext else "")).lower())
+        for n in files:
+            if n.split(".")[0] not in on_disc:
+                sys.exit("deskprof: %s did not get onto the disc:\n%s" % (n, listing))
+        self.s = s = cctest.login(dsk)
+        self.sym = s.sym
+        cmds = ["mkdir /usr/lib; mkdir /usr/share", "mkdir /usr/share/desk",
+                "mkdir /usr/lib/desk; mkdir /usr/share/desk/apps", 2,
+                "cp /media/fd0/%s /usr/lib/desk/kmod.bin" % on_disc["DESKMOD"],
+                "cp /media/fd0/%s /usr/bin/desk" % on_disc["DESK"],
+                "cp /media/fd0/%s /usr/bin/startx" % on_disc["STARTX"], "cp /media/fd0/%s /root/t.md" % on_disc["T"],
+                "cp /media/fd0/%s /root/g.txt" % on_disc["G"], "cp /media/fd0/%s /root/long" % on_disc["LONG"]]
+        done = set()
+        for a in self.apps:
+            f, binname, line = PROGRAMS[a]
+            if f not in done:
+                cmds.append("cp /media/fd0/%s /usr/bin/%s" % (on_disc[f], binname)); done.add(f)
+        cmds += [1, "chmod 755 /usr/bin/*"]
+        for a in self.apps:
+            for k, l in enumerate((a.capitalize(), "'/usr/bin/" + PROGRAMS[a][2] + "'", "notepad", "A")):
+                cmds.append("echo %s %s /usr/share/desk/apps/%s" % (l, ">>" if k else ">", a))
+        for i, c in enumerate(cmds):
+            if c in (1, 2):
+                cctest.swap(s, dsk if c == 1 else dsk2); continue
+            if not cctest.until(s, c, "i%d" % i, 9000):
+                sys.exit("deskprof: this failed in the machine: %s\n%s" % (c, s.text()[-400:]))
+        if not cctest.until(s, "desk -k", "k"):
+            sys.exit("deskprof: desk -k failed\n" + s.text()[-400:])
+        s.line("startx", settle=0)
+        for _ in range(60):
+            s.frames(25)
+            if s.cpc.mode == 1:
+                break
+        else:
+            sys.exit("deskprof: the desktop did not start\n" + s.text()[-400:])
+        s.frames(300)
+        self.maps = {"desk": load_map(os.path.join(B, "DESK.map"))}
+        for a in self.apps:
+            self.maps[PROGRAMS[a][1][:8]] = load_map(os.path.join(B, PROGRAMS[a][0] + ".map"))    # (a process's
+                                        # name is 8 characters)
+        self.ksym = {}
+        for l in open(os.path.join(ROOT, "build", "lincpc.sym")):
+            f = l.split()
+            if len(f) >= 3 and f[1].startswith("#") and f[2][0] == "B":
+                self.ksym.setdefault(int(f[2][1:]), []).append((int(f[1][1:], 16), f[0]))
+        for v in self.ksym.values():
+            v.sort()
+        tmp = tempfile.mkdtemp()                  # pic.asm's routines, by offset
+        quiet(["rasm", os.path.join(ROOT, "sdk", "desk", "pic.asm"), "-DBLORG=0", "-ob",
+               os.path.join(tmp, "p.bin"), "-s", "-os", os.path.join(tmp, "p.sym")], cwd=ROOT)
+        self.pic = sorted((int(l.split()[1][1:], 16), l.split()[0]) for l in open(os.path.join(tmp, "p.sym"))
+                          if l.startswith("P_"))
+        self.picsize = os.path.getsize(os.path.join(tmp, "p.bin"))
+        shutil.rmtree(tmp)
+        self.cache = {}
+        import cpc as cpcmod
+        try:
+            self.getsp = cpcmod._lib.cpcemu_get_sp
+            self.getsp.restype = ctypes.c_uint16; self.getsp.argtypes = [ctypes.c_void_p]
+        except AttributeError:
+            self.getsp = None
+            print("deskprof: no cpcemu_get_sp in this emulator copy (tools/cpcemu576.sh 1m): "
+                  "the library's routines stay under their own names")
+        self.n = len(self.apps)
+        self.timeline = False
+
+    # ---- who runs, and where ----
+    def proc_name(self, p):
+        return self.s.cpc.read_ram(p + 52, 8).split(b"\0")[0].decode(errors="replace") if p else "-"
+
+    def banks_of(self, name, p):
+        """a process's data, and which bank holds which of its parts"""
+        if name in self.cache:
+            return self.cache[name]
+        s = self.s
+        area = 0x8000 + s.cpc.read_ram(p + 12, 1)[0] * 256
+        parts, lines, rec, data = self.maps[name]
+        base, bk = area, None
+        if len(parts) > 1:
+            # Its private memory, where the part records are (4 bytes each: RST #20, where the
+            # loader put the part, its bank): found by the records themselves, at their offset
+            mem = s.cpc.read_ram(area, 0xFF00 - area)
+            n = len(parts)
+
+            def recs_at(d):             # (before them, from the fifth byte on: the records of the
+                if any(mem[d + o] != 0xE7 for o in range(4, rec, 4)):      # calls between parts)
+                    return None
+                r = mem[d + rec:d + rec + 4 * n]
+                ok = len(r) == 4 * n and all(r[4 * k] == 0xE7 and 0x40 <= r[4 * k + 2] < 0x80 for k in range(n)) \
+                    and len({r[4 * k + 3] for k in range(n)}) == n
+                return r if ok else None
+            for d in range(len(mem) - rec - 4 * n):
+                r = recs_at(d)
+                if r:
+                    base = area + d
+                    bk = {r[4 * k + 3]: (k, r[4 * k + 1] | r[4 * k + 2] << 8) for k in range(n)}
+                    break
+        self.cache[name] = (base, bk)
+        return self.cache[name]
+
+    def is_lib(self, fn):
+        return fn.startswith("__") or fn.startswith("(") or fn in LIBF
+
+    def sample(self, h, with_lines):
+        s = self.s
+        pc = s.cpc.pc; bank = s.cpc.read_ram(self.sym["CUR_BANK"], 1)[0]
+        p = s.word(self.sym["CUR_PROC"]); who = self.proc_name(p)
+        if pc < 0x4000:
+            k = "LOW " + name_of(self.ksym[0], pc).split(".")[0]
+        elif pc < 0x8000 and bank in (0xC4, 0xC5, 0xC6, 0xC7):
+            k = "%s %s" % (("K1", "K2", "U1", "U2")[bank - 0xC4], name_of(self.ksym[bank - 0xC0], pc).split(".")[0])
+        elif who in self.maps:
+            base, bk = self.banks_of(who, p)
+            parts, lines, rec, data = self.maps[who]
+            if pc < 0x8000:
+                q, at = (0, 0x4000) if bk is None else bk.get(bank, (None, 0))
+                if q is None or pc < at:
+                    k = "bank %02X" % bank
+                else:
+                    fn = name_of(parts[q], pc - at)
+                    k = "C %s" % fn
+                    if fn in data and bk is None:   # past the program's code: another bank's (the desktop's
+                        fn = ""         # module, which the process calls)
+                        k = "bank %02X" % bank
+                    if fn and self.is_lib(fn):
+                        k = "lib %s" % fn
+                        if self.getsp:
+                            sp = self.getsp(s.cpc._h)
+                            for d in (0, 2, 4, 6):
+                                ret = s.cpc.peek(sp + d) | s.cpc.peek(sp + d + 1) << 8
+                                if at <= ret < 0x8000 and not self.is_lib(name_of(parts[q], ret - at)):
+                                    k += " <- %s %s" % (name_of(parts[q], ret - at), name_of(lines[q], ret - at))
+                                    break
+                    elif fn and with_lines:
+                        k += " " + name_of(lines[q], pc - at)
+            else:
+                k = "HIGH"
+                if who == "desk":
+                    gp = s.word(base + data["g_pic"])
+                    if gp <= pc < gp + self.picsize:
+                        k = "pic " + name_of(self.pic, pc - gp).split(".")[0]
+        else:
+            k = "code"
+        h[(who, k)] = h.get((who, k), 0) + 1
+        return who
+
+    def profile(self, title, fn, with_lines=False):
+        """runs fn() with the machine stopped every STEP microseconds -> the phase's numbers"""
+        h = {}
+        s = self.s; real = s.frames
+        per = 20000 // STEP
+
+        line = []                       # (the timeline: who ran, every fifth of a second)
+
+        def fr(n=1):
+            for _ in range(n * per):
+                s.cpc.run_us(STEP)
+                who = self.sample(h, with_lines)
+                if not line or line[-1]["n"] >= 200000 // STEP:
+                    line.append({"n": 0})
+                line[-1]["n"] += 1
+                line[-1][who] = line[-1].get(who, 0) + 1
+        s.frames = fr
+        try:
+            result = fn()
+        finally:
+            s.frames = real
+        ms = {}
+        for (w, k), v in h.items():
+            ms.setdefault(w, {})[k] = round(v * STEP / 1000.0, 1)
+        if self.timeline:               # a letter a process, by its share of each fifth of a second
+            names = sorted({w for b in line for w in b if w != "n" and w.isprintable()}, key=lambda w: w == "-")
+            print("   timeline, 0.2 s a column, tenths of it: " + ", ".join(names))
+            for w in names:
+                print("   %-9s %s" % (w, "".join(".123456789#"[min(10, round(10 * b.get(w, 0) / b["n"]))] for b in line)))
+        return {"title": title, "result": result, "ms": ms}
+
+    # ---- the pointer, the screen, the menu ----
+    def mouse(self, dx, dy, btn=None):
+        s, sym = self.s, self.sym
+        while dx or dy or btn is not None:
+            old = s.cpc.read_ram(sym["MOUSE_DX"], 3)
+            ox = old[0] - 256 if old[0] > 127 else old[0]; oy = old[1] - 256 if old[1] > 127 else old[1]
+            sx = max(-100 - ox, min(100 - ox, dx)); sy = max(-100 - oy, min(100 - oy, dy))
+            s.cpc.write_ram(sym["MOUSE_DX"], bytes([(ox + sx) & 255, (oy + sy) & 255, old[2] if btn is None else btn]))
+            s.cpc.write_ram(sym["MOUSE_EVT"], b"\x01"); s.frames(1)
+            dx -= sx; dy -= sy; btn = None
+
+    def where(self):
+        s, sym = self.s, self.sym
+        p = None
+        for k in range(24):
+            e = s.cpc.read_ram(sym["PROCTAB"] + 64 * k, 64)
+            if e[0] and e[52:56] == b"desk" and e[56] == 0:
+                p = sym["PROCTAB"] + 64 * k
+        if p is None:
+            sys.exit("deskprof: desk is not running any more")
+        base, bk = self.banks_of("desk", p)
+        data = self.maps["desk"][3]
+        return s.word(base + data["px"]), s.word(base + data["py"])
+
+    def point(self, x, y):
+        s = self.s
+        for _ in range(20):
+            p = self.where()
+            if p == (x, y):
+                return
+            self.mouse(x - p[0], p[1] - y)
+            moved = False; last = p
+            for _ in range(150):
+                s.frames(4); q = self.where(); moved = moved or q != p
+                if moved and q == last:
+                    break
+                last = q
+
+    def click(self):
+        self.mouse(0, 0, 1); self.s.frames(2); self.mouse(0, 0, 0)
+
+    def screen(self):
+        """the screen's bytes without the taskbar's clock (a minute that turns is not the program's)"""
+        b = bytearray(self.s.screen_ram()[:0x4000])
+        for y in range(189, 200):
+            a = (y // 8) * 80 + (y % 8) * 0x800
+            b[a + 73:a + 80] = bytes(7)
+        return bytes(b)
+
+    def settle(self, limit=6000, still=150):
+        """frames until the screen first changes, and until its last change before `still` frames of rest"""
+        first = None; last = 0; prev = self.screen()
+        for f in range(1, limit):
+            self.s.frames(1); now = self.screen()
+            if now != prev:
+                if first is None:
+                    first = f
+                last = f; prev = now
+            elif first is not None and f - last >= still:
+                break
+            elif first is None and f >= still * 4:
+                break
+        return first, last
+
+    def launch(self, app, still=150):
+        """the program from the start menu -> frames from the click to the screen's last change"""
+        k = self.apps.index(app)
+        self.point(8, 195); self.s.frames(10); self.click(); self.s.frames(40)
+        self.point(12, 189 - (10 * (self.n + 1) + 4) + 2 + 10 * k + 4); self.s.frames(10)
+        self.click()
+        return self.settle(6000, still)
+
+    def keys(self, text, still=25):
+        out = []
+        for ch in text:
+            self.s.press(ord(ch)); out.append(self.settle(900, still)[1])
+        return out
+
+
+# ---- the scenarios: (programs, function(desk, run)); run(title, fn) measures a phase ----
+def sc_notepad(d, run):
+    d.launch("notepad")
+    run("20 keys in an empty Notepad", lambda: frames_of(d.keys("the quick brown fox ")))
+
+
+def sc_greek(d, run):
+    run("Notepad opened on 18 lines of Greek", lambda: "last change %d frames after the click" % d.launch("zgreek")[1])
+    run("8 keys at the start of a Greek line", lambda: frames_of(d.keys("abcdefgh")))
+
+
+def sc_term(d, run):
+    d.launch("terminal")
+
+    def cat():
+        d.s.type("cat /root/long\n")
+        r = "last change after %d frames" % d.settle(6000, 100)[1]
+        d.s.cpc.screenshot(os.path.join(PROF, "work", "term.png"), scale=2, aspect=True)    # (to see that
+        return r                                # it was the file, not "No such file": plan item 130)
+    run("Terminal: cat of 60 lines", cat)
+
+
+def sc_md(d, run):
+    d.launch("markdown")
+
+    def page():
+        d.s.ctrl("p")
+        return "last change after %d frames" % d.settle(3000, 100)[1]
+    run("Markdown: the page of a file (CTRL+P)", page)
+
+
+def sc_files(d, run):
+    run("Files opened on /root", lambda: "last change %d frames after the click" % d.launch("files")[1])
+
+
+def frames_of(out):
+    return "frames a key: %.1f %s" % (sum(out) / len(out), out)
+
+
+SCENARIOS = {
+    "notepad": (["notepad"], sc_notepad),
+    "greek": (["zgreek"], sc_greek),
+    "term": (["terminal"], sc_term),
+    "md": (["markdown"], sc_md),
+    "files": (["files"], sc_files),
+}
+
+
+def kinds(ms):
+    out = {}
+    for k, v in ms.items():
+        kind = k.split()[0]
+        kind = "kernel" if kind in ("LOW", "K1", "K2", "U1", "U2") else kind
+        out[kind] = out.get(kind, 0) + v
+    return out
+
+
+def report(ph, top, old=None):
+    print("== %s: %s" % (ph["title"], ph["result"]))
+    if old:
+        print("   (%s: %s)" % (old["title"] if old["title"] != ph["title"] else "before", old["result"]))
+    tot = {w: sum(v.values()) for w, v in ph["ms"].items()}
+    otot = {w: sum(v.values()) for w, v in old["ms"].items()} if old else {}
+    print("   " + ", ".join("%s %s%.0f ms" % (w or "?", "%.0f -> " % otot[w] if w in otot else "", v)
+                            for w, v in sorted(tot.items(), key=lambda x: -x[1]) if w.isprintable() and v >= 1))
+    for w in sorted(tot, key=lambda w: -tot[w]):
+        if w in ("-", "init") or not w.isprintable() or tot[w] < 20:
+            continue
+        kd = kinds(ph["ms"][w]); okd = kinds(old["ms"].get(w, {})) if old else {}
+        print("   %s by kind: %s" % (w, ", ".join("%s %s%.0f" % (k, "%.0f -> " % okd[k] if k in okd else "", v)
+                                                  for k, v in sorted(kd.items(), key=lambda x: -x[1]))))
+    rows = [(v, w, k) for w, d in ph["ms"].items() for k, v in d.items() if w != "-" and w.isprintable()]
+    if old:
+        olds = {(w, k): v for w, d in old["ms"].items() for k, v in d.items()}
+        news = {(w, k): v for v, w, k in rows}
+        diff = sorted(((news.get(key, 0) - olds.get(key, 0), key) for key in set(olds) | set(news)
+                       if key[0] != "-" and key[0].isprintable()), key=lambda x: -abs(x[0]))
+        for dv, (w, k) in diff[:top]:
+            print("   %7.1f -> %7.1f ms  %-10s %s" % (olds.get((w, k), 0), news.get((w, k), 0), w, k))
+    else:
+        for v, w, k in sorted(rows, reverse=True)[:top]:
+            print("   %7.1f ms  %-10s %s" % (v, w, k))
+    sys.stdout.flush()
+
+
+def main():
+    args = sys.argv[1:]
+    top, with_lines, save, compare, names, timeline = 25, False, None, None, [], False
+    while args:
+        a = args.pop(0)
+        if a == "--top": top = int(args.pop(0))
+        elif a == "--lines": with_lines = True
+        elif a == "--timeline": timeline = True
+        elif a == "--save": save = args.pop(0)
+        elif a == "--compare": compare = args.pop(0)
+        elif a == "all": names += list(SCENARIOS)
+        elif a in SCENARIOS: names.append(a)
+        else:
+            sys.exit("deskprof: no scenario %r (there are: %s, all)" % (a, " ".join(SCENARIOS)))
+    if not names:
+        sys.exit(__doc__)
+    for n in (save, compare):
+        if n and not re.fullmatch(r"[A-Za-z0-9_.-]+", n):
+            sys.exit("deskprof: a name of letters and digits, not %r" % n)
+    before = json.load(open(os.path.join(PROF, compare + ".json"))) if compare else {}
+    results = {}
+    if save and os.path.exists(os.path.join(PROF, save + ".json")):
+        results = json.load(open(os.path.join(PROF, save + ".json")))
+    for name in names:
+        apps, fn = SCENARIOS[name]
+        print("---- %s ----" % name); sys.stdout.flush()
+        d = Desk(apps, os.path.join(PROF, "work", name))
+        d.timeline = timeline
+        phases = []
+
+        def run(title, f):
+            ph = d.profile(title, f, with_lines)
+            old = next((o for o in before.get(name, []) if o["title"] == title), None)
+            report(ph, top, old)
+            phases.append(ph)
+        fn(d, run)
+        results[name] = phases
+        if save:
+            os.makedirs(PROF, exist_ok=True)
+            json.dump(results, open(os.path.join(PROF, save + ".json"), "w"), indent=1)
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

@@ -257,8 +257,8 @@ int main(int argc, char **argv)
     win_show(g_win);
     struct DeskEvent e;
     char buf[256];
-    int quiet = 0, held = 0;            // held: output not yet shown
-    long shown = 0;
+    int quiet = 0, held = 0;            // held: bytes of output not yet shown
+    long since = 0, last = 0;           // since when, and when the last of it came
     for (;;) {
         // (quiet for a while: it looks five times a second, not twenty-five, for what programs
         // write without a key: each turn of this loop, and of the desktop, costs the others)
@@ -303,12 +303,26 @@ int main(int argc, char **argv)
         // and scrolls taken together. When it has stopped (a turn, then a jiffy, without any:
         // the program writing it may only be waiting for its turn), or a key comes, at once.
         quiet = got || k > 0 ? 0 : quiet + 1;
+        if (got) {
+            if (!held)
+                since = jiffies();
+            held += got;
+            if (held > 30000)
+                held = 30000;
+        }
+        // A little output (a key's echo, a prompt) is shown as before, after a turn and a jiffy
+        // without more. Much of it (a file listed) comes in bursts of what the terminal's ring
+        // holds, some four lines, with pauses while the program waits for its turn: shown at each
+        // pause, 60 lines were thirteen scrolls and every row drawn twice (plan item 131). So a
+        // stream waits for a longer pause, and is shown once a second meanwhile.
+        // (Over a thousand bytes: the pauses are the desktop's own, drawing the last screenful
+        // while the program waits; only half a second without more ends the stream.)
         if (got)
-            held = 1;
-        if (held && (k > 0 || quiet >= 2 || jiffies() - shown >= 10)) {
+            last = jiffies();
+        if (held && (k > 0 || (held < 1000 ? quiet >= (held < 160 ? 2 : 6) : jiffies() - last >= 25)
+                     || jiffies() - since >= 50)) {
             flush();
             held = 0;
-            shown = jiffies();
         }
         if (!got && waitpid(pid, WNOHANG) != 0)
             break;                      // the shell has ended

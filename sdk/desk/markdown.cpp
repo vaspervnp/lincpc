@@ -90,6 +90,17 @@ int find2(const char *s, int from, int n, int c)       // cc in s[from..n), or -
     return -1;
 }
 
+void putn(const char *s, int n, int a)   // n characters in one style (plan item 131: a character at
+{                                       // a time through put was a third of a page's time)
+    if (n > OMAX - g_on)
+        n = OMAX - g_on;
+    if (n <= 0)
+        return;
+    memcpy(g_out + g_on, s, n);
+    memset(g_oa + g_on, a, n);
+    g_on += n;
+}
+
 // the text of a line, s[0..n), with its marks: base is the style of its plain text
 void inl(const char *s, int n, int base)
 {
@@ -97,6 +108,12 @@ void inl(const char *s, int n, int base)
     for (int i = 0; i < n;) {
         int c = s[i] & 255;
         int a = strong ? GA_STRONG : em ? GA_EM : base;
+        if (c >= 'a' && c <= 'z') {             // a word's small letters mean nothing here: at once
+            int run = memrun(s + i, n - i, 'a', 'z');
+            putn(s + i, run, a);
+            i += run;
+            continue;
+        }
         if (c == '\\' && i + 1 < n && strchr("\\`*_[]()#+-.!<>|", s[i + 1])) {
             put(s[i + 1], a);
             i += 2;
@@ -105,8 +122,7 @@ void inl(const char *s, int n, int base)
         if (c == '`') {                         // `code`
             int e = find(s, i + 1, n, '`');
             if (e > i) {
-                for (int k = i + 1; k < e; k++)
-                    put(s[k], GA_CODE);
+                putn(s + i + 1, e - i - 1, GA_CODE);
                 i = e + 1;
                 continue;
             }
@@ -132,8 +148,7 @@ void inl(const char *s, int n, int base)
                 if (u > 0) {
                     if (c == '!')
                         put('[', GA_EM);
-                    for (int k = t; k < e; k++)
-                        put(s[k], c == '!' ? GA_EM : GA_STRONG | GA_LINE);
+                    putn(s + t, e - t, c == '!' ? GA_EM : GA_STRONG | GA_LINE);
                     if (c == '!')
                         put(']', GA_EM);
                     i = u + 1;
@@ -144,8 +159,7 @@ void inl(const char *s, int n, int base)
         if (c == '<' && i + 4 < n && (pre(s + i + 1, "http") || pre(s + i + 1, "mailto"))) {
             int e = find(s, i + 1, n, '>');     // <url>
             if (e > 0) {
-                for (int k = i + 1; k < e; k++)
-                    put(s[k], GA_STRONG | GA_LINE);
+                putn(s + i + 1, e - i - 1, GA_STRONG | GA_LINE);
                 i = e + 1;
                 continue;
             }
@@ -336,15 +350,13 @@ void pv_show()                          // the rows of the page that changed
                 int c = at > 0 ? g_ind : 0;
                 if (c && g_fill)
                     memset(a, g_fill, c);
-                for (int i = at; i < e && c < COLS; i++, c++) {
-                    t[c] = g_out[i];
-                    a[c] = g_oa[i];
+                int k = e - at < COLS - c ? e - at : COLS - c;     // (memcpy, and the library's
+                if (k > 0) {                    // sum below: the two loops of C here were a third
+                    memcpy(t + c, g_out + at, k);       // of a page's time, plan item 131)
+                    memcpy(a + c, g_oa + at, k);
                 }
             }
-            int sum = 0;                // (no multiplying: a Z80 has none, and this is 952 cells)
-            for (int i = 0; i < COLS; i++)
-                if (a[i])
-                    sum = (((sum << 3) | ((sum >> 13) & 7)) ^ (a[i] + i)) | 0x4000;   // (0: none)
+            int sum = memrun(a, COLS, 0, 0) < COLS ? memsum(a, COLS) | 0x4000 : 0;      // (0: none)
             if (strcmp(t, g_shown[r]) || sum != g_psum[r]) {
                 strcpy(g_shown[r], t);
                 g_psum[r] = sum;
