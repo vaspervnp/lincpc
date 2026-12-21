@@ -81,8 +81,8 @@ def session(s):
     check("on the console: who and where, with a rule as long",
           fact(rows[1]) == "root@lincpc" and fact(rows[2]) == "-" * 11, s)
     check("system, machine and kernel",
-          "OS: LinCPC 0.9.0 z80" in text and "Host: Amstrad CPC 6128, 576K" in text
-          and "Kernel: 0.9.0 #1 PREEMPT Z80 Mode-2" in text, s)
+          re.search(r"OS: LinCPC 0\.9\.\d+ z80", text) and "Host: Amstrad CPC 6128, 576K" in text
+          and re.search(r"Kernel: 0\.9\.\d+ #1 PREEMPT Z80 Mode-2", text), s)
     check("the programs it counts are the ones ls shows (%s, %s and itself)" % (bin_, sbin),
           bin_ and sbin and "Packages: %d (/bin), %d (/sbin), 1 (/usr/bin)" % (bin_, sbin) in text, s)
     check("uptime, terminal, processor",

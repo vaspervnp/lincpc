@@ -1,0 +1,38 @@
+' (LinCPC: the first part; the rest sets the firmware's frame counter by its address)
+'= tick 3
+'= tick 6
+'= boom 7
+'= tick 9
+'= tick 12
+'= done 4 1
+' EVERY and AFTER: subroutines called from FRAME when their time has come.
+every 3 gosub tick
+after 7 gosub boom
+for i = 1 to 12 : frame : next
+every 0 gosub tick
+for i = 1 to 6 : frame : next
+print "done "; ticks; " "; booms
+
+end
+
+:tick
+  ticks = ticks + 1 : print "tick "; time : return
+:boom
+  booms = booms + 1 : print "boom "; time : return
+:late
+  return
+:late2
+  k = k + 1 : if k > 1 then print "late "; time
+  return
+proc shout
+  print "proc "; time
+endproc
+proc starter
+  after 1 gosub .own
+  return
+:.own
+  print "own "; time
+  return
+endproc
+:slow
+  n = n + 1 : frame : frame : print "slow "; time; " "; n : return

@@ -1,0 +1,82 @@
+'= 7
+'= 3 4.5 hello 200
+'= 12
+'= 1 2 3
+'= 5 global
+'= 6
+'= inner 9
+'= 10 20
+'= done 3
+'= 99
+' Procedures: parameters, variables of their own, labels of their own.
+x = 5 : name$ = "global"
+show 7
+several 3, 4.5, "hello", 456
+add 5, 7 : print total
+count_to 3
+shadow
+print x; " "; name$
+nested 2
+swap_them 20, 10
+print lo; " "; hi
+loops
+gosub plain
+end
+
+proc show(n)
+  print n
+endproc
+
+proc several(a, b!, t$, byte c)
+  print a; " "; b!; " "; t$; " "; c
+endproc
+
+proc add(a, b)
+  total = a + b
+endproc
+
+' A label of its own: another procedure has the same.
+proc count_to(n)
+  local i
+  i = 1
+:.again
+  print i;
+  if i < n then print " "; : i = i + 1 : goto .again
+  print
+endproc
+
+proc shadow
+  local x, name$
+  x = 1 : name$ = "mine"
+endproc
+
+proc nested(n)
+  local byte k
+  k = n * 3
+  print k
+  inner k + 3
+endproc
+
+proc inner(n) : print "inner "; n : endproc
+
+proc swap_them(a, b)
+  if a > b then lo = b : hi = a : return
+  lo = a : hi = b
+endproc
+
+proc loops
+  local i
+  local dim t(3)
+  for i = 0 to 3 : t(i) = i : next
+:.again
+  i = i - 1
+  if i > 0 then goto .again
+  print "done "; t(3)
+endproc
+
+:plain
+  restore .numbers
+  read v : print v
+  return
+:.numbers
+  data 99

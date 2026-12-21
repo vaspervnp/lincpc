@@ -68,13 +68,15 @@ def main():
     work = tempfile.mkdtemp(prefix="kx1984", dir=os.environ.get("TMPDIR"))
     sd = os.path.join(work, "sd")
     rc = os.path.join(ROOT, "rootfs", "etc", "rc")
-    rel = os.path.join(ROOT, "src", "k1", "file.asm")
+    rel = os.path.join(ROOT, "src", "release.asm")
     saved, src = open(rc, "rb").read(), open(rel, "rb").read()
-    if src.count(b'db "0.9.0",0') != 1:
-        sys.exit("kexec test: the release's line is not in src/k1/file.asm")
+    now = src[src.index(b'db "') + 4:].split(b'"')[0]     # (the release of the system as it is)
+    if src.count(b'db "' + now + b'",0') != 1:
+        sys.exit("kexec test: the release's line is not in src/release.asm")
+    rel_a = now.decode()
     try:
         open(rc, "w").write(RC)
-        open(rel, "wb").write(src.replace(b'db "0.9.0",0', b'db "0.9.T",0'))   # system B: for the card
+        open(rel, "wb").write(src.replace(b'db "' + now + b'",0', b'db "0.9.T",0'))   # system B: for the card
         quiet(["make", "build/LCLOW.BIN", "build/kexec/KEXEC", "build/cpk/CPK"])
         id_b = build_id()
         quiet([sys.executable, "tools/mkrepo.py", "--repo", os.path.join(sd, "repo", "0.9.0")])
@@ -143,12 +145,12 @@ def main():
               and "system %s runs; %s is on the SD card: it starts at the next boot" % (id_a, id_b) in k1, k1)
         check("/etc/rc has kexec's line after mount /usr, and fits", rc1 is not None
               and "mount /usr\n[ -f /usr/bin/kexec ] && kexec -b\n" in rc1 and len(rc1) < 256, rc1)
-        check("uname: 0.9.0", lines("U") == ["0.9.0"], lines("U"))
+        check("uname: %s" % rel_a, lines("U") == [rel_a], lines("U"))
         print("2. a power cut; the disc boots, kexec starts the card's system...")
         done = boot(T2, "A2")
         k2 = read("K2")
         check("the script ran under the new system", done, lambda: os.listdir(sd))
-        check("uname said 0.9.T, once: the card's kernel ran the script", lines("U") == ["0.9.0", "0.9.T"], lines("U"))
+        check("uname said 0.9.T, once: the card's kernel ran the script", lines("U") == [rel_a, "0.9.T"], lines("U"))
         check("kexec: B runs, the card's", k2 is not None and "system %s runs, the SD card's" % id_b in k2, k2)
         check("the mark of a system being tried is gone", not os.path.exists(os.path.join(there, "TRYING")),
               lambda: os.listdir(there))
@@ -157,7 +159,7 @@ def main():
         done = boot(T3, "A3")
         k3, r3 = read("K3"), read("R3")
         check("the script ran", done, lambda: os.listdir(sd))
-        check("the disc's system stayed: uname 0.9.0", lines("U") == ["0.9.0", "0.9.T", "0.9.0"], lines("U"))
+        check("the disc's system stayed: uname %s" % rel_a, lines("U") == [rel_a, "0.9.T", rel_a], lines("U"))
         check("kexec says the card's did not start", k3 is not None and "did not start: kexec -r" in k3, k3)
         check("kexec -r takes the mark away", r3 is not None and "starts at the next boot" in r3
               and not os.path.exists(os.path.join(there, "TRYING")), (r3, os.listdir(there)))

@@ -21,6 +21,7 @@ A preemptive, multi-user, Linux-like operating system for the **Amstrad CPC 6128
 - `cpk`: packages, like `apt-get`. `cpk install code` fetches the editor and the compiler it needs over the M4's network (from `lincpc.revive8bit.com`, or from your PC with `tools/cpkd.py`), or from the extra discs, which are repositories; `remove`, `upgrade`, `list`, `search`, `show`. Each package is checked (size and CRC-32) before any of it is in place ([docs/CPK.md](docs/CPK.md)).
 - A graphical desktop for 1MB of RAM and more, in the spirit of SymbOS: `startx`, Mode 1, a taskbar with a start menu, windows that programs describe through `desk.h` and the desktop draws, a mouse pointer, a desktop larger than the screen that scrolls ([docs/DESKTOP.md](docs/DESKTOP.md)).
 - Games: a program can take the whole screen in Mode 0 (16 colours) or Mode 1, draw sprites, play sound on the AY chip's three channels and read the keyboard and the joystick as a game wants them, and LinCPC's console comes back as it was when it ends, fails or the user switches away. `gfx.h` and `snd.h` for C++, `LinCPC.Graphics` and `LinCPC.Audio` for C#, `tools/mksprite.py` for pictures, and `comet`, a game in both ([docs/GAMES.md](docs/GAMES.md)).
+- SuperBASIC, a BASIC for games (labels, procedures, sprites, tiles, sound): `sb` runs a program, `sbsprite` draws its sprites on a screen of its own in Mode 0, 1 or 2, and `desksb` is its editor on the desktop, with help on every word and words completed with TAB ([docs/SUPERBASIC.md](docs/SUPERBASIC.md)).
 - `neofetch`: the machine drawn with the CPC's own block characters, and what the system is beside it. A C++ program of the SDK, on the boot disc with its source on the source disc.
 - **A game**: snake, written twice, in C++ and in C#, on a disc of its own with both sources. Cursor keys, six speeds, a best score for every user; on the console, in a window and over telnet.
 - **C# compiled on the CPC**: `csc` translates a smaller C# (classes, interfaces, lists, dictionaries, strings, `$"..."`; 16-bit `int`) into the C++ of `cc` there, so a C# program is written, compiled and run without the PC. See [docs/CSC.md](docs/CSC.md).
@@ -44,7 +45,7 @@ A preemptive, multi-user, Linux-like operating system for the **Amstrad CPC 6128
 | ![snake](docs/img/snake.png) | ![snake in C#](docs/img/rvm-snake.png) |
 | `snake`, the C++ game, 21 pieces of food later | `snakecs`, the same game in C#, in Retro Virtual Machine |
 
-Documentation: [architecture](docs/ARCHITECTURE.md) · [usage and test walkthrough](docs/USAGE.md) · [SDK: writing programs in C++](docs/SDK.md) · [C#](docs/CSHARP.md) · [games](docs/GAMES.md) · [the desktop](docs/DESKTOP.md) · [HellenDB, the database](docs/HELLENDB.md) · [the languages](docs/LANGUAGES.md) · [the system API](docs/API.md) · [the C/C++ library](docs/LIBC.md) · [the C# API](docs/CSLIB.md)
+Documentation: [architecture](docs/ARCHITECTURE.md) · [usage and test walkthrough](docs/USAGE.md) · [SDK: writing programs in C++](docs/SDK.md) · [C#](docs/CSHARP.md) · [games](docs/GAMES.md) · [SuperBASIC](docs/SUPERBASIC.md) · [the desktop](docs/DESKTOP.md) · [HellenDB, the database](docs/HELLENDB.md) · [the languages](docs/LANGUAGES.md) · [the system API](docs/API.md) · [the C/C++ library](docs/LIBC.md) · [the C# API](docs/CSLIB.md)
 
 ## Build
 

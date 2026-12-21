@@ -1,0 +1,7 @@
+' A file put in the program where it stands.
+'= 4 253
+'= 3
+print (dpeek(@shape) and 255) + 3; " "; peek(@shape) + peek(@shape + 1) + peek(@shape + 3)
+print peek(@shape + 2)
+end
+:shape incbin "SHAPE.BIN"

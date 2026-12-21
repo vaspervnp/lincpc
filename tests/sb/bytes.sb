@@ -1,0 +1,31 @@
+' Byte variables.
+'= 200 44 255
+'= 0 255
+'= 50 250
+'= less ok
+'= greater ok
+'= 7 44 3
+'= 201 199
+'= 300 456
+'= 5 250 12
+'= 13
+byte a, b, c
+a = 200 : b = a + 100 : c = 0 - 1
+print a; " "; b; " "; c
+a = 255 : a = a + 1 : b = 0 : b = b - 1
+print a; " "; b
+a = 50 : b = 250
+print a; " "; b
+if a < b then print "less ok"
+if a > b then print "wrong"
+if b > a then print "greater ok"
+if b <= a then print "wrong"
+c = a and 7 or 5
+print c; " "; a + b and 127; " "; b / 64
+a = 200 : a = a + 1 : print a; " "; : a = a - 2 : print a
+n = a + 101 : m = a * 2 + 58
+print n; " "; m
+a = 10 : b = a / 2 : c = a * 25 : n = (a + 2) and &FF
+print b; " "; c; " "; n
+i = 300 : a = i + 1 - 300 + 12
+print a

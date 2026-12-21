@@ -137,7 +137,7 @@ def tab(s, cpctest):
     check("a letter more and TAB: the one name, and the command runs",
           r[2:] == ["root@lincpc:/etc# ls /tmp/dir1/alpha", "/tmp/dir1/alpha", "root@lincpc:/etc#"], r)
     r = fresh("una\t-r\n")
-    check("the line's first word: a command's name", r[:2] == ["root@lincpc:/etc# uname -r", "0.9.0"], r)
+    check("the line's first word: a command's name", r[0] == "root@lincpc:/etc# uname -r" and r[1].startswith("0.9."), r)
     r = fresh("cat /tmp/b\t")
     check("a file: a space, not a slash", r == ["root@lincpc:/etc# cat /tmp/beta"], r)
     r = fresh("cat ../tmp/dir1/alt x")

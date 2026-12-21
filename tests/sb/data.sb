@@ -1,0 +1,38 @@
+' (LinCPC: without `call`, which runs machine code of the CPC's firmware)
+' Data, memory, machine code.
+'= 1 2 3
+'= Monday -4
+'= 3
+'= Monday
+'= 258 2 1
+'= 72 255
+'= 4660
+'= 99
+'= 10 20
+'= 3 1 2
+data 1, 2, 3
+read a, b, c
+print a; " "; b; " "; c
+read d$, e : print d$; " "; e
+restore days : read f : print f
+restore names : read d$ : print d$
+print dpeek(@table); " "; peek(@table); " "; peek(@table + 1)
+poke @spare, 72 : poke @spare + 1, &FF
+print peek(@spare); " "; peek(@spare + 1)
+dpoke @spare, &1234 : print dpeek(@spare)
+n = @spare : poke n, 99 : print peek(n)
+print dpeek(@addresses) - @table; " "; dpeek(@addresses + 2) - @table
+byte k
+dim v(2)
+restore
+read v(2), v(0), k
+print v(2) + k * 0 + 2; " "; v(0) - 1; " "; v(1) + 2
+end
+
+:names data "Monday", -4
+:days data 3
+:table bytes 2, 1
+:spare bytes 0, 0
+:machine
+inline &3E, 65, &32 : words @spare : inline &C9
+:addresses words @table + 10, @table + 20

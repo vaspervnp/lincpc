@@ -1,0 +1,127 @@
+after	after n gosub name	Calls the subroutine once, n frames from now (0: not).
+blit	blit picture, x, y	Draws a picture, covering what is there.
+blitm	blitm picture, x, y	Draws a masked picture (pixelsm) or a preshift set.
+blitx	blitx picture, x, y	Draws a picture with XOR: twice, and it is gone.
+border	border colour	The colour (0-26) round the screen.
+byte	byte a, b, ...	Declares byte variables (0-255): fast counters.
+bytes	bytes b, ...	Those bytes, in the program; reached by a label.
+cls	cls	Clears the screen to the paper colour.
+const	const NAME = expression	A name for a number known before the program runs.
+data	data item, ...	Numbers and strings for read.
+dim	dim a(n), b(n, m), a$ * n	Arrays from 0 to n; dim byte a(n); a$ * n: n characters.
+dpoke	dpoke address, value	Stores 16 bits at an address of the program's memory.
+drawmap	drawmap map, columns, rows	Draws a map of tiles, a byte a cell, and keeps it.
+else	else	See if.
+elseif	elseif condition then	See if.
+end	end	Stops the program.
+endif	endif	Ends a block if.
+endproc	endproc	Ends a procedure.
+env	env n, attack, decay, sustain, release	Envelope n (1-7) for the notes of a tune.
+every	every n gosub name	Calls the subroutine every n frames (0: stops it).
+exit	exit for | exit while | exit repeat	Leaves the innermost loop of that kind.
+fill	fill x, y, w, h, pen	A filled rectangle, w pixels across, h lines down.
+flip	flip	Nothing here: what is drawn shows at once.
+for	for v = first to last [step c]	A loop that counts; ends with next.
+frame	frame	Waits for the next frame, a 50th of a second.
+gosub	gosub name	Goes on from the label; return comes back.
+goto	goto name	Goes on from the label.
+if	if condition then ... [else ...]	One line; or a block: elseif, else, endif.
+incbin	incbin "FILE"	The bytes of a file, in the program at this line.
+include	include "FILE.SB"	The lines of that file, as if they were here.
+ink	ink pen, colour	The colour (0-26) of a pen.
+let	[let] v = expression	Puts a value in a variable or an element.
+line	line x1, y1, x2, y2, pen	A line, both ends drawn.
+load	load name$, address	Reads a file into memory from the address on.
+local	local a, b$, ...	In a procedure: variables of its own.
+locate	locate column, row	Moves the text cursor; both count from 1.
+mode	mode n	The screen: 0 160x200 16 pens, 1 320x200 4, 2 640x200 2.
+music	music tune	Plays a tune round and round; music 0 stops it.
+next	next [v]	Ends a for loop.
+on	on e goto a, b, ... | on e gosub ...	To the e-th label (1 the first).
+paper	paper n	The pen behind the text that follows.
+pause	pause n	Waits n frames.
+pen	pen n	The pen of the text that follows.
+pixels	pixels mode, "row", ...	Rows of a picture: a digit 0-F a pen, . pen 0.
+pixelsm	pixelsm mode, "row", ...	Rows of a masked picture: . is a hole.
+plot	plot x, y, pen	One pixel.
+poke	poke address, value	Stores a byte at an address of the program's memory.
+preshift	preshift picture, room	A set of a masked picture, for any pixel x.
+print	print [item] [; item] ... [;]	Prints numbers and strings; ; keeps the line.
+proc	proc name[(parameters)]	Begins a procedure; called by its name: name a, b.
+randomize	randomize [seed]	Starts the random numbers from seed, or the clock.
+read	read v, ...	Takes the next items of the data lines.
+rem	rem text	A comment; so is everything after '.
+repeat	repeat	A loop that ends with until condition.
+restore	restore [name]	read starts again: after the label, or at the first.
+return	return	Back from a gosub.
+save	save name$, address, length	Writes memory to a file.
+scroll	scroll across, down	Moves the picture left and up, by 2 bytes and 8 lines.
+sfx	sfx channel, stream	A sound effect on channel 1-3, over the music.
+sound	sound channel, period, volume [, frames]	A tone of 62500/period Hz, volume 0-15.
+sprite	sprite n, picture, x, y	Sprite n (0-15) is this masked picture, here.
+spriteoff	spriteoff n	Sprite n is no longer drawn.
+sprites	sprites	Puts back what the sprites covered, draws them anew.
+step	step	See for.
+then	then	See if.
+tile	tile column, row, n	Draws tile n in a cell of the screen.
+tileset	tileset pictures, w, h	The tile pictures: w bytes across, h lines.
+to	to	See for.
+until	until condition	Ends a repeat loop.
+wend	wend	Ends a while loop.
+while	while condition	A loop that ends with wend.
+words	words w, ...	16-bit numbers in the program; one may be @label.
+abs	abs(x)	x without its sign.
+asc	asc(s$)	The code of the first character; 0 if empty.
+chr$	chr$(n)	The character with code n.
+collide	collide(a, b)	True if sprites a and b are on and overlap.
+cos	cos(a) | cos(a, r)	Cosine, a full turn being 256; r times it.
+dpeek	dpeek(address)	The 16 bits stored there.
+hex$	hex$(n [, digits])	n in hexadecimal.
+inkey$	inkey$	The character of a key pressed, or "".
+int	int(x!)	The whole part of a fixed-point number.
+joy	joy(n)	Joystick 0 or 1 as bits: JOY_UP, JOY_FIRE ...
+key	key(n)	True while key n is down: KEY_SPACE ...
+left$	left$(s$, n)	The first n characters.
+len	len(s$)	How many characters.
+mapget	mapget(column, row)	The tile in a cell of the map.
+max	max(a, b)	The larger.
+mid$	mid$(s$, p [, n])	From character p on (1 the first), n or all.
+min	min(a, b)	The smaller.
+peek	peek(address)	The byte stored there.
+point	point(x, y)	The pen of a pixel; -1 off the screen.
+right$	right$(s$, n)	The last n characters.
+rnd	rnd(n)	A random whole number from 0 to n - 1.
+sgn	sgn(x)	-1, 0 or 1.
+sin	sin(a) | sin(a, r)	Sine, a full turn being 256; r times it.
+str$	str$(x)	The number as print writes it.
+time	time	Frames since the program started.
+val	val(s$)	The whole number a string begins with.
+mod	a mod b	The remainder, with the sign of a.
+and	a and b	Both: on all 16 bits.
+or	a or b	Either: on all 16 bits.
+xor	a xor b	One of the two: on all 16 bits.
+not	not a	The other way round: on all 16 bits.
+true	true	-1.
+false	false	0.
+JOY_UP	JOY_UP JOY_DOWN JOY_LEFT JOY_RIGHT	1, 2, 4, 8: the bits of joy(n).
+JOY_DOWN	JOY_UP JOY_DOWN JOY_LEFT JOY_RIGHT	1, 2, 4, 8: the bits of joy(n).
+JOY_LEFT	JOY_UP JOY_DOWN JOY_LEFT JOY_RIGHT	1, 2, 4, 8: the bits of joy(n).
+JOY_RIGHT	JOY_UP JOY_DOWN JOY_LEFT JOY_RIGHT	1, 2, 4, 8: the bits of joy(n).
+JOY_FIRE	JOY_FIRE JOY_FIRE2	32, 16: the fire buttons in joy(n).
+JOY_FIRE2	JOY_FIRE JOY_FIRE2	32, 16: the fire buttons in joy(n).
+KEY_UP	KEY_UP KEY_DOWN KEY_LEFT KEY_RIGHT	The cursor keys, for key(n).
+KEY_DOWN	KEY_UP KEY_DOWN KEY_LEFT KEY_RIGHT	The cursor keys, for key(n).
+KEY_LEFT	KEY_UP KEY_DOWN KEY_LEFT KEY_RIGHT	The cursor keys, for key(n).
+KEY_RIGHT	KEY_UP KEY_DOWN KEY_LEFT KEY_RIGHT	The cursor keys, for key(n).
+KEY_SPACE	KEY_SPACE KEY_RETURN KEY_ESC KEY_COPY	Keys for key(n).
+KEY_RETURN	KEY_SPACE KEY_RETURN KEY_ESC KEY_COPY	Keys for key(n).
+KEY_ESC	KEY_SPACE KEY_RETURN KEY_ESC KEY_COPY	Keys for key(n).
+KEY_COPY	KEY_SPACE KEY_RETURN KEY_ESC KEY_COPY	Keys for key(n).
+KEY_SHIFT	KEY_SHIFT KEY_CTRL	Keys for key(n).
+KEY_CTRL	KEY_SHIFT KEY_CTRL	Keys for key(n).
+KEY_Q	KEY_Q KEY_A KEY_O KEY_P KEY_Z KEY_X	Keys for key(n).
+KEY_A	KEY_Q KEY_A KEY_O KEY_P KEY_Z KEY_X	Keys for key(n).
+KEY_O	KEY_Q KEY_A KEY_O KEY_P KEY_Z KEY_X	Keys for key(n).
+KEY_P	KEY_Q KEY_A KEY_O KEY_P KEY_Z KEY_X	Keys for key(n).
+KEY_Z	KEY_Q KEY_A KEY_O KEY_P KEY_Z KEY_X	Keys for key(n).
+KEY_X	KEY_Q KEY_A KEY_O KEY_P KEY_Z KEY_X	Keys for key(n).

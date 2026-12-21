@@ -1,0 +1,53 @@
+' Decisions.
+'= a
+'= b else
+'= c
+'= nested inner
+'= nested else
+'= block 1
+'= block 2
+'= block 3
+'= block none
+'= and ok
+'= or ok
+'= not ok
+'= mixed ok
+'= bits 4
+'= value -1 0
+'= jumped
+x = 5 : y = 10
+if x = 5 then print "a"
+if x = 6 then print "wrong" else print "b else"
+if x < y then if y = 10 then print "c"
+if x < y then if y = 11 then print "wrong" else print "nested inner"
+if x > y then if y = 10 then print "wrong" else print "wrong too"
+if x > y then print "wrong" else if y = 10 then print "nested else"
+for k = 1 to 4
+  if k = 1 then
+    print "block 1"
+  elseif k = 2 then
+    print "block 2"
+  elseif k = 3 then
+    if x = 5 then
+      print "block 3"
+    else
+      print "wrong"
+    endif
+  else
+    print "block none"
+  endif
+next
+if x = 5 and y = 10 then print "and ok"
+if x = 5 and y = 11 then print "wrong"
+if x = 6 or y = 10 then print "or ok"
+if x = 6 or y = 11 then print "wrong"
+if not (x = 6) then print "not ok"
+if (x = 5 or y = 0) and not (x > y) and (x <> y) then print "mixed ok"
+f = 12
+if f and 4 then print "bits "; f and 4
+if f and 3 then print "wrong"
+t = x < y : u = x > y
+print "value "; t; " "; u
+if x <= 5 then goto there
+print "wrong"
+:there print "jumped"

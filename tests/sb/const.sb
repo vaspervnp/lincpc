@@ -1,0 +1,16 @@
+' Constants.
+'= 40 25 1000
+'= -1 0
+'= 13 -2
+'= 80
+const W = 40
+const H = 25
+const CELLS = W * H
+const NEGATIVE = -(W + 2) / 21
+const MASK = &0F or 1
+print W; " "; H; " "; CELLS
+print true; " "; false
+x = W / 3 : print x; " "; NEGATIVE
+dim byte screen(W - 1, H - 1)
+screen(W - 1, H - 1) = W + H + MASK
+print screen(39, 24)

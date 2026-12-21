@@ -73,6 +73,10 @@ def cc_files():
 
 
 # name: (version, description, needs, machine, files, control lines)
+# the system's release is package base's version: src/release.asm has it, for the kernel too
+RELEASE = re.search(r'db "([^"]+)"', open(os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))),
+                                                     "src", "release.asm")).read()).group(1)
+
 PACKAGES = {
     # (ram and noram with it, plan item 117: the programs in RAM above 1088K; X: /etc/rc runs ram -b.
     # 1.5: 1.4's X line was not in quotes, and installing it moved /usr to RAM at once;
@@ -86,7 +90,7 @@ PACKAGES = {
     # Raise the version with every change to the base system: src/, rootfs/, the kernel's programs.
     # A new system does not say in its seed that base is installed: a file there is a page that a
     # 6128 without an expansion has not got (tests/gfx.py 128K), so: cpk install base, once.)
-    "base": ("0.9.3", "The system itself: the kernel and its programs, started from the SD card at boot (kexec)",
+    "base": (RELEASE, "The system itself: the kernel and its programs, started from the SD card at boot (kexec)",
              "", "m4", lambda: [(os.path.join(B, f), "/mnt/boot/" + f, 0o644)
                                 for f in ("LCK1.BIN", "LCK2.BIN", "LCU1.BIN", "LCU2.BIN", "LCROOT.BIN", "LCLOW.BIN")]
              + prog(os.path.join(B, "kexec", "KEXEC"), "/usr/bin/kexec"),
@@ -201,6 +205,22 @@ PACKAGES = {
                 lambda: prog(os.path.join(B, "desk", "DESKWEB"), "/usr/bin/deskweb")
                 + [(os.path.join(ROOT, "sdk", "desk", "web.app"), "/usr/share/desk/apps/web", 0o644)],
                 []),
+    # SuperBASIC (plan items 155-157, docs/SUPERBASIC.md)
+    "superbasic": ("1.0", "SuperBASIC, a BASIC for games: sb runs a program (text, or a screen of its own with "
+                   "pictures, sprites, tiles and sound), sbsprite draws its sprites in Mode 0, 1 or 2",
+                   "", "ram",
+                   lambda: prog(os.path.join(B, "sb", "SB"), "/usr/bin/sb")
+                   + prog(os.path.join(B, "sb", "SBSPRITE"), "/usr/bin/sbsprite")
+                   + [(os.path.join(ROOT, "sdk", "sb", "help.txt"), "/usr/share/sb/help.txt", 0o644)]
+                   + [(os.path.join(ROOT, "sdk", "sb", "examples", f), "/usr/share/sb/examples/" + f, 0o644)
+                      for f in sorted(os.listdir(os.path.join(ROOT, "sdk", "sb", "examples")))],
+                   []),
+    "desksb": ("1.0", "SuperBASIC on the desktop: an editor with help on every word, words completed with TAB, "
+               "Run and Check (desksb)",
+               "superbasic desk", "ram",
+               lambda: prog(os.path.join(B, "desk", "DESKSB"), "/usr/bin/desksb")
+               + [(os.path.join(ROOT, "sdk", "desk", "sbedit.app"), "/usr/share/desk/apps/superbasic", 0o644)],
+               []),
     "desksnake": ("1.1", "Snake on the desktop: the game in a window of its own (desksnake)",
                   "desk", "ram",
                   lambda: prog(os.path.join(B, "desk", "DESKSNAKE"), "/usr/bin/desksnake")

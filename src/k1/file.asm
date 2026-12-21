@@ -2202,7 +2202,7 @@ sys_sysinfo:
         ret
 str_uname:
         db "LinCPC",0                   ; sysname
-        db "0.9.0",0                    ; release
+        include "../release.asm"        ; release: package base's version
         db "#1 PREEMPT Z80 Mode-2",0    ; version
         db "z80",0                      ; machine
 str_uname_end:

@@ -1,0 +1,151 @@
+# SuperBASIC
+
+SuperBASIC is a BASIC for games: labels instead of line numbers, procedures, bytes and fixed-point numbers, pictures, sprites, tiles, sound. The language is that of SuperBasic CPC, a project of its own, which compiles it to Z80 code on a bare CPC; its `docs/REFERENCE.md` and `docs/LANGUAGE.md` describe every statement. On LinCPC it is three programs:
+
+| | |
+|---|---|
+| `sb FILE.SB` | runs a program, on the console or in a window |
+| `desksb [FILE.SB]` | the editor on the desktop: help, words completed, Run and Check |
+| `sbsprite [NAME]` | the sprite editor, on a screen of its own in Mode 0, 1 or 2 |
+
+```
+cpk install superbasic      (sb, sbsprite, the help and three examples in /usr/share/sb)
+cpk install desksb          (the editor on the desktop; it needs desk)
+```
+
+They need a RAM expansion: `sb` is 53K of program and 24K of memory.
+
+```
+root@lincpc:~# cp /usr/share/sb/examples/ball.sb . ; sb ball.sb
+```
+
+## 1. sb, the interpreter
+
+`sb FILE.SB` reads the program, makes tokens of it, ties its blocks together and runs it. A mistake is reported with its line (`Syntax error in line 12`, `Subscript out of range in line 40`) and the status is 1. CTRL+C stops a program.
+
+| | |
+|---|---|
+| `sb FILE.SB` | run it |
+| `sb -c FILE.SB` | only look for mistakes: `FILE.SB: in order, 32 lines, 735 bytes as tokens, 112 of data, 12453 free` |
+| `sb -w FILE.SB` | run it and wait for a key at the end (the editor's Run: the window would close with the program) |
+
+`sb -c` finds what can be found without running: characters and words that are not the language's, a name where a statement should be (`prnt x`), labels that are missing or defined twice, blocks that are not closed, declarations, pictures' rows. What is wrong inside an expression is found when the line runs.
+
+**Text** goes to the terminal: `print`, `locate`, `cls`, `pen` and `paper` (inverse video with pen 0 on another paper), `inkey$`.
+
+**The screen of its own.** `mode 0`, `mode 1` or `mode 2` takes the whole screen in that mode, as a game does ([GAMES.md](GAMES.md)): 160×200 in 16 pens, 320×200 in 4, 640×200 in 2. From then on `print` draws on it in the system's font, 20, 40 or 80 columns, and it scrolls at the bottom. A program that draws without having said `mode` gets Mode 1, as on the CPC. When the program ends the picture stays until a key is pressed; then the console is back as it was. Where there is no screen to take (a window of the desktop, telnet, a program started with `&`), nothing is drawn, the text goes to the terminal, and the program runs on. Text that is sent to a file (`sb p.sb > out`) goes there whatever the screen is.
+
+### What is as in SuperBasic CPC
+
+Everything of its reference that is not in the next list: labels (`:name`, `:.name` inside a procedure), whole numbers, bytes, fixed point (`x!`, sixteenths), strings and their capacity, arrays of one or two dimensions, `const`, procedures with parameters and `local`, `data` `read` `restore`, `if` on a line and as a block, `while` `repeat` `for` and `exit`, `on ... goto/gosub`, `every` and `after`, the string functions, `sin` `cos` `rnd`, `bytes` `words` `pixels` `pixelsm` `incbin` `include`, `load` and `save`, `plot` `line` `fill`, `blit` `blitx` `blitm`, `preshift`, `sprite` `spriteoff` `sprites` `collide`, `tileset` `tile` `drawmap` `mapget`, `scroll`, `key` `joy`, `ink` `border`, `sound` `env` `sfx` `music`. The tests of SuperBasic CPC's own text programs pass here (`make test-sb`).
+
+### What is different
+
+- **An address is a place in the program's own memory**, not in the CPC's: `@label` and `@array(0)` give it, and `peek`, `poke`, `dpeek`, `dpoke`, `load`, `save` and the pictures take it. There is no screen memory to poke, and no firmware: `call`, `inline` and `bank` say `Not in this version yet`.
+- **`point(x, y)`** is new: the pen of a pixel, −1 off the screen.
+- **`flip` does nothing**: there is one screen, and what is drawn shows at once.
+- **`scroll across, down`** moves the picture itself, row by row (a few frames), and what comes in is the paper colour; the CPC's display chip is not asked, so nothing wraps round.
+- **`ink` and `border` take one colour**: a second one (flashing) is read and left out.
+- **Sound** is played by the system's sound queue ([GAMES.md](GAMES.md), section 5). Of a tune's or an effect's bytes the notes, rests, volume, noise, tempo and the slide's low byte are played; an envelope whose sustain is below 15 becomes a fade; arpeggio, vibrato and the chip's own envelope are read and left out. A `sound` without a length lasts 255 frames. The notes are queued a quarter of a second ahead, at each `frame` and every forty lines of the program.
+- **`frame`** waits for the next fiftieth of a second of the system's clock; a turn of a game's loop takes several (see Speed).
+- A set made by `preshift` starts with the byte 255: a plain picture cannot be 255 bytes wide, so `blitm` and `sprite` tell them apart. The room it needs is as in the reference.
+
+### Limits
+
+The tokens of the program and all its data (variables, arrays, `bytes`, pictures, what the sprites cover) share 13,300 bytes; `sb -c` says how many are free. 160 names, 100 labels, 48 calls deep, 8 timers, 16 sprites. An expression nests 10 deep.
+
+### Speed
+
+`sb` is an interpreter written in C++, and the CPC version is a compiler: a program runs many times slower here. Measured in the emulator (a 4 MHz Z80):
+
+| | |
+|---|---|
+| `next` of an empty loop | 0.6 ms |
+| `a = i` | 0.8 ms |
+| `a = a + i` | 1.3 ms |
+| `if i > 5000 then ...` (false) | 1.4 ms |
+| `gosub` and `return` | 1.0 ms |
+| `f(5) = 1` (an array of bytes) | 2.3 ms |
+| the sieve of 8190 numbers (`tests/sb/sieve.sb`) | 157 s |
+
+So a game's turn of thirty statements is two or three frames. A program is as fast as it has few statements in its loops: whole numbers and bytes, plain variables rather than arrays, `for` rather than `while`.
+
+## 2. desksb, the editor on the desktop
+
+Start menu, Development, SuperBASIC; or `desksb file.sb` in a Terminal. It is Notepad's editor (a program of up to 9,000 bytes) with:
+
+| Key | Menu | |
+|---|---|---|
+| `TAB` | | Completes the word at the cursor: a word of the language, or a name the program already has. When several fit, as far as they agree, and they are listed under the text. With no word before the cursor: two spaces. |
+| `CTRL+W` | Help, This word | How the word at the cursor is written, and what it does. |
+| `CTRL+A` | Help, All words | A second window with every word, two lines a word; the cursor keys and the scroll bar move it, ESC closes it. |
+| `CTRL+K` | Run, Check | Saves, and has `sb -c` look for mistakes: the status says what and where, and the cursor goes to that line. |
+| `CTRL+R` | Run, Run | Saves, and runs the program in a Terminal window, which stays until a key is pressed. |
+| `CTRL+S` | File, Save | |
+
+The words and what is said of them are a text file, `/usr/share/sb/help.txt`: a word, how it is written, what it does, with a TAB between them.
+
+A window is not a screen: a program that draws (`mode`, `plot`, sprites) shows only its text when it is run from the editor. Write it there, check it there, and run it from a console (`sb file.sb`; CTRL+F2 is the second console).
+
+## 3. sbsprite, the sprite editor
+
+`sbsprite` or `sbsprite NAME`. It takes the screen in the mode of the sheet, so the pixels and the colours are those a program will show.
+
+A **sheet** is up to 64 pictures of one size in one mode: 1 to 8 screen bytes across (2 to 16 pixels in Mode 0, 4 to 32 in Mode 1, 8 to 64 in Mode 2) and 1 to 24 lines down, 4,096 bytes in all. The picture is drawn large on the left; on the right it is as large as in a program, with the pens under it. Three lines at the bottom: the picture and how many there are, the pen and its colour; where the cursor is and the sheet's name (`*`: not saved); what was done last.
+
+| Key | |
+|---|---|
+| Cursor keys | Move over the picture. |
+| `SPACE` | A dot of the pen. |
+| `DEL`, `CLR` | A dot of pen 0: in a sprite, a hole. |
+| `G` | Take the pen of the dot under the cursor. |
+| `Z` `X` | The pen before, the next pen. `0` to `9`: that pen. |
+| `I` `O` | The pen's colour: the next of the CPC's 27, the one before. |
+| `N` `B` | The next picture (a new one after the last), the one before. |
+| `F` | Fill from the cursor with the pen. |
+| `M` `V` | Mirror left for right; turn upside down. |
+| `A` `D` `W` `S` | The picture goes round by a pixel: left, right, up, down. |
+| `C` `P` | Copy this picture; paste the copied one here. |
+| `E` `U` | Empty the picture; undo (again: do it again). |
+| `RETURN` | The pictures in turn where the small one is, six a second, until a key. |
+| `H` | The keys, on a page. |
+| `ESC` | The menu. |
+
+The menu:
+
+| | File | For | A picture is |
+|---|---|---|---|
+| `S` | `NAME.spr` | `sprite`, `blitm`, `preshift` | masked: 2 + 2 × *w* × *h* bytes |
+| `P` | `NAME.pic` | `blit`, `blitx` | plain: 2 + *w* × *h* bytes |
+| `T` | `NAME.til` | `tileset`, `tile`, `drawmap` | its rows alone: *w* × *h* bytes |
+| `W` | `NAME.sb` | `include` | lines of SuperBASIC: a label, `bytes w, h` and `pixelsm` rows for each picture |
+| `L` | | loads `NAME.spr`, `NAME.pic` or `NAME.til`, the first there is | |
+| `N` | | a new sheet: the mode, the width in pixels (made whole screen bytes), the height | |
+| `X` | | drops the last picture | |
+| `Q` | | leaves (a second `Q` when the sheet is not saved) | |
+
+*w* is the width in screen bytes, *h* the height in lines. In the three binary files the pictures lie one after the other, so picture `n` of a file loaded at `@room(0)` is at `@room(0) + n * size`; 25 bytes follow the last one, which the editor reads back (`SBS1`, the mode, *w*, *h*, how many, the colours of the 16 pens and the border).
+
+```basic
+dim byte hero(180)                  ' HERO.spr: one picture of 4 by 16, masked: 130, and the 25
+mode 1
+load "hero.spr", @hero(0)
+sprite 0, @hero(0), 100, 80 : sprites
+```
+
+or, with `W`, the pictures in the program's own text:
+
+```basic
+mode 1
+blitm @hero0, 100, 80
+end
+include "hero.sb"
+```
+
+The map editor of SuperBasic CPC's third disc is not here.
+
+## 4. How it is made
+
+`sdk/sb/sb.cpp` (the interpreter) and `sdk/sb/sbgfx.h` (the screen, pictures, sprites, tiles, keys and sound, over `gfx.h` and `snd.h`), `sdk/sb/sbsprite.cpp`, `sdk/desk/sbedit.cpp` (over `sdk/desk/edit.h`), `sdk/sb/help.txt`. `sb.cpp` builds for the PC too (`g++ -DPC -funsigned-char`), with a screen in memory: `make test-sb` runs every program of `tests/sb` there and in the headless emulator, draws on the real screen, drives the sprite editor through its keys and gives its output to a program; `make test-sbdesk` drives the editor on the desktop.
+
+A line becomes tokens once, when the program is read: a keyword a byte, a name a byte and its number, a number three bytes; `if`, `else`, `while`, `for`, `next` and their kin carry the place they jump to, filled in before the program runs, and a one-line `if` learns where its line ends the first time it is false. `sb` is four parts of 15K, and a call from one part into another goes through the kernel (0.2 ms): everything that runs a program (`run`, the expressions, variables and arrays) is in one part, what reads and ties the program in another, the screen in a third. The data is in the program's private memory, 96 pages with the stack.

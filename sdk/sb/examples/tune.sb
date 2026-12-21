@@ -1,0 +1,15 @@
+' tune.sb - a tune of two voices, and an effect over it on a key:  sb tune.sb
+env 1, 1, 8, 6, 8
+music @tune
+print "A tune plays. SPACE: an effect; any other key ends."
+:again
+  frame
+  a$ = inkey$
+  if a$ = " " then sfx 3, @zap
+  if a$ = "" or a$ = " " then goto again
+music 0
+end
+:tune words @lead, @bass, 0
+:lead bytes &A3, 6, &91, &8D, 37, 2, 41, 2, 44, 2, 49, 2, 44, 2, 41, 2, 37, 4, 0, 2, &FE
+:bass bytes &A3, 6, &8A, 13, 4, 20, 4, 13, 4, 18, 4, 0, 2, &FE
+:zap bytes &A3, 1, &8F, &A2, 12, 0, 60, 6, &A0, &88, 20, 6, &FF

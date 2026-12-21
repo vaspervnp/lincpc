@@ -1,0 +1,60 @@
+' the screen of its own: pixels, pictures, sprites, tiles (point() says what was drawn)
+mode 1
+plot 5, 5, 3 : print point(5, 5); " "; point(6, 5)
+fill 10, 10, 13, 4, 2
+print point(9, 10); point(10, 10); point(22, 13); point(23, 13); point(22, 14)
+line 0, 20, 30, 20, 1 : line 40, 0, 40, 30, 3 : line 0, 40, 20, 60, 2
+print point(15, 20); point(40, 15); point(10, 50); point(20, 60); point(21, 60)
+blit @wall, 40, 100
+print point(40, 100); point(41, 100); point(42, 100); point(43, 101); point(44, 100)
+blitx @wall, 40, 100 : print point(40, 100); point(41, 100)
+blit @wall, 80, 100 : blitm @ball, 80, 100
+print point(80, 100); point(81, 100); point(82, 101); point(83, 100)
+dim byte set(200)
+preshift @ball, @set(0)
+fill 0, 150, 40, 4, 0
+blitm @set(0), 1, 150
+print point(0, 150); point(1, 150); point(2, 150); point(3, 150); point(4, 150); point(5, 150); point(2, 151)
+sprite 0, @ball, 100, 60 : sprite 1, @ball, 102, 61 : sprites
+print collide(0, 1); point(101, 60); point(102, 61)
+sprite 1, @ball, 120, 61 : sprites
+print collide(0, 1); point(101, 60); point(103, 61); point(121, 61)
+spriteoff 0 : sprites : print point(101, 60)
+tileset @tiles, 2, 4
+drawmap @level, 4, 2
+print mapget(0, 0); mapget(3, 0); mapget(9, 9); point(0, 0); point(24, 0); point(25, 1)
+tile 1, 1, 0 : print mapget(1, 1); point(8, 4)
+mode 0 : plot 3, 3, 13 : print point(3, 3); point(2, 3)
+fill 1, 10, 3, 2, 7 : print point(0, 10); point(1, 10); point(3, 11); point(4, 11)
+mode 2 : plot 639, 199, 1 : print point(639, 199); point(638, 199); point(640, 0)
+blit @wall, -8, 0 : blit @wall, 636, 199
+print "done"
+end
+:ball bytes 1, 2
+pixelsm 1, ".11.", "1221"
+:wall bytes 2, 2
+pixels 1, "12121212", "21212121"
+:tiles
+pixels 1, "........", "........", "........", "........"
+pixels 1, "11111111", "12121212", "11111111", "21212121"
+:level
+bytes 1, 0, 0, 1
+bytes 1, 1, 1, 1
+:tune words @lead, 0, 0
+:lead bytes &91, &25, 4, &29, 4, &2C, 8, &FF
+'= 3 0
+'= 02200
+'= 13220
+'= 12111
+'= 00
+'= 1122
+'= 0011002
+'= -111
+'= 0111
+'= 0
+'= 110112
+'= 00
+'= 130
+'= 0770
+'= 10-1
+'= done

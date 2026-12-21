@@ -1,0 +1,37 @@
+'= one two three
+'= [] [abcde]
+'= two!
+'= 3
+'= same
+'= differ
+'= before
+'= t
+'= hey you
+'= alpha beta gamma
+'= he
+'= 9 x
+' Arrays of strings.
+dim n$(3), short$(2) * 5, w$(2)
+n$(0) = "one" : n$(1) = "two" : i = 2 : n$(i) = "three"
+print n$(0); " "; n$(i - 1); " "; n$(i)
+short$(i) = "abcdefgh"
+print "["; short$(1); "] ["; short$(i); "]"
+n$(i + 1) = n$(1) + "!" : print n$(3)
+print len(n$(0))
+j = 1
+if n$(1) = n$(j) then print "same"
+if n$(i) = n$(j) then print "same" else print "differ"
+if n$(0) < n$(i) then print "before"
+print mid$(n$(i), 1, 1)
+proc greet(who$)
+  print "hey "; who$
+endproc
+w$(0) = "you" : greet w$(i - 2)
+restore names
+for k = 0 to 2 : read w$(k) : next
+print w$(0); " "; w$(1); " "; w$(2)
+if "hello" > n$(i) + "x" then print "no" else print left$("hello", 2)
+if chr$(48 + len(n$(i)) + 4) = short$(j) then print "no"
+short$(j) = chr$(57) : if short$(j) = chr$(57) then print val(short$(j)); " x"
+end
+:names data "alpha", "beta", "gamma"

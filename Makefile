@@ -534,7 +534,8 @@ $(REPO)/INDEX: $(BUILD)/LCLOW.BIN $(BUILD)/kexec/KEXEC $(BUILD)/cpk/CPK $(BUILD)
                $(BUILD)/desk/DESKCALC $(BUILD)/desk/XLSX sdk/desk/calc.app \
                $(BUILD)/desk/DESKDOC $(BUILD)/desk/DOCX sdk/desk/docedit.app $(BUILD)/desk/DESKMAIL sdk/desk/mail.app \
                $(BUILD)/desk/DESKWEB sdk/desk/web.app $(BUILD)/desk/DESKSNAKE sdk/desk/snake.app \
-               $(BUILD)/MAIL
+               $(BUILD)/MAIL \
+               $(BUILD)/sb/SB $(BUILD)/sb/SBSPRITE $(BUILD)/desk/DESKSB sdk/desk/sbedit.app sdk/sb/help.txt $(wildcard sdk/sb/examples/*)
 	$(PYTHON) tools/mkrepo.py --repo $(REPO)
 
 # ---- 3. ROM images ---------------------------------------------------------------
@@ -766,6 +767,25 @@ test-snd: $(DSK) $(BUILD)/cpcemu576/libcpcheadless.so
 	CPCEMU_DIR=$(BUILD)/cpcemu576 $(PYTHON) tests/snd.py 576K
 	$(PYTHON) tests/snd.py 128K
 
+# SuperBASIC (plan item 155: sdk/sb): the interpreter `sb`, and its tests: the text programs of
+# SuperBasic CPC's own tests, on the PC and in the headless emulator
+$(BUILD)/sb/SB: sdk/include/lincpc.inc $(SDKSRC) sdk/sb/sb.cpp sdk/sb/sbgfx.h
+	@mkdir -p $(BUILD)/sb
+	$(PYTHON) tools/lcc.py sdk/sb/sb.cpp -o $@ --pages 96
+# its sprite editor (plan item 157: sdk/sb/sbsprite.cpp), on a screen of its own in Mode 0, 1 or 2
+$(BUILD)/sb/SBSPRITE: sdk/include/lincpc.inc $(SDKSRC) sdk/sb/sbsprite.cpp
+	@mkdir -p $(BUILD)/sb
+	$(PYTHON) tools/lcc.py sdk/sb/sbsprite.cpp -o $@ --pages 60
+test-sb: $(DSK) $(BUILD)/sb/SB $(BUILD)/sb/SBSPRITE $(BUILD)/cpcemu576/libcpcheadless.so
+	CPCEMU_DIR=$(BUILD)/cpcemu576 $(PYTHON) tests/sb.py
+# its editor on the desktop (plan item 156: sdk/desk/sbedit.cpp), with help and words completed
+$(BUILD)/desk/DESKSB: sdk/include/lincpc.inc $(SDKSRC) sdk/desk/sbedit.cpp sdk/desk/edit.h sdk/desk/util.h sdk/include/desk.h
+	@mkdir -p $(BUILD)/desk
+	$(PYTHON) tools/lcc.py sdk/desk/sbedit.cpp -o $@ --pages 54
+test-sbdesk: $(DSK) $(BUILD)/sb/SB $(BUILD)/desk/DESKSB $(BUILD)/desk/DESK $(BUILD)/desk/STARTX $(BUILD)/desk/DESKTERM \
+             $(BUILD)/desk/kmod.bin $(BUILD)/cpcemu1m/libcpcheadless.so
+	CPCEMU_DIR=$(BUILD)/cpcemu1m $(PYTHON) tests/sbdesk.py
+
 # Scripts with if, while, until, for, break, continue and test (src/u1/sh.asm),
 # on a plain 6128: run from /tmp, and a loop on the floppy disc, which stops.
 test-sh: $(DSK) $(BUILD)/cpcemu576/libcpcheadless.so
@@ -800,5 +820,5 @@ clean:
 	rm -f $(BUILD)/*.BIN $(BUILD)/*.sym $(BUILD)/*.cpr $(BUILD)/*.rom $(BUILD)/*.bin
 	rm -rf $(DIST)
 
-.PHONY: all dsk rom src hdb games apps sprites hellendb check test test-sh test-savepace test-csspeed test-sdk test-parts test-cc test-cc-native test-fm \
+.PHONY: all dsk rom src hdb games apps sprites hellendb check test test-sb test-sbdesk test-sh test-savepace test-csspeed test-sdk test-parts test-cc test-cc-native test-fm \
 	test-hdb test-hdb-cpc test-neofetch test-service test-cs test-snake test-code test-csc test-where test-areas test-trace test-cdb test-gfx test-snd test-romboot test-crypto test-sshd test-autosave test-kexec sshd sshd-pc test-vrouves test-editmd test-curl test-browse test-mail test-desk test-xlsx test-docx test-lang test-pccs pc-vrouves pc-comet lang desk code csc net sdk clean rvm win1984 mailbridge-setup

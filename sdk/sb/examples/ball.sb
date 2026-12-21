@@ -1,0 +1,32 @@
+' ball.sb - a sprite on a screen of its own, the keys and a sound:  sb ball.sb
+' O P move the bat, ESC ends.
+mode 1
+ink 0, 1 : ink 1, 24 : ink 2, 20 : ink 3, 6 : border 1
+print "O P move the bat, ESC ends"
+fill 0, 16, 320, 2, 2
+x = 40 : y = 40 : dx = 4 : dy = 2 : bat = 140 : hits = 0
+:turn
+  frame
+  sprites
+  if key(KEY_O) and bat > 0 then bat = bat - 8
+  if key(KEY_P) and bat < 288 then bat = bat + 8
+  x = x + dx : y = y + dy
+  if x < 4 or x > 308 then dx = -dx : sound 1, 300, 10, 2
+  if y < 20 then dy = -dy : sound 1, 200, 10, 2
+  if y > 176 then
+    if x + 8 > bat and x < bat + 32 then
+      dy = -dy : hits = hits + 1 : sound 2, 120, 12, 3
+      locate 30, 1 : print hits;
+    else
+      sound 3, 900, 15, 20 : x = 40 : y = 40
+    endif
+  endif
+  sprite 0, @ball, x, y
+  sprite 1, @bat, bat, 186
+  if not key(KEY_ESC) then goto turn
+end
+:ball bytes 2, 8
+pixelsm 1, "..3333..", ".333333.", "33313333", "33133333", "33333333", "33333333", ".333333.", "..3333.."
+:bat bytes 8, 4
+pixelsm 1, "11111111111111111111111111111111", "12222222222222222222222222222221"
+pixelsm 1, "12222222222222222222222222222221", "11111111111111111111111111111111"

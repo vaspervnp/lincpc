@@ -156,7 +156,7 @@
 > ping -c 1 10.0.0.1
 ? ping: No such device
 > uname -a
-? LinCPC lincpc 0.9.0
+? LinCPC lincpc 0.9.
 
 # ---- the floppy: the boot disc as a file system ------------------------------
 > clear

@@ -1,0 +1,13 @@
+' hello.sb - text, a loop, a procedure:  sb hello.sb
+print "SuperBASIC on LinCPC"
+for i = 1 to 5
+  stars i
+next
+print "sin(32) = "; sin(32); "  rnd(100) = "; rnd(100)
+end
+
+proc stars(n)
+  local k
+  for k = 1 to n : print "*"; : next
+  print
+endproc

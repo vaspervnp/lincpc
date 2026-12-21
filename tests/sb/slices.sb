@@ -1,0 +1,40 @@
+'= Sup
+'= sic
+'= perBasic
+'= erB
+'= []
+'= [SuperBasic]
+'= [SuperBasic]
+'= []
+'= [c]
+'= Su-ic
+'= yes
+'= 3
+'= aSupz
+'= 42 -17 0 123 7
+'= 1288
+'= u p e
+'= Bas
+'= abc
+' LEFT$, RIGHT$, MID$ and VAL.
+a$ = "SuperBasic"
+print left$(a$, 3)
+print right$(a$, 3)
+print mid$(a$, 3)
+print mid$(a$, 4, 3)
+print "["; left$(a$, 0); "]"
+print "["; left$(a$, 99); "]"
+print "["; right$(a$, 300); "]"
+print "["; mid$(a$, 11); "]"
+print "["; mid$(a$, 10, 5); "]"
+b$ = left$(a$, 2) + "-" + right$(a$, 2)
+print b$
+if mid$(a$, 2, 1) = "u" then print "yes"
+print len(left$(a$, n + 3))
+print "a" + left$(a$, 3) + "z"
+print val("42"); " "; val("  -17"); " "; val("x"); " "; val("123abc"); " "; val(mid$("a7", 2))
+print val("12" + "88") + val(left$("1200", 1) + "1") - 11
+for i = 2 to 4 : print mid$(a$, i, 1); : if i < 4 then print " "; : next
+print
+j = 5 : print left$(mid$(a$, 6), j - 2)
+c$ = "abcdef" : c$ = left$(c$, 3) : print c$

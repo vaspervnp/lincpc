@@ -1,0 +1,33 @@
+' Strings.
+'= Hello
+'= Hello, world
+'= 12 72 0
+'= AB
+'= 42 -7 FF 00FF
+'= equal ok
+'= differ ok
+'= less ok
+'= HelloHello!
+'= Hel
+'= x=5 y=-3
+'= 0
+'= 40
+a$ = "Hello"
+print a$
+b$ = a$ + ", " + "world" : print b$
+e$ = ""
+print len(b$); " "; asc(a$); " "; asc(e$)
+print chr$(65) + chr$(66)
+print str$(42); " "; str$(-7); " "; hex$(255); " "; hex$(255, 4)
+if a$ = "Hello" then print "equal ok"
+if a$ = "hello" then print "wrong"
+if a$ <> b$ then print "differ ok"
+if a$ < b$ and "A" < "B" and not ("B" < "A") then print "less ok"
+c$ = a$ + a$ + "!" : print c$
+dim s$ * 3
+s$ = a$ : print s$
+x = 5 : y = -3
+print "x=" + str$(x) + " y=" + str$(y)
+print len(e$ + e$)
+long$ = a$ + a$ + a$ + a$ + a$ + a$ + a$ + a$ + a$
+print len(long$)

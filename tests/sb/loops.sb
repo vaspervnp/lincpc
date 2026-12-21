@@ -1,0 +1,66 @@
+' Loops.
+'= 1 2 3 4 5
+'= 10 8 6 4 2 0
+'= -2 -1 0 1 2
+'= none
+'= limit once 4
+'= 3 2 1
+'= while 5
+'= repeat 1
+'= exit 3
+'= 6
+'= bytes 0 1 2 3
+'= byte all 256
+'= byte down 3 2 1 0
+'= byte var 5
+'= step past 0 3 6 9
+'= while exit 4
+for i = 1 to 5 : print i; : if i < 5 then print " "; : next
+print
+for i = 10 to 0 step -2 : print i; : if i > 0 then print " "; : next i
+print
+for i = -2 to 2 : print i; : if i < 2 then print " "; : next
+print
+for i = 5 to 1 : print "wrong" : next
+print "none"
+n = 3 : c = 0
+for i = 1 to n + 1 : n = 100 : c = c + 1 : next
+print "limit once "; c
+for i = n - 97 to 1 step -1 : print i; : if i > 1 then print " "; : next
+print
+w = 0
+while w < 5 : w = w + 1 : wend
+print "while "; w
+while w < 5 : print "wrong" : wend
+r = 0
+repeat : r = r + 1 : until r > 0
+print "repeat "; r
+for i = 1 to 10
+  if i = 3 then exit for
+next
+print "exit "; i
+s = 0
+for i = 1 to 3 : for j = 1 to i : s = s + 1 : next : next
+print s
+byte b, lim
+print "bytes ";
+for b = 0 to 3 : print b; : if b < 3 then print " "; : next
+print
+c = 0
+for b = 0 to 255 : c = c + 1 : next
+print "byte all "; c
+print "byte down ";
+for b = 3 to 0 step -1 : print b; : if b > 0 then print " "; : next
+print
+lim = 4 : c = 0
+for b = 0 to lim : c = c + 1 : next
+print "byte var "; c
+print "step past ";
+for i = 0 to 10 step 3 : print i; : if i < 9 then print " "; : next
+print
+w = 0
+while 1
+  w = w + 1
+  if w = 4 then exit while
+wend
+print "while exit "; w
