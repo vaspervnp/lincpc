@@ -93,6 +93,16 @@ cpc@lincpc:/home/cpc$ echo $?
 
 `kill %2` signals a job, `kill -STOP 7` / `kill -CONT 7` a process, `nice -n 10 cmd` lowers a priority (only root may raise one), `watch -n 2 free` repeats a command, `top` shows CPU use per process. Cursor keys, DEL and CLR edit the line; up and down recall the last four lines.
 
+**TAB completes names**, as the shell of a Debian does (on a machine with a RAM expansion: on a plain 6128 its code is memory for programs, and TAB does nothing). Type the start of a file's name and press TAB: `cat /etc/pas` and TAB gives `cat /etc/passwd ` with a space behind it, `cd /us` and TAB gives `cd /usr/`, ready for the next part of the path. When several names start that way the line grows by what they all share; when there is nothing to add, a second TAB lists them and shows the line again:
+
+```
+root@lincpc:/etc# ls /tmp/dir1/al
+alpha  alto
+root@lincpc:/etc# ls /tmp/dir1/al
+```
+
+The line's first word is a command: its name is looked for in `/bin`, `/sbin` and `/usr/bin` (`una` and TAB: `uname `), unless it has a slash, which makes it a file like any other (`./pro`, `/usr/bin/he`). TAB works where the cursor is, in the middle of a line too, on every console, in the Terminal's windows and over telnet and SSH. Names that start with a dot are offered when the dot was typed. What it does not do: `~` and `$NAME` at the start of a path are not followed, a name with a space in it is put in as it is (unquoted), and the shell's own commands (`cd`, `export`) are not among the commands it completes.
+
 `more` shows what a command writes a screen at a time: `ps | more`, `ls -l /bin | more`, or files, `more /etc/rc /etc/fstab`. When the screen is full it waits: SPACE a screen more, RETURN a line more, q or ESC no more. The keys come from the terminal, so the input can be a pipe; when the output is not a terminal (`... | more > file`) everything goes through. `more` is a program of its own (`sdk/examples/more.cpp`, 1.8K), on the boot disc like `fm`: as root, once, `cp /media/fd0/more /usr/bin; chmod 755 /usr/bin/more`, or `cpk install more`.
 
 ```

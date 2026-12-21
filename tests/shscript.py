@@ -104,6 +104,56 @@ def check(what, ok, show=None):
     return ok
 
 
+def tab(s, cpctest):
+    """TAB at the prompt completes names as bash does (plan item 151)."""
+    def rows():
+        s.frames(120)
+        return [r.rstrip() for r in s.screen()[1:] if r.strip()]
+
+    def fresh(keys):
+        s.ctrl("u")
+        s.line("clear", settle=60)
+        s.type(keys)
+        return rows()
+
+    s.line("mkdir /tmp/dir1; echo one > /tmp/dir1/alpha; echo two > /tmp/dir1/alto")
+    s.line("echo b > /tmp/beta; cd /etc")
+    r = fresh("cat pas\t")
+    check("TAB: a file's name in the current directory, a space behind it", r == ["root@lincpc:/etc# cat passwd"], r)
+    s.type("x\n")
+    r = rows()
+    check("the space is in the line: cat passwd x", any("x: No such file" in l for l in r), r)
+    r = fresh("ls /tmp/d\t")
+    check("a directory's name, a slash behind it", r == ["root@lincpc:/etc# ls /tmp/dir1/"], r)
+    s.type("\t")
+    r = rows()
+    check("on into it: what its names share", r == ["root@lincpc:/etc# ls /tmp/dir1/al"], r)
+    s.type("\t\t")
+    r = rows()
+    check("nothing to add: the second TAB lists them, and the line again",
+          r == ["root@lincpc:/etc# ls /tmp/dir1/al", "alpha  alto", "root@lincpc:/etc# ls /tmp/dir1/al"], r)
+    s.type("p\t\n")
+    r = rows()
+    check("a letter more and TAB: the one name, and the command runs",
+          r[2:] == ["root@lincpc:/etc# ls /tmp/dir1/alpha", "/tmp/dir1/alpha", "root@lincpc:/etc#"], r)
+    r = fresh("una\t-r\n")
+    check("the line's first word: a command's name", r[:2] == ["root@lincpc:/etc# uname -r", "0.9.0"], r)
+    r = fresh("cat /tmp/b\t")
+    check("a file: a space, not a slash", r == ["root@lincpc:/etc# cat /tmp/beta"], r)
+    r = fresh("cat ../tmp/dir1/alt x")
+    for _ in range(2):
+        s.press(cpctest.K_LEFT)
+    s.type("\t\n")
+    r = rows()
+    check("in the middle of a line, a relative path: the rest goes in at the cursor",
+          r[:2] == ["root@lincpc:/etc# cat ../tmp/dir1/alto  x", "two"], r)
+    r = fresh("ls /tmp/zz\t\t")
+    check("no such name: nothing happens", r == ["root@lincpc:/etc# ls /tmp/zz"], r)
+    r = fresh("\t\tid\n")
+    check("TAB on an empty line: nothing", r[:2] == ["root@lincpc:/etc# id", "uid=0(root) gid=0(root) groups=0(root)"], r)
+    s.line("cd /")
+
+
 def main():
     import cpctest
     import cc as cctest
@@ -132,6 +182,7 @@ def main():
         got = [r.rstrip() for r in s.screen()[1:] if r.strip() and not r.startswith(("root@", "mark_x"))]
         check(name + " (on the floppy disc)", got == want.split("\n"),
               lambda: "got  %s\nwant %s" % (got, want.split("\n")))
+        tab(s, cpctest)
     finally:
         shutil.rmtree(work, ignore_errors=True)
     print("shscript: %s" % ("all ok" if not bad else "%d FAILED" % bad))

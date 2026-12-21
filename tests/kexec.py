@@ -133,7 +133,7 @@ def main():
         done = boot(T1, "A1")
         i, k1, rc1 = read("I"), read("K1"), read("RC")
         check("the script ran", done, lambda: (os.listdir(sd), i))
-        check("cpk installed base", i is not None and "base 0.9.1 is installed" in i, i)
+        check("cpk installed base", i is not None and "base 0.9." in i and " is installed" in i, i)
         there = os.path.join(sd, "boot")
         check("the six system files are in /mnt/boot on the card", os.path.isdir(there) and all(
             os.path.exists(os.path.join(there, f)) for f in

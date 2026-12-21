@@ -86,7 +86,7 @@ PACKAGES = {
     # Raise the version with every change to the base system: src/, rootfs/, the kernel's programs.
     # A new system does not say in its seed that base is installed: a file there is a page that a
     # 6128 without an expansion has not got (tests/gfx.py 128K), so: cpk install base, once.)
-    "base": ("0.9.1", "The system itself: the kernel and its programs, started from the SD card at boot (kexec)",
+    "base": ("0.9.2", "The system itself: the kernel and its programs, started from the SD card at boot (kexec)",
              "", "m4", lambda: [(os.path.join(B, f), "/mnt/boot/" + f, 0o644)
                                 for f in ("LCK1.BIN", "LCK2.BIN", "LCU1.BIN", "LCU2.BIN", "LCROOT.BIN", "LCLOW.BIN")]
              + prog(os.path.join(B, "kexec", "KEXEC"), "/usr/bin/kexec"),

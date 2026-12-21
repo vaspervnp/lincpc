@@ -763,8 +763,8 @@ test-snd: $(DSK) $(BUILD)/cpcemu576/libcpcheadless.so
 
 # Scripts with if, while, until, for, break, continue and test (src/u1/sh.asm),
 # on a plain 6128: run from /tmp, and a loop on the floppy disc, which stops.
-test-sh: $(DSK)
-	$(PYTHON) tests/shscript.py
+test-sh: $(DSK) $(BUILD)/cpcemu576/libcpcheadless.so
+	CPCEMU_DIR=$(BUILD)/cpcemu576 $(PYTHON) tests/shscript.py
 
 # How fast C# arrays and collections are (docs/CSHARP.md): timed on the CPC,
 # what they compute checked against .NET.

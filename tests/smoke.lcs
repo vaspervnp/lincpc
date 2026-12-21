@@ -27,6 +27,10 @@
 ? cpc@lincpc:/home/cpc$
 > id
 ? uid=1000(cpc) gid=1000(cpc) groups=1000(cpc),10(wheel),100(users)
+# (TAB completes names with a RAM expansion only, plan item 151: here it does nothing)
+< echo /etc/pas	X
+? echo /etc/pasX
+^U
 
 # ---- permissions ---------------------------------------------------------
 > cat /etc/shadow

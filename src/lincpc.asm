@@ -77,6 +77,10 @@ k2_end:
         include "k2/place.asm"                  ; kernel code: where process areas go
         include "k2/rom.asm"                    ; kernel code: reading the upper ROMs
         include "u1/lowx1.asm"                  ; kernel code: routines copied into LOW at the boot
+        print "U1 bytes on a plain 6128: ",$-WIN_BASE
+        align 256                               ; for a RAM expansion only: a plain 6128 gives
+u1_tab:                                         ; these pages to the pool
+        include "u1/tab.asm"
 u1_end:
         print "U1 bytes: ",u1_end-WIN_BASE
         assert u1_end <= CODE_LIMIT, "user bank 1 is full"

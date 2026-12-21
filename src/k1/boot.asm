@@ -51,16 +51,17 @@ kinit:
         inc d
 .n2     cp 3
         jr nz,.n3
-        ld e,U1_PAGES
-        ld d,2
+        ld de,#200 + U1_PAGES
+        ld l,U1_KEEP
+        jr .few
 .n3     cp 4
         jr nz,.n4
-        ld e,U2_PAGES
-        ld d,2
-        ld a,(nbanks)                   ; without a RAM expansion the pages of
-        cp 6                            ; k2/area.asm, at its end, are pool
-        jr nc,.n4
-        ld e,U2_AREA
+        ld de,#200 + U2_PAGES
+        ld l,U2_AREA
+.few    ld a,(nbanks)                   ; without a RAM expansion the pages at the
+        cp 6                            ; end of both, u1/tab.asm and k2/area.asm,
+        jr nc,.n4                       ; are pool
+        ld e,l
 .n4     ld h,0
         ld l,c
         push hl

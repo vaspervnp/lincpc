@@ -1,7 +1,9 @@
 ;=============================================================================
 ; LinCPC user bank 1 - sh, the shell
 ;
-;   line editing     cursor keys, DEL, CLR, Ctrl+U, history with up/down
+;   line editing     cursor keys, DEL, CLR, Ctrl+U, history with up/down; TAB
+;                    completes the name of a file, or of a command when it
+;                    is the line's first word, and a second TAB lists
 ;   syntax           cmd args | cmd | cmd  < in  > out  >> out  &  ;  # comment
 ;                    a && b (b if a succeeded)   a || b (b if a failed)
 ;                    'single' and "double" quotes, $NAME $? $$ and ~
@@ -81,6 +83,13 @@ SH_GFD          equ 123
 SH_GN           equ 124                 ; names that fitted
 SH_SRC          equ 125                 ; file being run as a script (#FF none)
 SH_OP           equ 126                 ; 1 ; 2 && 3 || before the next command
+SH_TF           equ 127                 ; TAB (u1/tab.asm): 0, or 1-63: the characters at SH_CMD-1+it
+                                        ; come as if typed; bit 6: the key before was a TAB that added
+                                        ; nothing (the next one lists); bit 7: no completion (edit)
+SH_TN           equ SH_GN               ; the names that fit what was typed
+SH_TL           equ SH_GE               ; the bytes they share
+SH_TP           equ SH_GE+1             ; the bytes typed of the name
+SH_TC           equ SH_VL               ; 0: a command's name (the line's first word, no slash)
 SH_LINE         equ 134                 ; 100
 SH_CMD          equ 234                 ; 128
 SH_VARS         equ 362                 ; VARS_SIZE
@@ -1212,8 +1221,11 @@ sh_editline:
         SYS NR_IOCTL
         ld a,(iy+SH_HN)
         ld (iy+SH_HI),a
-.key    call sh_getkey
+.key    call sh_edkey
         ret c
+        cp 9
+        jp z,.tab
+        res 6,(iy+SH_TF)
         cp 13
         jp z,.enter
         cp 10
@@ -1280,7 +1292,7 @@ sh_editline:
         dec c
         jr z,.echo
         push bc
-        call sh_getkey
+        call sh_edkey
         pop bc
         jr nc,.byte
         pop af
@@ -1384,6 +1396,10 @@ sh_editline:
         ret
 .kill   call sh_erase
         jp .key
+.tab    ld a,(nbanks)                   ; (with a RAM expansion: u1/tab.asm is memory
+        cp 6                            ; for programs on a plain 6128)
+        call nc,sh_tab
+        jp .key
 .up     ld a,(iy+SH_HI)
         or a
         jp z,.key
@@ -1434,6 +1450,25 @@ sh_editline:
         ld (hl),0
         or a
         ret
+
+; sh_edkey - sh_getkey for the line editor: what TAB completed comes first,
+; as if typed (SH_TF)
+sh_edkey:
+        ld a,(iy+SH_TF)
+        and #3F
+        jp z,sh_getkey
+        call iv_sh_cmd
+        ld e,a
+        ld d,0
+        add hl,de
+        dec hl
+        ld a,(hl)
+        inc (iy+SH_TF)
+        ld (iy+SH_KEY),a
+        or a
+        ret nz
+        ld (iy+SH_TF),a
+        jp sh_getkey
 
 ; sh_getkey - A = the next key, also left in SH_KEY. A terminal sends the
 ; cursor keys and CLR as ESC [ A B D C 3: they come back as K_UP K_DOWN
@@ -1841,49 +1876,8 @@ sh_glob:
         ld (iy+SH_GE+1),h
         ld (iy+SH_GP),e
         ld (iy+SH_GP+1),d
-        call iv_sh_gdir                  ; the directory to search
-        push hl
-        ex de,hl                        ; DE = buffer, HL = pattern start
-        ld c,l
-        ld b,h
-        ld l,(iy+SH_GS)
-        ld h,(iy+SH_GS+1)
-        ld a,46
-.dir    push af
-        ld a,l
-        cp c
-        jr nz,.dc
-        ld a,h
-        cp b
-        jr z,.dend
-.dc     ld a,(hl)
-        ld (de),a
-        inc hl
-        inc de
-        pop af
-        dec a
-        jr nz,.dir
-        pop hl
-        jp .no
-.dend   pop af
-        pop hl                          ; HL = buffer
-        push hl
-        or a
-        ex de,hl
-        sbc hl,de                       ; length of the directory part
-        ex de,hl
-        ld a,e
-        or a
-        jr nz,.some
-        ld (hl),'.'
-        inc hl
-        jr .term
-.some   add hl,de
-        dec a
-        jr z,.term                      ; "/" alone stays
-        dec hl                          ; drop the last slash
-.term   ld (hl),0
-        pop hl
+        call sh_gpath                    ; the directory to search
+        jp c,.no
         ld b,O_RDONLY
         SYS NR_OPEN
         jp c,.no
@@ -1940,6 +1934,58 @@ sh_glob:
 .no     ld l,(iy+SH_GS)
         ld h,(iy+SH_GS+1)
         scf
+        ret
+
+; sh_gpath - the directory of the word at SH_GS whose last component starts at
+; SH_GP -> SH_GDIR ("." when it has none), HL = it. CF=1: too long.
+sh_gpath:
+        ld e,(iy+SH_GP)
+        ld d,(iy+SH_GP+1)
+        call iv_sh_gdir                  ; the directory to search
+        push hl
+        ex de,hl                        ; DE = buffer, HL = pattern start
+        ld c,l
+        ld b,h
+        ld l,(iy+SH_GS)
+        ld h,(iy+SH_GS+1)
+        ld a,46
+.dir    push af
+        ld a,l
+        cp c
+        jr nz,.dc
+        ld a,h
+        cp b
+        jr z,.dend
+.dc     ld a,(hl)
+        ld (de),a
+        inc hl
+        inc de
+        pop af
+        dec a
+        jr nz,.dir
+        pop hl
+        scf
+        ret
+.dend   pop af
+        pop hl                          ; HL = buffer
+        push hl
+        or a
+        ex de,hl
+        sbc hl,de                       ; length of the directory part
+        ex de,hl
+        ld a,e
+        or a
+        jr nz,.some
+        ld (hl),'.'
+        inc hl
+        jr .term
+.some   add hl,de
+        dec a
+        jr z,.term                      ; "/" alone stays
+        dec hl                          ; drop the last slash
+.term   ld (hl),0
+        pop hl
+        or a
         ret
 
 ; sh_wend - Z if A ends a word

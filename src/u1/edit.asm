@@ -37,6 +37,7 @@ ED_OBUF         equ 302                 ; 64: writer
 ED_LBUF         equ 366                 ; 100: a line for the screen
 
 cmd_edit:
+        ld (iy+SH_TF),#80               ; (the shell's line editor: no names completed in text)
         call arg_next
         jr nz,.name
         ld hl,ed_s_usage
