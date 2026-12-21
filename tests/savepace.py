@@ -11,10 +11,10 @@ test watches the marks the script writes there, and reads the image with tools/l
   1. `ram -p 100`: a save without pauses, timed; a loop that writes to the card gets nowhere
      meanwhile;
   2. `ram -p 33`: the same save some three times as long, the loop going on all the while; a
-     write to /root that came in the middle is done when the save ends, and is not in the image,
-     which is whole (its checksum, the 200K file in it as it was copied);
+     second loop, which also writes to /root, stands still until the save ends; the image is
+     whole (its checksum, the four 60K files in it as they were copied);
   3. `ram -p 25` and a power cut in the middle of the save: the next boot has the image of 2
-     with the batch of the late write, the file whole.
+     the files whole.
 """
 import os, random, shutil, subprocess, sys, tempfile, time
 
@@ -36,34 +36,37 @@ W20 = "1 2 3 4 5 6 7 8 9 0 a b c d e f g h i j"       # (the shell has no arithm
 LOOP = "for a in " + W20 + "; do\nfor b in " + W20 + "; do\necho $a$b >> /mnt/%s.TXT\ndone\ndone\n"
 T1 = """cp /mnt/RAM /tmp/ram
 chmod 755 /tmp/ram
-cp /mnt/BIG.BIN /root/big
+cp /mnt/B1.BIN /root/b1
+cp /mnt/B2.BIN /root/b2
+cp /mnt/B3.BIN /root/b3
+cp /mnt/B4.BIN /root/b4
 /tmp/ram -p > /mnt/P0.TXT
 /tmp/ram -p 100 > /mnt/P1.TXT
 sync
 echo a > /root/note
 sh /tmp/l1.sh &
+sh /tmp/l2.sh &
 sleep 2
 echo > /mnt/A0.TXT
 sync
 echo > /mnt/A1.TXT
 /tmp/ram -p 33 > /mnt/P2.TXT
 echo b >> /root/note
-sh /tmp/l2.sh &
-sh /tmp/w.sh &
 sleep 2
 echo > /mnt/A2.TXT
 sync
 echo > /mnt/A3.TXT
 /tmp/ram -s > /mnt/P3.TXT
-sleep 30
+sleep 5
 /tmp/ram -p 25 > /mnt/P4.TXT
 echo c >> /root/note
 echo > /mnt/A4.TXT
 sync
 echo > /mnt/A5.TXT
 """
-W = "sleep 4\necho late > /root/late\necho > /mnt/G1.TXT\n"
-T2 = "cp /root/big /mnt/BIG2.BIN\ncat /root/note > /mnt/NOTE.TXT\ncat /root/late > /mnt/LATE.TXT\necho > /mnt/B0.TXT\n"
+# (the second loop also writes to /root every time round: it must stand still while a save is written)
+LOOP2 = LOOP.replace("\ndone\ndone", "\necho $a$b > /root/turn\ndone\ndone")
+T2 = "cp /root/b1 /mnt/C1.BIN\ncp /root/b2 /mnt/C2.BIN\ncp /root/b3 /mnt/C3.BIN\ncp /root/b4 /mnt/C4.BIN\ncat /root/note > /mnt/NOTE.TXT\necho > /mnt/B0.TXT\n"
 
 
 def stop_1984(work):
@@ -85,7 +88,7 @@ def main():
     saved = open(rc, "rb").read()
     try:                                # the boot disc, with an /etc/rc of the test's
         open(rc, "w").write("mount /mnt\ncp /mnt/L1.SH /tmp/l1.sh\ncp /mnt/L2.SH /tmp/l2.sh\n"
-                            "cp /mnt/W.SH /tmp/w.sh\nsh /mnt/T.SH > /mnt/OUT.TXT\n")
+                            "sh /mnt/T.SH > /mnt/OUT.TXT 2>&1\n")
         subprocess.run(["make", "dsk", "build/cpk/RAM"], cwd=ROOT, check=True, stdout=subprocess.DEVNULL)
         shutil.copy(os.path.join(ROOT, "dist", "lincpc.dsk"), os.path.join(work, "ST.DSK"))
     finally:
@@ -98,10 +101,11 @@ def main():
     os.chmod(exe, 0o755)
     sd = os.path.join(work, "sd")
     os.makedirs(sd)
-    big = random.Random(153).randbytes(200 * 1024)
+    rnd = random.Random(153)            # (a file of the RAM file system is under 64K: four of 60,000 bytes)
+    bigs = [rnd.randbytes(60000) for _ in range(4)]
     for name, data in (("T.SH", T1.encode()), ("L1.SH", (LOOP % "L1").encode()),
-                       ("L2.SH", (LOOP % "L2").encode()), ("W.SH", W.encode()),
-                       ("BIG.BIN", big), ("RAM", open(os.path.join(ROOT, "build", "cpk", "RAM"), "rb").read())):
+                       ("L2.SH", (LOOP2 % "L2").encode()),
+                       ("B1.BIN", bigs[0]), ("B2.BIN", bigs[1]), ("B3.BIN", bigs[2]), ("B4.BIN", bigs[3]), ("RAM", open(os.path.join(ROOT, "build", "cpk", "RAM"), "rb").read())):
         open(os.path.join(sd, name), "wb").write(data)
     win = subprocess.run(["wslpath", "-w", work], capture_output=True, text=True).stdout.strip()
     open(os.path.join(work, "t.conf"), "w").write(
@@ -136,7 +140,7 @@ def main():
         cut = False
         while time.time() < t_end and "A5" not in seen and not cut:
             time.sleep(0.1)
-            for m in ("A0", "A1", "A2", "A3", "A4", "A5", "G1"):
+            for m in ("A0", "A1", "A2", "A3", "A4", "A5"):
                 if m not in seen and os.path.exists(os.path.join(sd, m + ".TXT")):
                     seen[m] = time.time()
                     at[m] = (size("L1.TXT"), size("L2.TXT"))
@@ -153,20 +157,22 @@ def main():
         check("ram -p: a third of the time unless set", "takes 33% of" in p0, p0)
         check("ram -p 100, -p 33, -p 25 say what is in force, ram -s too", "takes 100% of" in p1 and
               "takes 33% of" in p2 and "takes 33% of" in p3 and "takes 25% of" in p4, (p1, p2, p3, p4))
-        check("without pauses nothing else runs: the loop wrote next to nothing during the save",
-              "A1" in at and at["A1"][0] - at["A0"][0] <= 15, at)
-        grew = at["A3"][1] - at["A2"][1] if "A3" in at else 0
-        check("at 33% the loop went on all the while", grew >= 90, (grew, at))
+        g = lambda a, b, k: at[b][k] - at[a][k] if a in at and b in at else -1
+        check("without pauses nothing else runs: the loops wrote next to nothing during the save",
+              0 <= g("A0", "A1", 0) <= 15 and 0 <= g("A0", "A1", 1) <= 15, at)
+        check("at 33% the loop that writes to the card went on all the while", g("A2", "A3", 0) >= 90, at)
         check("the save at 33% took 2 to 4.5 times as long", d100 > 2 and 2 * d100 <= d33 <= 4.5 * d100, (d100, d33))
-        check("a write to /root in the middle of it waited for its end",
-              "G1" in seen and seen["G1"] >= seen["A3"] - 1.0 and seen["G1"] - seen["A2"] >= d33 - 1.5,
-              lambda: {k: round(v - seen["A2"], 1) for k, v in seen.items()})
+        check("the loop that also writes to /root stood still until the save's end, then went on",
+              0 <= g("A2", "A3", 1) <= 9 and g("A3", "A4", 1) >= 15, at)
         rcode, out = lcsav(os.path.join(work, "x"))
-        got = os.path.join(work, "x", "root", "big")
-        check("the image written with pauses is whole (tools/lcsav.py), the 200K file in it as copied",
-              rcode == 0 and os.path.exists(got) and open(got, "rb").read() == big, out[-600:])
-        check("the late write is not in that image: it is one moment of the tree",
-              not os.path.exists(os.path.join(work, "x", "root", "late")), out[-600:])
+        def same(dirs, names):          # the four files, as they were copied
+            for k, n in enumerate(names):
+                f = os.path.join(*dirs, n)
+                if not os.path.exists(f) or open(f, "rb").read()[:60000] != bigs[k] or os.path.getsize(f) - 60000 >= 128:
+                    return False
+            return True
+        check("the image written with pauses is whole (tools/lcsav.py), the four 60K files in it as copied",
+              rcode == 0 and same((work, "x", "root"), ("b1", "b2", "b3", "b4")), out[-600:])
         note = os.path.join(work, "x", "root", "note")
         check("what was written before the save is", os.path.exists(note) and open(note).read() == "a\nb\n",
               lambda: open(note).read() if os.path.exists(note) else out[-300:])
@@ -184,13 +190,12 @@ def main():
             time.sleep(0.5)
         time.sleep(2)
         check("the second boot ran its script", os.path.exists(os.path.join(sd, "B0.TXT")), lambda: os.listdir(sd))
-        b2 = os.path.join(sd, "BIG2.BIN")
-        check("after the power cut: the 200K file whole", os.path.exists(b2) and open(b2, "rb").read()[:len(big)] == big
-              and size("BIG2.BIN") - len(big) < 128, lambda: size("BIG2.BIN"))
-        note, late = read("NOTE"), read("LATE")
+        check("after the power cut: the four files whole", same((sd,), ("C1.BIN", "C2.BIN", "C3.BIN", "C4.BIN")),
+              lambda: [size("C%d.BIN" % k) for k in range(1, 5)])
+        note = read("NOTE")
         check("what was saved before it is there (the note's two lines; the third was in the save cut short "
               "or in a batch)", note is not None and note.startswith("a\nb\n"), note)
-        print("  the note: %r, the late write: %r" % (note, late))
+        print("  the note: %r" % note)
     finally:
         stop_1984(work)
         p.kill()

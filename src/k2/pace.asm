@@ -75,6 +75,7 @@ sv_gates:
         inc hl
         ld a,(de)
         ld (hl),a
+        inc de
         inc hl
         ld (hl),b
         ld a,c
