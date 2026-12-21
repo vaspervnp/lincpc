@@ -5,6 +5,8 @@
 //      ram -s          where they are, and why
 //      ram -b          at boot (/etc/rc, after mount /usr): in RAM when that is the choice
 //      ram -i          puts the line of ram -b into /etc/rc (cpk runs it when it installs cpk)
+//      ram -p [N]      the share of the Z80's time the save of LINCPC.SAV takes, 1 to 100 per cent
+//                      (plan item 153; 33 unless set, kept in /etc/savecpu, put in force by ram -b)
 //
 //      on the PC:   tools/lcc.py sdk/cpk/ram.cpp -o RAM --pages 28   (noram: noram.cpp, the same with NORAM)
 //
@@ -322,6 +324,59 @@ int to_card()
     return 0;
 }
 
+// The save of the whole image (LINCPC.SAV) sleeps between its writes, so that the machine does not
+// stand still: `work` jiffies of writing, `idle` asleep (the kernel's k2/pace.asm, with a RAM
+// expansion). N per cent of the time: up to 50, a jiffy worked and 100/N - 1 asleep; above, a jiffy
+// asleep for every N/(100-N) worked; 100, no pauses. The save is as many times longer.
+const char *g_pace = "/etc/savecpu";
+
+int pace_set(int n)                     // n per cent in force: 0, or -1 (no RAM expansion, not root)
+{
+    int work = 1, idle = 0;
+    if (mem_k() <= 128)
+        return -1;
+    if (n <= 50)
+        idle = (100 + n / 2) / n - 1;
+    else if (n < 100) {
+        work = (n + (100 - n) / 2) / (100 - n);
+        idle = 1;
+    }
+    return savepace(work, idle) < 0 ? -1 : 0;
+}
+
+int pace_now()                          // per cent, as the kernel has it; -1 without a RAM expansion
+{
+    if (mem_k() <= 128)
+        return -1;
+    int v = savepace(0, 0);
+    if (v < 0)
+        return -1;
+    int work = v >> 8 & 255, idle = v & 255;
+    return (100 * work + (work + idle) / 2) / (work + idle);
+}
+
+int pace_file()                         // what /etc/savecpu says, 0 without one
+{
+    char b[8];
+    int fd = open(g_pace, O_RDONLY, 0);
+    if (fd < 0)
+        return 0;
+    int n = read(fd, b, sizeof b - 1);
+    close(fd);
+    b[n < 0 ? 0 : n] = 0;
+    n = atoi(b);
+    return n >= 1 && n <= 100 ? n : 0;
+}
+
+void pace_say()
+{
+    int n = pace_now();
+    if (n < 0)
+        printf("The save of LINCPC.SAV takes all of the Z80's time (no RAM expansion): the machine waits for it.\n");
+    else
+        printf("The save of LINCPC.SAV takes %d%% of the Z80's time (ram -p N: 1 to 100).\n", n);
+}
+
 int add_rc()                            // the line of ram -b after mount /usr in /etc/rc
 {
     char rc[600], out[680];
@@ -364,6 +419,11 @@ int main(int argc, char **argv)
                on_card("/usr") ? "on the SD card" : "in RAM",
                exists("/etc/ram") ? "RAM (ram)" : exists("/etc/noram") ? "the SD card (noram)"
                : k > BIG_K ? "RAM, the machine has more than 1088K" : "the SD card, the machine has 1088K or less");
+        pace_say();
+        return 0;
+    }
+    if (!strcmp(opt, "-p") && argc < 3) {
+        pace_say();
         return 0;
     }
     if (geteuid() != 0) {
@@ -372,10 +432,41 @@ int main(int argc, char **argv)
     }
     if (!strcmp(opt, "-i"))
         return add_rc();
-    if (!strcmp(opt, "-b"))
+    if (!strcmp(opt, "-b")) {
+        int n = pace_file();
+        if (n)
+            pace_set(n);
         return want_ram() ? to_ram(1) : 0;
+    }
+    if (!strcmp(opt, "-p")) {
+        int n = atoi(argv[2]);
+        if (n < 1 || n > 100) {
+            printf("ram: -p takes 1 to 100 (per cent of the Z80's time for the save of LINCPC.SAV)\n");
+            return 1;
+        }
+        if (pace_set(n) < 0) {
+            printf("ram: this machine has no RAM expansion: its save takes all of the time\n");
+            return 1;
+        }
+        char b[8];
+        int k = 0;
+        if (n >= 100)
+            b[k++] = '1';
+        if (n >= 10)
+            b[k++] = '0' + n / 10 % 10;
+        b[k++] = '0' + n % 10;
+        b[k++] = '\n';
+        b[k] = 0;
+        int fd = open(g_pace, O_WRONLY | O_CREAT | O_TRUNC, 0644);
+        if (fd >= 0) {
+            write(fd, b, strlen(b));
+            close(fd);
+        }
+        pace_say();
+        return 0;
+    }
     if (opt[0]) {
-        printf("usage: ram [-s] | noram   (the programs in RAM, or on the SD card)\n");
+        printf("usage: ram [-s] | ram -p [N] | noram   (the programs in RAM or on the SD card; the save's share of the time)\n");
         return 1;
     }
     if (off) {

@@ -193,6 +193,8 @@ fd_buf:         ds 512          ; the floppy's sector buffer (page aligned)
 ; (added at the end: what is above keeps its places, and the buffers their pages)
 fs_dirty:       ds 1            ; the root file system changed since the last save (2: since
 fs_defer:       ds 1            ;  init's last sync); init's saves put off while it kept changing
+sv_work:        ds 1            ; the save of the whole image (k2/pace.asm): jiffies it works,
+sv_idle:        ds 1            ;   then jiffies it sleeps (0: no pauses, and always without a RAM expansion)
 ld_tab:         ds LD_NRUN*4    ; runs of pages of loaded programs (exec.asm)    ; (exec.asm; ptrace, in user bank 2, reads it here)
 
 bss_end:

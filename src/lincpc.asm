@@ -100,6 +100,7 @@ u1_end:
 area_start:                                     ; a plain 6128 gives its pages to the pool
         include "k2/area.asm"
         include "k1/trace.asm"                  ; kernel code: ptrace (bank 1 has no room)
+        include "k2/pace.asm"                   ; kernel code: the save with a part of the Z80's time
 u2_end:
         print "U2 bytes: ",u2_end-WIN_BASE
         assert u2_end <= CODE_LIMIT, "user bank 2 is full"

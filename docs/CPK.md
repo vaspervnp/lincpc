@@ -61,7 +61,10 @@ The disk space is on the SD card when `/usr` is mounted there (as `/etc/fstab` h
 |---|---|
 | `noram` | the programs on the SD card from now on: what is in RAM is copied to the card's `/usr`, the memory freed, the card's `/usr` mounted |
 | `ram` | the programs in RAM from now on (also on a machine of 1088K or less: it is the choice then) |
-| `ram -s` | where they are, and why |
+| `ram -s` | where they are, and why; the share of the time the save takes |
+| `ram -p N` | the save of `LINCPC.SAV` takes N per cent of the Z80's time, 1 to 100 (`ram -p`: what it is now) |
+
+**The save and the Z80's time** (plan item 153). The programs in RAM make `LINCPC.SAV` large, and the machine stood still while it was written (`sync`, and init's save now and then: the first after a boot, every 60 batches). With a RAM expansion the save sleeps between its writes: it takes a third of the time unless `ram -p N` says otherwise (`/etc/savecpu` keeps N, `ram -b` puts it in force at boot; 100: no pauses), and lasts as many times longer. Meanwhile everything else runs, but what would change the RAM file system (a write to a file there, `/tmp` included, a file made or removed, `mount`) waits for the save's end: the image is one moment of the tree. `shutdown` and `reboot` save at once, as does a machine without a RAM expansion, a save to a disc, and one while a swap file is in use.
 
 The choice is a file: `/etc/noram` or `/etc/ram`; without either, RAM above 1088K. `ram` and `noram` come with `cpk` (1.5; 1.4 moved the programs into RAM as it was installed, its `ram -i` having lost its `-i`): `cpk upgrade` brings them, adds the line of `ram -b` to an older `/etc/rc`, and the programs move into RAM at the next boot (or at once with `ram`). The copy reads each directory whole before it goes into the next (the M4 Board lists one directory at a time).
 

@@ -85,6 +85,31 @@ _memsum:                                ;   a sum of n bytes that depends on the
         dec bc
         jr .loop
 endif
+ifused _savepace                        ; int savepace(int work, int idle)
+_savepace:                              ;   the save of the whole image (LINCPC.SAV) works `work`
+        pop hl                          ;   jiffies, 1-255, then sleeps `idle`, 0-255 (0: no pauses);
+        pop de                          ;   root only. work 0: asks. -> work * 256 + idle as they
+        pop bc                          ;   are now, -1 with errno. On a machine with a RAM expansion
+        push bc                         ;   only (sysinfo SI_MEM: more than 128K): without one, and
+        push de                         ;   under a kernel of before 0.9.3, the call is a plain sync()
+        push hl
+        ld b,e
+        ld a,e
+        or a
+        ld a,5
+        jr z,.ask
+        dec a
+.ask    SYS NR_SYNC
+        jr c,.err
+        ld h,b
+        ld l,c
+        ret
+.err    ld l,a
+        ld h,0
+        ld (_errno),hl
+        ld hl,-1
+        ret
+endif
 ifused _memcspn                         ; int memcspn(const char *s, int n, const char *set)
 _memcspn:                               ;   how many of the n bytes from s, one after the other, are
         ld hl,2                         ;   none of the bytes of set (a string): the plain text of a

@@ -748,6 +748,11 @@ test-sshd: $(BUILD)/sshd-pc
 test-autosave: $(DSK)
 	$(PYTHON) tests/autosave.py $(EMU1984)
 
+# The whole image saved with a part of the Z80's time (plan item 153: k2/pace.asm, ram -p), in
+# 1984 with its M4 (EMU1984=<the 1985 fork's Windows build>, some 5 minutes).
+test-savepace: $(DSK)
+	$(PYTHON) tests/savepace.py $(EMU1984)
+
 # The system upgraded by cpk (plan item 149): package base and kexec, in 1984 with its M4 Board
 test-kexec: all
 	$(PYTHON) tests/kexec.py $(EMU1984)
@@ -795,5 +800,5 @@ clean:
 	rm -f $(BUILD)/*.BIN $(BUILD)/*.sym $(BUILD)/*.cpr $(BUILD)/*.rom $(BUILD)/*.bin
 	rm -rf $(DIST)
 
-.PHONY: all dsk rom src hdb games apps sprites hellendb check test test-sh test-csspeed test-sdk test-parts test-cc test-cc-native test-fm \
+.PHONY: all dsk rom src hdb games apps sprites hellendb check test test-sh test-savepace test-csspeed test-sdk test-parts test-cc test-cc-native test-fm \
 	test-hdb test-hdb-cpc test-neofetch test-service test-cs test-snake test-code test-csc test-where test-areas test-trace test-cdb test-gfx test-snd test-romboot test-crypto test-sshd test-autosave test-kexec sshd sshd-pc test-vrouves test-editmd test-curl test-browse test-mail test-desk test-xlsx test-docx test-lang test-pccs pc-vrouves pc-comet lang desk code csc net sdk clean rvm win1984 mailbridge-setup

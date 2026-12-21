@@ -2225,6 +2225,10 @@ fs_walk:
         ld hl,(wk_page)
         call pg_next
         ld (wk_page),hl
+        ld a,(sv_idle)                  ; (a page of the file written: the save may sleep
+        or a                            ; here, k2/pace.asm)
+        jr z,.chunk
+        FARCALL sv_pause
         jr .chunk
 .swapped
         ld a,(wk_off)                   ; a page that is in the swap file is

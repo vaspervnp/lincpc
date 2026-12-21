@@ -172,6 +172,11 @@ kinit:
         KMSG " free pages\n"
         FARCALL lowx_init               ; LOW's routines that its stored part has no room for
         FARCALL lowx1_init
+        ld a,(nbanks)                   ; with a RAM expansion: the save with a part of the
+        cp 6                            ; Z80's time (k2/pace.asm)
+        jr c,.nopace
+        FARCALL sv_setup
+.nopace
         FARCALL k2_init                 ; M4, SYMBiFACE II, clock, display
         call proc_init1                 ; PID 1 as a kernel thread
         di
