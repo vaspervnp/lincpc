@@ -1,6 +1,7 @@
-# /etc/rc: run at boot as root; take a # away to run one
+# rc: at boot, as root
 mount /usr
 [ -f /usr/bin/ram ] && ram -b
+[ -f /usr/bin/kexec ] && kexec -b
 mount /home
 [ -f /etc/cpkrom ] && /etc/cpkrom -b
 #swapon

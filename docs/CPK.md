@@ -1,6 +1,6 @@
 # cpk — packages for LinCPC
 
-`cpk` installs, upgrades and removes the software that is not part of the system image: the compilers, the editor, HellenDB, the games. It works like `apt-get`, over the M4 Board's network or from a disc. The formats and the reasons behind them are in [pkmanager.md](../pkmanager.md).
+`cpk` installs, upgrades and removes the software that is not part of the system image: the compilers, the editor, HellenDB, the games. With an M4 Board it upgrades the system itself as well (package `base`, below). It works like `apt-get`, over the M4 Board's network or from a disc. The formats and the reasons behind them are in [pkmanager.md](../pkmanager.md).
 
 ## It was called linpk
 
@@ -121,6 +121,33 @@ Anything that changes what is installed is for root (or `sudo cpk ...`); `list`,
 - **Configuration files.** A package marks its configuration files. If one is there already when the package is upgraded, it stays, and the new one is written beside it as `NAME.new`. `remove` keeps it too; `remove --purge` does not.
 - **What it keeps.** `/var/lib/cpk/status` lists what is installed, a line each (name, version, what it needs). `/var/lib/cpk/NAME.list` lists the files of a package. `/var/lib/cpk/INDEX.N` is what `update` brought of source N.
 - **Time.** A package is checked byte by byte (CRC-32) as it is unpacked. `cc` and `code` together, 132K from a disc, take about two minutes.
+
+## The system itself: package base
+
+With an M4 Board the system is a package too, `base`: the kernel and the programs inside it (`/bin`, `/sbin`), which until now only a new boot disc or new ROMs could change.
+
+```
+root@lincpc:/root# cpk update
+root@lincpc:/root# cpk upgrade                (the first time: cpk install base)
+2 to install: base 0.9.2 desk 2.17
+...
+base 0.9.2 is installed
+kexec: system 5C0FE1A2 is on the SD card (A43205B4 runs): it starts at the next boot
+root@lincpc:/root# reboot
+```
+
+The package puts the six files of the system (what the boot disc's loader reads: `LCLOW.BIN`, `LCROOT.BIN`, `LCK1.BIN`, `LCK2.BIN`, `LCU1.BIN`, `LCU2.BIN`) into `/mnt/boot` on the SD card, and `kexec` into `/usr/bin`, with its line in `/etc/rc`. The disc or the ROMs stay as they are and still start the machine. At boot `kexec -b` compares the system that runs with the card's (each system carries its build, eight hex digits); when they differ it reads the card's over the running one and starts it: `Loading LinCPC ......`, a few seconds, and the card's system boots as if the loader had read it. From then on every boot goes that way, until the disc or the ROMs are brought up to date themselves.
+
+| command | what it does |
+|---|---|
+| `kexec` | which system runs, and which is on the card |
+| `kexec -r` | try the card's system again, after one that did not start |
+
+- **A system that does not start.** Before the switch `kexec` leaves a mark on the card (`/mnt/boot/TRYING`), which the new system removes once it is up. If the mark is still there at a boot, the card's system did not come up: the disc's or the ROMs' runs, `kexec` says so, and nothing is tried again until `kexec -r` (or the next `base`).
+- **Without an RTC** the date is asked twice at such a boot, once by each system.
+- **Without an M4 Board** there is no `base`: the system comes on its boot disc or its ROMs.
+- `base` is installed once by hand, `cpk install base`; from then on `cpk upgrade` brings each new one. (A new system does not come with it marked as installed: that would be a file in the seed, a page of memory that a 6128 without an expansion needs.)
+- The configuration in `/etc` is not part of it: a newer system's own `/etc` files are in its seed, which only a machine without a saved file system unpacks.
 
 ## Trust
 

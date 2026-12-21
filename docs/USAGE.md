@@ -673,6 +673,8 @@ Programs: workbench (desktop)
 
 [CPK.md](CPK.md) has every command, the discs and what is on them, and how to serve the packages from your PC (`make repo`, `tools/cpkd.py`).
 
+**The system itself.** With an M4 Board `cpk upgrade` brings new versions of LinCPC too (package `base`): the system's files go to the SD card, and at the next boot `kexec` starts them instead of the disc's or the ROMs' (`Loading LinCPC ......`). `kexec` says which system runs and which is on the card. [CPK.md](CPK.md) has the details.
+
 ## 21. Other languages
 
 The console shows UTF-8: Greek, and the letters of the Western and Central European languages, come as packages, a pack of glyphs and a keyboard layout each. The system's own messages stay in English. The packs need a RAM expansion; the lang disc is `dist/lincpc-lang.dsk`. Install the ones you want, as root:

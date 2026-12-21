@@ -29,6 +29,7 @@
 #    make test-crypto  X25519, SHA-256, ChaCha20, Poly1305, AES, GHASH: right, and how long they take
 #    make test-sshd  the SSH server against OpenSSH (and Bitvise): on the PC; EMU1984=... also on LinCPC in 1984
 #    make test-autosave  init's automatic save, in 1984 (EMU1984=...)
+#    make test-kexec  the system upgraded by cpk: package base and kexec, in 1984 (EMU1984=...)
 #    make test-romboot  LinCPC from its ROMs on a ROM board, and cpk out of the ROMs LCP1 to LCP3
 #    make test-snd   the sound (notes on the AY's three channels, the bell) and the joystick as cursor keys
 #    make test-cpk the package manager: install, remove, upgrade, refusals, from a disc and a damaged one
@@ -515,9 +516,17 @@ pc-vrouves: $(VRSRC) $(PCLIB)
 pc-comet: sdk/examples/comet.cs $(PCLIB)
 	$(PYTHON) tools/pccs.py sdk/examples/comet.cs sdk/examples/comet/Items.cs sdk/examples/comet/Ship.cs -o $(BUILD)/pc/cometcs --run
 
+# kexec (plan item 149): the system started from its files on the SD card; in package base, with them
+$(BUILD)/kexec/kx.h: sdk/kexec/kx.asm tools/mkblob.py
+	@mkdir -p $(BUILD)/kexec
+	$(PYTHON) tools/mkblob.py sdk/kexec/kx.asm $@ kx
+$(BUILD)/kexec/KEXEC: sdk/include/lincpc.inc $(SDKSRC) sdk/kexec/kexec.cpp $(BUILD)/kexec/kx.h
+	@mkdir -p $(BUILD)/kexec
+	$(PYTHON) tools/lcc.py sdk/kexec/kexec.cpp -o $@ -I $(BUILD)/kexec
+
 REPO := $(DIST)/repo/0.9.0
 repo: $(REPO)/INDEX
-$(REPO)/INDEX: $(BUILD)/cpk/CPK $(BUILD)/cpk/RAM $(BUILD)/cpk/NORAM $(CCDISC)/CC $(CODEPRG) $(BUILD)/csc/CSC $(BUILD)/csc/csc.rt $(HDBPROG) \
+$(REPO)/INDEX: $(BUILD)/LCLOW.BIN $(BUILD)/kexec/KEXEC $(BUILD)/cpk/CPK $(BUILD)/cpk/RAM $(BUILD)/cpk/NORAM $(CCDISC)/CC $(CODEPRG) $(BUILD)/csc/CSC $(BUILD)/csc/csc.rt $(HDBPROG) \
                $(BUILD)/SERVICE $(BUILD)/MORE $(BUILD)/FM $(BUILD)/NEOFETCH $(BUILD)/HELLO $(GAMES) $(APPS) $(NETAPPS) $(SRCFILES) $(HDBSQL) tools/mkrepo.py \
                $(BUILD)/games/VROUVES $(wildcard sdk/vrouves/data/*.DAT) \
                $(BUILD)/lang/LANG $(BUILD)/lang/kmod.bin $(LANGPK) $(DESKPRG) $(wildcard sdk/desk/apps/*) \
@@ -739,6 +748,10 @@ test-sshd: $(BUILD)/sshd-pc
 test-autosave: $(DSK)
 	$(PYTHON) tests/autosave.py $(EMU1984)
 
+# The system upgraded by cpk (plan item 149): package base and kexec, in 1984 with its M4 Board
+test-kexec: all
+	$(PYTHON) tests/kexec.py $(EMU1984)
+
 # The sound and the joystick: the AY's registers read frame by frame while a
 # program plays, with a RAM expansion and without one.
 test-romboot: $(DSK) $(ROMS) $(BUILD)/cpcemu576/libcpcheadless.so
@@ -783,4 +796,4 @@ clean:
 	rm -rf $(DIST)
 
 .PHONY: all dsk rom src hdb games apps sprites hellendb check test test-sh test-csspeed test-sdk test-parts test-cc test-cc-native test-fm \
-	test-hdb test-hdb-cpc test-neofetch test-service test-cs test-snake test-code test-csc test-where test-areas test-trace test-cdb test-gfx test-snd test-romboot test-crypto test-sshd test-autosave sshd sshd-pc test-vrouves test-editmd test-curl test-browse test-mail test-desk test-xlsx test-docx test-lang test-pccs pc-vrouves pc-comet lang desk code csc net sdk clean rvm win1984 mailbridge-setup
+	test-hdb test-hdb-cpc test-neofetch test-service test-cs test-snake test-code test-csc test-where test-areas test-trace test-cdb test-gfx test-snd test-romboot test-crypto test-sshd test-autosave test-kexec sshd sshd-pc test-vrouves test-editmd test-curl test-browse test-mail test-desk test-xlsx test-docx test-lang test-pccs pc-vrouves pc-comet lang desk code csc net sdk clean rvm win1984 mailbridge-setup

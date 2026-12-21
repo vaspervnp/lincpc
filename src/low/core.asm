@@ -31,6 +31,11 @@ kstamp:                         ; #0040: this LOW's stamp, a CRC of its labels' 
         dw 0                    ; here after the build (tools/kstamp.py). A kernel module is
                                 ; linked to those addresses and carries the stamp: one built
                                 ; for another kernel is refused (km_check, low/lang.asm)
+kbuild:                         ; #0042: which system this is: a CRC-32 of its six images, put
+        dw 0,0                  ; here after the build too. kexec compares it with the system
+                                ; files on the SD card (/mnt/boot, package base) and starts
+                                ; those when they are another (plan item 149); 0: a kernel of
+                                ; before that
         ds #0066-$
         retn                    ; NMI (Multiface etc.): ignore
 gfx_table:                      ; #0068: what a program that holds the screen

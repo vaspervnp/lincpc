@@ -81,6 +81,16 @@ PACKAGES = {
             "", "", lambda: prog(os.path.join(B, "cpk", "CPK"), "/usr/bin/cpk")
             + prog(os.path.join(B, "cpk", "RAM"), "/usr/bin/ram") + prog(os.path.join(B, "cpk", "NORAM"), "/usr/bin/noram"),
             ['X "/usr/bin/ram -i"']),
+    # (plan item 149: the system itself, for a machine with an M4 Board: its six files to /mnt/boot on
+    # the SD card, and kexec, which starts them at boot when the disc or the ROMs hold another system.
+    # Raise the version with every change to the base system: src/, rootfs/, the kernel's programs.
+    # A new system does not say in its seed that base is installed: a file there is a page that a
+    # 6128 without an expansion has not got (tests/gfx.py 128K), so: cpk install base, once.)
+    "base": ("0.9.1", "The system itself: the kernel and its programs, started from the SD card at boot (kexec)",
+             "", "m4", lambda: [(os.path.join(B, f), "/mnt/boot/" + f, 0o644)
+                                for f in ("LCK1.BIN", "LCK2.BIN", "LCU1.BIN", "LCU2.BIN", "LCROOT.BIN", "LCLOW.BIN")]
+             + prog(os.path.join(B, "kexec", "KEXEC"), "/usr/bin/kexec"),
+             ['X "/usr/bin/kexec -i"']),
     # (linpk was cpk's name until 2026-12-15: linpk upgrade on an older system brings cpk with this)
     "linpk": ("2.0", "The package manager's old name: it is cpk now, and this brings it",
               "cpk", "", lambda: [(os.path.join(ROOT, "sdk", "cpk", "linpk.txt"), "/usr/share/doc/linpk.txt", 0o644)],
