@@ -245,6 +245,10 @@ Additions you ask for go under **Requested**, in the order they will be built. A
   - **Not done, not checked**: writing the boot disc or the ROMs themselves; a machine without an M4 Board; a 6128 without a RAM expansion (the code has that case, nothing ran it); real hardware and Retro Virtual Machine; a kernel of before this commit as the first stage (it has 0 for a build, which the comparison treats as another: reasoned, not run); the date asked twice without an RTC. The files in `/etc` of a newer system do not reach a machine that has a saved file system.
   - All 28 suites, `tests/gfx.py 128K` and `make test-kexec` pass. (In the run with the seed's file, `make test-desk` also failed one check of Snake, "y: a new game"; it passed in the run after, with nothing changed for it: not looked into.)
   - `docs/CPK.md` (The system itself), `docs/USAGE.md`, `docs/ARCHITECTURE.md` (Boot).
+150. ~~Web: letters stay in the last column before the scroll bar when the page changes (asked 2026-12-21: "στον deskweb, μένουν γράμματ στην τελευταία στήλη πριν το scrollbar όταν αλλάζει σελίδα")~~ — package deskweb 1.8; the base system is as it was.
+  - **Why**: a row of Web's grid has 56 columns and a message to the desktop holds 55 characters, so the 56th goes in a message of its own; `put_row` (sdk/desk/web.cpp) left that message out when the column was a space, as it nearly always is. A letter there from the page before (a line that reached the last column) was never written over.
+  - **Now** `g_last` says for each row whether its last column has a letter: the space is sent when it has, and only then.
+  - **Tested**: `make test-desk` has a check for it (page B's first line reaches the 56th column; after SPACE the cell is blank): it failed before the change.
 
 ### Done
 

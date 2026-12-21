@@ -1393,11 +1393,14 @@ int sum_of(const char *t)               // (no multiplying: a Z80 has none)
 }
 
 // row r of the grid: t, a byte a column, Greek letters (0x80 + U+0380's low bits) made UTF-8, in
-// messages of whole characters (55 bytes is what one holds; a 56th column of a space alone is left)
+// messages of whole characters (55 bytes is what one holds; a 56th column of a space alone is not
+// sent while the cell there is blank: g_last, or a letter of the page before stayed, plan item 150)
+char g_last[ROWS];                      // the last column of each row has a letter
+
 void put_row(int r, const char *t)
 {
     char piece[56];
-    int col = 0;
+    int col = 0, last = t[COLS - 1] != ' ';
     while (*t) {
         int b = memrun(t, 55, 1, 127), c = b;   // (plain text as it is: memrun, not a loop of C)
         memcpy(piece, t, b);
@@ -1411,13 +1414,14 @@ void put_row(int r, const char *t)
                 piece[b++] = ch;
             c++;
         }
-        if (col >= COLS - 1 && t[0] == ' ' && !t[1])
+        if (col >= COLS - 1 && t[0] == ' ' && !t[1] && !g_last[r])
             break;
         piece[b] = 0;
         grid_put(g_win, g_grid, r, col, piece);
         t += c;
         col += c;
     }
+    g_last[r] = last;
 }
 
 // The rows of the window come with two reads, the places of its lines and their text (three

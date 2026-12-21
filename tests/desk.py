@@ -99,7 +99,7 @@ def build():
     pages = {"A.HTM": '<html><head><title>Page A</title></head><body><h1>Welcome Καλημέρα</h1>\n<p>This is the first '
              'one. <a href="b.html">Go to B</a> now.</p><ul><li>Ten</li><li>Two &amp; three</li></ul></body></html>\n',
              "B.HTM": "<html><head><title>Page B</title></head><body><pre>\n" + "".join(
-                 "Line %02d of B\n" % k for k in range(1, 31)) + '</pre><a href="a.html">Back to A</a></body></html>\n'}
+                 "Line %02d of B%s\n" % (k, "." * 43 + "Z" if k == 1 else "") for k in range(1, 31)) + '</pre><a href="a.html">Back to A</a></body></html>\n'}
     pages["SNAKE.APP"] = open(os.path.join(ROOT, "sdk", "desk", "snake.app")).read()
     pages["GR.MD"] = "Γεια σου κόσμε\n"      # (a line of Greek for Markdown: plan item 116)
     for name, text in pages.items():    # (Web on local pages: the headless emulator has no network)
@@ -1118,6 +1118,9 @@ def main():
             break
     check("SPACE: further down the page", web_rows(1)[0].startswith("Line 17 of B"), lambda: (web_rows(),
           line_text(5, 160, 40)))
+    # (B's first line reaches the grid's last column, the 56th: a row's message holds 55 characters)
+    check("no letter of the line before left in the last column", grid_text(5 + 55, 39, 1) == " ",
+          lambda: web_rows(2, 56))
     s.press(cpctest.K_LEFT)             # LEFT: Back, from the cache
     for waited in range(240):
         s.frames(5)

@@ -196,7 +196,7 @@ PACKAGES = {
                  lambda: prog(os.path.join(B, "desk", "DESKMAIL"), "/usr/bin/deskmail")
                  + [(os.path.join(ROOT, "sdk", "desk", "mail.app"), "/usr/share/desk/apps/mail", 0o644)],
                  []),
-    "deskweb": ("1.7", "Web: a browser on the desktop for FrogFind, its pages kept for Back (deskweb)",
+    "deskweb": ("1.8", "Web: a browser on the desktop for FrogFind, its pages kept for Back (deskweb)",
                 "desk", "ram",
                 lambda: prog(os.path.join(B, "desk", "DESKWEB"), "/usr/bin/deskweb")
                 + [(os.path.join(ROOT, "sdk", "desk", "web.app"), "/usr/share/desk/apps/web", 0o644)],
