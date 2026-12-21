@@ -169,12 +169,12 @@ def main():
           wait(lambda: status() == "A mistake" and hint(1) == "Syntax error in line 2"), lambda: (status(), hint(1)))
     check("the cursor is on that line", row(0) == "for i = 1 to 3" and row(1)[1:] == " prnt i",
           lambda: [row(r) for r in range(3)])
-    for _ in range(4):                  # after "pr": "nt" out
-        s.press(K_RIGHT)
-        s.frames(8)
+    for _ in range(4):                  # after "pr": "nt" out (a key at a time, as a person types:
+        s.press(K_RIGHT)                # the desktop takes one event's keys while it draws the last)
+        s.frames(25)
     for _ in range(2):
         s.press(K_CLR)
-        s.frames(8)
+        s.frames(25)
     s.press(9)                          # TAB: preshift, print, proc
     check("TAB with several words that fit: they are shown", wait(lambda: hint(1) == "preshift  print  proc")
           and row(1).rstrip() in ("  pr i", "  pr?i"), lambda: (hint(1), row(1)))

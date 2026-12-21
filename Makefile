@@ -775,7 +775,7 @@ $(BUILD)/sb/SB: sdk/include/lincpc.inc $(SDKSRC) sdk/sb/sb.cpp sdk/sb/sbgfx.h
 # its sprite editor (plan item 157: sdk/sb/sbsprite.cpp), on a screen of its own in Mode 0, 1 or 2
 $(BUILD)/sb/SBSPRITE: sdk/include/lincpc.inc $(SDKSRC) sdk/sb/sbsprite.cpp
 	@mkdir -p $(BUILD)/sb
-	$(PYTHON) tools/lcc.py sdk/sb/sbsprite.cpp -o $@ --pages 60
+	$(PYTHON) tools/lcc.py sdk/sb/sbsprite.cpp -o $@ --pages 68
 test-sb: $(DSK) $(BUILD)/sb/SB $(BUILD)/sb/SBSPRITE $(BUILD)/cpcemu576/libcpcheadless.so
 	CPCEMU_DIR=$(BUILD)/cpcemu576 $(PYTHON) tests/sb.py
 # its editor on the desktop (plan item 156: sdk/desk/sbedit.cpp), with help and words completed

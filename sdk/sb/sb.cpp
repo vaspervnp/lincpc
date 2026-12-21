@@ -1144,8 +1144,15 @@ int args(int min, int max)              // "a, b, ...": from min to max numbers 
     return n;
 }
 
+int sb_expr();                          // (assembly, with sb_fast: sdk/lib/libx.asm)
+extern int g_fast;
+
 void expr()
 {
+#ifndef PC
+    if (g_fast && sb_expr())            // whole numbers and plain variables: done
+        return;
+#endif
     if (++g_depth > 10)                 // (brackets and functions inside each other: the stack is small)
         fail(E_EXPR);
     bin(1);
@@ -1578,14 +1585,29 @@ void skip_then()                        // a one-line if that is false: to its e
     }
 }
 
+// The statements of a loop are run by sb_fast(), in assembly (sdk/lib/libx.asm): whole numbers,
+// plain variables and arrays of one dimension, next, if, while, goto, gosub. What it does not
+// know it leaves, ip at the statement, and run() does that one as before (and all of them on the PC).
+void sb_fast();
+unsigned sbf_sp, sbf_at;                // its own: the stack where it began, the statement it is at
+char *g_pend;                           // the program's end
+int g_until = -1;                       // the depth of calls at which the run() that is running ends
+int g_fast;                             // the tokens are what sb_fast() thinks they are
+unsigned g_fv[NSYM];                    // where a plain whole variable is in memory (0: the symbol is none)
+
 int hc, ha, hb, hi;                     // run()'s own, for the statements of a loop: not on the stack,
 char *hf, *hq, *hr;                     // where every use costs twice the time
 
 void run(int until)                     // to the program's end, or until the stack is back at `until`
 {
     char name[64];
+    g_until = until;
     for (;;) {
         int c, a, b, i;
+#ifndef PC
+        if (g_fast)
+            sb_fast();
+#endif
         hc = *ip;
         if (hc == T_VAR) {
             hi = ip[1];
@@ -1702,6 +1724,17 @@ void run(int until)                     // to the program's end, or until the st
             ip = g_prog + g_stack[--g_sp];
             if (g_sp == until)
                 return;
+            continue;
+        }
+        if (c >= K_INK && c <= K_MUSIC) {     // the screen and sound, and frame: a game's loop has them,
+            a = c - K_INK;                    // and the switch below looks at its cases one by one
+            a = args(g_amin[a], g_amax[a]);
+            flush();
+            gstmt(c, a);
+            continue;
+        }
+        if (c == K_FRAME) {
+            rare(c);
             continue;
         }
         switch (c) {
@@ -1889,7 +1922,9 @@ void frames(int n)                      // n frames go by: the wait, then the ti
                     g_intimer = 1;
                     int depth = g_sp;
                     gosub(pos);
+                    int keep = g_until;
                     run(depth);
+                    g_until = keep;
                     g_intimer = 0;
                 }
         flush();
@@ -2451,6 +2486,14 @@ int main(int argc, char **argv)
     g_runs = 1;
     g_t0 = jiffies();
     ip = g_prog;
+    g_pend = g_prog + g_ptop;
+    for (int k = 0; k < g_nsym; k++)
+        g_fv[k] = g_skind[k] == S_VAR && g_stype[k] == TY_INT ? (unsigned)(g_prog + g_saddr[k]) : 0;
+    g_fast = T_INT == 1 && T_VAR == 4 && T_LABEL == 5 && T_LABDEF == 6 && T_LE == 7 && T_GE == 8 && T_NE == 9
+             && K_GOTO == 129 && K_GOSUB == 130 && K_RETURN == 131 && K_IF == 134 && K_THEN == 135 && K_ELSE == 136
+             && K_WHILE == 139 && K_WEND == 140 && K_UNTIL == 142 && K_NEXT == 146 && K_ENDPROC == 200
+             && S_ARR == 1 && S_CONST == 2 && TY_BYTE == 1 && TY_FIX == 2 && STACK == 48
+             && g_prec[O_AND] == 3 && g_prec[O_OR] == 2 && g_prec['+'] == 7 && g_prec['*'] == 9 && g_prec['='] == 5;
     if (g_ptop)
         run(-1);
     flush();

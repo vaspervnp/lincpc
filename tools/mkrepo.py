@@ -206,7 +206,8 @@ PACKAGES = {
                 + [(os.path.join(ROOT, "sdk", "desk", "web.app"), "/usr/share/desk/apps/web", 0o644)],
                 []),
     # SuperBASIC (plan items 155-157, docs/SUPERBASIC.md)
-    "superbasic": ("1.0", "SuperBASIC, a BASIC for games: sb runs a program (text, or a screen of its own with "
+    # (1.1: the map editor in sbsprite; sb's statements of a loop in assembly, three times as fast)
+    "superbasic": ("1.1", "SuperBASIC, a BASIC for games: sb runs a program (text, or a screen of its own with "
                    "pictures, sprites, tiles and sound), sbsprite draws its sprites in Mode 0, 1 or 2",
                    "", "ram",
                    lambda: prog(os.path.join(B, "sb", "SB"), "/usr/bin/sb")

@@ -238,8 +238,29 @@ def main():
         ram = s.screen_ram()
         check("sbsprite hero: the sheet is loaded again", ok and ram[at(0, 1)] == 0xF0 and ram[at(1, 8)] == 0x0F
               and ram[at(2, 1)] == 0, lambda: (s.cpc.mode, hex(ram[at(0, 1)]), hex(ram[at(1, 8)])))  # (line 0: the cursor's)
-        keys([27, "q"])
+        # the map: a second, empty picture; TAB; the map is full of tile 0, and SPACE puts tile 1
+        keys(["n", 9])
+        s.frames(400)
+        ram = s.screen_ram()
+        full = ram[at(0, 1)] == 0x04 and ram[at(4, 1)] == 0x04 and ram[at(76, 161)] == 0x04
+        keys(["x", " ", K_RIGHT, K_DOWN])
+        s.frames(100)
+        ram = s.screen_ram()
+        check("TAB: the map, cells of the sheet's pictures; X the next tile, SPACE puts it",
+              full and ram[at(0, 1)] == 0 and ram[at(4, 1)] == 0x04 and ram[at(0, 17)] == 0x04,
+              lambda: (full, [hex(ram[at(x, y)]) for x, y in ((0, 1), (4, 1), (0, 17), (76, 161))]))
+        keys([27, "s", "land", 13])
+        s.frames(150)
+        keys([9])
+        ok = in_mode(1)
+        ram = s.screen_ram()
+        keys([27, "q", "q"])
         s.frames(200)
+        s.line("clear; ls -l land.map", settle=0)
+        s.frames(150)
+        got = shown()
+        check("TAB again: the pictures; the map saved, a byte a cell and six more (20 by 11)",
+              ok and ram[at(34, 0)] == 0 and len(got) == 1 and " 226 " in got[0], lambda: (hex(ram[at(34, 0)]), got))
         s.line("clear; /tmp/sb -c p.sb; /tmp/sb", settle=0)
         s.frames(300)
         got = [r.rstrip() for r in s.screen()[1:] if r.strip() and not r.startswith("root@")]

@@ -3,7 +3,7 @@
 //
 //      sbsprite [NAME]         (a sheet NAME.spr, NAME.pic or NAME.til is loaded if there is one)
 //
-//      on the PC:   tools/lcc.py sdk/sb/sbsprite.cpp -o SBSPRITE --pages 60
+//      on the PC:   tools/lcc.py sdk/sb/sbsprite.cpp -o SBSPRITE --pages 68
 //
 // A sheet is up to 64 pictures of one size in one screen mode: 1 to 8 screen bytes across (2 to 16
 // pixels in Mode 0, 4 to 32 in Mode 1, 8 to 64 in Mode 2), 1 to 24 lines down, 4096 bytes in all.
@@ -20,6 +20,14 @@
 // blit, blitx), T NAME.til (rows only: tileset), W NAME.sb (the pictures as lines of SuperBASIC:
 // labels, bytes and pixelsm), L loads, N a new sheet (mode, width, height), X drops the last
 // picture, Q leaves.
+//
+// TAB is the map, and TAB again the pictures: cells the size of a picture, each with the number
+// of one (the sheet's pictures are the tiles), 1 to 255 columns and rows and 2000 cells at most;
+// as much of it as fits above the text is shown, and it moves by half a screen when the cursor
+// leaves that. Cursor keys move, SPACE puts the tile shown at the bottom right, DEL or CLR tile
+// 0, G takes the cell's tile, Z X the tile before and the next, ESC the map's menu: S saves
+// NAME.map (a byte a cell, row after row, for drawmap; then "SBM1", the columns, the rows),
+// L loads one, N a new map (columns, rows), Q leaves.
 //
 // The three files end with 25 bytes the editor reads back: "SBS1", the mode, the width in bytes,
 // the height, how many pictures, the 16 pens' colours and the border's. A program gives the file
@@ -46,6 +54,13 @@ int g_ppb, g_pw, g_pens;                // pixels to a byte, the picture's pixel
 int g_cwb, g_tw, g_panel;               // bytes a dot is drawn wide, a character's bytes, where the right side starts
 char g_name[12];
 char g_sa[24], g_sb[24], g_sc[24];      // the three lines of text as they are on the screen
+// the map (TAB): cells the size of a picture, in each the number of one: the sheet's pictures are its tiles
+enum { MAPMAX = 2000 };
+char g_map[MAPMAX + 8];
+int g_mc, g_mr;                         // its columns and rows
+int g_mx, g_my, g_vx, g_vy;             // the cursor's cell; the first cell shown
+int g_tile, g_inmap, g_mchanged;        // the tile that SPACE puts; the map is on the screen; not saved
+char g_mname[12];
 char g_n1[16] = { 0x00, 0x11, 0x22, 0x33, 0x44, 0x55, 0x66, 0x77, 0x88, 0x99, 0xAA, 0xBB, 0xCC, 0xDD, 0xEE, 0xFF };
 char g_n0[4] = { 0x00, 0x55, 0xAA, 0xFF };
 
@@ -136,9 +151,32 @@ char *num(char *s, int v)               // v at the end of s
     return strcat(s, t);
 }
 
+void map_tile();
+
 void status()
 {
     char a[40], b[40];
+    if (g_inmap) {
+        strcpy(a, "MAP ");
+        num(a, g_mc);
+        strcat(a, "x");
+        num(a, g_mr);
+        strcat(a, " T");
+        num(a, g_tile);
+        strcpy(b, "X");
+        num(b, g_mx);
+        strcat(b, " Y");
+        num(b, g_my);
+        strcat(b, " ");
+        strcat(b, g_mname[0] ? g_mname : "-");
+        if (g_mchanged)
+            strcat(b, "*");
+        a[20] = b[20] = 0;
+        line(0, g_sa, a);
+        line(1, g_sb, b);
+        map_tile();
+        return;
+    }
     strcpy(a, "P");
     num(a, g_cur + 1);
     strcat(a, "/");
@@ -225,6 +263,66 @@ void setup()                            // the sheet's mode and sizes: what foll
         g_cur = 0;
 }
 
+// ---------------------------------------------------------------- the map on the screen
+int map_cols() { int n = 80 / g_w; return n < g_mc - g_vx ? n : g_mc - g_vx; }     // the cells shown
+int map_rows() { int n = 176 / g_h; return n < g_mr - g_vy ? n : g_mr - g_vy; }
+
+void map_cell(int x, int y)             // cell (x, y) of the map, if it is shown
+{
+    int sx = x - g_vx, sy = y - g_vy, t = g_map[y * g_mc + x];
+    if (sx < 0 || sy < 0 || sx >= map_cols() || sy >= map_rows())
+        return;
+    if (t < g_n)
+        gfx_blit(gfx_at(sx * g_w, sy * g_h), pic(t), g_w, g_h);
+    else                                // (a tile the sheet has not got)
+        gfx_fill(gfx_at(sx * g_w, sy * g_h), g_penb[0], g_w, g_h);
+}
+
+void map_cursor()                       // the cursor's cell: its first and last line turned over
+{
+    char b[8];
+    int k, i;
+    for (k = 0; k < 2; k++) {
+        int at = gfx_at((g_mx - g_vx) * g_w, (g_my - g_vy) * g_h + (k ? g_h - 1 : 0));
+        gfx_save(at, b, g_w, 1);
+        for (i = 0; i < g_w; i++)
+            b[i] ^= 255;
+        gfx_blit(at, b, g_w, 1);
+        if (g_h == 1)
+            break;
+    }
+}
+
+void map_tile()                         // the tile that SPACE puts, at the bottom right (where the text leaves room)
+{
+    if (20 * g_tw + g_w > 80)
+        return;
+    if (g_tile < g_n)
+        gfx_blit(gfx_at(80 - g_w, 176), pic(g_tile), g_w, g_h);
+    else
+        gfx_fill(gfx_at(80 - g_w, 176), g_penb[0], g_w, g_h);
+}
+
+void map_draw()
+{
+    gfx_fill(0, g_penb[0], 80, 176);
+    for (int y = g_vy; y < g_vy + map_rows(); y++)
+        for (int x = g_vx; x < g_vx + map_cols(); x++)
+            if (g_map[y * g_mc + x])    // (tile 0 is most of a map: drawn only where it is not empty)
+                map_cell(x, y);
+            else if (g_n && pic(0)[0])
+                map_cell(x, y);
+    map_cursor();
+}
+
+void map_fresh(int c, int r)
+{
+    g_mc = c;
+    g_mr = r;
+    g_mx = g_my = g_vx = g_vy = 0;
+    memset(g_map, 0, MAPMAX);
+}
+
 int g_open = -1;                        // the mode the screen was taken in
 
 int screen()                            // the whole of it, in the sheet's mode
@@ -243,6 +341,14 @@ int screen()                            // the whole of it, in the sheet's mode
     memset(g_sa, 0, 24);
     memset(g_sb, 0, 24);
     memset(g_sc, 0, 24);
+    if (g_inmap) {
+        if (g_tile >= g_n)
+            g_tile = 0;
+        map_draw();
+        status();
+        say("TAB:PICS ESC:MENU");
+        return 0;
+    }
     grid();
     preview();
     pens();
@@ -610,7 +716,7 @@ void show_all()                         // RETURN: the pictures in turn, six a s
 void help()
 {
     int i;
-    const char *l[22];
+    const char *l[24];
     l[0] = "CURSOR KEYS MOVE";     l[1] = "SPACE  A DOT";          l[2] = "DEL    PEN 0, A HOLE";
     l[3] = "G      TAKE THE PEN";  l[4] = "Z X    PEN -, PEN +";   l[5] = "0-9    A PEN";
     l[6] = "I O    ITS COLOUR";    l[7] = "N B    NEXT, BEFORE";   l[8] = "F      FILL";
@@ -618,10 +724,11 @@ void help()
     l[12] = "E U    EMPTY, UNDO";  l[13] = "RETURN SHOW THEM ALL"; l[14] = "ESC, THEN:";
     l[15] = "S .SPR SPRITE BLITM"; l[16] = "P .PIC BLIT";          l[17] = "T .TIL TILESET";
     l[18] = "W .SB  AS A PROGRAM"; l[19] = "L LOAD  N NEW SHEET";  l[20] = "X DROP LAST  Q QUIT";
+    l[21] = "TAB THE MAP: SPACE G";l[22] = "Z X TILES ESC S L N";
     gfx_fill(0, g_penb[0], 80, 200);
-    for (i = 0; i < 21; i++)
+    for (i = 0; i < 23; i++)
         text(0, i, l[i]);
-    text(0, 23, "A KEY...");
+    text(0, 24, "A KEY...");
     wait_key();
     screen();
 }
@@ -635,7 +742,7 @@ void menu()
     if (k >= 'a' && k <= 'z')
         k -= 32;
     if (k == 'Q') {
-        if (g_changed) {
+        if (g_changed || g_mchanged) {
             say("NOT SAVED. Q AGAIN");
             k = wait_key();
             if (k != 'q' && k != 'Q') {
@@ -711,9 +818,161 @@ void menu()
     say("H:KEYS ESC:MENU");
 }
 
+int map_save()
+{
+    strcpy(g_file, g_mname);
+    strcat(g_file, ".map");
+    int fd = open(g_file, O_WRONLY | O_CREAT | O_TRUNC, 0644), n = g_mc * g_mr;
+    memcpy(g_map + n, "SBM1", 4);       // (six bytes after the cells: the editor reads them back)
+    g_map[n + 4] = g_mc;
+    g_map[n + 5] = g_mr;
+    int ok = fd >= 0 && write(fd, g_map, n + 6) == n + 6;
+    if (fd >= 0)
+        close(fd);
+    memset(g_map + n, 0, 6);
+    return ok ? 0 : -1;
+}
+
+int map_load()                          // 0, -1 none, -2 not a map (the map is then an empty one)
+{
+    strcpy(g_file, g_mname);
+    strcat(g_file, ".map");
+    int fd = open(g_file, O_RDONLY, 0);
+    if (fd < 0)
+        return -1;
+    int n = read(fd, g_map, MAPMAX + 7) - 6;
+    close(fd);
+    int c = n > 0 ? g_map[n + 4] : 0, r = n > 0 ? g_map[n + 5] : 0;
+    if (n < 1 || n > MAPMAX || memcmp(g_map + n, "SBM1", 4) || c * r != n) {
+        map_fresh(g_mc, g_mr);
+        return -2;
+    }
+    memset(g_map + n, 0, 8);
+    g_mc = c;
+    g_mr = r;
+    g_mx = g_my = g_vx = g_vy = 0;
+    return 0;
+}
+
+void map_menu()
+{
+    char name[12];
+    int r, c;
+    say("S L N Q ?");
+    int k = wait_key();
+    if (k >= 'a' && k <= 'z')
+        k -= 32;
+    if (k == 'Q') {
+        if (g_changed || g_mchanged) {
+            say("NOT SAVED. Q AGAIN");
+            k = wait_key();
+            if (k != 'q' && k != 'Q') {
+                say("TAB:PICS ESC:MENU");
+                return;
+            }
+        }
+        g_quit = 1;
+        return;
+    }
+    if (k == 'S' || k == 'L') {
+        strcpy(name, g_mname);
+        if (ask("NAME:", name, 8) <= 0) {
+            say("TAB:PICS ESC:MENU");
+            return;
+        }
+        strcpy(g_mname, name);
+        r = k == 'S' ? map_save() : map_load();
+        if (k == 'L')
+            map_draw();
+        if (!r)
+            g_mchanged = 0;
+        status();
+        say(r == -2 ? "NOT A MAP" : r && k == 'L' ? "NO SUCH MAP" : r ? "CANNOT WRITE IT" : k == 'S' ? "SAVED .MAP" : "LOADED");
+        return;
+    }
+    if (k == 'N') {
+        c = ask_num("COLUMNS:", g_mc);
+        r = c < 0 ? -1 : ask_num("ROWS:", g_mr);
+        if (c < 1 || c > 255 || r < 1 || r > 255 || c * r > MAPMAX) {
+            say("1-255, 2000 CELLS");
+            return;
+        }
+        map_fresh(c, r);
+        g_mchanged = 0;
+        map_draw();
+        status();
+    }
+    say("TAB:PICS ESC:MENU");
+}
+
+void map_put(int t)
+{
+    if (g_map[g_my * g_mc + g_mx] == t)
+        return;
+    g_map[g_my * g_mc + g_mx] = t;
+    g_mchanged = 1;
+    map_cell(g_mx, g_my);
+    map_cursor();
+    status();
+}
+
+void map_act(int k)
+{
+    if (k >= 'a' && k <= 'z')
+        k -= 32;
+    if (k == K_UP || k == K_DOWN || k == K_LEFT || k == K_RIGHT) {
+        int cols = 80 / g_w, rows = 176 / g_h, vx = g_vx, vy = g_vy;
+        map_cursor();
+        if (k == K_UP && g_my > 0) g_my--;
+        if (k == K_DOWN && g_my < g_mr - 1) g_my++;
+        if (k == K_LEFT && g_mx > 0) g_mx--;
+        if (k == K_RIGHT && g_mx < g_mc - 1) g_mx++;
+        // the cursor left what is shown: the map moves by half a screen
+        while (g_mx < g_vx) g_vx -= cols > 1 ? cols / 2 : 1;
+        while (g_mx >= g_vx + cols) g_vx += cols > 1 ? cols / 2 : 1;
+        while (g_my < g_vy) g_vy -= rows > 1 ? rows / 2 : 1;
+        while (g_my >= g_vy + rows) g_vy += rows > 1 ? rows / 2 : 1;
+        if (g_vx < 0) g_vx = 0;
+        if (g_vy < 0) g_vy = 0;
+        if (vx != g_vx || vy != g_vy)
+            map_draw();
+        else
+            map_cursor();
+        status();
+    } else if (k == ' ')
+        map_put(g_tile);
+    else if (k == 127 || k == 8 || k == K_CLR)
+        map_put(0);
+    else if (k == 'G' || k == 'X' || k == 'Z') {
+        g_tile = k == 'G' ? g_map[g_my * g_mc + g_mx] : (g_tile + (k == 'X' ? 1 : g_n - 1)) % g_n;
+        if (g_tile >= g_n)
+            g_tile = 0;
+        status();
+    } else if (k == 9) {                // TAB: the pictures again
+        g_inmap = 0;
+        screen();
+    } else if (k == 'H')
+        help();
+    else if (k == 27)
+        map_menu();
+    else if (k == 3)
+        g_quit = 1;
+}
+
 void act(int k)
 {
     int moved = 0;
+    if (g_inmap) {
+        map_act(k);
+        return;
+    }
+    if (k == 9) {                       // TAB: the map, of this sheet's pictures
+        encode();
+        g_stroke = 0;
+        g_inmap = 1;
+        screen();
+        return;
+    }
     if (k >= 'a' && k <= 'z')
         k -= 32;
     if (k == K_UP || k == K_DOWN || k == K_LEFT || k == K_RIGHT) {
@@ -828,6 +1087,7 @@ int main(int argc, char **argv)
     setup();
     decode();
     memcpy(g_undo, g_px, CELLS);
+    map_fresh(80 / g_w, 176 / g_h);     // (a map of what a screen shows, until another is asked for)
     if (screen() < 0) {
         printf("sbsprite: the screen cannot be taken (a console, in the foreground)\n");
         return 1;

@@ -56,19 +56,22 @@ The tokens of the program and all its data (variables, arrays, `bytes`, pictures
 
 ### Speed
 
-`sb` is an interpreter written in C++, and the CPC version is a compiler: a program runs many times slower here. Measured in the emulator (a 4 MHz Z80):
+`sb` is an interpreter, and the CPC version is a compiler: a program runs several times slower here. The statements a loop is made of are run by a core in assembly: whole numbers, bytes, plain variables and arrays of one dimension, `+ - *`, the comparisons, `and`, `or`, brackets; `next`, `if`, `while`, `until`, `goto`, `gosub`, `return`. Everything else is C++: strings, fixed point, functions, `/` and `mod`, `print`, procedures, the screen. Measured in the emulator (a 4 MHz Z80):
 
 | | |
 |---|---|
-| `next` of an empty loop | 0.6 ms |
-| `a = i` | 0.8 ms |
-| `a = a + i` | 1.3 ms |
-| `if i > 5000 then ...` (false) | 1.4 ms |
-| `gosub` and `return` | 1.0 ms |
-| `f(5) = 1` (an array of bytes) | 2.3 ms |
-| the sieve of 8190 numbers (`tests/sb/sieve.sb`) | 157 s |
+| `next` of an empty loop | 0.26 ms |
+| `a = i` | 0.25 ms |
+| `a = a + i` | 0.48 ms |
+| `if i > 5000 then ...` (false) | 0.53 ms |
+| `gosub` and `return` | 0.39 ms |
+| `f(5) = 1` (an array of bytes) | 0.52 ms |
+| `a = abs(i)` (a function: C++) | 2.1 ms |
+| a procedure called and back | 1.3 ms |
+| the sieve of 8190 numbers (`tests/sb/sieve.sb`) | 50 s (165 s before the core in assembly, 473 s in the first version) |
+| a turn of a game: two sprites moved, two keys asked, four sums, `sprites` | 2.1 frames |
 
-So a game's turn of thirty statements is two or three frames. A program is as fast as it has few statements in its loops: whole numbers and bytes, plain variables rather than arrays, `for` rather than `while`.
+A program is as fast as its loops keep to what the core knows: whole numbers and bytes, no functions in the innermost loop. On the screen it is the drawing that takes the time.
 
 ## 2. desksb, the editor on the desktop
 
@@ -142,10 +145,33 @@ end
 include "hero.sb"
 ```
 
-The map editor of SuperBasic CPC's third disc is not here.
+### The map
+
+`TAB` goes to the map and back. A map is cells, each the size of a picture, and in each cell the number of a picture: the sheet's pictures are its tiles. The screen shows as much of the map as fits above the three lines of text, and a larger map moves by half a screen when the cursor leaves what is shown. A new map is as large as one screen shows.
+
+| Key | |
+|---|---|
+| Cursor keys | Move from cell to cell. |
+| `SPACE` | Put the tile that is shown at the bottom right (in Mode 0 its number only: the text takes the line). |
+| `DEL`, `CLR` | Tile 0. |
+| `G` | Take the tile of the cell under the cursor. |
+| `Z` `X` | The tile before, the next tile. |
+| `TAB` | Back to the pictures. |
+| `ESC` | The menu: `S` saves the map as `NAME.map`, `L` loads one, `N` is a new map (it asks for the columns and the rows), `Q` leaves. |
+
+A map is 1 to 255 columns and rows, and 2,000 cells at most. Tile 0 is what a new map is full of, so picture 0 of a sheet of tiles is best the empty one. A map and a sheet are separate files with separate names. `NAME.map` is a byte a cell, row after row, and six bytes the editor reads back (`SBM1`, the columns, the rows):
+
+```basic
+dim byte tiles(700), land(230)      ' LAND.til: 5 tiles of 4 by 16 and the 25; LAND.map: 20 by 11 and the 6
+mode 1
+load "land.til", @tiles(0) : tileset @tiles(0), 4, 16
+load "land.map", @land(0) : drawmap @land(0), 20, 11
+```
 
 ## 4. How it is made
 
 `sdk/sb/sb.cpp` (the interpreter) and `sdk/sb/sbgfx.h` (the screen, pictures, sprites, tiles, keys and sound, over `gfx.h` and `snd.h`), `sdk/sb/sbsprite.cpp`, `sdk/desk/sbedit.cpp` (over `sdk/desk/edit.h`), `sdk/sb/help.txt`. `sb.cpp` builds for the PC too (`g++ -DPC -funsigned-char`), with a screen in memory: `make test-sb` runs every program of `tests/sb` there and in the headless emulator, draws on the real screen, drives the sprite editor through its keys and gives its output to a program; `make test-sbdesk` drives the editor on the desktop.
+
+The core in assembly is `sb_fast` and `sb_expr` in `sdk/lib/libx.asm`. It does the common cases and leaves anything else exactly as it found it, for the C++ to do: what a statement means, and every error, is decided in one place, and the PC build runs the C++ alone.
 
 A line becomes tokens once, when the program is read: a keyword a byte, a name a byte and its number, a number three bytes; `if`, `else`, `while`, `for`, `next` and their kin carry the place they jump to, filled in before the program runs, and a one-line `if` learns where its line ends the first time it is false. `sb` is four parts of 15K, and a call from one part into another goes through the kernel (0.2 ms): everything that runs a program (`run`, the expressions, variables and arrays) is in one part, what reads and ties the program in another, the screen in a third. The data is in the program's private memory, 96 pages with the stack.

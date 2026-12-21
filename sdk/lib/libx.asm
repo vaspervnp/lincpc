@@ -2108,3 +2108,755 @@ endif
 ifused __pure                           ; a virtual function that no class filled in
 __pure: ret
 endif
+
+;-----------------------------------------------------------------------------
+; SuperBASIC (sdk/sb/sb.cpp, plan item 159): void sb_fast(). The statements a
+; loop is made of, run from the tokens without the C: an integer or a byte
+; variable or an element of an array of one dimension = an expression; next,
+; if, while, until, wend, goto, gosub, return; a line's end, a colon, a label.
+; An expression here is whole numbers, such variables, elements and constants,
+; brackets, a minus before a value, and + - * = <> < > <= >= and or.
+; Anything else (strings, fixed point, functions, / mod, a mistake) is left as
+; it was found: ip at the statement's start, for run() in C, which does that
+; one statement and comes back here. So nothing is decided here that C does
+; not decide the same way; it is the same work in a tenth of the time.
+; Assembly because it is the hot spot of every program: `a = a + i` 1.3 ms in
+; lcc's code. The tokens' numbers are sb.cpp's (main checks them).
+;-----------------------------------------------------------------------------
+ifused _sb_fast
+_sb_fast:
+        ld (_sbf_sp),sp
+        ld hl,(_ip)
+sbf_loop:                               ; HL: a statement starts here
+        ld (_sbf_at),hl
+        ld a,(hl)
+        cp 4                            ; T_VAR
+        jp z,sbf_let
+        cp 146                          ; next
+        jp z,sbf_next
+        or a
+        jr z,sbf_eol
+        cp ':'
+        jr z,sbf_skip1
+        cp 6                            ; T_LABDEF
+        jr z,sbf_skip2
+        cp 134                          ; if
+        jp z,sbf_if
+        cp 139                          ; while
+        jp z,sbf_while
+        cp 142                          ; until
+        jp z,sbf_while
+        cp 140                          ; wend
+        jp z,sbf_wend
+        cp 129                          ; goto
+        jp z,sbf_goto
+        cp 130                          ; gosub
+        jp z,sbf_gosub
+        cp 131                          ; return
+        jp z,sbf_ret
+        cp 200                          ; endproc
+        jp z,sbf_ret
+sbf_bail:                               ; not ours: as it was found (0 for sb_expr)
+        ld sp,(_sbf_sp)
+        ld hl,(_sbf_at)
+        ld (_ip),hl
+        ld hl,0
+        ret
+
+; int sb_expr(): the expression at ip, when it is one of those above: 1, its value in vi (vt a
+; whole number) and ip behind it; 0 and nothing changed when it is not (C works it out)
+_sb_expr:
+        ld (_sbf_sp),sp
+        ld hl,(_ip)
+        ld (_sbf_at),hl
+        ld b,1
+        call sbf_ev
+        ld (_ip),hl
+        ld (_vi),de
+        ld hl,0
+        ld (_vt),hl
+        inc hl
+        ret
+sbf_eol:
+        ld a,(_g_snd)                   ; (a tune plays: C looks after it at a line's end)
+        or a
+        jr nz,sbf_bail
+        inc hl
+        ld de,(_g_pend)
+        ld a,l
+        sub e
+        ld a,h
+        sbc a,d
+        jr c,sbf_loop
+        jr sbf_bail                     ; the program's end: C's
+sbf_skip2:
+        inc hl
+sbf_skip1:
+        inc hl
+        jp sbf_loop
+
+; variable = expression
+sbf_let:
+        inc hl                          ; a plain whole variable = ...: its place is in g_fv
+        ld c,(hl)
+        inc hl
+        ld a,(hl)
+        cp '='
+        jr nz,sbf_let0
+        push hl
+        ld b,0
+        ld hl,_g_fv
+        add hl,bc
+        add hl,bc
+        ld e,(hl)
+        inc hl
+        ld d,(hl)
+        pop hl
+        ld a,d
+        or e
+        jr z,sbf_let0
+        inc hl
+        push de
+        ld b,1
+        call sbf_ev
+        ld a,(hl)
+        or a
+        jr z,sbf_let3
+        cp ':'
+        jr z,sbf_let3
+        cp 136
+        jp nz,sbf_bail
+sbf_let3:
+        ex (sp),hl
+        ld (hl),e
+        inc hl
+        ld (hl),d
+        pop hl
+        jp sbf_loop
+sbf_let0:
+        dec hl
+        dec hl
+        call sbf_place                  ; DE its address, A 0 a word, 1 a byte
+        ld b,a
+        ld a,(hl)
+        cp '='
+        jp nz,sbf_bail
+        inc hl
+        push de
+        push bc
+        ld b,1
+        call sbf_ev
+        ld a,(hl)                       ; the statement ends here, or it is not ours
+        or a
+        jr z,sbf_let1
+        cp ':'
+        jr z,sbf_let1
+        cp 136                          ; else
+        jp nz,sbf_bail
+sbf_let1:
+        pop bc
+        ex (sp),hl
+        ld (hl),e
+        dec b
+        jr z,sbf_let2
+        inc hl
+        ld (hl),d
+sbf_let2:
+        pop hl
+        jp sbf_loop
+
+; next [v]: the for's record says where the variable, the last value, the step and the body are
+sbf_next:
+        inc hl
+        ld e,(hl)
+        inc hl
+        ld d,(hl)
+        inc hl
+        inc hl
+        push hl
+        ld hl,_g_prog
+        add hl,de                       ; the for
+        push hl
+        ld de,7
+        add hl,de
+        ld c,(hl)                       ; its variable
+        pop de
+        pop hl
+        ld a,(hl)
+        cp 4
+        jr nz,sbf_next1
+        inc hl
+        ld a,(hl)
+        cp c
+        jp nz,sbf_bail
+        inc hl
+sbf_next1:
+        push hl                         ; [ip]
+        ld b,0
+        ex de,hl
+        inc hl
+        inc hl
+        inc hl
+        ld e,(hl)
+        inc hl
+        ld d,(hl)
+        ld hl,_g_prog
+        add hl,de                       ; the record: last, step, body
+        push hl
+        ld hl,_g_fv
+        add hl,bc
+        add hl,bc
+        ld a,(hl)
+        inc hl
+        ld h,(hl)
+        ld l,a                          ; the variable
+        or h
+        jp z,sbf_bail                   ; (a byte that counts: C)
+        pop de
+        push hl                         ; [ip][variable]
+        ex de,hl
+        ld c,(hl)
+        inc hl
+        ld b,(hl)                       ; BC = last
+        inc hl
+        ld e,(hl)
+        inc hl
+        ld d,(hl)                       ; DE = step
+        inc hl
+        ex (sp),hl                      ; HL = variable, [ip][body's place]
+        ld a,d
+        ex af,af'                       ; (the step's sign)
+        ld a,(hl)
+        add a,e
+        ld (hl),a
+        ld e,a
+        inc hl
+        ld a,(hl)
+        adc a,d
+        ld (hl),a
+        ld d,a                          ; DE = the new value
+        ex af,af'
+        rla
+        jr c,sbf_next2
+        ld h,b                          ; up: once more unless last < value
+        ld l,c
+        or a
+        sbc hl,de
+        jr sbf_next3
+sbf_next2:
+        ex de,hl                        ; down: once more unless value < last
+        or a
+        sbc hl,bc
+sbf_next3:
+        ld a,h
+        jp po,sbf_next4
+        xor 128
+sbf_next4:
+        rla
+        jr c,sbf_next5
+        pop hl                          ; the body again
+        ld e,(hl)
+        inc hl
+        ld d,(hl)
+        ld hl,_g_prog
+        add hl,de
+        pop de
+        jp sbf_loop
+sbf_next5:
+        pop hl
+        pop hl
+        jp sbf_loop
+
+; if condition then: a false one goes where the word behind `if` says (0: not known yet, C finds it)
+sbf_if:
+        inc hl
+        push hl
+        inc hl
+        inc hl
+        inc hl
+        ld b,1
+        call sbf_ev
+        ld a,(hl)
+        cp 135                          ; then
+        jp nz,sbf_bail
+        inc hl
+        ld a,d
+        or e
+        jr z,sbf_if1
+        pop de
+        jp sbf_loop
+sbf_if1:
+        pop hl
+        ld e,(hl)
+        inc hl
+        ld d,(hl)
+        ld a,d
+        or e
+        jp z,sbf_bail
+        ld hl,_g_prog
+        add hl,de
+        jp sbf_loop
+
+; while condition, until condition: a false one goes where the word behind it says
+sbf_while:
+        inc hl
+        push hl
+        inc hl
+        inc hl
+        inc hl
+        ld b,1
+        call sbf_ev
+        ld a,d
+        or e
+        jr z,sbf_while1
+        pop de
+        jp sbf_loop
+sbf_while1:
+        pop hl
+        dec hl
+sbf_wend:
+        inc hl
+        ld e,(hl)
+        inc hl
+        ld d,(hl)
+        ld hl,_g_prog
+        add hl,de
+        jp sbf_loop
+
+sbf_gosub:
+        inc hl
+        ld a,(hl)
+        cp 5                            ; T_LABEL
+        jp nz,sbf_bail
+        inc hl
+        ld c,(hl)
+        inc hl                          ; where return comes back to
+        ld a,(_g_sp)
+        cp 48
+        jp nc,sbf_bail                  ; (the stack is full: C says so)
+        ld de,_g_prog
+        or a
+        sbc hl,de
+        ex de,hl
+        ld l,a
+        ld h,0
+        add hl,hl
+        push bc
+        ld bc,_g_stack
+        add hl,bc
+        pop bc
+        ld (hl),e
+        inc hl
+        ld (hl),d
+        inc a
+        ld (_g_sp),a
+        jr sbf_goto1
+sbf_goto:
+        inc hl
+        ld a,(hl)
+        cp 5
+        jp nz,sbf_bail
+        inc hl
+        ld c,(hl)
+sbf_goto1:
+        ld b,0
+        ld hl,_g_lpos
+        add hl,bc
+        add hl,bc
+        ld e,(hl)
+        inc hl
+        ld d,(hl)
+        ld hl,_g_prog
+        add hl,de
+        jp sbf_loop
+
+sbf_ret:
+        ld a,(_g_sp)
+        or a
+        jp z,sbf_bail
+        dec a
+        ld c,a
+        ld a,(_g_until)                 ; (the return that ends run(): C's)
+        cp c
+        jp z,sbf_bail
+        ld a,c
+        ld (_g_sp),a
+        ld l,a
+        ld h,0
+        add hl,hl
+        ld de,_g_stack
+        add hl,de
+        ld e,(hl)
+        inc hl
+        ld d,(hl)
+        ld hl,_g_prog
+        add hl,de
+        jp sbf_loop
+
+; An expression from HL, of the operators whose level is B or more -> DE; HL behind it.
+sbf_ev: push bc
+        call sbf_opd
+        jr sbf_ev1
+sbf_ev0:
+        pop bc
+        ret
+sbf_ev1:
+        ld a,(hl)
+        or a                            ; (what ends most expressions, without the table)
+        jr z,sbf_ev0
+        cp ':'
+        jr z,sbf_ev0
+        cp 135
+        jr z,sbf_ev0
+        cp ')'
+        jr z,sbf_ev0
+        push hl
+        ld l,a
+        ld h,0
+        ld bc,_g_prec
+        add hl,bc
+        ld a,(hl)                       ; the level of what follows (0: no operator)
+        pop hl
+        or a
+        jp z,sbf_ev9
+        pop bc
+        push bc
+        cp b
+        jp c,sbf_ev9
+        ld b,a
+        ld c,(hl)
+        cp 7                            ; + -
+        jr z,sbf_ev2
+        cp 5                            ; the comparisons
+        jr z,sbf_ev2
+        cp 3                            ; and
+        jr z,sbf_ev2
+        cp 2                            ; or
+        jr z,sbf_ev2
+        cp 9                            ; * (/ is C's)
+        jp nz,sbf_bail
+        ld a,c
+        cp '*'
+        jp nz,sbf_bail
+sbf_ev2:
+        inc hl
+        push de
+        push bc
+        inc b
+        call sbf_ev                     ; the right side: what binds tighter
+        pop bc
+        ex (sp),hl                      ; HL the left side, DE the right
+        ld a,b
+        cp 7
+        jr z,sbf_add
+        cp 5
+        jr z,sbf_cmp
+        cp 9
+        jr z,sbf_mul
+        cp 3
+        jr z,sbf_and
+        ld a,h
+        or d
+        ld d,a
+        ld a,l
+        or e
+        ld e,a
+        jr sbf_ev8
+sbf_and:
+        ld a,h
+        and d
+        ld d,a
+        ld a,l
+        and e
+        ld e,a
+        jr sbf_ev8
+sbf_mul:
+        call __mul
+        ex de,hl
+        jr sbf_ev8
+sbf_add:
+        ld a,c
+        cp '+'
+        jr nz,sbf_sub
+        add hl,de
+        ex de,hl
+        jr sbf_ev8
+sbf_sub:
+        or a
+        sbc hl,de
+        ex de,hl
+        jr sbf_ev8
+sbf_cmp:
+        or a
+        sbc hl,de
+        ld a,h
+        jp po,sbf_cmp1
+        xor 128
+sbf_cmp1:
+        and 128                         ; 128: the left side is less
+        ld b,a
+        ld a,h
+        or l
+        ld a,b
+        jr nz,sbf_cmp2
+        ld a,1                          ; 1: they are equal
+sbf_cmp2:
+        ld b,a
+        ld a,c
+        ld de,#0001                     ; E: what must be set; D 1: what must not
+        cp '='
+        jr z,sbf_cmp3
+        ld e,128
+        cp '<'
+        jr z,sbf_cmp3
+        ld e,129
+        cp 7                            ; <=
+        jr z,sbf_cmp3
+        ld d,1
+        cp '>'
+        jr z,sbf_cmp3
+        ld e,128
+        cp 8                            ; >=
+        jr z,sbf_cmp3
+        ld e,1                          ; <>
+sbf_cmp3:
+        ld a,b
+        and e
+        jr z,sbf_cmp4
+        ld a,1
+sbf_cmp4:
+        xor d
+        neg                             ; true is -1
+        ld e,a
+        ld d,a
+sbf_ev8:
+        pop hl
+        jp sbf_ev1
+sbf_ev9:
+        pop bc
+        ret
+
+; a value: a number, a variable, an element, a constant, ( ), - value -> DE
+sbf_opd:
+        ld a,(hl)
+        cp 4
+        jr z,sbf_opd3
+        cp 1                            ; T_INT
+        jr nz,sbf_opd1
+        inc hl
+        ld e,(hl)
+        inc hl
+        ld d,(hl)
+        inc hl
+        ret
+sbf_opd1:
+        cp '('
+        jr nz,sbf_opd2
+        call sbf_deep
+        inc hl
+        ld b,1
+        call sbf_ev
+        ld a,(hl)
+        cp ')'
+        jp nz,sbf_bail
+        inc hl
+        ret
+sbf_opd2:
+        cp '@'                          ; @label: where its data is
+        jr nz,sbf_opd7
+        inc hl
+        ld a,(hl)
+        cp 5
+        jp nz,sbf_bail
+        inc hl
+        ld c,(hl)
+        inc hl
+        push hl
+        ld b,0
+        ld hl,_g_laddr
+        add hl,bc
+        add hl,bc
+        ld e,(hl)
+        inc hl
+        ld d,(hl)
+        pop hl
+        ret
+sbf_opd7:
+        cp '-'
+        jp nz,sbf_bail
+        inc hl
+        call sbf_opd
+        xor a
+        sub e
+        ld e,a
+        sbc a,a
+        sub d
+        ld d,a
+        ret
+sbf_opd3:
+        inc hl                          ; a plain whole variable: its place is in g_fv
+        ld c,(hl)
+        inc hl
+        push hl
+        ld b,0
+        ld hl,_g_fv
+        add hl,bc
+        add hl,bc
+        ld a,(hl)
+        inc hl
+        ld h,(hl)
+        ld l,a
+        or h
+        jr z,sbf_opd6
+        ld e,(hl)
+        inc hl
+        ld d,(hl)
+        pop hl
+        ret
+sbf_opd6:
+        pop hl
+        dec hl
+        dec hl
+        push hl
+        inc hl
+        ld hl,_g_skind
+        add hl,bc
+        ld a,(hl)
+        cp 2                            ; a constant: its value is where a variable's place is
+        jr z,sbf_opd5
+        pop hl
+        call sbf_place
+        ex de,hl
+        or a
+        jr nz,sbf_opd4
+        ld a,(hl)
+        inc hl
+        ld h,(hl)
+        ld l,a
+        ex de,hl
+        ret
+sbf_opd4:
+        ld l,(hl)
+        ld h,0
+        ex de,hl
+        ret
+sbf_opd5:
+        ld hl,_g_stype
+        add hl,bc
+        ld a,(hl)
+        or a
+        jp nz,sbf_bail
+        ld hl,_g_saddr
+        add hl,bc
+        add hl,bc
+        ld e,(hl)
+        inc hl
+        ld d,(hl)
+        pop hl
+        inc hl
+        inc hl
+        ret
+
+; HL at a variable's token -> DE where its value is, A 0 a word, 1 a byte; HL behind it (and its
+; subscript). Whole numbers and bytes, plain or of an array of one dimension.
+sbf_place:
+        inc hl
+        ld c,(hl)
+        inc hl
+        ld b,0
+        push hl
+        ld hl,_g_stype
+        add hl,bc
+        ld a,(hl)
+        cp 2
+        jp nc,sbf_bail
+        push af
+        ld hl,_g_saddr
+        add hl,bc
+        add hl,bc
+        ld e,(hl)
+        inc hl
+        ld d,(hl)
+        ld hl,_g_skind
+        add hl,bc
+        ld a,(hl)
+        or a
+        jr z,sbf_place2
+        dec a
+        jp nz,sbf_bail                  ; (a constant, a procedure)
+        pop af
+        pop hl
+        push af
+        ld a,(hl)
+        cp '('
+        jp nz,sbf_bail
+        call sbf_deep
+        inc hl
+        push de
+        push bc
+        ld b,1
+        call sbf_ev                     ; the subscript
+        ld a,(hl)
+        cp ')'
+        jp nz,sbf_bail
+        inc hl
+        pop bc
+        push hl
+        ld hl,_g_sd2
+        add hl,bc
+        add hl,bc
+        ld a,(hl)
+        inc hl
+        or (hl)
+        jp nz,sbf_bail                  ; (two dimensions)
+        ld hl,_g_sd1
+        add hl,bc
+        add hl,bc
+        ld a,(hl)
+        inc hl
+        ld h,(hl)
+        ld l,a
+        ex de,hl
+        or a
+        sbc hl,de
+        jp nc,sbf_bail                  ; (out of range: C says so)
+        add hl,de
+        pop bc
+        pop de
+        pop af
+        or a
+        jr nz,sbf_place1
+        add hl,hl
+sbf_place1:
+        add hl,de
+        ld de,_g_prog
+        add hl,de
+        ex de,hl
+        ld h,b
+        ld l,c
+        ret
+sbf_place2:
+        ld hl,_g_prog
+        add hl,de
+        ex de,hl
+        pop af
+        pop hl
+        ld b,a
+        ld a,(hl)
+        cp '('
+        jp z,sbf_bail
+        ld a,b
+        ret
+
+; brackets inside brackets: not past 256 bytes of stack (the rest is C's)
+sbf_deep:
+        push hl
+        ld hl,(_sbf_sp)
+        or a
+        sbc hl,sp
+        ld a,h
+        or a
+        pop hl
+        ret z
+        jp sbf_bail
+endif
