@@ -16,7 +16,7 @@ char *memchr(const char *s, int c, int n);    /* the first byte c of the n, or 0
 char *memmove(char *to, const char *from, int n);       /* the two may overlap */
 int memcmp(const char *a, const char *b, int n);
 char *strerror_r(int err, char *buf, int size);    /* the text of an error number (40 bytes are enough) */
-int memsum(const char *s, int n);       /* a sum of n bytes that depends on their order; lcc only */
+int memsum(const char *s, int n);       /* a sum of n bytes that depends on their order (two texts can share one, rarely); lcc only */
 int memcount(const char *s, int n, int c);      /* how many of the n bytes at s are c; lcc only */
 int grpack(char *s, int n);             /* UTF-8 of ASCII and Greek letters to a byte a character, in
                                            place: its length, or -1 (untouched); lcc only */

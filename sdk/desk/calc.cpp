@@ -639,7 +639,11 @@ int shown(int i, char *s, int w)
 int g_win, g_grid, g_name, g_status, g_bar;
 int g_row, g_col;                       // the cell chosen
 int g_top, g_left;                      // the first row and column shown
-int g_sum1[ROWS], g_sum2[ROWS];         // what each row of the grid shows, summed
+// what each row of the grid shows, its text and its styles, as they were sent: a row is sent again
+// when it differs (memcmp). Sums of the rows were kept here before (memsum), and two texts can have
+// one sum: 12 and 24 had, and a SUM that went from one to the other stayed as it was (plan item 152)
+char g_shown[ROWS][2 * COLS];
+char g_known[ROWS];                     // 0: not known, the row is sent
 int g_btop = -1;
 int g_srow, g_stop = -1, g_sleft;       // the cell's row, the first row and column at the last show()
 int g_edit;                             // 0, 1 typing anew (the arrows put it in), 2 editing (they move)
@@ -701,17 +705,18 @@ int greek_out(const char *s, int n, char *to)   // n bytes of s as UTF-8 into to
 
 void put_row(int r, char *t, char *a)   // a row of the grid, if it changed
 {
-    // (the library's memsum, a sum that depends on the order: two sums by loops of C, with shifts
-    // that are loops on a Z80, took a second for the 18 rows, at every key: plan item 148)
-    int s1 = memsum(t, COLS), s2 = memsum(a, COLS);
-    if (s1 == g_sum1[r] && s2 == g_sum2[r])
+    // (the library's memcmp: loops of C over the 18 rows took a second at every key, plan item 148)
+    char *was = g_shown[r];
+    int same = g_known[r] && !memcmp(t, was, COLS);
+    if (same && !memcmp(a, was + COLS, COLS))
         return;
-    g_sum2[r] = s2;
-    if (s1 == g_sum1[r]) {              // the text as it was: its styles alone, one message of three
+    g_known[r] = 1;
+    memcpy(was, t, COLS);
+    memcpy(was + COLS, a, COLS);
+    if (same) {                         // the text as it was: its styles alone, one message of three
         grid_restyle(g_win, g_grid, r, 0, a, COLS);
         return;
     }
-    g_sum1[r] = s1;
     t[COLS] = 0;
     char piece[56];                     // (a message takes 55 bytes: whole characters, UTF-8)
     if (memrun(t, COLS, 0, 127) == COLS)    // ASCII alone: the pieces as they are
@@ -751,8 +756,9 @@ void show()
     if (g_stop >= 0 && g_left == g_sleft && up > 0 && up < VROW) {
         grid_scroll(g_win, g_grid, up);
         for (int r = 0; r < ROWS; r++) {
-            g_sum1[r] = r + up < ROWS ? g_sum1[r + up] : -1;
-            g_sum2[r] = r + up < ROWS ? g_sum2[r + up] : -1;
+            g_known[r] = r + up < ROWS ? g_known[r + up] : 0;
+            if (g_known[r])
+                memcpy(g_shown[r], g_shown[r + up], 2 * COLS);
         }
     }
     char t[COLS + 1], a[COLS], v[LMAX + 1];
@@ -846,7 +852,7 @@ void redraw()
 {
     g_all = 1;
     for (int r = 0; r < ROWS; r++)
-        g_sum1[r] = g_sum2[r] = -1;
+        g_known[r] = 0;
 }
 
 // ---------------------------------------------------------------- editing

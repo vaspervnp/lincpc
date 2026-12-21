@@ -464,7 +464,7 @@ $(BUILD)/desk/DESKMD: sdk/include/lincpc.inc $(SDKSRC) sdk/desk/markdown.cpp sdk
 # Spreadsheet (plan item 96): the package spreadsheet, deskcalc and xlsx
 $(BUILD)/desk/DESKCALC: sdk/include/lincpc.inc $(SDKSRC) sdk/desk/calc.cpp sdk/include/desk.h
 	@mkdir -p $(BUILD)/desk
-	$(PYTHON) tools/lcc.py sdk/desk/calc.cpp -o $@ --pages 25
+	$(PYTHON) tools/lcc.py sdk/desk/calc.cpp -o $@ --pages 32
 $(BUILD)/desk/XLSX: sdk/include/lincpc.inc $(SDKSRC) sdk/desk/xlsx.cpp sdk/desk/ooxml.h
 	@mkdir -p $(BUILD)/desk
 	$(PYTHON) tools/lcc.py sdk/desk/xlsx.cpp -o $@ --pages 40

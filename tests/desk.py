@@ -52,7 +52,7 @@ def build():
                             ("sdk/desk/settings.cpp", "DESKSET", "10"), ("sdk/desk/tasks.cpp", "DESKTSK", "10"),
                             ("sdk/desk/term.cpp", "DESKTERM", "14"), ("sdk/desk/notepad.cpp", "DESKNOTE", "26"),
                             ("sdk/desk/files.cpp", "DESKFILE", "16"), ("sdk/desk/markdown.cpp", "DESKMD", "25"),
-                            ("sdk/desk/calc.cpp", "DESKCALC", "25"), ("sdk/desk/xlsx.cpp", "XLSX", "40"),
+                            ("sdk/desk/calc.cpp", "DESKCALC", "32"), ("sdk/desk/xlsx.cpp", "XLSX", "40"),
                             ("sdk/desk/docedit.cpp", "DESKDOC", "25"), ("sdk/desk/docx.cpp", "DOCX", "40"),
                             ("sdk/desk/mailwin.cpp", "DESKMAIL", "30"), ("sdk/examples/mail.cpp", "MAIL", "80"),
                             ("sdk/desk/web.cpp", "DESKWEB", "29"), ("sdk/desk/snake.cpp", "DESKSNK", "8")):
@@ -855,6 +855,17 @@ def main():
                 break
         check("=E2/(D2-12): an error, in orange (#DIV/0!)", sum(1 for b in orange if b & 0x0F and not b & 0xF0) > 10
               and not any(b & 0xF0 for b in orange), lambda: [hex(b) for b in orange])
+        cell_click(5, 6)                # F6, F7 and their SUM in F8: 12, then 24 when F6 changes
+        for t in ("5", "7", "=SUM(F6:F7)"):     # (the row was told from what it showed by a sum, and
+            s.type(t)                           # "12" and "24" had the same: plan item 152)
+            s.press(0x0D)
+        got = calc_wait(8 + 45, 104, 8, "      12")
+        check("=SUM(F6:F7) of 5 and 7: 12", got == "      12", lambda: got)
+        cell_click(5, 6)
+        s.type("17")
+        s.press(0x0D)
+        got = calc_wait(8 + 45, 104, 8, "      24")
+        check("F6 changed to 17: the SUM under it says 24", got == "      24", lambda: got)
         s.ctrl("s")                     # saved through xlsx -w
         s.frames(100)
         for w in range(80):

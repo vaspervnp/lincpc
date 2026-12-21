@@ -172,12 +172,12 @@ PACKAGES = {
              + [(os.path.join(ROOT, "sdk", "desk", "apps", f), "/usr/share/desk/apps/" + f, 0o644)
                 for f in sorted(os.listdir(os.path.join(ROOT, "sdk", "desk", "apps")))],
              ['X "/usr/bin/desk -k"']),
-    "markdown": ("1.10", "Markdown: .md files written on the desktop, and their page shown as it reads (deskmd)",
+    "markdown": ("1.11", "Markdown: .md files written on the desktop, and their page shown as it reads (deskmd)",
                  "desk", "ram",
                  lambda: prog(os.path.join(B, "desk", "DESKMD"), "/usr/bin/deskmd")
                  + [(os.path.join(ROOT, "sdk", "desk", "markdown.app"), "/usr/share/desk/apps/markdown", 0o644)],
                  []),
-    "spreadsheet": ("1.6", "Spreadsheet: a sheet of cells and formulas on the desktop, opened and saved as .xlsx "
+    "spreadsheet": ("1.7", "Spreadsheet: a sheet of cells and formulas on the desktop, opened and saved as .xlsx "
                     "(deskcalc); xlsx, the cells of a workbook as lines of text and back",
                     "desk", "ram",
                     lambda: prog(os.path.join(B, "desk", "DESKCALC"), "/usr/bin/deskcalc")
@@ -191,12 +191,12 @@ PACKAGES = {
                  + prog(os.path.join(B, "desk", "DOCX"), "/usr/bin/docx")
                  + [(os.path.join(ROOT, "sdk", "desk", "docedit.app"), "/usr/share/desk/apps/document", 0o644)],
                  []),
-    "deskmail": ("1.9", "Mail: email on the desktop, local and IMAP, over mail (deskmail)",
+    "deskmail": ("1.10", "Mail: email on the desktop, local and IMAP, over mail (deskmail)",
                  "mail desk", "ram",
                  lambda: prog(os.path.join(B, "desk", "DESKMAIL"), "/usr/bin/deskmail")
                  + [(os.path.join(ROOT, "sdk", "desk", "mail.app"), "/usr/share/desk/apps/mail", 0o644)],
                  []),
-    "deskweb": ("1.8", "Web: a browser on the desktop for FrogFind, its pages kept for Back (deskweb)",
+    "deskweb": ("1.9", "Web: a browser on the desktop for FrogFind, its pages kept for Back (deskweb)",
                 "desk", "ram",
                 lambda: prog(os.path.join(B, "desk", "DESKWEB"), "/usr/bin/deskweb")
                 + [(os.path.join(ROOT, "sdk", "desk", "web.app"), "/usr/share/desk/apps/web", 0o644)],

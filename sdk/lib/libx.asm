@@ -51,13 +51,13 @@ _memrun:                                ;   how many of the n bytes from s, one 
         ret
 endif
 ifused _memsum                          ; int memsum(const char *s, int n)
-_memsum:                                ;   a sum of n bytes that depends on their order (each
-        pop bc                          ;   turned one bit further): a row of a window told from
-        pop de                          ;   what it showed before, 30 microseconds a byte instead
-        pop hl                          ;   of a loop of C
-        push hl
-        push de
-        push bc
+_memsum:                                ;   a sum of n bytes that depends on their order (the sum
+        pop bc                          ;   so far times 33, plus the byte): a row of a window told
+        pop de                          ;   from what it showed before, some 50 microseconds a byte
+        pop hl                          ;   instead of a loop of C. Two texts can have one sum, one
+        push hl                         ;   in thousands: where that must not be, keep the text and
+        push de                         ;   use memcmp. (Each byte turned one bit further, as it was,
+        push bc                         ;   gave "12" and "24" one sum: plan item 152)
         ld b,h
         ld c,l                          ; BC = n, DE = s
         ld hl,0
@@ -66,13 +66,22 @@ _memsum:                                ;   a sum of n bytes that depends on the
 .loop   ld a,b
         or c
         ret z
+        push bc
+        ld b,h
+        ld c,l
         add hl,hl
-        jr nc,.nc
-        inc l
-.nc     ld a,(de)
-        xor l
+        add hl,hl
+        add hl,hl
+        add hl,hl
+        add hl,hl
+        add hl,bc
+        pop bc
+        ld a,(de)
+        add a,l
         ld l,a
-        inc de
+        jr nc,.nc
+        inc h
+.nc     inc de
         dec bc
         jr .loop
 endif
