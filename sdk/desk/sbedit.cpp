@@ -18,9 +18,14 @@
 // and what it does, with a TAB between them. It is read when asked, not kept.
 // A program that takes the screen (mode, plot, sprites) draws nothing in a window: such a one is
 // run from a console, `sb file.sb`.
-enum { TMAX = 9000, COLS = 56, ROWS = 17 };
-#define ED_FULL "The program is full (9000 bytes)"
-#define ED_LONG "Too long: the editor holds 9000 bytes"
+// The desktop starts it, and a program's pages and those of the one that starts it are 127 at
+// most: desk has 86, so this has 41 (the Makefile's --pages), and the text what fits in them.
+enum { TMAX = 6000, COLS = 56, ROWS = 17 };
+#define ED_FULL "The program is full (6000 bytes)"
+#define ED_LONG "Too long: the editor holds 6000 bytes"
+#define U_BUF 512
+#define ED_TITLE "SuperBASIC"
+#define ED_EXT "sb"
 #include "edit.h"
 
 enum { HR = 16, HMAX = 150, NC = 12, CW = 20 };
@@ -398,19 +403,19 @@ int main(int argc, char **argv)
         return 1;
     }
     g_win = win_new("SuperBASIC", 4, 4, COLS + 5, 14 + ROWS * 7 + 28);
-    win_menu(g_win, "File|New|Open|Save|Quit");
+    win_menu(g_win, "File|New|Open|Save|Save as|Quit");
     win_menu(g_win, "Run|Run|Check");
     win_menu(g_win, "Help|This word|All words|Keys");
     g_grid = ctl_sgrid(g_win, 1, 14, COLS, ROWS);
     g_bar = ctl_scroll(g_win, COLS + 2, 14, ROWS * 7);
     ctl_label(g_win, 1, 2, "File:");
-    g_name = ctl_field(g_win, 7, 0, COLS - 6, "");
+    g_name = ctl_label(g_win, 7, 2, "");
     g_status = ctl_label(g_win, 1, 14 + ROWS * 7 + 2, "");
     g_hints = ctl_grid(g_win, 1, 14 + ROWS * 7 + 12, 56, 2);
     hints("TAB completes a word  CTRL+W explains it  CTRL+A: all", "CTRL+R runs the program  CTRL+K checks it  CTRL+S saves");
     if (argc > 1) {
         set_path(argv[1]);
-        ctl_text(g_win, g_name, g_path);
+        ed_named();
         load(g_path);
     }
     show();
@@ -440,9 +445,6 @@ int main(int argc, char **argv)
                     ed_key(c);
             }
             show();
-        } else if (e.kind == EV_ENTER) {
-            if (ed_enter(e.text))
-                show();
         } else if (e.kind == EV_GRID) {
             ed_click(e.key, e.col);
             show();

@@ -23,11 +23,13 @@ enum { TMAX = 2400, COLS = 56, ROWS = 17 };     // (Document: docedit.cpp)
 #define ED_FULL "The document is full (2400 bytes)"
 #define ED_LONG "Too long: Document holds 2400 bytes of text"
 #define ED_TITLE "Document"
+#define ED_EXT "docx"
 #else
 enum { TMAX = 2600, COLS = 56, ROWS = 17 };
 #define ED_FULL "The file is full (2600 bytes)"
 #define ED_LONG "Too long: Markdown holds 2600 bytes"
 #define ED_TITLE "Markdown"
+#define ED_EXT "md"
 #endif
 #define ED_GREEK                        // (Greek letters a byte each: edit.h, plan item 116)
 #include "edit.h"
@@ -451,16 +453,16 @@ int main(int argc, char **argv)
     strcat(g_md, ".md");
 #endif
     g_win = win_new(ED_TITLE, 6, 8, COLS + 5, 14 + ROWS * 7 + 11);
-    win_menu(g_win, "File|New|Open|Save|Quit");
+    win_menu(g_win, "File|New|Open|Save|Save as|Quit");
     win_menu(g_win, "View|Text|Page (CTRL+P)");
     g_grid = ctl_sgrid(g_win, 1, 14, COLS, ROWS);
     g_bar = ctl_scroll(g_win, COLS + 2, 14, ROWS * 7);
     ctl_label(g_win, 1, 2, "File:");
-    g_name = ctl_field(g_win, 7, 0, COLS - 6, "");
+    g_name = ctl_label(g_win, 7, 2, "");
     g_status = ctl_label(g_win, 1, 14 + ROWS * 7 + 2, "");
     if (argc > 1) {
         set_path(argv[1]);
-        ctl_text(g_win, g_name, g_path);
+        ed_named();
         load(g_path);
     }
 #ifdef ED_DOCX
@@ -489,13 +491,6 @@ int main(int argc, char **argv)
                 pv_show();
             else
                 show();
-        } else if (e.kind == EV_ENTER) {        // RETURN in the name: open it, or save
-            if (ed_enter(e.text)) {
-                if (g_pv)
-                    pv_on(0);
-                else
-                    show();
-            }
         } else if (e.kind == EV_GRID) {         // a click: the cursor goes there (on the page: the text)
             if (g_pv)
                 pv_on(0);

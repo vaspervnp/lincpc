@@ -23,15 +23,15 @@ int main(int argc, char **argv)
         return 1;
     }
     g_win = win_new("Notepad", 6, 8, COLS + 5, 14 + ROWS * 7 + 11);
-    win_menu(g_win, "File|New|Open|Save|Quit");
+    win_menu(g_win, "File|New|Open|Save|Save as|Quit");
     g_grid = ctl_sgrid(g_win, 1, 14, COLS, ROWS);
     g_bar = ctl_scroll(g_win, COLS + 2, 14, ROWS * 7);
     ctl_label(g_win, 1, 2, "File:");
-    g_name = ctl_field(g_win, 7, 0, COLS - 6, "");
+    g_name = ctl_label(g_win, 7, 2, "");
     g_status = ctl_label(g_win, 1, 14 + ROWS * 7 + 2, "");
     if (argc > 1) {
         set_path(argv[1]);
-        ctl_text(g_win, g_name, g_path);
+        ed_named();
         load(g_path);
     }
     show();
@@ -42,9 +42,6 @@ int main(int argc, char **argv)
             for (char *p = e.text; *p; p++)
                 ed_key(*p & 255);
             show();
-        } else if (e.kind == EV_ENTER) {        // RETURN in the name: open it, or save
-            if (ed_enter(e.text))
-                show();
         } else if (e.kind == EV_GRID) {         // a click: the cursor goes there
             ed_click(e.key, e.col);
             show();

@@ -28,6 +28,7 @@
 #include <fcntl.h>
 #include <math.h>
 #include <desk.h>
+#include "filedlg.h"
 #ifdef __LINCPC__
 #pragma everypart status ctl_text ctl_label win_menu win_new desk_text desk_ctl
 #endif
@@ -1172,14 +1173,30 @@ void load(const char *path)
     status(m);
 }
 
+void named()                            // the file's name: in the title, its path under the menus
+{
+    ctl_text(g_win, g_name, g_path);
+    u_title(g_win, "Spreadsheet", g_path);
+}
+
+int ask(int save)                       // the desktop's dialog (filedlg.h): 1 when g_path is the file
+{
+    char p[64];
+    strcpy(p, g_path);
+    int r = u_dialog(save, "xlsx", p);
+    if (r < 0)
+        status("No file dialog: /usr/bin/deskopen");
+    if (r <= 0 || strlen(p) > 57)
+        return 0;
+    strcpy(g_path, p);
+    named();
+    return 1;
+}
+
 void save()
 {
-    if (!g_path[0]) {
-        status("Type a name above, then RETURN");
-        win_keys(g_win, g_name);
-        g_naming = 1;
+    if (!g_path[0] && !ask(1))          // no name yet: the Save dialog
         return;
-    }
     commit();
     int fd = open(g_tmp[0], O_WRONLY | O_CREAT | O_TRUNC, 0600);
     if (fd < 0) {
@@ -1208,8 +1225,11 @@ void save()
             p += strlen(p);
         }
         *p++ = '\n';
-        char *u = u_buf + 512;          // (UTF-8 again: twice as long at most; a line is under 300)
-        write(fd, u, greek_out(u_buf, p - u_buf, u));
+        char u[128];                    // UTF-8 again, twice as long at most: 64 bytes at a time (it
+        for (char *q = u_buf; q < p; q += 64) {         // was written at u_buf + 512, past u_buf's 256
+            int n = p - q < 64 ? p - q : 64;            // bytes and over what follows it: plan item 163)
+            write(fd, u, greek_out(q, n, u));
+        }
     }
     close(fd);
     status("Saving ...");
@@ -1222,37 +1242,27 @@ void save()
     status("Saved");
 }
 
-void enter(const char *name)            // RETURN in the name: open it, or save under it
-{
-    if (g_naming == 0 && g_changed) {
-        status("Not saved: RETURN again opens it");
-        g_naming = 2;
-        return;
-    }
-    set_path(name);
-    ctl_text(g_win, g_name, g_path);
-    if (g_naming == 1)
-        save();
-    else
-        load(g_path);
-    g_naming = 0;
-    win_keys(g_win, 0);
-}
-
 void menu(int m, int k)
 {
     if (m == 0) {                       // File
+        int asked = g_naming;
+        g_naming = 0;
         if (k == 0) {
             g_path[0] = 0;
-            ctl_text(g_win, g_name, "");
+            named();
             load("");
-        } else if (k == 1) {
-            status("Type the name, then RETURN");
-            g_naming = 0;
-            win_keys(g_win, g_name);
+        } else if (k == 1) {            // Open: the dialog (a second Open leaves a sheet not saved)
+            if (g_changed && !asked) {
+                status("Not saved: Open again to leave it so");
+                g_naming = 1;
+            } else if (ask(0))
+                load(g_path);
         } else if (k == 2)
             save();
-        else if (g_changed && !g_quit && k == 3) {
+        else if (k == 3) {              // Save as
+            if (ask(1))
+                save();
+        } else if (g_changed && !g_quit) {
             g_changed = 0;
             status("Not saved: Quit again to leave it so");
         } else
@@ -1370,19 +1380,19 @@ int main(int argc, char **argv)
         strcat(g_tmp[i], i ? ".e" : ".c");
     }
     g_win = win_new("Spreadsheet", 4, 8, COLS + 5, 14 + ROWS * 7 + 11);
-    win_menu(g_win, "File|New|Open|Save|Quit");
+    win_menu(g_win, "File|New|Open|Save|Save as|Quit");
     win_menu(g_win, "Cell|Copy (CTRL+C)|Paste (CTRL+V)|Clear (DEL)");
     g_grid = ctl_sgrid(g_win, 1, 14, COLS, ROWS);
     g_bar = ctl_scroll(g_win, COLS + 2, 14 + 14, VROW * 7);
     ctl_label(g_win, 1, 2, "File:");
-    g_name = ctl_field(g_win, 7, 0, 40, "");
+    g_name = ctl_label(g_win, 7, 2, "");
     g_status = ctl_label(g_win, 1, 14 + ROWS * 7 + 2, "");
     win_show(g_win);
     win_keys(g_win, 0);
     redraw();
     if (argc > 1) {
         set_path(argv[1]);
-        ctl_text(g_win, g_name, g_path);
+        named();
         show();
         load(g_path);
     }
@@ -1392,9 +1402,7 @@ int main(int argc, char **argv)
         if (e.kind == EV_KEY) {
             for (char *p = e.text; *p; p++)
                 key(*p & 255, !p[1]);
-        } else if (e.kind == EV_ENTER)
-            enter(e.text);
-        else if (e.kind == EV_GRID) {
+        } else if (e.kind == EV_GRID) {
             if (e.key == 0) {           // the top line: edit there
                 if (!g_edit)
                     edit_begin(0);

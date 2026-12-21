@@ -17,7 +17,7 @@
 #include <unistd.h>
 
 enum { ROWS = 19, MAXFILES = 96, PATHLEN = 48, NAMELEN = 15 };
-enum { K_UP = 256, K_DOWN, K_LEFT, K_RIGHT, K_ESC };
+enum { K_UP = 256, K_DOWN, K_RIGHT, K_LEFT, K_ESC };     // (as ESC [ A B C D: Screen::key)
 enum { RAW = 0, NDELAY = 16 };          // for ttymode: no line editing, no waiting
 
 // ---- the terminal: where to write, how, and the keys ----
@@ -49,7 +49,7 @@ public:
     void two(int v);                    // two digits
     void pad(const char *s, int width); // text, cut or filled with blanks to `width`
     void at(int row, int col) {         // the cursor goes there: ESC [ row ; column H
-        put(27); put('[');
+        str("\033[");
         two(row);
         put(';');
         two(col);
@@ -145,20 +145,11 @@ int Screen::key()                       // the next key; cursor keys come as ESC
     if (c != 27)
         return c;
     ttymode(0, NDELAY);                 // what follows is there already, or it was ESC itself
-    if (read(0, &c, 1) <= 0 || c != '[') {
-        ttymode(0, RAW);
-        return K_ESC;
-    }
-    read(0, &c, 1);
+    if (read(0, &c, 1) <= 0 || c != '[' || read(0, &c, 1) <= 0)
+        c = 0;
     ttymode(0, RAW);
-    if (c == 'A')
-        return K_UP;
-    if (c == 'B')
-        return K_DOWN;
-    if (c == 'C')
-        return K_RIGHT;
-    if (c == 'D')
-        return K_LEFT;
+    if (c >= 'A' && c <= 'D')           // (the keys are in the order of these letters)
+        return K_UP + (c - 'A');
     return K_ESC;
 }
 
@@ -258,15 +249,19 @@ void Panel::full(char *out, const char *name)   // the whole path of a name in t
 
 void Panel::add(const char *name, int dir, unsigned size, unsigned sizehi)
 {
-    int i = count;
-    while (i > 0 && (dir != list[i - 1].dir ? dir : strcmp(name, list[i - 1].name) < 0)) {
-        list[i] = list[i - 1];          // make room where it belongs
-        i--;
+    Entry *e = list + count;            // (by a pointer: an index is a multiplication each time)
+    Entry *p;
+    while (e > list) {
+        p = e - 1;
+        if (!(dir != p->dir ? dir : strcmp(name, p->name) < 0))
+            break;
+        *e = *p;                        // make room where it belongs
+        e = p;
     }
-    strcpy(list[i].name, name);
-    list[i].dir = dir;
-    list[i].size = size;
-    list[i].sizehi = sizehi;
+    strcpy(e->name, name);
+    e->dir = dir;
+    e->size = size;
+    e->sizehi = sizehi;
     count++;
 }
 
@@ -313,7 +308,8 @@ void Panel::row(int i)                  // row i of the list as it is now
         return;
     }
     e = &list[k];
-    if (k == cur && active)
+    k = k == cur && active;             // under the bar of the active panel
+    if (k)
         scr.inverse(1);
     scr.put(e->dir ? '/' : ' ');
     scr.pad(e->name, 27);
@@ -321,7 +317,7 @@ void Panel::row(int i)                  // row i of the list as it is now
         scr.str("     <DIR>");
     else
         scr.size(e->size, e->sizehi, 10);
-    if (k == cur && active)
+    if (k)
         scr.inverse(0);
 }
 
@@ -474,6 +470,7 @@ class App {
 public:
     App();
     Panel *other() { return act == left ? right : left; }
+    int same() { return strcmp(act->path, other()->path) == 0; }       // both panels show one directory
     void all();
     void info();
     void say(const char *text, const char *what);
@@ -728,7 +725,7 @@ void App::copy(int moving)              // to the directory of the other panel
         say("a directory is not copied: ", e->name);
         return;
     }
-    if (strcmp(act->path, other()->path) == 0) {
+    if (same()) {
         say("both panels show the same directory", "");
         return;
     }
@@ -784,7 +781,7 @@ void App::remove()
         return;
     }
     act->scan();
-    if (strcmp(act->path, other()->path) == 0) {
+    if (same()) {
         other()->scan();
         other()->draw();
     }

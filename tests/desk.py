@@ -12,7 +12,8 @@ In the 1MB emulator (build/cpcemu1m: tools/cpcemu576.sh 1m), as root:
   - pushing the pointer against the right edge scrolls nothing (no larger desktop); four desktops,
     a window minimized and sent to the next one;
   - Terminal: a shell in a grid, `echo` in it, `exit` closes it;
-  - Notepad: typing in its grid, its File menu, Save under a name typed into its field, Quit;
+  - Notepad: typing in its grid, its File menu, Save under a name typed into the desktop's dialog
+    (deskopen, plan item 162: Open, the type changed, Save as, Cancel), the name in its title, Quit;
   - Files: the home directory in a grid, the file Notepad saved; a second click on it opens it
     in Notepad;
   - Leave the desktop ends it: Mode 2, the console, the picture's banks free again.
@@ -51,9 +52,9 @@ def build():
                             ("sdk/desk/hello.cpp", "DESKHI", "8"), ("sdk/desk/about.cpp", "DESKABT", "10"),
                             ("sdk/desk/settings.cpp", "DESKSET", "10"), ("sdk/desk/tasks.cpp", "DESKTSK", "10"),
                             ("sdk/desk/term.cpp", "DESKTERM", "14"), ("sdk/desk/notepad.cpp", "DESKNOTE", "26"),
-                            ("sdk/desk/files.cpp", "DESKFILE", "16"), ("sdk/desk/markdown.cpp", "DESKMD", "25"),
-                            ("sdk/desk/calc.cpp", "DESKCALC", "32"), ("sdk/desk/xlsx.cpp", "XLSX", "40"),
-                            ("sdk/desk/docedit.cpp", "DESKDOC", "25"), ("sdk/desk/docx.cpp", "DOCX", "40"),
+                            ("sdk/desk/files.cpp", "DESKFILE", "16"), ("sdk/desk/filedlg.cpp", "DESKOPEN", "16"), ("sdk/desk/markdown.cpp", "DESKMD", "26"),
+                            ("sdk/desk/calc.cpp", "DESKCALC", "33"), ("sdk/desk/xlsx.cpp", "XLSX", "40"),
+                            ("sdk/desk/docedit.cpp", "DESKDOC", "26"), ("sdk/desk/docx.cpp", "DOCX", "40"),
                             ("sdk/desk/mailwin.cpp", "DESKMAIL", "30"), ("sdk/examples/mail.cpp", "MAIL", "80"),
                             ("sdk/desk/web.cpp", "DESKWEB", "29"), ("sdk/desk/snake.cpp", "DESKSNK", "8")):
         subprocess.run([py, "tools/lcc.py", src, "-o", os.path.join(BUILD, out), "-I", "build/desk",
@@ -131,7 +132,7 @@ def main():
                        stderr=subprocess.DEVNULL)
     for disc, files in ((dsk, ("DESKMOD", "DESK", "STARTX", "DESKHI", "DESKABT", "DESKSET", "DESKTSK")),
                         (dsk4, ("DESKWEB", "A.HTM", "B.HTM", "DESKSNK", "SNAKE.APP")),
-                        (dsk2, ("DESKNOTE", "DESKFILE", "DESKHICS", "DESKMODX", "DESKMD", "DESKCALC", "XLSX",
+                        (dsk2, ("DESKNOTE", "DESKFILE", "DESKOPEN", "DESKHICS", "DESKMODX", "DESKMD", "DESKCALC", "XLSX",
                                 "BOOK.XLS")),
                         (dsk3, ("DESKDOC", "DOCX", "LETTER.DOC", "DESKMAIL", "MAIL", "MKAPPS", "DESKTERM", "GR.MD"))):
         for f in files:                 # (iDSK with cwd set: it mangles long paths)
@@ -155,6 +156,7 @@ def main():
                            "cp /media/fd0/desknote /usr/bin/desknote",
                            "cp /media/fd0/deskfile /usr/bin/deskfiles",
                            "chmod 755 /usr/bin/desknote /usr/bin/deskfiles",
+                           "cp /media/fd0/deskopen /usr/bin/deskopen", "chmod 755 /usr/bin/deskopen",
                            "cp /media/fd0/deskhics /usr/bin/deskhellocs", "chmod 755 /usr/bin/deskhellocs",
                            "cp /media/fd0/deskmodx /tmp/kmodx",
                            "cp /media/fd0/deskmd /usr/bin/deskmd", "chmod 755 /usr/bin/deskmd",
@@ -674,7 +676,7 @@ def main():
     check("Notepad: what is typed is in its grid", grid_text(7, 41, 20).startswith("Hello notepad")
           and grid_text(7, 48, 20).startswith("line two"), lambda: (grid_text(7, 41, 20), grid_text(7, 48, 20)))
 
-    def menu(k):                        # Notepad's File menu, its item k (New, Open, Save, Quit)
+    def menu(k):                        # Notepad's File menu, its item k (New, Open, Save, Save as, Quit)
         press(9 * 4, 8 + 10 + 4)
         s.frames(60)
         press(10 * 4, 8 + 10 + 9 - 1 + 2 + 10 * k + 4)
@@ -684,13 +686,101 @@ def main():
     shot("filemenu")
     ram = s.screen_ram()
     check("its File menu drops from the menu bar", ram[at(8, 8 + 19 + 3 + 10)] != 0xF0, lambda: hex(ram[at(8, 40)]))
-    press(10 * 4, 8 + 10 + 9 - 1 + 2 + 20 + 4)       # Save: no name yet, the field gets the keys
-    s.frames(100)
-    s.type("note.txt")
-    s.press(0x0D)
-    s.frames(200)
+    press(10 * 4, 8 + 10 + 9 - 1 + 2 + 20 + 4)       # Save: no name yet, the Save dialog asks for one
+    # the dialog (deskopen, plan item 162) at (14, 12): its labels at 12 + 10 + 100, + 112 and + 126
+    dlg = lambda y, n=32: line_text(15, 22 + y, n).rstrip()
+    for _ in range(40):
+        s.frames(25)
+        if dlg(100) == "Name: _":
+            break
+    shot("savedlg")
+    check("Save without a name: the dialog, in the home directory, for .txt files",
+          dlg(100) == "Name: _" and dlg(112, 12) == "Type: txt" and dlg(2) == "/root",
+          lambda: (dlg(2), dlg(100), dlg(112, 12)))
+    s.type("note")
+    for _ in range(20):
+        s.frames(25)
+        if dlg(100) == "Name: note_":
+            break
+    check("what is typed is the name", dlg(100) == "Name: note_", lambda: dlg(100))
+    s.press(0x0D)                       # (no .something: .txt, the type, is added)
+    for _ in range(40):
+        s.frames(25)
+        if line_text(8, 9, 20).rstrip() == "Notepad - note.txt":
+            break
     shot("notesaved")
-    menu(3)                             # Quit
+    check("RETURN saves it: the file's name in the window's title, its path under the menus",
+          line_text(8, 9, 20).rstrip() == "Notepad - note.txt" and line_text(13, 8 + 19 + 2, 20).rstrip() == "/root/note.txt",
+          lambda: (line_text(8, 9, 24), line_text(13, 8 + 19 + 2, 20)))
+    menu(0)                             # New: no name, an empty text
+    for _ in range(20):
+        s.frames(25)
+        if line_text(8, 9, 20).rstrip() == "Notepad":
+            break
+    check("New: the title is the program's name alone", line_text(8, 9, 20).rstrip() == "Notepad"
+          and not grid_text(7, 41, 20)[1:].strip(), lambda: (line_text(8, 9, 20), grid_text(7, 41, 20)))
+    menu(1)                             # Open: the dialog's list at line 12 + 10 + 27
+    files = lambda: [grid_text(15, 49 + 7 * r, 40)[3:].rstrip() for r in range(10)]
+    for _ in range(40):
+        s.frames(25)
+        if "note.txt" in files() and dlg(112, 12) == "Type: txt":
+            break
+    shot("opendlg")
+    check("Open: the dialog lists the directories and the .txt files, not the others",
+          "note.txt" in files() and "doc.md" not in files() and dlg(112, 12) == "Type: txt", files)
+    s.press(9)                          # TAB: the type; md in place of txt, RETURN
+    for _ in range(3):
+        s.press(127)
+        s.frames(15)
+    s.type("md")
+    s.press(0x0D)
+    for _ in range(40):
+        s.frames(25)
+        if "doc.md" in files() and dlg(112, 12) == "Type: md":
+            break
+    check("the user changes the type: the .md files", "doc.md" in files() and "note.txt" not in files()
+          and dlg(112, 12) == "Type: md", lambda: (files(), dlg(112, 12)))
+    s.type("nothere.txt")
+    s.press(0x0D)
+    for _ in range(20):
+        s.frames(25)
+        if dlg(126) == "No such file":
+            break
+    check("a name that is not there: it says so, and stays", dlg(126) == "No such file", lambda: dlg(126))
+    for _ in range(11):
+        s.press(127)
+        s.frames(12)
+    s.type("note.txt")
+    point(200, 170)                     # (the pointer off Notepad's text, where the menu left it)
+    s.press(0x0D)
+    for _ in range(40):
+        s.frames(25)
+        if grid_text(7, 41, 20)[1:].startswith("ello notepad"):
+            break
+    check("a name typed, RETURN: Notepad opens it, and its title says so",
+          grid_text(7, 41, 20)[1:].startswith("ello notepad") and line_text(8, 9, 20).rstrip() == "Notepad - note.txt",
+          lambda: (grid_text(7, 41, 20), line_text(8, 9, 20)))
+    menu(3)                             # Save as: the dialog with the name; Cancel leaves all as it was
+    for _ in range(40):
+        s.frames(25)
+        if dlg(100) == "Name: note.txt_":
+            break
+    ok = dlg(100) == "Name: note.txt_"
+    s.press(0x0D)
+    for _ in range(20):
+        s.frames(25)
+        if dlg(126).startswith("It is there"):
+            break
+    check("Save as: the file's name is there; one that exists is asked about first",
+          ok and dlg(126) == "It is there: Save again replaces", lambda: (dlg(100), dlg(126)))
+    press((14 + 32 + 3) * 4, 22 + 110 + 6)      # Cancel
+    for _ in range(20):
+        s.frames(25)
+        if grid_text(7, 41, 20)[1:].startswith("ello notepad"):
+            break
+    check("Cancel closes the dialog: Notepad as it was", grid_text(7, 41, 20)[1:].startswith("ello notepad")
+          and line_text(8, 9, 20).rstrip() == "Notepad - note.txt", lambda: (grid_text(7, 41, 20), line_text(8, 9, 20)))
+    menu(4)                             # Quit
     s.frames(200)
     ram = s.screen_ram()
     check("Quit closes it", ram[at(30, 12)] == 0xF0, lambda: hex(ram[at(30, 12)]))
@@ -718,7 +808,7 @@ def main():
         shot("opened")                  # (its first cell is the cursor, inverted)
         check("a second click opens it in Notepad", grid_text(7, 41, 20)[1:].startswith("ello notepad"),
               lambda: grid_text(7, 41, 20))
-        menu(3)
+        menu(4)
         s.frames(200)
     # Markdown: doc.md in Files, a second click opens it in Markdown (at (6, 8), as Notepad)
     rows = [grid_text(11, 41 + 7 * r, 40) for r in range(8)]
@@ -781,7 +871,7 @@ def main():
         ram = s.screen_ram()
         check("RETURN: the text again, plain", "Some **bold**" in grid_text(7, 48, 30)
               and ram[at(7 + 30, 41 + 3)] == 0x00, lambda: (grid_text(7, 48, 30), hex(ram[at(37, 44)])))
-        menu(3)                         # Quit
+        menu(4)                         # Quit
         s.frames(200)
     # Spreadsheet: book.xlsx in Files, a second click opens it (at (4, 8): the grid at column 5, line 41;
     # the cells' line, the letters, then rows 1, 2 ... at 55, 62 ...; columns A, B ... at 8, 17 ...)
@@ -876,7 +966,7 @@ def main():
         check("CTRL+S: Saved", line_text(5, 169, 5) == "Saved", lambda: line_text(5, 169, 30))
         press((4 + 3) * 4, 8 + 10 + 4)  # File, Quit
         s.frames(60)
-        press((4 + 4) * 4, 8 + 10 + 9 - 1 + 2 + 30 + 4)
+        press((4 + 4) * 4, 8 + 10 + 9 - 1 + 2 + 40 + 4)
         s.frames(200)
     # Document: letter.docx in Files, a second click opens it in Document (at (6, 8), as Markdown), on
     # its page; RETURN its text as Markdown, a line typed, CTRL+S: docx -w
@@ -926,7 +1016,7 @@ def main():
                 break
         print("      (Document saved it %.1f s after CTRL+S)" % ((w + 5) * 0.5))
         check("a line typed, CTRL+S: Saved", line_text(7, 162, 5) == "Saved", lambda: line_text(7, 162, 30))
-        menu(3)                         # Quit
+        menu(4)                         # Quit
         s.frames(200)
     press((10 + 45 - 3) * 4, 8)         # Files' close box
     s.frames(150)

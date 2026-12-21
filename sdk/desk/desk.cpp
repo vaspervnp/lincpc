@@ -1648,6 +1648,14 @@ void message(char *m, int n)
         redraw_ctl(i, w->nctl - 1);
         return;
     }
+    if (k == 'T' && !m[3]) {            // control 0: the window's title (win_title, desk 2.17)
+        scpy(w->title, m + 4, 26);
+        w->stale = 1;
+        if (w->state == W_SHOWN)
+            redraw_win(i);
+        taskbar();
+        return;
+    }
     int j;
     for (j = 0; j < w->nctl && w->ctl[j].id != m[3]; j++)
         ;

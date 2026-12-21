@@ -116,7 +116,7 @@ PACKAGES = {
              ['X "/usr/bin/sshd --install"']),
     "service": ("1.0", "Starts, stops and lists services (/etc/svctab)",
                 "", "ram", lambda: prog(os.path.join(B, "SERVICE"), "/usr/bin/service"), []),
-    "fm": ("1.0", "A file manager with two panels",
+    "fm": ("1.1", "A file manager with two panels",
            "", "", lambda: prog(os.path.join(B, "FM"), "/usr/bin/fm"), []),
     "neofetch": ("1.0", "Tells what the system and the machine are, beside a picture of the CPC",
                  "", "ram", lambda: prog(os.path.join(B, "NEOFETCH"), "/usr/bin/neofetch"), []),
@@ -160,7 +160,7 @@ PACKAGES = {
                 "lang", "ram", lambda: [(os.path.join(B, "lang", "latin2.lp"), "/usr/share/lang/latin2.lp", 0o644)],
                 ["X lang"]),
     # (desk -k loads the kernel's desktop module now, and adds itself to /etc/rc for the next boots)
-    "desk": ("2.16", "A graphical desktop for 1MB of RAM and more: startx, windows, a start menu, Terminal, Files, Notepad, Apps (desk)",
+    "desk": ("2.17", "A graphical desktop for 1MB of RAM and more: startx, windows, a start menu, Terminal, Files, Notepad, Apps (desk)",
              "", "ram", lambda: prog(os.path.join(B, "desk", "DESK"), "/usr/bin/desk")
              + prog(os.path.join(B, "desk", "STARTX"), "/usr/bin/startx")
              + prog(os.path.join(B, "desk", "DESKHI"), "/usr/bin/deskhello")
@@ -170,32 +170,39 @@ PACKAGES = {
              + prog(os.path.join(B, "desk", "DESKTERM"), "/usr/bin/deskterm")
              + prog(os.path.join(B, "desk", "DESKNOTE"), "/usr/bin/desknote")
              + prog(os.path.join(B, "desk", "DESKFILE"), "/usr/bin/deskfiles")
+             + prog(os.path.join(B, "desk", "DESKOPEN"), "/usr/bin/deskopen")
              + prog(os.path.join(B, "desk", "DESKHICS"), "/usr/bin/deskhellocs")
              + prog(os.path.join(B, "desk", "DESKAPPS"), "/usr/bin/deskapps")
              + [(os.path.join(B, "desk", "kmod.bin"), "/usr/lib/desk/kmod.bin", 0o644)]
              + [(os.path.join(ROOT, "sdk", "desk", "apps", f), "/usr/share/desk/apps/" + f, 0o644)
                 for f in sorted(os.listdir(os.path.join(ROOT, "sdk", "desk", "apps")))],
              ['X "/usr/bin/desk -k"']),
-    "markdown": ("1.11", "Markdown: .md files written on the desktop, and their page shown as it reads (deskmd)",
+    "markdown": ("1.12", "Markdown: .md files written on the desktop, and their page shown as it reads (deskmd)",
                  "desk", "ram",
                  lambda: prog(os.path.join(B, "desk", "DESKMD"), "/usr/bin/deskmd")
                  + [(os.path.join(ROOT, "sdk", "desk", "markdown.app"), "/usr/share/desk/apps/markdown", 0o644)],
                  []),
-    "spreadsheet": ("1.7", "Spreadsheet: a sheet of cells and formulas on the desktop, opened and saved as .xlsx "
+    "spreadsheet": ("1.8", "Spreadsheet: a sheet of cells and formulas on the desktop, opened and saved as .xlsx "
                     "(deskcalc); xlsx, the cells of a workbook as lines of text and back",
                     "desk", "ram",
                     lambda: prog(os.path.join(B, "desk", "DESKCALC"), "/usr/bin/deskcalc")
                     + prog(os.path.join(B, "desk", "XLSX"), "/usr/bin/xlsx")
                     + [(os.path.join(ROOT, "sdk", "desk", "calc.app"), "/usr/share/desk/apps/spreadsheet", 0o644)],
                     []),
-    "document": ("1.5", "Document: documents (.docx) on the desktop, written as Markdown, shown as they read "
+    "calculator": ("1.0", "Calculator: standard, scientific and programmer's, with a memory and a history, on the "
+                   "desktop; decimal arithmetic of 12 digits, in assembler (calculator)",
+                   "desk", "ram",
+                   lambda: prog(os.path.join(B, "desk", "CALCULAT"), "/usr/bin/calculator")
+                   + [(os.path.join(ROOT, "sdk", "desk", "calculator.app"), "/usr/share/desk/apps/calculator", 0o644)],
+                   []),
+    "document": ("1.6", "Document: documents (.docx) on the desktop, written as Markdown, shown as they read "
                  "(deskdoc); docx, a document as Markdown and back",
                  "desk", "ram",
                  lambda: prog(os.path.join(B, "desk", "DESKDOC"), "/usr/bin/deskdoc")
                  + prog(os.path.join(B, "desk", "DOCX"), "/usr/bin/docx")
                  + [(os.path.join(ROOT, "sdk", "desk", "docedit.app"), "/usr/share/desk/apps/document", 0o644)],
                  []),
-    "deskmail": ("1.10", "Mail: email on the desktop, local and IMAP, over mail (deskmail)",
+    "deskmail": ("1.11", "Mail: email on the desktop, local and IMAP, over mail (deskmail)",
                  "mail desk", "ram",
                  lambda: prog(os.path.join(B, "desk", "DESKMAIL"), "/usr/bin/deskmail")
                  + [(os.path.join(ROOT, "sdk", "desk", "mail.app"), "/usr/share/desk/apps/mail", 0o644)],
@@ -216,7 +223,7 @@ PACKAGES = {
                    + [(os.path.join(ROOT, "sdk", "sb", "examples", f), "/usr/share/sb/examples/" + f, 0o644)
                       for f in sorted(os.listdir(os.path.join(ROOT, "sdk", "sb", "examples")))],
                    []),
-    "desksb": ("1.0", "SuperBASIC on the desktop: an editor with help on every word, words completed with TAB, "
+    "desksb": ("1.1", "SuperBASIC on the desktop: an editor with help on every word, words completed with TAB, "
                "Run and Check (desksb)",
                "superbasic desk", "ram",
                lambda: prog(os.path.join(B, "desk", "DESKSB"), "/usr/bin/desksb")

@@ -420,7 +420,7 @@ lang: $(LANGDSK)
 # 4x8 font come in as headers. The package desk; desk -k (at boot, /etc/rc) loads the module.
 DESKPRG := $(BUILD)/desk/DESK $(BUILD)/desk/STARTX $(BUILD)/desk/DESKHI $(BUILD)/desk/DESKABT \
            $(BUILD)/desk/DESKSET $(BUILD)/desk/DESKTSK $(BUILD)/desk/DESKTERM $(BUILD)/desk/DESKNOTE \
-           $(BUILD)/desk/DESKFILE $(BUILD)/desk/DESKHICS $(BUILD)/desk/DESKAPPS $(BUILD)/desk/kmod.bin
+           $(BUILD)/desk/DESKFILE $(BUILD)/desk/DESKOPEN $(BUILD)/desk/DESKHICS $(BUILD)/desk/DESKAPPS $(BUILD)/desk/kmod.bin
 $(BUILD)/desk/kmod.bin: $(BUILD)/LCLOW.BIN src/desk/kmod.asm tools/mklgmod.py
 	$(PYTHON) tools/mklgmod.py desk
 $(BUILD)/desk/pic.h: sdk/desk/pic.asm tools/mkblob.py
@@ -454,29 +454,29 @@ $(BUILD)/desk/DESKTSK: sdk/include/lincpc.inc $(SDKSRC) sdk/desk/tasks.cpp sdk/d
 $(BUILD)/desk/DESKTERM: sdk/include/lincpc.inc $(SDKSRC) sdk/desk/term.cpp sdk/include/desk.h
 	@mkdir -p $(BUILD)/desk
 	$(PYTHON) tools/lcc.py sdk/desk/term.cpp -o $@ --pages 14
-$(BUILD)/desk/DESKNOTE: sdk/include/lincpc.inc $(SDKSRC) sdk/desk/notepad.cpp sdk/desk/edit.h sdk/desk/util.h sdk/include/desk.h
+$(BUILD)/desk/DESKNOTE: sdk/include/lincpc.inc $(SDKSRC) sdk/desk/notepad.cpp sdk/desk/edit.h sdk/desk/filedlg.h sdk/desk/util.h sdk/include/desk.h
 	@mkdir -p $(BUILD)/desk
 	$(PYTHON) tools/lcc.py sdk/desk/notepad.cpp -o $@ --pages 26
 # Markdown (plan item 95): the package markdown
-$(BUILD)/desk/DESKMD: sdk/include/lincpc.inc $(SDKSRC) sdk/desk/markdown.cpp sdk/desk/edit.h sdk/desk/util.h sdk/include/desk.h
+$(BUILD)/desk/DESKMD: sdk/include/lincpc.inc $(SDKSRC) sdk/desk/markdown.cpp sdk/desk/edit.h sdk/desk/filedlg.h sdk/desk/util.h sdk/include/desk.h
 	@mkdir -p $(BUILD)/desk
-	$(PYTHON) tools/lcc.py sdk/desk/markdown.cpp -o $@ --pages 25
+	$(PYTHON) tools/lcc.py sdk/desk/markdown.cpp -o $@ --pages 26
 # Spreadsheet (plan item 96): the package spreadsheet, deskcalc and xlsx
-$(BUILD)/desk/DESKCALC: sdk/include/lincpc.inc $(SDKSRC) sdk/desk/calc.cpp sdk/include/desk.h
+$(BUILD)/desk/DESKCALC: sdk/include/lincpc.inc $(SDKSRC) sdk/desk/calc.cpp sdk/desk/filedlg.h sdk/include/desk.h
 	@mkdir -p $(BUILD)/desk
-	$(PYTHON) tools/lcc.py sdk/desk/calc.cpp -o $@ --pages 32
+	$(PYTHON) tools/lcc.py sdk/desk/calc.cpp -o $@ --pages 33
 $(BUILD)/desk/XLSX: sdk/include/lincpc.inc $(SDKSRC) sdk/desk/xlsx.cpp sdk/desk/ooxml.h
 	@mkdir -p $(BUILD)/desk
 	$(PYTHON) tools/lcc.py sdk/desk/xlsx.cpp -o $@ --pages 40
 # Document (plan item 97): the package document, deskdoc (Markdown's editor on a .docx) and docx
-$(BUILD)/desk/DESKDOC: sdk/include/lincpc.inc $(SDKSRC) sdk/desk/docedit.cpp sdk/desk/markdown.cpp sdk/desk/edit.h sdk/desk/util.h sdk/include/desk.h
+$(BUILD)/desk/DESKDOC: sdk/include/lincpc.inc $(SDKSRC) sdk/desk/docedit.cpp sdk/desk/markdown.cpp sdk/desk/edit.h sdk/desk/filedlg.h sdk/desk/util.h sdk/include/desk.h
 	@mkdir -p $(BUILD)/desk
-	$(PYTHON) tools/lcc.py sdk/desk/docedit.cpp -o $@ --pages 25
+	$(PYTHON) tools/lcc.py sdk/desk/docedit.cpp -o $@ --pages 26
 $(BUILD)/desk/DOCX: sdk/include/lincpc.inc $(SDKSRC) sdk/desk/docx.cpp sdk/desk/ooxml.h
 	@mkdir -p $(BUILD)/desk
 	$(PYTHON) tools/lcc.py sdk/desk/docx.cpp -o $@ --pages 40
 # Mail (plan item 98): the package deskmail, a window over mail
-$(BUILD)/desk/DESKMAIL: sdk/include/lincpc.inc $(SDKSRC) sdk/desk/mailwin.cpp sdk/desk/edit.h sdk/desk/util.h sdk/include/desk.h
+$(BUILD)/desk/DESKMAIL: sdk/include/lincpc.inc $(SDKSRC) sdk/desk/mailwin.cpp sdk/desk/edit.h sdk/desk/filedlg.h sdk/desk/util.h sdk/include/desk.h
 	@mkdir -p $(BUILD)/desk
 	$(PYTHON) tools/lcc.py sdk/desk/mailwin.cpp -o $@ --pages 30
 # Web (plan item 99): the package deskweb, a browser for FrogFind
@@ -490,6 +490,10 @@ $(BUILD)/desk/DESKSNAKE: sdk/include/lincpc.inc $(SDKSRC) sdk/desk/snake.cpp sdk
 $(BUILD)/desk/DESKFILE: sdk/include/lincpc.inc $(SDKSRC) sdk/desk/files.cpp sdk/desk/util.h sdk/include/desk.h
 	@mkdir -p $(BUILD)/desk
 	$(PYTHON) tools/lcc.py sdk/desk/files.cpp -o $@ --pages 16
+# the Open and Save dialog of the desktop's programs (plan item 162: sdk/desk/filedlg.h starts it)
+$(BUILD)/desk/DESKOPEN: sdk/include/lincpc.inc $(SDKSRC) sdk/desk/filedlg.cpp sdk/desk/util.h sdk/include/desk.h
+	@mkdir -p $(BUILD)/desk
+	$(PYTHON) tools/lcc.py sdk/desk/filedlg.cpp -o $@ --pages 16
 $(BUILD)/desk/DESKHICS: sdk/include/lincpc.inc $(SDKSRC) sdk/desk/hellocs.cs sdk/cs/lib/LinCPC.Desktop.cs \
                        sdk/cs/lib/deskcs.h sdk/include/desk.h tools/lcs.py $(wildcard tools/cs/*.py)
 	@mkdir -p $(BUILD)/desk
@@ -535,7 +539,7 @@ $(REPO)/INDEX: $(BUILD)/LCLOW.BIN $(BUILD)/kexec/KEXEC $(BUILD)/cpk/CPK $(BUILD)
                $(BUILD)/desk/DESKDOC $(BUILD)/desk/DOCX sdk/desk/docedit.app $(BUILD)/desk/DESKMAIL sdk/desk/mail.app \
                $(BUILD)/desk/DESKWEB sdk/desk/web.app $(BUILD)/desk/DESKSNAKE sdk/desk/snake.app \
                $(BUILD)/MAIL \
-               $(BUILD)/sb/SB $(BUILD)/sb/SBSPRITE $(BUILD)/desk/DESKSB sdk/desk/sbedit.app sdk/sb/help.txt $(wildcard sdk/sb/examples/*)
+               $(BUILD)/sb/SB $(BUILD)/sb/SBSPRITE $(BUILD)/desk/DESKSB $(BUILD)/desk/CALCULAT sdk/desk/calculator.app sdk/desk/sbedit.app sdk/sb/help.txt $(wildcard sdk/sb/examples/*)
 	$(PYTHON) tools/mkrepo.py --repo $(REPO)
 
 # ---- 3. ROM images ---------------------------------------------------------------
@@ -779,9 +783,17 @@ $(BUILD)/sb/SBSPRITE: sdk/include/lincpc.inc $(SDKSRC) sdk/sb/sbsprite.cpp
 test-sb: $(DSK) $(BUILD)/sb/SB $(BUILD)/sb/SBSPRITE $(BUILD)/cpcemu576/libcpcheadless.so
 	CPCEMU_DIR=$(BUILD)/cpcemu576 $(PYTHON) tests/sb.py
 # its editor on the desktop (plan item 156: sdk/desk/sbedit.cpp), with help and words completed
-$(BUILD)/desk/DESKSB: sdk/include/lincpc.inc $(SDKSRC) sdk/desk/sbedit.cpp sdk/desk/edit.h sdk/desk/util.h sdk/include/desk.h
+$(BUILD)/desk/DESKSB: sdk/include/lincpc.inc $(SDKSRC) sdk/desk/sbedit.cpp sdk/desk/edit.h sdk/desk/filedlg.h sdk/desk/util.h sdk/include/desk.h
 	@mkdir -p $(BUILD)/desk
-	$(PYTHON) tools/lcc.py sdk/desk/sbedit.cpp -o $@ --pages 54
+	$(PYTHON) tools/lcc.py sdk/desk/sbedit.cpp -o $@ --pages 41
+# the calculator of the desktop, in assembler (plan item 164: sdk/desk/calculator.asm): standard,
+# scientific and programmer's; `calculator -e KEYS` does its sums on the console, for the test
+$(BUILD)/desk/CALCULAT: sdk/include/lincpc.inc $(SDKSRC) sdk/desk/calculator.asm tools/mklx.py
+	@mkdir -p $(BUILD)/desk
+	$(PYTHON) tools/mklx.py sdk/desk/calculator.asm -o $@
+test-calculator: $(DSK) $(BUILD)/desk/CALCULAT $(BUILD)/desk/DESK $(BUILD)/desk/STARTX $(BUILD)/desk/kmod.bin \
+                 $(BUILD)/cpcemu1m/libcpcheadless.so
+	CPCEMU_DIR=$(BUILD)/cpcemu1m $(PYTHON) tests/calculator.py
 test-sbdesk: $(DSK) $(BUILD)/sb/SB $(BUILD)/desk/DESKSB $(BUILD)/desk/DESK $(BUILD)/desk/STARTX $(BUILD)/desk/DESKTERM \
              $(BUILD)/desk/kmod.bin $(BUILD)/cpcemu1m/libcpcheadless.so
 	CPCEMU_DIR=$(BUILD)/cpcemu1m $(PYTHON) tests/sbdesk.py

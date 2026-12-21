@@ -377,6 +377,11 @@ void ctl_text(int win, int ctl, const char *text)        /* a label's or a butto
     desk_send(desk_text(3, text));
 }
 
+void win_title(int win, const char *text)                /* another title (25 characters): desk 2.17 */
+{
+    ctl_text(win, 0, text);
+}
+
 void win_show(int win)
 {
     desk_msg[0] = 'S';

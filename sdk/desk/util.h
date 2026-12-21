@@ -6,7 +6,10 @@
 #include <unistd.h>
 #include <fcntl.h>
 
-char u_buf[1025];
+#ifndef U_BUF                           // (a program short of memory makes it smaller: sbedit.cpp)
+#define U_BUF 1024
+#endif
+char u_buf[U_BUF + 1];
 
 // the home directory of the user who runs this, from /etc/passwd ("/" if none)
 void u_home(char *dir)
@@ -15,7 +18,7 @@ void u_home(char *dir)
     int fd = open("/etc/passwd", O_RDONLY, 0);
     if (fd < 0)
         return;
-    int n = read(fd, u_buf, 1024);
+    int n = read(fd, u_buf, U_BUF);
     close(fd);
     if (n <= 0)
         return;

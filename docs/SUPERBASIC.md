@@ -75,7 +75,7 @@ A program is as fast as its loops keep to what the core knows: whole numbers and
 
 ## 2. desksb, the editor on the desktop
 
-Start menu, Development, SuperBASIC; or `desksb file.sb` in a Terminal. It is Notepad's editor (a program of up to 9,000 bytes) with:
+Start menu, Development, SuperBASIC; or `desksb file.sb` in a Terminal. It is Notepad's editor (a program of up to 6,000 bytes: the desktop starts programs of 41 pages at most), with the desktop's file dialog for `.sb` files under File, Open and Save as, and the file's name in the title. It adds:
 
 | Key | Menu | |
 |---|---|---|

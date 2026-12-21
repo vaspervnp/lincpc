@@ -11,6 +11,8 @@ glyph by glyph, as tests/desk.py does:
   - TAB: several words fit (they are shown), then one (it is completed); a name of the program's;
   - CTRL+W: how the word at the cursor is written; CTRL+A: the window of all words, ESC closes it;
   - CTRL+K again: in order; CTRL+R: the program runs in a Terminal window, which stays until a key.
+  - the start menu starts it too, with the mouse (the desktop and the program it starts have 127
+    pages between them at most: with 54 pages desksb did not open, plan item 161).
 
 It wants the 1MB emulator: CPCEMU_DIR=build/cpcemu1m. SHOTS: a prefix for pictures of the screen.
 """
@@ -45,6 +47,8 @@ def main():
     for name, path in src.items():
         shutil.copy(os.path.join(ROOT, "build", path), os.path.join(BUILD, name))
     shutil.copy(os.path.join(ROOT, "sdk", "sb", "help.txt"), os.path.join(BUILD, "HELP.TXT"))
+    app = open(os.path.join(ROOT, "sdk", "desk", "sbedit.app"), "rb").read()
+    open(os.path.join(BUILD, "SB.APP"), "wb").write(app + b"\x1a" * (-len(app) % 128))
     open(os.path.join(BUILD, "T.SB"), "wb").write(PROG.encode() + b"\x1a" * (-len(PROG) % 128))
     dsk = os.path.join(BUILD, "sbdesk.dsk")
     dsk2 = os.path.join(BUILD, "sbdesk2.dsk")
@@ -54,9 +58,9 @@ def main():
         os.remove(dsk2)
     subprocess.run(["iDSK", os.path.basename(dsk2), "-n"], cwd=BUILD, check=True, stdout=subprocess.DEVNULL,
                    stderr=subprocess.DEVNULL)
-    for disc, files in ((dsk, ("DESKMOD", "DESK", "STARTX", "DESKTERM")), (dsk2, ("DESKSB", "SB", "HELP.TXT", "T.SB"))):
+    for disc, files in ((dsk, ("DESKMOD", "DESK", "STARTX", "DESKTERM")), (dsk2, ("DESKSB", "SB", "HELP.TXT", "T.SB", "SB.APP"))):
         for f in files:
-            subprocess.run(["iDSK", os.path.basename(disc), "-i", f, "-t", "0" if f in ("HELP.TXT", "T.SB") else "2"],
+            subprocess.run(["iDSK", os.path.basename(disc), "-i", f, "-t", "0" if f in ("HELP.TXT", "T.SB", "SB.APP") else "2"],
                            cwd=BUILD, check=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
         if cpctest.disc_free(disc)[0] < 0:
             sys.exit("FAIL: the test disc %s is full" % disc)
@@ -72,13 +76,19 @@ def main():
                            "disc2",
                            "cp /media/fd0/desksb /usr/bin/desksb", "cp /media/fd0/sb /usr/bin/sb",
                            "chmod 755 /usr/bin/desksb /usr/bin/sb",
-                           "cp /media/fd0/help.txt /usr/share/sb/help.txt", "cp /media/fd0/t.sb /root/t.sb"]):
+                           "cp /media/fd0/help.txt /usr/share/sb/help.txt", "cp /media/fd0/t.sb /root/t.sb",
+                           "cp /media/fd0/sb.app /usr/share/desk/apps/superbasic"]):
         if c == "disc2":
             cctest.swap(s, dsk2)
             continue
         r = until(s, c, "i%d" % i)
         ok = ok and (r or i < 3)
     check("installed: the desktop, Terminal, desksb, sb and its help", ok, s.text)
+    mk = open(os.path.join(ROOT, "Makefile")).read()
+    pages = {m.group(1): int(m.group(2)) for m in re.finditer(r"lcc\.py sdk/desk/(\w+)\.cpp .*--pages (\d+)", mk)}
+    over = sorted(n for n, v in pages.items() if n != "desk" and v + pages["desk"] > 127)
+    check("every program of the desktop has pages the desktop can start it with (127 with its own %d)"
+          % pages["desk"], "sbedit" in pages and not over, lambda: over)
     check("desk -k loads the module", until(s, "desk -k", "k2"), s.text)
     s.line("startx", settle=0)
     for _ in range(60):
@@ -216,6 +226,63 @@ def main():
     s.press(32)
     check("a key: the window closes, the editor is there again", wait(lambda: row(0) == "for i = 1 to 3"
           and status() == "Runs in a Terminal window"), lambda: (row(0), status()))
+    # the start menu, with the mouse as tests/desk.py moves it: its two lines are SuperBASIC and Leave
+    sym, syms = s.sym, {}
+    for l in open(os.path.join(ROOT, "build", "desk", "DESK.map")):
+        if l.startswith("g D:"):
+            syms[l.split()[2]] = int(l[4:8], 16)
+    data = []
+
+    def mouse(dx, dy, btn=None):
+        while dx or dy or btn is not None:
+            old = s.cpc.read_ram(sym["MOUSE_DX"], 3)
+            ox = old[0] - 256 if old[0] > 127 else old[0]
+            oy = old[1] - 256 if old[1] > 127 else old[1]
+            sx = max(-100 - ox, min(100 - ox, dx))
+            sy = max(-100 - oy, min(100 - oy, dy))
+            s.cpc.write_ram(sym["MOUSE_DX"], bytes([(ox + sx) & 255, (oy + sy) & 255, old[2] if btn is None else btn]))
+            s.cpc.write_ram(sym["MOUSE_EVT"], b"\x01")
+            s.frames(3)
+            dx -= sx
+            dy -= sy
+            btn = None
+
+    def where():                        # desk's pointer: its data is found by the text of its clock
+        if not data:
+            for k in range(24):
+                e = s.cpc.read_ram(sym["PROCTAB"] + 64 * k, 64)
+                if e[0] and e[52:56] == b"desk":
+                    area = 0x8000 + e[12] * 256
+                    found = s.cpc.read_ram(area, 0xFF00 - area).find(b"13:")
+                    if found >= 0:
+                        data.append(area + found - syms["g_clock"])
+        return (s.word(data[0] + syms["px"]), s.word(data[0] + syms["py"])) if data else None
+
+    def click(x, y):
+        for _ in range(20):
+            p = where()
+            if p is None or p == (x, y):
+                break
+            mouse(x - p[0], p[1] - y)
+            moved, last = False, p
+            for _ in range(150):
+                s.frames(8)
+                q = where()
+                moved = moved or q != p
+                if moved and q == last:
+                    break
+                last = q
+        mouse(0, 0, 1)
+        s.frames(10)
+        mouse(0, 0, 0)
+        s.frames(40)
+
+    click(8, 195)
+    click(12, 189 - 24 + 2 + 4)
+    check("the start menu starts it: a second window, empty, over the first",
+          wait(lambda: row(0) in ("", "?") and row(1) == "" and hint(1).startswith("TAB completes a word")),
+          lambda: ([row(r) for r in range(3)], hint(1), where()))
+    shot("menu")
     print("sbdesk: %s" % ("all ok" if not bad else "%d FAILED" % bad))
     return 1 if bad else 0
 

@@ -1,5 +1,7 @@
 // edit.h - the text editor of Notepad and Markdown (sdk/desk): a text of up to TMAX bytes in a
-// grid of COLS x ROWS, with a field for the file's name, a scroll bar and a status line.
+// grid of COLS x ROWS, with a scroll bar and a status line; the file's name is in the window's
+// title and its path in a label (g_name), and Open and Save as ask for it with the desktop's
+// dialog (filedlg.h, plan item 162).
 //
 // The program defines TMAX, COLS and ROWS (an enum) and ED_FULL and ED_LONG (what the status says
 // when the text is full, and when a file is too long) before it includes this, and makes the
@@ -13,13 +15,19 @@
 #include <fcntl.h>
 #include <desk.h>
 #include "util.h"
+#include "filedlg.h"
 
 char g_text[TMAX + 1];
 int g_len, g_cur;                       // the text, the cursor's place in it
 int g_top, g_left;                      // the first line and column shown
 int g_changed, g_quit;
-int g_naming;                           // RETURN in the name: 0 opens it, 1 saves under it, 2 opens
-                                        // it although the text was changed
+int g_naming;                           // 1: Open was asked for with the text not saved (a second one opens)
+#ifndef ED_TITLE                        // the program's name, for the title: "Notepad - name.txt"
+#define ED_TITLE "Notepad"
+#endif
+#ifndef ED_EXT                          // the kind of file the dialog shows first (filedlg.h)
+#define ED_EXT "txt"
+#endif
 #ifdef ED_UTF8
 enum { SW = 2 * COLS };                 // (ED_UTF8, Mail: the text is UTF-8, a column a character;
 int g_usum[ROWS];                       // a Greek letter two bytes: a row is known by a sum of its
@@ -383,6 +391,26 @@ int run_docx(const char *a, const char *b, const char *c)     // 0, or -1 with w
 }
 #endif
 
+void ed_named()                         // the file's name: in the title, its path under the menus
+{
+    ctl_text(g_win, g_name, g_path);
+    u_title(g_win, ED_TITLE, g_path);
+}
+
+int ed_ask(int save)                    // the dialog (filedlg.h): 1 when g_path is the file chosen
+{
+    char p[64];
+    strcpy(p, g_path);
+    int r = u_dialog(save, ED_EXT, p);
+    if (r < 0)
+        status("No file dialog: /usr/bin/deskopen");
+    if (r <= 0)
+        return 0;
+    strcpy(g_path, p);
+    ed_named();
+    return 1;
+}
+
 void load(const char *path)
 {
 #ifdef ED_DOCX
@@ -427,12 +455,8 @@ void load(const char *path)
 
 void save()
 {
-    if (!g_path[0]) {
-        status("Type a name above, then RETURN");
-        win_keys(g_win, g_name);
-        g_naming = 1;
+    if (!g_path[0] && !ed_ask(1))       // no name yet: the Save dialog
         return;
-    }
 #ifdef ED_DOCX
     const char *to = g_md;              // the Markdown, then docx -w makes the document of it
 #else
@@ -594,40 +618,27 @@ int ed_scroll(int how)                  // the scroll bar: the view moves, the c
     return 1;
 }
 
-// RETURN in the name field: open the file, or save under that name; 0 when it waits for a second
-// RETURN (the text was changed)
-int ed_enter(const char *name)
-{
-    if (g_naming == 0 && g_changed) {
-        status("Not saved: RETURN again opens it");
-        g_naming = 2;
-        return 0;
-    }
-    set_path(name);
-    ctl_text(g_win, g_name, g_path);
-    if (g_naming == 1)
-        save();
-    else
-        load(g_path);
-    g_naming = 0;
-    win_keys(g_win, 0);
-    return 1;
-}
-
-// the File menu (New, Open, Save, Quit): item k
+// the File menu (New, Open, Save, Save as, Quit): item k
 void ed_file(int k)
 {
+    int asked = g_naming;
+    g_naming = 0;
     if (k == 0) {                       // New
         g_path[0] = 0;
-        ctl_text(g_win, g_name, "");
+        ed_named();
         load("");
-    } else if (k == 1) {                // Open: the name, then RETURN
-        status("Type the name, then RETURN");
-        g_naming = 0;
-        win_keys(g_win, g_name);
+    } else if (k == 1) {                // Open: the dialog (a second Open leaves a text not saved)
+        if (g_changed && !asked) {
+            status("Not saved: Open again to leave it so");
+            g_naming = 1;
+        } else if (ed_ask(0))
+            load(g_path);
     } else if (k == 2)
         save();
-    else if (g_changed && g_quit == 0 && k == 3) {
+    else if (k == 3) {                  // Save as
+        if (ed_ask(1))
+            save();
+    } else if (g_changed && g_quit == 0) {
         g_changed = 0;                  // (a second Quit leaves)
         status("Not saved: Quit again to leave it so");
     } else
