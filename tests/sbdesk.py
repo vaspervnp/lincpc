@@ -9,7 +9,10 @@ glyph by glyph, as tests/desk.py does:
   - the program's lines in the grid;
   - CTRL+K: sb -c finds the mistake, the status says it, the cursor goes to its line;
   - TAB: several words fit (they are shown), then one (it is completed); a name of the program's;
-  - CTRL+W: how the word at the cursor is written; CTRL+A: the window of all words, ESC closes it;
+  - CTRL+W: how the word at the cursor is written;
+  - CTRL+A: the help's book (sbhelp, plan item 165), started by the desktop at that word's page:
+    a search by name as letters are typed, RETURN and a click follow a link, left goes back, a
+    search through the text of every page, ESC closes it;
   - CTRL+K again: in order; CTRL+R: the program runs in a Terminal window, which stays until a key.
   - the start menu starts it too, with the mouse (the desktop and the program it starts have 127
     pages between them at most: with 54 pages desksb did not open, plan item 161).
@@ -43,10 +46,10 @@ def main():
     os.makedirs(BUILD, exist_ok=True)
     shots = sys.argv[1] if len(sys.argv) > 1 else None
     src = {"DESKMOD": "desk/kmod.bin", "DESK": "desk/DESK", "STARTX": "desk/STARTX", "DESKTERM": "desk/DESKTERM",
-           "DESKSB": "desk/DESKSB", "SB": "sb/SB"}
+           "DESKSB": "desk/DESKSB", "SB": "sb/SB", "SBHELP": "desk/SBHELP", "HELP.HLP": "sb/HELP.HLP"}
     for name, path in src.items():
         shutil.copy(os.path.join(ROOT, "build", path), os.path.join(BUILD, name))
-    shutil.copy(os.path.join(ROOT, "sdk", "sb", "help.txt"), os.path.join(BUILD, "HELP.TXT"))
+    shutil.copy(os.path.join(ROOT, "build", "sb", "help.txt"), os.path.join(BUILD, "HELP.TXT"))
     app = open(os.path.join(ROOT, "sdk", "desk", "sbedit.app"), "rb").read()
     open(os.path.join(BUILD, "SB.APP"), "wb").write(app + b"\x1a" * (-len(app) % 128))
     open(os.path.join(BUILD, "T.SB"), "wb").write(PROG.encode() + b"\x1a" * (-len(PROG) % 128))
@@ -58,9 +61,9 @@ def main():
         os.remove(dsk2)
     subprocess.run(["iDSK", os.path.basename(dsk2), "-n"], cwd=BUILD, check=True, stdout=subprocess.DEVNULL,
                    stderr=subprocess.DEVNULL)
-    for disc, files in ((dsk, ("DESKMOD", "DESK", "STARTX", "DESKTERM")), (dsk2, ("DESKSB", "SB", "HELP.TXT", "T.SB", "SB.APP"))):
+    for disc, files in ((dsk, ("DESKMOD", "DESK", "STARTX", "DESKTERM")), (dsk2, ("DESKSB", "SB", "HELP.TXT", "T.SB", "SB.APP", "SBHELP", "HELP.HLP"))):
         for f in files:
-            subprocess.run(["iDSK", os.path.basename(disc), "-i", f, "-t", "0" if f in ("HELP.TXT", "T.SB", "SB.APP") else "2"],
+            subprocess.run(["iDSK", os.path.basename(disc), "-i", f, "-t", "0" if f in ("HELP.TXT", "T.SB", "SB.APP", "HELP.HLP") else "2"],
                            cwd=BUILD, check=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
         if cpctest.disc_free(disc)[0] < 0:
             sys.exit("FAIL: the test disc %s is full" % disc)
@@ -76,6 +79,8 @@ def main():
                            "disc2",
                            "cp /media/fd0/desksb /usr/bin/desksb", "cp /media/fd0/sb /usr/bin/sb",
                            "chmod 755 /usr/bin/desksb /usr/bin/sb",
+                           "cp /media/fd0/sbhelp /usr/bin/sbhelp; chmod 755 /usr/bin/sbhelp",
+                           "cp /media/fd0/help.hlp /usr/share/sb/help.hlp",
                            "cp /media/fd0/help.txt /usr/share/sb/help.txt", "cp /media/fd0/t.sb /root/t.sb",
                            "cp /media/fd0/sb.app /usr/share/desk/apps/superbasic"]):
         if c == "disc2":
@@ -83,10 +88,11 @@ def main():
             continue
         r = until(s, c, "i%d" % i)
         ok = ok and (r or i < 3)
-    check("installed: the desktop, Terminal, desksb, sb and its help", ok, s.text)
+    check("installed: the desktop, Terminal, desksb, sb, its help and the help's book", ok, s.text)
     mk = open(os.path.join(ROOT, "Makefile")).read()
     pages = {m.group(1): int(m.group(2)) for m in re.finditer(r"lcc\.py sdk/desk/(\w+)\.cpp .*--pages (\d+)", mk)}
-    over = sorted(n for n, v in pages.items() if n != "desk" and v + pages["desk"] > 127)
+    helper = {"gifpic": "web"}          # (started by another program, not by the desktop: with that one's pages)
+    over = sorted(n for n, v in pages.items() if n != "desk" and v + pages[helper.get(n, "desk")] > 127)
     check("every program of the desktop has pages the desktop can start it with (127 with its own %d)"
           % pages["desk"], "sbedit" in pages and not over, lambda: over)
     check("desk -k loads the module", until(s, "desk -k", "k2"), s.text)
@@ -118,8 +124,8 @@ def main():
     nums = [int(v) for v in re.findall(r"\d+", open(os.path.join(ROOT, "build", "desk", "font4.h")).read().split("{", 1)[1])]
     font, font8 = {}, {}
     for c in range(95):
-        font.setdefault(tuple(nums[c * 8 + r] >> 5 for r in range(1, 8)), chr(32 + c))
-        font8.setdefault(tuple(nums[c * 8 + r] >> 5 for r in range(8)), chr(32 + c))
+        font.setdefault(tuple(nums[c * 8 + r] & 7 for r in range(1, 8)), chr(32 + c))
+        font8.setdefault(tuple(nums[c * 8 + r] & 7 for r in range(8)), chr(32 + c))
 
     def grid_text(xb, y, cols):         # a grid's row: glyphs of rows 1-7 of the font, a pixel to the right
         ram = s.screen_ram()
@@ -201,32 +207,7 @@ def main():
     s.type("total = 7\nprint to")
     s.press(9)
     check("TAB: a name the program has", wait(lambda: row(4)[:11] == "print total"), lambda: [row(r) for r in range(5)])
-    s.ctrl("a")
-    HX, HY = 13, 30 + 10 + 1
-    check("CTRL+A: the window of all words, two lines a word",
-          wait(lambda: grid_text(HX, HY, 30).rstrip() == "after n gosub name")
-          and grid_text(HX, HY + 7, 50).strip().startswith("Calls the subroutine once"),
-          lambda: (grid_text(HX, HY, 30), grid_text(HX, HY + 7, 50)))
-    shot("words")
-    s.press(K_DOWN)
-    check("a cursor key moves it on", wait(lambda: grid_text(HX, HY, 30).rstrip() == "blit picture, x, y"),
-          lambda: grid_text(HX, HY, 30))
-    s.press(27)
-    check("ESC closes it: the editor again", wait(lambda: row(0) == "for i = 1 to 3"), lambda: row(0))
-    s.ctrl("k")
-    check("CTRL+K: in order now (saved first)", wait(lambda: status() == "Checked"
-          and hint(1).startswith("t.sb: in order, 5 lines")), lambda: (status(), hint(1)))
-    s.ctrl("r")
-    # Terminal's window is at (0, 0): its rows from line 10
-    trow = lambda r: grid_text(0, 10 + 7 * r, 60).rstrip()
-    check("CTRL+R: the program runs in a Terminal window, which waits for a key",
-          wait(lambda: any("press a key" in trow(r) for r in range(8)), 120)
-          and [trow(r) for r in range(4)] == ["1", "2", "3", "7"], lambda: [trow(r) for r in range(8)])
-    shot("run")
-    s.press(32)
-    check("a key: the window closes, the editor is there again", wait(lambda: row(0) == "for i = 1 to 3"
-          and status() == "Runs in a Terminal window"), lambda: (row(0), status()))
-    # the start menu, with the mouse as tests/desk.py moves it: its two lines are SuperBASIC and Leave
+    # the mouse, as tests/desk.py moves it
     sym, syms = s.sym, {}
     for l in open(os.path.join(ROOT, "build", "desk", "DESK.map")):
         if l.startswith("g D:"):
@@ -258,7 +239,7 @@ def main():
                         data.append(area + found - syms["g_clock"])
         return (s.word(data[0] + syms["px"]), s.word(data[0] + syms["py"])) if data else None
 
-    def click(x, y):
+    def point(x, y):
         for _ in range(20):
             p = where()
             if p is None or p == (x, y):
@@ -272,11 +253,99 @@ def main():
                 if moved and q == last:
                     break
                 last = q
+
+    def click(x, y):
+        point(x, y)
         mouse(0, 0, 1)
         s.frames(10)
         mouse(0, 0, 0)
         s.frames(40)
 
+    # the help's book: sbhelp at (16, 40), its grid a column in at line 40 + 10 + 14; a heading, a
+    # link and the way a word is written have colours of their own (any_text reads those too)
+    HX, HY = 17, 64
+
+    def any_text(xb, y, cols):          # a row of cells of any pens: what is not the cell's ground
+        ram = s.screen_ram()
+        out = ""
+        for c in range(cols):
+            pens = [[((ram[at(xb + c, y + r)] >> (7 - p)) & 1) | (((ram[at(xb + c, y + r)] >> (3 - p)) & 1) << 1)
+                     for p in range(4)] for r in range(7)]
+            flat = [v for line in pens for v in line]
+            ground = max(set(flat), key=flat.count)
+            rows = tuple(sum((line[p] != ground) << (3 - p) for p in (1, 2, 3)) for line in pens)
+            out += font.get(rows) or font6.get(rows[:6], "?")       # (a link's last line is its underline)
+        return out
+
+    font6 = {}
+    for c in range(95):
+        font6.setdefault(tuple(nums[c * 8 + r] & 7 for r in range(1, 7)), chr(32 + c))
+    hrow = lambda r: any_text(HX, HY + 7 * r, 56)[1:].rstrip()
+    hrows = lambda: [hrow(r) for r in range(16)]
+    for _ in range(6):                  # the cursor from the end of "print total" to its first word
+        s.press(cpctest.K_LEFT)
+        s.frames(15)
+    point(300, 30)                      # (the pointer where no check reads)
+    s.ctrl("a")
+    check("CTRL+A: the help's book, at the page of the word at the cursor: how it is written, what it does",
+          wait(lambda: hrow(0) == "print" and hrow(1) == "print [item] [; item] ... [;]"
+               and hrow(3) == "Prints numbers and strings; ; keeps the line.", 120), hrows)
+    shot("help")
+    check("its example", wait(lambda: hrow(10) == "For example:" and hrow(11) == 'a = 7 : n$ = "ANNA"'
+          and hrow(12) == 'print "Hello "; n$; ", you have "; a'), hrows)
+    s.type(" ")
+    check("SPACE turns the page: links to the words that go with it, to its category, to the contents",
+          wait(lambda: "See also: locate pen paper str$ hex$ cls" in hrows() and "In Text" in hrows()
+               and "Contents   Index" in hrows()), hrows)
+    s.type("spr")
+    check("typed: the names that have it, each with what it is",
+          wait(lambda: hrow(0) == "Look for: spr" and [r.split("  ")[0] for r in hrows()[2:7]]
+               == ["Pictures and sprites", "sprite", "spriteoff", "Sprites", "sprites"]
+               and hrow(4).endswith("Sprite n is no longer drawn.") and hrow(8) == "Look in the text of every page"), hrows)
+    shot("find")
+    s.press(13)
+    check("RETURN follows the link that is marked: a page about a subject",
+          wait(lambda: hrow(0) == "Pictures and sprites" and hrow(1).startswith("How a picture is written")), hrows)
+    s.press(cpctest.K_LEFT)
+    check("the left cursor key goes back: the list again", wait(lambda: hrow(0) == "Look for: spr"), hrows)
+    click((HX + 1 + 3) * 4, HY + 7 * 3 + 3)         # the second name of the list: sprite
+    point(300, 30)
+    check("a click on a link: that word's page", wait(lambda: hrow(0) == "sprite"
+          and hrow(1) == "sprite n, picture, x, y"), hrows)
+    click((16 + 1 + 12) * 4, 40 + 10 + 5)           # Contents
+    point(300, 30)
+    check("Contents: the subjects, and the words by what they are for",
+          wait(lambda: hrow(0) == "SuperBASIC help" and any(r.startswith("Getting started") for r in hrows())), hrows)
+    s.type("wall")
+    check("a text that is in no name: the list says so, and offers the text of every page",
+          wait(lambda: hrow(0) == "Look for: wall" and hrow(2).startswith("No word and no page")
+               and hrow(4) == "Look in the text of every page"), hrows)
+    s.press(13)
+    for waited in range(240):
+        s.frames(5)
+        if hrow(0).startswith("In the text"):
+            break
+    print("      (the text of every page looked through in %.1f s)" % ((waited + 1) * 0.1))
+    found = lambda: [r.split("  ")[0] for r in hrows()[2:8] if r]
+    check("RETURN on it: the pages whose text has it", wait(lambda: hrow(0) == "In the text of every page: wall"
+          and found() == ["mapget", "Pictures and sprites", "pixels"]), hrows)
+    shot("text")
+    s.press(27)
+    check("ESC closes the help: the editor again", wait(lambda: row(0) == "for i = 1 to 3"), lambda: [row(r) for r in range(3)])
+    s.ctrl("k")
+    check("CTRL+K: in order now (saved first)", wait(lambda: status() == "Checked"
+          and hint(1).startswith("t.sb: in order, 5 lines")), lambda: (status(), hint(1)))
+    s.ctrl("r")
+    # Terminal's window is at (0, 0): its rows from line 10
+    trow = lambda r: grid_text(0, 10 + 7 * r, 60).rstrip()
+    check("CTRL+R: the program runs in a Terminal window, which waits for a key",
+          wait(lambda: any("press a key" in trow(r) for r in range(8)), 120)
+          and [trow(r) for r in range(4)] == ["1", "2", "3", "7"], lambda: [trow(r) for r in range(8)])
+    shot("run")
+    s.press(32)
+    check("a key: the window closes, the editor is there again", wait(lambda: row(0) == "for i = 1 to 3"
+          and status() == "Runs in a Terminal window"), lambda: (row(0), status()))
+    # the start menu, with the mouse: its two lines are SuperBASIC and Leave
     click(8, 195)
     click(12, 189 - 24 + 2 + 4)
     check("the start menu starts it: a second window, empty, over the first",

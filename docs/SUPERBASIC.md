@@ -81,12 +81,31 @@ Start menu, Development, SuperBASIC; or `desksb file.sb` in a Terminal. It is No
 |---|---|---|
 | `TAB` | | Completes the word at the cursor: a word of the language, or a name the program already has. When several fit, as far as they agree, and they are listed under the text. With no word before the cursor: two spaces. |
 | `CTRL+W` | Help, This word | How the word at the cursor is written, and what it does. |
-| `CTRL+A` | Help, All words | A second window with every word, two lines a word; the cursor keys and the scroll bar move it, ESC closes it. |
+| `CTRL+A` | Help, Help pages | The help's book, in a window of its own, open at the page of the word at the cursor (below). |
 | `CTRL+K` | Run, Check | Saves, and has `sb -c` look for mistakes: the status says what and where, and the cursor goes to that line. |
 | `CTRL+R` | Run, Run | Saves, and runs the program in a Terminal window, which stays until a key is pressed. |
 | `CTRL+S` | File, Save | |
 
 The words and what is said of them are a text file, `/usr/share/sb/help.txt`: a word, how it is written, what it does, with a TAB between them.
+
+### The help's book
+
+`sbhelp` (Start menu, Development, SuperBASIC help; `CTRL+A` in the editor; `sbhelp word` in a Terminal) shows the help as a book of 132 pages:
+
+![The help's contents page](img/sbhelp-contents.png)
+
+![The page of print](img/sbhelp-print.png)
+
+- **Subjects**, thirteen pages that explain: getting started, numbers and strings, operators, the screen, pictures and sprites, sound, the keyboard and joysticks, memory, time, speed, the messages of `sb`, what differs from SuperBasic CPC, the editor.
+- **Categories**, the words by what they are for: the program's flow, variables, procedures, text, the screen, drawing, sprites, tiles and maps, sound, time, keys, memory, maths, strings, operators. Each lists its words with a line about each.
+- **A page for every word**: how it is written, what it does, an example that is a whole program, the words that go with it, its category, the word before and after.
+- **An index** of every word, in the order of the alphabet.
+
+A blue, underlined word is a **link**: click it, or move to it with the cursor keys (or TAB) and press RETURN. **Back** (the button, the left cursor key, DEL) goes to the page before, twelve pages deep; **Contents** and **Index** are buttons. SPACE turns to the next windowful of a long page, the scroll bar and the cursor keys move through it.
+
+**To look for something, type**: the names of words and pages that have those letters are listed as you type (letters typed faster than the list is drawn are taken together), each with what it is, and RETURN opens the first (or the one the cursor keys chose). The last line of the list, *Look in the text of every page*, searches the whole book, 57K of text, in under four seconds, and lists the pages that have the text. DEL takes a letter back, ESC empties the search, and with nothing to empty closes the window.
+
+The book is one file, `/usr/share/sb/help.hlp` (its tables first, as the program holds them: six reads open it); it and `help.txt` are made of one source, `sdk/sb/help.src`, by `tools/mksbhelp.py`, which folds the text to the window's width, numbers the pages and checks that every link leads somewhere. `make test-sb` has `sb -c` look at each of its 69 examples.
 
 A window is not a screen: a program that draws (`mode`, `plot`, sprites) shows only its text when it is run from the editor. Write it there, check it there, and run it from a console (`sb file.sb`; CTRL+F2 is the second console).
 
@@ -170,7 +189,7 @@ load "land.map", @land(0) : drawmap @land(0), 20, 11
 
 ## 4. How it is made
 
-`sdk/sb/sb.cpp` (the interpreter) and `sdk/sb/sbgfx.h` (the screen, pictures, sprites, tiles, keys and sound, over `gfx.h` and `snd.h`), `sdk/sb/sbsprite.cpp`, `sdk/desk/sbedit.cpp` (over `sdk/desk/edit.h`), `sdk/sb/help.txt`. `sb.cpp` builds for the PC too (`g++ -DPC -funsigned-char`), with a screen in memory: `make test-sb` runs every program of `tests/sb` there and in the headless emulator, draws on the real screen, drives the sprite editor through its keys and gives its output to a program; `make test-sbdesk` drives the editor on the desktop.
+`sdk/sb/sb.cpp` (the interpreter) and `sdk/sb/sbgfx.h` (the screen, pictures, sprites, tiles, keys and sound, over `gfx.h` and `snd.h`), `sdk/sb/sbsprite.cpp`, `sdk/desk/sbedit.cpp` (over `sdk/desk/edit.h`), `sdk/desk/sbhelp.cpp` (the help's book), `sdk/sb/help.src` (the help's text: `tools/mksbhelp.py` makes `help.txt` and `HELP.HLP` of it). `sb.cpp` builds for the PC too (`g++ -DPC -funsigned-char`), with a screen in memory: `make test-sb` runs every program of `tests/sb` there and in the headless emulator, draws on the real screen, drives the sprite editor through its keys and gives its output to a program; `make test-sbdesk` drives the editor on the desktop.
 
 The core in assembly is `sb_fast` and `sb_expr` in `sdk/lib/libx.asm`. It does the common cases and leaves anything else exactly as it found it, for the C++ to do: what a statement means, and every error, is decided in one place, and the PC build runs the C++ alone.
 

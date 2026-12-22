@@ -26,6 +26,8 @@ int memdiff(const char *a, const char *b, int n);   /* how many of the first n b
                                            same; lcc only (libx.asm), not cc */
 int memrun(const char *s, int n, int lo, int hi);  /* how many of the n bytes from s, one after the
                                            other, are lo to hi (unsigned); lcc only (libx.asm), not cc */
+int memfindi(const char *buf, int n, const char *q);  /* where q (small letters) first stands in the n
+                                           bytes from buf, capitals there as small ones: how far in, or -1 */
 int memcspn(const char *s, int n, const char *set);   /* how many of the n bytes from s, one after the
                                            other, are none of the bytes of set; lcc only (libx.asm), not cc */
 

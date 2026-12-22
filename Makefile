@@ -29,6 +29,8 @@
 #    make test-crypto  X25519, SHA-256, ChaCha20, Poly1305, AES, GHASH: right, and how long they take
 #    make test-sshd  the SSH server against OpenSSH (and Bitvise): on the PC; EMU1984=... also on LinCPC in 1984
 #    make test-autosave  init's automatic save, in 1984 (EMU1984=...)
+#    make test-ramusr  the programs on the SD card or in RAM: ram, noram, in 1984 (EMU1984=...)
+#    make test-cpkcache  cpk's downloads on the SD card, not in the saved system, in 1984 (EMU1984=...)
 #    make test-kexec  the system upgraded by cpk: package base and kexec, in 1984 (EMU1984=...)
 #    make test-romboot  LinCPC from its ROMs on a ROM board, and cpk out of the ROMs LCP1 to LCP3
 #    make test-snd   the sound (notes on the AY's three channels, the bell) and the joystick as cursor keys
@@ -425,7 +427,7 @@ $(BUILD)/desk/kmod.bin: $(BUILD)/LCLOW.BIN src/desk/kmod.asm tools/mklgmod.py
 	$(PYTHON) tools/mklgmod.py desk
 $(BUILD)/desk/pic.h: sdk/desk/pic.asm tools/mkblob.py
 	@mkdir -p $(BUILD)/desk
-	$(PYTHON) tools/mkblob.py sdk/desk/pic.asm $@ pic
+	$(PYTHON) tools/mkblob.py sdk/desk/pic.asm $@ pic gaps
 $(BUILD)/desk/icons.h: tools/mkicons.py
 	@mkdir -p $(BUILD)/desk
 	$(PYTHON) tools/mkicons.py $@
@@ -483,6 +485,11 @@ $(BUILD)/desk/DESKMAIL: sdk/include/lincpc.inc $(SDKSRC) sdk/desk/mailwin.cpp sd
 $(BUILD)/desk/DESKWEB: sdk/include/lincpc.inc $(SDKSRC) sdk/desk/web.cpp sdk/include/desk.h
 	@mkdir -p $(BUILD)/desk
 	$(PYTHON) tools/lcc.py sdk/desk/web.cpp -o $@ --pages 29
+# gifpic (plan item 169): a GIF's picture in the desktop's four pens; Web runs it for a page's images
+# (76 pages: the 16K of LZW's tables; with Web's 29 under the 127 a program and the one it starts share)
+$(BUILD)/desk/GIFPIC: sdk/include/lincpc.inc $(SDKSRC) sdk/desk/gifpic.cpp sdk/include/gif.h
+	@mkdir -p $(BUILD)/desk
+	$(PYTHON) tools/lcc.py sdk/desk/gifpic.cpp -o $@ --pages 76
 # Snake on the desktop (plan item 102): the package desksnake
 $(BUILD)/desk/DESKSNAKE: sdk/include/lincpc.inc $(SDKSRC) sdk/desk/snake.cpp sdk/include/desk.h
 	@mkdir -p $(BUILD)/desk
@@ -537,9 +544,9 @@ $(REPO)/INDEX: $(BUILD)/LCLOW.BIN $(BUILD)/kexec/KEXEC $(BUILD)/cpk/CPK $(BUILD)
                $(BUILD)/WORKBNCH sdk/hellendb/workbench.app $(BUILD)/sshd/SSHD $(BUILD)/desk/DESKMD sdk/desk/markdown.app \
                $(BUILD)/desk/DESKCALC $(BUILD)/desk/XLSX sdk/desk/calc.app \
                $(BUILD)/desk/DESKDOC $(BUILD)/desk/DOCX sdk/desk/docedit.app $(BUILD)/desk/DESKMAIL sdk/desk/mail.app \
-               $(BUILD)/desk/DESKWEB sdk/desk/web.app $(BUILD)/desk/DESKSNAKE sdk/desk/snake.app \
+               $(BUILD)/desk/DESKWEB $(BUILD)/desk/GIFPIC sdk/desk/web.app $(BUILD)/desk/DESKSNAKE sdk/desk/snake.app \
                $(BUILD)/MAIL \
-               $(BUILD)/sb/SB $(BUILD)/sb/SBSPRITE $(BUILD)/desk/DESKSB $(BUILD)/desk/CALCULAT sdk/desk/calculator.app sdk/desk/sbedit.app sdk/sb/help.txt $(wildcard sdk/sb/examples/*)
+               $(BUILD)/sb/SB $(BUILD)/sb/SBSPRITE $(BUILD)/desk/DESKSB $(BUILD)/desk/CALCULAT sdk/desk/calculator.app sdk/desk/sbedit.app $(BUILD)/sb/help.txt $(BUILD)/sb/HELP.HLP $(BUILD)/desk/SBHELP sdk/desk/sbhelp.app $(wildcard sdk/sb/examples/*)
 	$(PYTHON) tools/mkrepo.py --repo $(REPO)
 
 # ---- 3. ROM images ---------------------------------------------------------------
@@ -692,15 +699,27 @@ test-desk: $(DSK) $(BUILD)/cpcemu1m/libcpcheadless.so
 	CPCEMU_DIR=$(BUILD)/cpcemu1m $(PYTHON) tests/desk.py
 
 # where the time goes on the desktop (tools/deskprof.py): make profile-desk SCEN="notepad greek"
-# [SAVE=name] [COMPARE=name] [TOP=n] [LINES=1] [TIMELINE=1]; the scenarios: notepad greek term md files mail win sheet, or all
+# [SAVE=name] [COMPARE=name] [TOP=n] [LINES=1] [TIMELINE=1]; the scenarios: notepad greek term md files mail win sheet sbhelp dialog calc rows, or all
+# SCREENS=dir [FROM=a copy of build/desk] [AGAINST=dir2]: no profile, the screen after each phase kept in dir
+# and compared with dir2's: a change to desk's drawing shown to leave the pixels as they were (plan item 168)
 SCEN ?= notepad
 profile-desk: all $(BUILD)/cpcemu1m/libcpcheadless.so
 	CPCEMU_DIR=$(BUILD)/cpcemu1m $(PYTHON) tools/deskprof.py $(if $(TOP),--top $(TOP)) $(if $(LINES),--lines) $(if $(TIMELINE),--timeline) \
-	    $(if $(SAVE),--save $(SAVE)) $(if $(COMPARE),--compare $(COMPARE)) $(SCEN)
+	    $(if $(SAVE),--save $(SAVE)) $(if $(COMPARE),--compare $(COMPARE)) $(if $(SCREENS),--screens $(SCREENS)) \
+	    $(if $(FROM),--build $(FROM)) $(if $(AGAINST),--against $(AGAINST)) $(SCEN)
 
 # xlsx (plan item 96): workbooks read and written, on the PC and in the headless emulator
 test-xlsx: $(DSK) $(BUILD)/cpcemu576/libcpcheadless.so
 	CPCEMU_DIR=$(BUILD)/cpcemu576 $(PYTHON) tests/xlsx.py
+
+# gifpic (plan item 169): GIFs made by the test, the picture worked out from their pixels: the same
+# bytes on the PC (gif.h's loops in C) and in the headless emulator (in assembly)
+test-gif: $(DSK) $(BUILD)/cpcemu576/libcpcheadless.so
+	CPCEMU_DIR=$(BUILD)/cpcemu576 $(PYTHON) tests/gif.py
+
+# Web's pictures over the network (plan item 169): web.cpp on the PC against a server of the test
+test-webpic:
+	$(PYTHON) tests/webpic.py
 
 # docx (plan item 97): documents read and written, on the PC and in the headless emulator
 test-docx: $(DSK) $(BUILD)/cpcemu576/libcpcheadless.so
@@ -753,6 +772,14 @@ test-sshd: $(BUILD)/sshd-pc
 test-autosave: $(DSK)
 	$(PYTHON) tests/autosave.py $(EMU1984)
 
+# Where the installed programs are (plan items 117, 167: ram, noram; on the SD card unless ram says
+# RAM) and where cpk keeps its downloads (never in the saved system), in 1984 with its M4
+# (EMU1984=<the 1985 fork's Windows build>, some 3 minutes each).
+test-ramusr: $(DSK) $(BUILD)/cpk/RAM $(BUILD)/cpk/NORAM $(BUILD)/HELLO
+	$(PYTHON) tests/ramusr.py $(EMU1984)
+test-cpkcache: $(DSK) $(BUILD)/cpk/CPK repo
+	$(PYTHON) tests/cpkcache.py $(EMU1984)
+
 # The whole image saved with a part of the Z80's time (plan item 153: k2/pace.asm, ram -p), in
 # 1984 with its M4 (EMU1984=<the 1985 fork's Windows build>, some 5 minutes).
 test-savepace: $(DSK)
@@ -786,6 +813,14 @@ test-sb: $(DSK) $(BUILD)/sb/SB $(BUILD)/sb/SBSPRITE $(BUILD)/cpcemu576/libcpchea
 $(BUILD)/desk/DESKSB: sdk/include/lincpc.inc $(SDKSRC) sdk/desk/sbedit.cpp sdk/desk/edit.h sdk/desk/filedlg.h sdk/desk/util.h sdk/include/desk.h
 	@mkdir -p $(BUILD)/desk
 	$(PYTHON) tools/lcc.py sdk/desk/sbedit.cpp -o $@ --pages 41
+# the help of SuperBASIC (plan item 165): one source, sdk/sb/help.src, makes the words' list for
+# desksb (help.txt) and the book of pages, links and an index (HELP.HLP) that sbhelp shows
+$(BUILD)/sb/HELP.HLP $(BUILD)/sb/help.txt: sdk/sb/help.src tools/mksbhelp.py
+	@mkdir -p $(BUILD)/sb
+	$(PYTHON) tools/mksbhelp.py sdk/sb/help.src --txt $(BUILD)/sb/help.txt --book $(BUILD)/sb/HELP.HLP --examples $(BUILD)/sb/helpex
+$(BUILD)/desk/SBHELP: sdk/include/lincpc.inc $(SDKSRC) sdk/desk/sbhelp.cpp sdk/desk/util.h sdk/include/desk.h
+	@mkdir -p $(BUILD)/desk
+	$(PYTHON) tools/lcc.py sdk/desk/sbhelp.cpp -o $@ --pages 35
 # the calculator of the desktop, in assembler (plan item 164: sdk/desk/calculator.asm): standard,
 # scientific and programmer's; `calculator -e KEYS` does its sums on the console, for the test
 $(BUILD)/desk/CALCULAT: sdk/include/lincpc.inc $(SDKSRC) sdk/desk/calculator.asm tools/mklx.py
@@ -795,6 +830,7 @@ test-calculator: $(DSK) $(BUILD)/desk/CALCULAT $(BUILD)/desk/DESK $(BUILD)/desk/
                  $(BUILD)/cpcemu1m/libcpcheadless.so
 	CPCEMU_DIR=$(BUILD)/cpcemu1m $(PYTHON) tests/calculator.py
 test-sbdesk: $(DSK) $(BUILD)/sb/SB $(BUILD)/desk/DESKSB $(BUILD)/desk/DESK $(BUILD)/desk/STARTX $(BUILD)/desk/DESKTERM \
+             $(BUILD)/desk/SBHELP $(BUILD)/sb/HELP.HLP \
              $(BUILD)/desk/kmod.bin $(BUILD)/cpcemu1m/libcpcheadless.so
 	CPCEMU_DIR=$(BUILD)/cpcemu1m $(PYTHON) tests/sbdesk.py
 
@@ -832,5 +868,5 @@ clean:
 	rm -f $(BUILD)/*.BIN $(BUILD)/*.sym $(BUILD)/*.cpr $(BUILD)/*.rom $(BUILD)/*.bin
 	rm -rf $(DIST)
 
-.PHONY: all dsk rom src hdb games apps sprites hellendb check test test-sb test-sbdesk test-sh test-savepace test-csspeed test-sdk test-parts test-cc test-cc-native test-fm \
+.PHONY: all dsk rom src hdb games apps sprites hellendb check test test-gif test-sb test-sbdesk test-sh test-savepace test-ramusr test-cpkcache test-csspeed test-sdk test-parts test-cc test-cc-native test-fm \
 	test-hdb test-hdb-cpc test-neofetch test-service test-cs test-snake test-code test-csc test-where test-areas test-trace test-cdb test-gfx test-snd test-romboot test-crypto test-sshd test-autosave test-kexec sshd sshd-pc test-vrouves test-editmd test-curl test-browse test-mail test-desk test-xlsx test-docx test-lang test-pccs pc-vrouves pc-comet lang desk code csc net sdk clean rvm win1984 mailbridge-setup

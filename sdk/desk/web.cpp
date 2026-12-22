@@ -27,12 +27,13 @@
 #include <unistd.h>
 #include <fcntl.h>
 #include <desk.h>
+#include <deskimg.h>
 #ifdef __LINCPC__
 #pragma everypart status copyn addn starts find ctl_text is attr ask desk_text
 #endif
 
 enum { COLS = 56, ROWS = 17, W = COLS, UL = 200, MAXLINKS = 120, MAXFORMS = 2, NSLOT = 8 };
-enum { LINK = 0, FIELD = 1, SUBMIT = 2 };
+enum { LINK = 0, FIELD = 1, SUBMIT = 2, IMAGE = 3 };    // IMAGE: a picture of the page, its address
 #define FROG "http:/" "/frogfind.com/"
 
 // ---- small things ----
@@ -117,7 +118,17 @@ struct Wr {
 };
 Wr g_t, g_o, g_l;
 char g_tb[256], g_ob[32], g_lb[96];
-char g_tn[24], g_on[24], g_ln[24], g_hn[24];    // /tmp/web/PIDt ... and h, the history
+// The files of /tmp/web are the process's number and a letter: t the page's text, o its lines'
+// places, l its links, h the history, g a picture's GIF, p what gifpic made of it. One name, the
+// letter put in when it is used (six names were 144 bytes of the 7K Web has: plan item 169).
+char g_tn[24];
+int g_tl;                               // where the letter goes
+
+char *nm(int c)
+{
+    g_tn[g_tl] = c;
+    return g_tn;
+}
 
 void wflush(Wr *w, const char *buf)
 {
@@ -502,12 +513,12 @@ void keep_key(const char *href)         // FrogFind's k=, from a link of it (the
     }
 }
 
-int new_link(int kind, const char *rec) // a link, a field or a button: its number
-{
+int new_link2(int kind, unsigned off)   // a link, a field, a button or a picture, whose record is
+{                                       // at `off` of the links' file: its number
     if (nlinks == MAXLINKS)
         return -1;
     int k = nlinks++;
-    lk_off[k] = lwrite(rec);
+    lk_off[k] = off;
     lk_kind[k] = kind;
     lk_form[k] = cur_form;
     lk_line[k] = lk_eline[k] = g_nlines;
@@ -517,6 +528,11 @@ int new_link(int kind, const char *rec) // a link, a field or a button: its numb
     mark(k, 0);
     lk_start = g_nlines * 128 + llen + wlen;
     return k;
+}
+
+int new_link(int kind, const char *rec)
+{
+    return nlinks == MAXLINKS ? -1 : new_link2(kind, lwrite(rec));
 }
 
 void end_link()                         // </a>: a link with no text is taken back
@@ -529,6 +545,23 @@ void end_link()                         // </a>: a link with no text is taken ba
     } else
         mark(in_link, 1);
     in_link = -1;
+}
+
+// A picture (plan item 169): [its alt], or [image], in the text, as a link that shows it (follow,
+// picture). One inside a link gives the link its alt as text, as before, and [img] after the
+// link: g_ipend is where its address waits in the links' file until the link ends.
+unsigned g_ipend;
+int g_ihas;
+
+void img_link(unsigned off, const char *text)
+{
+    in_link = new_link2(IMAGE, off);
+    if (in_link < 0)
+        return;
+    wtext("[");
+    wtext(text);
+    wtext("]");
+    end_link();
 }
 
 int is(const char *name, const char *one) { return !strcmp(name, one); }
@@ -689,18 +722,36 @@ void do_tag()                           // the tag in `tag` is complete
             line[llen++] = '-';
         end_line();
     } else if (is(name, "a")) {
-        if (close)
+        if (close) {
             end_link();
-        else if (attr("href", v, sizeof v)) {
+            if (g_ihas)
+                img_link(g_ipend, "img");
+            g_ihas = 0;
+        } else if (attr("href", v, sizeof v)) {
             end_link();
+            g_ihas = 0;
             keep_key(v);
             in_link = new_link(LINK, v);
         }
     } else if (is(name, "img")) {
-        if (attr("alt", v, 60) && v[0] && in_link >= 0) {
-            white();
-            wtext(v);
-        }
+        // (a dot or a spacer, under 16 pixels: no place in the text. No buffer more: the stack
+        // is short here, and ent is free while a tag is read)
+        int small = (attr("width", ent, 8) && atoi(ent) < 16) || (attr("height", ent, 8) && atoi(ent) < 16);
+        int has = !small && nlinks < MAXLINKS && attr("src", v, sizeof v) && v[0];
+        unsigned off = has ? lwrite(v) : 0;
+        if (!attr("alt", v, 41))
+            v[0] = 0;
+        if (in_link >= 0) {
+            if (v[0] || has) {
+                white();
+                wtext(v[0] ? v : "image");
+            }
+            if (has) {
+                g_ipend = off;
+                g_ihas = 1;
+            }
+        } else if (has)
+            img_link(off, v[0] ? v : "image");
     } else if (is(name, "form")) {
         brk(1);
         if (!close && nforms < MAXFORMS) {
@@ -1033,9 +1084,16 @@ int rline(char *l, int size)            // a line of the head: its length, -1 at
     return n;
 }
 
+char g_dtext[ROWS * (COLS + 1)];        // the text of the rows draw() shows; and room for request
+int g_gif;                              // request: the answer is a picture, 1 a GIF, 2 another
+
+// (Its path and its lines are in g_dtext, which only draw() uses otherwise: 400 bytes that were on
+// the stack, of which Web has 1.6K, under a link followed, a form sent and a page loading: over
+// 1.8K at the deepest, more than there was. Plan item 169.)
 int request(const char *u, char *location, int *code)  // GET u: 0 and its head read, or -1
 {
-    char host[64], path[UL], l[UL], ni[52], addr[4];
+    char host[64], ni[52], addr[4];
+    char *path = g_dtext, *l = g_dtext + UL;
     int port, n;
     if (!split(u, host, &port, path)) {
         copyn(g_msg, "That is no address", sizeof g_msg);
@@ -1045,7 +1103,7 @@ int request(const char *u, char *location, int *code)  // GET u: 0 and its head 
         copyn(g_msg, "No network (an M4 Board is needed)", sizeof g_msg);
         return -1;
     }
-    copyn(l, "Looking up ", sizeof l);
+    copyn(l, "Looking up ", UL);
     addn(l, host, 60);
     status(l);
     if (resolve(host, addr) < 0) {
@@ -1059,7 +1117,7 @@ int request(const char *u, char *location, int *code)  // GET u: 0 and its head 
         return -1;
     }
     socktimeout(sock, 1000);
-    copyn(l, "Connecting to ", sizeof l);
+    copyn(l, "Connecting to ", UL);
     addn(l, host, 60);
     status(l);
     if (connect(sock, addr, port) < 0) {
@@ -1070,21 +1128,21 @@ int request(const char *u, char *location, int *code)  // GET u: 0 and its head 
         return -1;
     }
     socktimeout(sock, 1500);
-    copyn(l, "GET ", sizeof l);
-    addn(l, path, sizeof l);
-    addn(l, " HTTP/1.1\r\nHost: ", sizeof l);
+    copyn(l, "GET ", UL);
+    addn(l, path, UL);
+    addn(l, " HTTP/1.1\r\nHost: ", UL);
     write(sock, l, strlen(l));
-    copyn(l, host, sizeof l);
+    copyn(l, host, UL);
     if (port != 80) {
-        addn(l, ":", sizeof l);
+        addn(l, ":", UL);
         num(l + strlen(l), port);
     }
-    addn(l, "\r\nUser-Agent: LinCPC-deskweb/1.0\r\nAccept: text/html, text/plain\r\n"
-         "Connection: close\r\n\r\n", sizeof l);
+    addn(l, "\r\nUser-Agent: LinCPC-deskweb/1.0\r\nAccept: text/html, text/plain, image/gif\r\n"
+         "Connection: close\r\n\r\n", UL);
     write(sock, l, strlen(l));
     status("Waiting for the answer");
     rn = rat = 0;
-    n = rline(l, sizeof l);
+    n = rline(l, UL);
     if (n < 12 || !starts(l, "http/")) {
         close(sock);
         sock = -1;
@@ -1095,8 +1153,9 @@ int request(const char *u, char *location, int *code)  // GET u: 0 and its head 
     *code = atoi(l + 9);
     left = -1;
     chunked = 0;
+    g_gif = 0;
     location[0] = 0;
-    while ((n = rline(l, sizeof l)) > 0) {
+    while ((n = rline(l, UL)) > 0) {
         if (starts(l, "content-length:"))
             left = atol(l + 15);
         else if (starts(l, "transfer-encoding:") && find(l, "hunked") >= 0)
@@ -1106,8 +1165,12 @@ int request(const char *u, char *location, int *code)  // GET u: 0 and its head 
             while (*p == ' ')
                 p++;
             copyn(location, p, UL);
-        } else if (starts(l, "content-type:") && find(l, "text/plain") >= 0)
-            plain = 1;
+        } else if (starts(l, "content-type:")) {
+            if (find(l, "text/plain") >= 0)
+                plain = 1;
+            else if (find(l, "image/") >= 0)        // no page: a picture, a GIF or another
+                g_gif = find(l, "image/gif") >= 0 ? 1 : 2;
+        }
     }
     return 0;
 }
@@ -1364,9 +1427,9 @@ int keep(const char *u)                 // the page that came, into a slot of th
     w_arr(fd, lk_form, nlinks);
     w_arr(fd, f_action, sizeof f_action);
     w_arr(fd, f_hidden, sizeof f_hidden);
-    copy_file(fd, g_on, 2 * g_nlines);
-    copy_file(fd, g_tn, g_t.size);
-    copy_file(fd, g_ln, g_l.size);
+    copy_file(fd, nm('o'), 2 * g_nlines);
+    copy_file(fd, nm('t'), g_t.size);
+    copy_file(fd, nm('l'), g_l.size);
     close(fd);
     slot_set(s, u);
     return s;
@@ -1428,8 +1491,6 @@ void put_row(int r, const char *t)
 // seeks and reads a row before: a hundred system calls a time), and what was a loop of C over
 // a row's columns is the library's: memchr, memcpy, memset, memsum (plan item 127: each time
 // took 0.7 s, and while the window fills it is done for every line that comes).
-char g_dtext[ROWS * (COLS + 1)];
-
 void draw()                             // the rows that changed
 {
     char t[COLS + 1], a[COLS], ob[2 * ROWS + 2];
@@ -1516,7 +1577,7 @@ void show_status()                      // the link chosen's address, or the pag
         g_msg[0] = 0;
         return;
     }
-    if (g_sel >= 0 && lk_kind[g_sel] == LINK) {
+    if (g_sel >= 0 && (lk_kind[g_sel] == LINK || lk_kind[g_sel] == IMAGE)) {    // (a picture's address too)
         char h[UL];
         lread(lk_off[g_sel], h, sizeof h);
         resolve_url(h, s);
@@ -1544,7 +1605,7 @@ void start_page()
     close_page();
     for (int k = 0; k < 3; k++) {
         Wr *w = k == 0 ? &g_t : k == 1 ? &g_o : &g_l;
-        w->fd = open(k == 0 ? g_tn : k == 1 ? g_on : g_ln, O_RDWR | O_CREAT | O_TRUNC, 0600);
+        w->fd = open(nm(k == 0 ? 't' : k == 1 ? 'o' : 'l'), O_RDWR | O_CREAT | O_TRUNC, 0600);
         w->size = w->done = 0;
         w->n = 0;
     }
@@ -1554,6 +1615,7 @@ void start_page()
     g_bt = g_bo = g_bl = 0;
     g_nlines = g_tsize = 0;
     nlinks = nforms = 0;
+    g_ihas = 0;
     title[0] = 0;
     cut = 0;
     llen = wlen = space = indent = pre = nmark = 0;
@@ -1615,6 +1677,10 @@ void tick()                             // between pieces of the page: what came
         }
 }
 
+int pic_take();
+void pic_show(const char *file, char *args);
+void not_gif();
+
 // u: 0 when a page came (an error page too), -1 when not (g_msg says why)
 int load(const char *u0)
 {
@@ -1670,6 +1736,16 @@ int load(const char *u0)
         }
         break;
     }
+    if (g_gif) {                        // no page: a picture, which a window of its own shows; the
+        if (g_gif > 1) {                // page stays as it is
+            close(sock);
+            sock = -1;
+            not_gif();
+        } else if (pic_take())
+            pic_show(0, loc);
+        g_loading = 0;
+        return -1;
+    }
     start_page();
     copyn(base, u, sizeof base);
     copyn(url, u0, sizeof url);
@@ -1722,7 +1798,7 @@ void push()
     r[UL + 1] = g_top >> 8;
     r[UL + 2] = g_sel;
     r[UL + 3] = g_sel >> 8;
-    int fd = open(g_hn, O_WRONLY | O_CREAT, 0600);
+    int fd = open(nm('h'), O_WRONLY | O_CREAT, 0600);
     if (fd < 0)
         return;
     SEEK(fd, g_nhist * (UL + 4));
@@ -1761,9 +1837,9 @@ int open_page(const char *u, int fresh)
         int top = g_top, sel = g_sel;
         s = keep(url);
         if (s >= 0 && show_slot(s) == 0) {
-            unlink(g_tn);
-            unlink(g_on);
-            unlink(g_ln);
+            unlink(nm('t'));
+            unlink(nm('o'));
+            unlink(nm('l'));
             g_top = top;
             g_sel = sel;
         }
@@ -1789,7 +1865,7 @@ void back()
         return;
     }
     char r[UL + 4];
-    int fd = open(g_hn, O_RDONLY, 0);
+    int fd = open(nm('h'), O_RDONLY, 0);
     g_nhist--;
     if (fd < 0 || rd(fd, g_nhist * (UL + 4), r, UL + 4) < UL + 4) {
         if (fd >= 0)
@@ -1868,14 +1944,139 @@ void ask(int mode, const char *what, const char *text)
     status(what);
 }
 
+// ---- a picture (plan item 169) ----
+// An image of the page, or a link to a GIF (its address ends in .gif, or its server says image/gif:
+// load). Fetched into a file, made a picture in the desktop's four pens by gifpic (a program of
+// its own: LZW's tables are 16K, more than Web has), and shown in a window of its own, which a
+// key or its close box puts away. A picture of a page that is a file is the file. The M4 Board
+// speaks no TLS: one at an https address is asked of FrogFind, as a page is.
+int g_iwin;                             // the picture's window, 0: none
+
+int pic_take()                          // the answer's body into the file g: 1, or 0 and why (g_msg)
+{
+    char b[64];
+    int n = 0, c = -1;
+    unsigned got = 0;
+    int fd = open(nm('g'), O_WRONLY | O_CREAT | O_TRUNC, 0600);
+    if (fd >= 0) {
+        while (got < 60000 && (c = body_byte()) >= 0) {
+            b[n++] = c;
+            if (n == sizeof b) {
+                write(fd, b, n);
+                got += n;
+                n = 0;
+            }
+        }
+        write(fd, b, n);
+        close(fd);
+    }
+    close(sock);
+    sock = -1;
+    if (fd >= 0 && c < 0)
+        return 1;
+    copyn(g_msg, fd < 0 ? "No room for the picture" : "Picture too large (60K at most)", sizeof g_msg);
+    unlink(nm('g'));
+    return 0;
+}
+
+void not_gif()                          // (what is said here fits the status line: 32 characters)
+{
+    copyn(g_msg, "Only GIF pictures are shown", sizeof g_msg);
+}
+
+// the GIF in `file` (0: the one fetched, the file g, which goes) in a window (args: UL bytes of room)
+void pic_show(const char *file, char *args)
+{
+    char b[64];
+    status("Drawing the picture ...");
+    desk_busy(1);
+    copyn(args, "-w 224 -h 133 ", UL);
+    addn(args, file ? file : nm('g'), UL);
+    addn(args, " ", UL);
+    addn(args, nm('p'), UL);
+    unlink(nm('p'));
+    int st = 1, pid = spawn("/usr/bin/gifpic", args);
+    if (pid > 0)
+        while (wait(&st) != pid)
+            ;
+    desk_busy(0);
+    unlink(nm('g'));
+    int fd = open(nm('p'), O_RDONLY, 0);
+    if (fd < 0 || read(fd, b, 4) != 4 || b[0] != 'L' || b[1] != 'P') {
+        if (fd >= 0)
+            close(fd);
+        if (pid > 0)
+            not_gif();
+        else
+            copyn(g_msg, "gifpic is missing: no pictures", sizeof g_msg);
+        unlink(nm('p'));
+        return;
+    }
+    int wb = b[2] & 255, h = b[3] & 255;
+    if (wb > (int)sizeof b)
+        wb = sizeof b;
+    if (g_iwin)
+        win_close(g_iwin);
+    g_iwin = win_new("Picture", 10, 14, (wb < 14 ? 14 : wb) + 2, h + 2);
+    int ic = ctl_image(g_iwin, 1, 1, wb, h);
+    win_show(g_iwin);
+    for (int y = 0; y < h && read(fd, b, wb) == wb; y++)
+        image_put(g_iwin, ic, y, 0, b, wb);
+    close(fd);
+    unlink(nm('p'));
+    copyn(g_msg, "A key closes the picture", sizeof g_msg);
+}
+
+void picture(char *u, char *loc)        // the picture at u (loc: room for an address, UL bytes)
+{
+    int code = 0, tries;
+    if (local(u)) {
+        pic_show(u, loc);
+        return;
+    }
+    status("Loading the picture ...");
+    for (tries = 0;; tries++) {
+        if (starts(u, "https://"))      // (FrogFind fetches it, and passes on what is no page)
+            through_frog(u);
+        if (request(u, loc, &code) < 0)
+            return;
+        if (code < 300 || code >= 400 || !loc[0] || tries == 3)
+            break;
+        close(sock);                    // it has moved: to where it says, read against where it was.
+        sock = -1;                      // (The page's own address is put back: its links are read
+        char *keep = g_dtext + 2 * UL;  // against it. g_dtext: request's, and free again.)
+        copyn(keep, base, UL);
+        copyn(base, u, UL);
+        resolve_url(loc, u);
+        copyn(base, keep, UL);
+    }
+    if (code >= 300) {
+        close(sock);
+        sock = -1;
+        copyn(g_msg, "No picture there", sizeof g_msg);
+        return;
+    }
+    if (pic_take())
+        pic_show(0, loc);
+}
+
+int gif_name(const char *u)             // does the address end in .gif (before its ? or #)?
+{
+    int n = 0;
+    while (u[n] && u[n] != '?' && u[n] != '#')
+        n++;
+    return n > 4 && starts(u + n - 4, ".gif");
+}
+
 void follow()
 {
-    char h[UL], u[UL];
+    char *h = tag, u[UL];               // (the tag's 200 bytes are free while no page is read: the
+                                        // stack has 1.5K, and a page read from here goes deep)
     if (g_sel < 0) {
         copyn(g_msg, "No link chosen", sizeof g_msg);
         return;
     }
-    lread(lk_off[g_sel], h, sizeof h);
+    lread(lk_off[g_sel], h, UL);
     if (lk_kind[g_sel] == FIELD) {
         char *p = strchr(h, 1);
         g_fk = g_sel;
@@ -1887,6 +2088,10 @@ void follow()
         return;
     }
     resolve_url(h, u);
+    if (lk_kind[g_sel] == IMAGE || gif_name(u)) {
+        picture(u, h);
+        return;
+    }
     if (starts(u, "mailto:") || starts(u, "javascript:") || starts(u, "ftp:")) {
         copyn(g_msg, "Not possible here: ", sizeof g_msg);
         addn(g_msg, u, sizeof g_msg);
@@ -2084,6 +2289,13 @@ void enter(const char *text)            // RETURN in the field at the top
 
 void event(struct DeskEvent *e)
 {
+    if (g_iwin && e->win == g_iwin) {   // the picture's window: a key or its close box puts it away
+        if (e->kind == EV_KEY || e->kind == EV_CLOSE) {
+            win_close(g_iwin);
+            g_iwin = 0;
+        }
+        return;
+    }
     if (e->kind == EV_KEY) {
         int k[16], n = keys_of(e->text, k, 16);
         for (int i = 0; i < n && !g_quit; i++)
@@ -2137,20 +2349,15 @@ void dump(const char *u)                // -dump: the page's lines on the output
     }
 }
 
-void names()                            // /tmp/web/PIDt, o, l, h
+void names()                            // /tmp/web/PID
 {
     char d[8];
     num(d, getpid());
     mkdir("/tmp/web", 0700);
     copyn(g_tn, "/tmp/web/", sizeof g_tn);
     addn(g_tn, d, sizeof g_tn);
-    copyn(g_on, g_tn, sizeof g_on);
-    copyn(g_ln, g_tn, sizeof g_ln);
-    copyn(g_hn, g_tn, sizeof g_hn);
-    addn(g_tn, "t", sizeof g_tn);
-    addn(g_on, "o", sizeof g_on);
-    addn(g_ln, "l", sizeof g_ln);
-    addn(g_hn, "h", sizeof g_hn);
+    g_tl = strlen(g_tn);                // (and the letter, nm, with the 0 after it)
+    g_tn[g_tl + 1] = 0;
     g_t.fd = g_o.fd = g_l.fd = -1;
 }
 
@@ -2161,9 +2368,9 @@ int main(int argc, char **argv)
         for (int a = 2; a < argc; a++)
             dump(argv[a]);
         close_page();
-        unlink(g_tn);
-        unlink(g_on);
-        unlink(g_ln);
+        unlink(nm('t'));
+        unlink(nm('o'));
+        unlink(nm('l'));
         return 0;
     }
     if (desk_join(4) < 0) {
@@ -2206,10 +2413,12 @@ int main(int argc, char **argv)
             break;
     }
     close_page();
-    unlink(g_tn);
-    unlink(g_on);
-    unlink(g_ln);
-    unlink(g_hn);
+    unlink(nm('t'));
+    unlink(nm('o'));
+    unlink(nm('l'));
+    unlink(nm('h'));
+    if (g_iwin)
+        win_close(g_iwin);
     win_close(g_win);
     desk_close();
     return 0;

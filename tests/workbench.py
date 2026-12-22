@@ -32,7 +32,7 @@ def build():
     py = sys.executable
     if not os.path.exists(os.path.join(ROOT, "build", "desk", "kmod.bin")):
         subprocess.run([py, "tools/mklgmod.py", "desk"], cwd=ROOT, check=True, stdout=subprocess.DEVNULL)
-    for args in (["tools/mkblob.py", "sdk/desk/pic.asm", "build/workbench/pic.h", "pic"],
+    for args in (["tools/mkblob.py", "sdk/desk/pic.asm", "build/workbench/pic.h", "pic", "gaps"],
                  ["tools/mkfont4.py", "build/workbench/font4.h"], ["tools/mkicons.py", "build/workbench/icons.h"]):
         subprocess.run([py] + args, cwd=ROOT, check=True, stdout=subprocess.DEVNULL)
     for src, out, pages in (("sdk/desk/desk.cpp", "DESK", "86"), ("sdk/desk/startx.cpp", "STARTX", "4")):
@@ -175,8 +175,8 @@ def main():
     src = open(os.path.join(D, "font4.h")).read().split("{", 1)[1]
     nums = [int(v) for v in re.findall(r"\d+", src)]
     for c in range(95):
-        font.setdefault(tuple(nums[c * 8 + r] >> 5 for r in range(1, 8)), chr(32 + c))
-        font8.setdefault(tuple(nums[c * 8 + r] >> 5 for r in range(8)), chr(32 + c))
+        font.setdefault(tuple(nums[c * 8 + r] & 7 for r in range(1, 8)), chr(32 + c))
+        font8.setdefault(tuple(nums[c * 8 + r] & 7 for r in range(8)), chr(32 + c))
     isrc = open(os.path.join(D, "icons.h")).read()
     idata = [int(v) for v in re.findall(r"\d+", isrc.split("icons[", 1)[1].split("{", 1)[1].split("}", 1)[0])]
 

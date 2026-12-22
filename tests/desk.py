@@ -28,6 +28,7 @@ sys.path.insert(0, os.path.join(ROOT, "tools"))
 sys.path.insert(0, os.path.join(ROOT, "tests"))
 BUILD = os.path.join(ROOT, "build", "desk")
 bad = 0
+PICTURE = None                          # what gifpic must make of the Web test's picture (build)
 
 
 def check(what, ok, show=None):
@@ -42,7 +43,7 @@ def check(what, ok, show=None):
 def build():
     py = sys.executable
     subprocess.run([py, "tools/mklgmod.py", "desk"], cwd=ROOT, check=True, stdout=subprocess.DEVNULL)
-    subprocess.run([py, "tools/mkblob.py", "sdk/desk/pic.asm", "build/desk/pic.h", "pic"], cwd=ROOT,
+    subprocess.run([py, "tools/mkblob.py", "sdk/desk/pic.asm", "build/desk/pic.h", "pic", "gaps"], cwd=ROOT,
                    check=True, stdout=subprocess.DEVNULL)
     subprocess.run([py, "tools/mkfont4.py", "build/desk/font4.h"], cwd=ROOT, check=True,
                    stdout=subprocess.DEVNULL)
@@ -56,7 +57,8 @@ def build():
                             ("sdk/desk/calc.cpp", "DESKCALC", "33"), ("sdk/desk/xlsx.cpp", "XLSX", "40"),
                             ("sdk/desk/docedit.cpp", "DESKDOC", "26"), ("sdk/desk/docx.cpp", "DOCX", "40"),
                             ("sdk/desk/mailwin.cpp", "DESKMAIL", "30"), ("sdk/examples/mail.cpp", "MAIL", "80"),
-                            ("sdk/desk/web.cpp", "DESKWEB", "29"), ("sdk/desk/snake.cpp", "DESKSNK", "8")):
+                            ("sdk/desk/web.cpp", "DESKWEB", "29"), ("sdk/desk/snake.cpp", "DESKSNK", "8"),
+                            ("sdk/desk/gifpic.cpp", "GIFPIC", "76")):
         subprocess.run([py, "tools/lcc.py", src, "-o", os.path.join(BUILD, out), "-I", "build/desk",
                         "--pages", pages], cwd=ROOT, check=True, stdout=subprocess.DEVNULL)
     subprocess.run([py, "tools/lcs.py", "sdk/desk/hellocs.cs", "-o", os.path.join(BUILD, "DESKHICS"), "--pages",
@@ -93,14 +95,33 @@ def build():
               "rm /root/.deskrc /usr/lib/desk/kmod.bin", "mkdir /root/web",
               "cp /media/fd0/desksnk /usr/bin/desksnake", "chmod 755 /usr/bin/desksnake", "cp /media/fd0/a.htm /root/web/a.html",
               "cp /media/fd0/b.htm /root/web/b.html", "cp /media/fd0/deskweb /usr/bin/deskweb",
-              "chmod 755 /usr/bin/deskweb"]
+              "chmod 755 /usr/bin/deskweb", "cp /media/fd0/pic.gif /root/web/pic.gif",
+              "cp /media/fd0/gifpic /usr/bin/gifpic", "chmod 755 /usr/bin/gifpic"]
     for k, l in enumerate(("Web", "'/usr/bin/deskweb /root/web/a.html'", "web", "Internet")):
         lines.append("echo %s %s /usr/share/desk/apps/web" % (l, ">>" if k else ">"))
     lines.append("cp /media/fd0/snake.app /usr/share/desk/apps/snake")
     pages = {"A.HTM": '<html><head><title>Page A</title></head><body><h1>Welcome Καλημέρα</h1>\n<p>This is the first '
-             'one. <a href="b.html">Go to B</a> now.</p><ul><li>Ten</li><li>Two &amp; three</li></ul></body></html>\n',
+             'one. <a href="b.html">Go to B</a> now.</p><ul><li>Ten</li><li>Two &amp; three</li></ul>'
+             '<p><img src="pic.gif" alt="A picture"><img src="dot.gif" width="1" height="1"></p></body></html>\n',
              "B.HTM": "<html><head><title>Page B</title></head><body><pre>\n" + "".join(
                  "Line %02d of B%s\n" % (k, "." * 43 + "Z" if k == 1 else "") for k in range(1, 31)) + '</pre><a href="a.html">Back to A</a></body></html>\n'}
+    import gif as giftest               # a picture for Web (plan item 169), 160 x 100: a sun over two
+    import math                         # lines of hills, light at the top and dark below
+
+    def scene(x, y):
+        if (x - 118) ** 2 + (y - 28) ** 2 <= 15 ** 2:
+            return 255
+        far, near = 60 + 9 * math.sin(x / 19.0), 78 + 7 * math.sin(x / 11.0 + 1.3)
+        if y >= near:
+            return max(0, 70 - (y - int(near)) * 3)
+        if y >= far:
+            return 120 - (y - int(far)) * 2
+        return 235 - y * 95 // 60
+    gpix = [max(0, min(255, int(scene(x, y)))) for y in range(100) for x in range(160)]
+    grey = [(i, i, i) for i in range(256)]
+    open(os.path.join(BUILD, "PIC.GIF"), "wb").write(giftest.gif(gpix, 160, 100, grey))
+    global PICTURE
+    PICTURE = giftest.expect(gpix, 160, 100, grey, maxw=224, maxh=133)
     pages["SNAKE.APP"] = open(os.path.join(ROOT, "sdk", "desk", "snake.app")).read()
     pages["GR.MD"] = "Γεια σου κόσμε\n"      # (a line of Greek for Markdown: plan item 116)
     for name, text in pages.items():    # (Web on local pages: the headless emulator has no network)
@@ -131,7 +152,7 @@ def main():
         subprocess.run(["iDSK", os.path.basename(d), "-n"], cwd=BUILD, check=True, stdout=subprocess.DEVNULL,
                        stderr=subprocess.DEVNULL)
     for disc, files in ((dsk, ("DESKMOD", "DESK", "STARTX", "DESKHI", "DESKABT", "DESKSET", "DESKTSK")),
-                        (dsk4, ("DESKWEB", "A.HTM", "B.HTM", "DESKSNK", "SNAKE.APP")),
+                        (dsk4, ("DESKWEB", "A.HTM", "B.HTM", "DESKSNK", "SNAKE.APP", "GIFPIC", "PIC.GIF")),
                         (dsk2, ("DESKNOTE", "DESKFILE", "DESKOPEN", "DESKHICS", "DESKMODX", "DESKMD", "DESKCALC", "XLSX",
                                 "BOOK.XLS")),
                         (dsk3, ("DESKDOC", "DOCX", "LETTER.DOC", "DESKMAIL", "MAIL", "MKAPPS", "DESKTERM", "GR.MD"))):
@@ -414,17 +435,17 @@ def main():
     src = open(os.path.join(ROOT, "build", "desk", "font4.h")).read().split("{", 1)[1]
     nums = [int(v) for v in re.findall(r"\d+", src)]
     for c in range(95):
-        font.setdefault(tuple(nums[c * 8 + r] >> 5 for r in range(1, 8)), chr(32 + c))
+        font.setdefault(tuple(nums[c * 8 + r] & 7 for r in range(1, 8)), chr(32 + c))
     # then the Greek letters (plan item 116), in font4's order; one drawn as a Latin one reads as it
     GK = "ΑΒΓΔΕΖΗΘΙΚΛΜΝΞΟΠΡ·ΣΤΥΦΧΨΩαβγδεζηθικλμνξοπρςστυφχψωάέήίόύώ"
     for k, ch in enumerate(GK):
-        font.setdefault(tuple(nums[(95 + k) * 8 + r] >> 5 for r in range(1, 8)), ch)
+        font.setdefault(tuple(nums[(95 + k) * 8 + r] & 7 for r in range(1, 8)), ch)
 
     def reads_as(text):                 # what a grid's text reads back as, glyph by glyph
         out = ""
         for ch in text:
             g = 95 + GK.index(ch) if ch in GK else ord(ch) - 32
-            out += font.get(tuple(nums[g * 8 + r] >> 5 for r in range(1, 8)), "?")
+            out += font.get(tuple(nums[g * 8 + r] & 7 for r in range(1, 8)), "?")
         return out
 
     def cells(ram, xb, y):              # the glyph's three pixels of pen 1, row by row
@@ -443,7 +464,7 @@ def main():
 
     font8 = {}                          # the same for text of the 4x8 font (labels, lists): rows 0-7
     for c in range(95):
-        font8.setdefault(tuple(nums[c * 8 + r] >> 5 for r in range(8)), chr(32 + c))
+        font8.setdefault(tuple(nums[c * 8 + r] & 7 for r in range(8)), chr(32 + c))
 
     def line_text(xb, y, n):
         ram = s.screen_ram()
@@ -780,6 +801,20 @@ def main():
             break
     check("Cancel closes the dialog: Notepad as it was", grid_text(7, 41, 20)[1:].startswith("ello notepad")
           and line_text(8, 9, 20).rstrip() == "Notepad - note.txt", lambda: (grid_text(7, 41, 20), line_text(8, 9, 20)))
+    menu(1)                             # Open once more: ESC is Cancel (desk 2.18; it did nothing before)
+    for _ in range(40):
+        s.frames(25)
+        if dlg(100).startswith("Name: "):
+            break
+    ok = dlg(100).startswith("Name: ")
+    s.press(27)
+    point((14 + 32 + 3) * 4, 22 + 110 + 6)      # (the pointer off the text: it lay on the "lo" of Hello
+    for _ in range(20):                         # where the menu's item was, and the check passed only
+        s.frames(25)                            # while the window was being drawn again)
+        if grid_text(7, 41, 20)[1:].startswith("ello notepad"):
+            break
+    check("ESC closes the dialog as Cancel does", ok and grid_text(7, 41, 20)[1:].startswith("ello notepad")
+          and line_text(8, 9, 20).rstrip() == "Notepad - note.txt", lambda: (ok, dlg(100), grid_text(7, 41, 20), line_text(8, 9, 20)))
     menu(4)                             # Quit
     s.frames(200)
     ram = s.screen_ram()
@@ -1231,6 +1266,48 @@ def main():
     check("LEFT: back to A, at once from the cache, its link chosen again", web_rows(1)[0].startswith("Welcome")
           and waited < 80 and grid_text(5 + 23, 39 + 14, 7) == "Go to B",   # (3.4 to 7.4 s: as desk and
           lambda: (waited, web_rows(), line_text(5, 160, 40)))      # Web's children take turns over pages
+    # A picture of the page (plan item 169): [A picture] in the text is a link; RETURN has gifpic make
+    # the GIF the desktop's and shows it in a window of its own, at (10, 14): its bytes at column 11,
+    # line 25; a key puts it away. (The dot beside it, 1 x 1, has no place in the text.)
+    s.press(cpctest.K_DOWN)
+    for _ in range(40):
+        s.frames(25)
+        if line_text(5, 160, 17) == "/root/web/pic.gif":
+            break
+    check("a picture of the page is a link, [its alt]: chosen, its address below",
+          grid_text(5, 39 + 49, 12) == "[A picture] " and line_text(5, 160, 17) == "/root/web/pic.gif",
+          lambda: (web_rows(8), line_text(5, 160, 40)))
+    s.press(0x0D)
+    wb, ph = PICTURE[2], PICTURE[3]
+
+    def shown():
+        ram = s.screen_ram()
+        return [bytes(ram[at(11 + i, 25 + y)] for i in range(wb)) for y in range(ph)]
+    want = [PICTURE[4 + y * wb:4 + (y + 1) * wb] for y in range(ph)]
+    for waited in range(240):
+        s.frames(25)
+        if shown() == want:
+            break
+    print("      (the picture was there %.1f s after RETURN)" % ((waited + 1) * 0.5))
+    for _ in range(40):                 # (and Web back at its keys: the status line says how it goes away)
+        s.frames(10)
+        if line_text(5, 160, 24) == "A key closes the picture":
+            break
+    shot("picture")
+    check("the status line says how the picture goes away", line_text(5, 160, 24) == "A key closes the picture",
+          lambda: line_text(5, 160, 40))
+    got = shown()
+    check("RETURN: the picture in a window of its own, every pixel of it",
+          got == want and line_text(12, 15, 7) == "Picture",
+          lambda: (line_text(12, 15, 10), line_text(5, 160, 40),
+                   [(y, got[y].hex(), want[y].hex()) for y in range(ph) if got[y] != want[y]][:4]))
+    s.type("x")
+    for _ in range(40):
+        s.frames(25)
+        if web_rows(1)[0].startswith("Welcome"):
+            break
+    check("a key puts it away: the page again", web_rows(1)[0].startswith("Welcome") and line_text(12, 15, 7) != "Picture",
+          lambda: (web_rows(), line_text(12, 15, 10)))
     s.type("q")
     s.frames(200)
 

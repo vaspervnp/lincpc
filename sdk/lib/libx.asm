@@ -2860,3 +2860,589 @@ sbf_deep:
         ret z
         jp sbf_bail
 endif
+
+;---- a text looked for in memory, whatever the case of its letters ---------------------------
+; int memfindi(const char *buf, int n, const char *q)   where q, in small letters and ended by
+; a 0, first stands in the n bytes from buf, a capital letter there counting as its small one:
+; how far in, or -1. (sbhelp looks through its whole book with it, plan item 165: in assembler
+; because a loop of C over 50K bytes takes some 15 seconds and this one under two.)
+ifused _memfindi
+_memfindi:
+        ld hl,2
+        add hl,sp
+        ld e,(hl)
+        inc hl
+        ld d,(hl)                       ; DE = buf
+        inc hl
+        ld c,(hl)
+        inc hl
+        ld b,(hl)                       ; BC = n
+        inc hl
+        ld a,(hl)
+        inc hl
+        ld h,(hl)
+        ld l,a                          ; HL = q
+        push de
+        push hl                         ; on the stack: q, buf
+        ld a,(hl)
+        or a
+        jr z,.none                      ; (nothing to look for)
+.len    inc hl                          ; BC = n - the length of q + 1: the places it can start at
+        ld a,(hl)                       ; (so the comparing below never asks where the bytes end)
+        or a
+        jr z,.lend
+        ld a,b
+        or c
+        jr z,.none
+        dec bc
+        jr .len
+.lend   ld a,b
+        or c
+        jr z,.none
+        pop hl
+        push hl
+        ld a,(hl)
+        or 32
+        ex de,hl                        ; HL = buf
+        ld e,a                          ; E = q's first byte with bit 5 set
+        ld a,c                          ; B: the bytes of the first round (0: 256), C: the rounds
+        ld c,b
+        ld b,a
+        or a
+        jr z,.scan
+        inc c
+; 44 T a byte: a byte that is q's first with bit 5 set is a capital or small letter of it (or,
+; for what is no letter, a byte that .try turns down). The loop that folded each byte and kept
+; a count of 16 bits took 104: 1.5 s for the 57K of sbhelp's book (plan item 166)
+.scan   ld a,(hl)
+        or 32
+        cp e
+        jr z,.try
+.adv    inc hl
+        djnz .scan
+        dec c
+        jr nz,.scan
+.none   pop hl
+        pop hl
+        ld hl,-1
+        ret
+.try    push hl                         ; all of q here? on the stack: counters, the place, q, buf
+        push bc
+        ex de,hl                        ; DE = the bytes
+        ld hl,4
+        add hl,sp
+        ld a,(hl)
+        inc hl
+        ld h,(hl)
+        ld l,a                          ; HL = q
+.t1     ld a,(hl)
+        or a
+        jr z,.found
+        ld c,a
+        ld a,(de)
+        cp 'A'
+        jr c,.c1
+        cp 'Z'+1
+        jr nc,.c1
+        or 32
+.c1     cp c
+        jr nz,.fail
+        inc hl
+        inc de
+        jr .t1
+.fail   pop bc
+        pop hl
+        pop de                          ; (q: E as it was)
+        push de
+        ld a,(de)
+        or 32
+        ld e,a
+        jr .adv
+.found  pop bc
+        pop hl                          ; the place
+        pop de
+        pop de                          ; buf
+        or a
+        sbc hl,de                       ; how far in
+        ret
+endif
+
+;---- a GIF picture (gif.h, plan item 169) -------------------------------------
+; The three loops of reading a GIF that C is too slow for on a Z80 (a statement of C is 0.15 ms:
+; a picture of 300 x 200 would take a minute; here some six seconds): LZW, the pixels of a row
+; added up into the cells of a smaller picture, and those turned into the four pens of Mode 1.
+; sdk/desk/gifpic.cpp is the program around them; on the PC gif.h has them in C, and tests/gif.py
+; wants the same bytes from both.
+;
+; void lzw_start(int bits, char *tables)
+;   bits: how many bits a pixel's code has (2-8: the byte before a picture's data). tables: 16384
+;   bytes of the program's for the 4096 codes: the code each one continues (two bytes), its last
+;   pixel, and 4096 bytes where the pixels of a code wait to be written, the last one first.
+; int lzw_run(const char *in, int nin, char *out, int nout)
+;   decodes on: nin bytes of the picture's data at `in`, pixels to `out`, until the data is used
+;   up, the room is, or the picture ends -> 0 (lzw_used bytes of `in` were taken, lzw_made pixels
+;   written: come again with more of either), 1 the end code came, -1 this is not LZW's.
+ifused _lzw_run
+_lzw_start:
+        ld hl,2
+        add hl,sp
+        ld a,(hl)
+        inc hl
+        inc hl
+        ld e,(hl)
+        inc hl
+        ld d,(hl)
+        ld (__lzt),de
+        ld b,a                          ; B = bits
+        inc a
+        ld (__lzc0),a                   ; the first codes have a bit more
+        ld hl,1
+.sh     add hl,hl
+        djnz .sh
+        ld (__lzcl),hl                  ; the clear code: 1 << bits
+        dec hl
+        ld a,l
+        ld (__lzlim),a                  ; the last pixel's value (255 for 8 bits)
+        ld hl,16384
+        add hl,de
+        ld (__lzend),hl
+        ld (__lzsp),hl                  ; nothing waits
+        xor a
+        ld (__lznv),a
+        ld (__lzoff),a
+; the codes as at the start (a clear code)
+__lzres: ld a,(__lzc0)
+        ld (__lzcs),a
+        ld b,a
+        ld hl,1
+.m      add hl,hl
+        djnz .m
+        dec hl
+        ld (__lzmask),hl
+        ld hl,(__lzcl)
+        inc hl
+        inc hl
+        ld (__lzav),hl                  ; the next code free
+        ld hl,#FFFF
+        ld (__lzold),hl                 ; no code before this one
+        ret
+
+_lzw_run:
+        ld hl,2
+        add hl,sp
+        ld de,__lzin
+        ld bc,8
+        ldir                            ; in, nin, out, nout
+        ld hl,(__lznin)
+        ld (__lzn0),hl
+        ld hl,(__lznout)
+        ld (__lzo0),hl
+.loop   ld hl,(__lzend)                 ; 1. the pixels that wait: as many as there is room for
+        ld de,(__lzsp)
+        or a
+        sbc hl,de
+        jr z,.code
+        ld bc,(__lznout)
+        ld a,b
+        or c
+        jp z,.more
+        push hl
+        or a
+        sbc hl,bc
+        pop hl
+        jr nc,.room
+        ld b,h
+        ld c,l
+.room   ld hl,(__lznout)
+        or a
+        sbc hl,bc
+        ld (__lznout),hl
+        ld hl,(__lzsp)
+        ld de,(__lzout)
+        ldir
+        ld (__lzsp),hl
+        ld (__lzout),de
+        jr .loop
+.code   ld a,(__lzoff)                  ; 2. a code: its bits lie in up to three bytes of the data,
+        ld hl,__lzcs                    ; from bit __lzoff of the first
+        add a,(hl)
+        add a,7
+        rrca
+        rrca
+        rrca
+        and 3
+        ld b,a                          ; B = the bytes it needs
+.fill   ld a,(__lznv)
+        cp b
+        jr nc,.have
+        ld hl,(__lznin)
+        ld a,h
+        or l
+        jp z,.more
+        dec hl
+        ld (__lznin),hl
+        ld hl,(__lzin)
+        ld c,(hl)
+        inc hl
+        ld (__lzin),hl
+        ld a,(__lznv)
+        ld e,a
+        ld d,0
+        ld hl,__lzf
+        add hl,de
+        ld (hl),c
+        inc a
+        ld (__lznv),a
+        jr .fill
+.have   ld hl,(__lzf)
+        ld a,(__lzf+2)
+        ld c,a                          ; C H L = the three bytes
+        ld a,(__lzoff)
+        or a
+        jr z,.mask
+        ld b,a
+.shr    srl c
+        rr h
+        rr l
+        djnz .shr
+.mask   ld de,(__lzmask)
+        ld a,l
+        and e
+        ld l,a
+        ld a,h
+        and d
+        ld h,a                          ; HL = the code
+        ld a,(__lzoff)                  ; past its bits: the bytes they used up leave
+        ld b,a
+        ld a,(__lzcs)
+        add a,b
+.drop   cp 8
+        jr c,.kept
+        sub 8
+        ld de,(__lzf+1)
+        ld (__lzf),de
+        ex de,hl
+        ld hl,__lznv
+        dec (hl)
+        ex de,hl
+        jr .drop
+.kept   ld (__lzoff),a
+        ld de,(__lzcl)                  ; 3. what the code is
+        or a
+        sbc hl,de
+        add hl,de                       ; (ADD HL keeps Z)
+        jr nz,.notcl
+        call __lzres
+        jp .loop
+.notcl  inc de
+        or a
+        sbc hl,de
+        add hl,de
+        jp z,.end                       ; the end code
+        ld bc,(__lzold)
+        ld a,b
+        and c
+        inc a
+        jr nz,.next
+        ld a,h                          ; the first after a clear: a pixel
+        or a
+        jp nz,.bad
+        ld a,(__lzlim)
+        cp l
+        jp c,.bad
+        ld (__lzold),hl
+        ld a,l
+        ld (__lzfc),a
+        ld hl,(__lzsp)
+        dec hl
+        ld (hl),a
+        ld (__lzsp),hl
+        jp .loop
+.next   ld (__lznew),hl                 ; HL = the code, BC = the one before it
+        ld de,(__lzav)
+        or a
+        sbc hl,de
+        add hl,de
+        jr c,.known
+        jp nz,.bad                      ; a code not made yet
+        ld hl,(__lzsp)                  ; the one being made: the code before, and that one's first
+        dec hl                          ; pixel again
+        ld a,(__lzfc)
+        ld (hl),a
+        ld (__lzsp),hl
+        ld h,b
+        ld l,c
+.known  ld de,(__lzsp)                  ; its pixels, the last first: DE down the waiting bytes
+        ld bc,(__lzt)
+        ld a,h
+        or a
+        jr nz,.walk
+        ld a,(__lzlim)
+        cp l
+        jr nc,.root
+.walk   push hl                         ; 133 T-states a pixel
+        add hl,bc
+        ld a,h
+        add a,32
+        ld h,a                          ; (the last pixels: 8192 bytes after the codes)
+        ld a,(hl)
+        dec de
+        ld (de),a
+        pop hl
+        add hl,hl
+        add hl,bc
+        ld a,(hl)
+        inc hl
+        ld h,(hl)
+        ld l,a                          ; the code it continues
+        ld a,h
+        or a
+        jr nz,.walk
+        ld a,(__lzlim)
+        cp l
+        jr c,.walk
+.root   ld a,l                          ; a pixel: the first of the code's
+        ld (__lzfc),a
+        dec de
+        ld (de),a
+        ld (__lzsp),de
+        ld hl,(__lzav)                  ; a new code: the one before, and this pixel
+        ld a,h
+        cp 16
+        jr nc,.full                     ; (4096 of them: no more until a clear)
+        push hl
+        add hl,bc
+        ld a,h
+        add a,32
+        ld h,a
+        ld a,(__lzfc)
+        ld (hl),a
+        pop hl
+        push hl
+        add hl,hl
+        add hl,bc
+        ld de,(__lzold)
+        ld (hl),e
+        inc hl
+        ld (hl),d
+        pop hl
+        inc hl
+        ld (__lzav),hl
+        ld de,(__lzmask)                ; past the last code of this many bits: a bit more, to 12
+        or a
+        sbc hl,de
+        jr c,.full
+        jr z,.full
+        ld a,(__lzcs)
+        cp 12
+        jr nc,.full
+        inc a
+        ld (__lzcs),a
+        ex de,hl
+        add hl,hl
+        inc hl
+        ld (__lzmask),hl
+.full   ld hl,(__lznew)
+        ld (__lzold),hl
+        jp .loop
+.more   ld hl,0
+        jr .ret
+.bad    ld hl,-1
+        jr .ret
+.end    ld hl,1
+.ret    push hl
+        ld hl,(__lzn0)
+        ld de,(__lznin)
+        or a
+        sbc hl,de
+        ld (_lzw_used),hl
+        ld hl,(__lzo0)
+        ld de,(__lznout)
+        or a
+        sbc hl,de
+        ld (_lzw_made),hl
+        pop hl
+        ret
+_lzw_used: dw 0
+_lzw_made: dw 0
+__lzin: dw 0                            ; (these four in the order of lzw_run's arguments)
+__lznin: dw 0
+__lzout: dw 0
+__lznout: dw 0
+__lzn0: dw 0
+__lzo0: dw 0
+__lzt:  dw 0                            ; the tables
+__lzend: dw 0                           ; their end
+__lzsp: dw 0                            ; the first pixel that waits (__lzend: none)
+__lzcl: dw 0                            ; the clear code
+__lzav: dw 0                            ; the next code free
+__lzold: dw 0                           ; the code before (#FFFF: none since the clear)
+__lznew: dw 0
+__lzmask: dw 0
+__lzf:  ds 3                            ; bytes of the data whose bits are not all used
+__lznv: db 0                            ; how many of them
+__lzoff: db 0                           ; the first bit not used, of the first
+__lzc0: db 0                            ; the bits of a code after a clear
+__lzcs: db 0                            ; and now
+__lzlim: db 0
+__lzfc: db 0                            ; the first pixel of the code before
+endif
+
+; void gif_acc(const char *px, int n, unsigned *sums, const char *lum, int s)
+;   a row of pixels into n cells, s pixels each: to each cell's sum the pixels' shares are added.
+;   lum: 512 bytes that begin a page, the low bytes of the 256 colours' shares, then the high
+;   ones (a colour's luminance x 256 / the pixels a cell takes: the sum's high byte is the
+;   cell's luminance, and nothing is divided here). 79 T-states a pixel.
+ifused _gif_acc
+_gif_acc:
+        ld hl,2
+        add hl,sp
+        ld de,__gaa
+        ld bc,10
+        ldir                            ; px, n, sums, lum, s
+        ld a,(__gaa+2)
+        or a
+        ret z
+        ld a,(__gaa+7)
+        exx
+        ld h,a                          ; H' = the page of the shares' low bytes
+        exx
+        ld de,(__gaa)                   ; DE = the pixels
+        ld hl,(__gaa+4)                 ; HL = the sums
+.cell   ld c,(hl)
+        inc hl
+        ld b,(hl)
+        dec hl
+        push bc
+        exx
+        pop de                          ; DE' = the cell's sum so far
+        exx
+        ld a,(__gaa+8)
+        ld b,a
+.px     ld a,(de)
+        inc de
+        exx
+        ld l,a
+        ld c,(hl)
+        inc h
+        ld b,(hl)
+        dec h
+        ex de,hl
+        add hl,bc
+        ex de,hl
+        exx
+        djnz .px
+        exx
+        push de
+        exx
+        pop bc
+        ld (hl),c
+        inc hl
+        ld (hl),b
+        inc hl
+        ld a,(__gaa+2)
+        dec a
+        ld (__gaa+2),a
+        jr nz,.cell
+        ret
+__gaa:  ds 10
+endif
+
+; void gif_pack(unsigned *sums, int n, char *out, int y, const char *pat)
+;   n cells of line y into bytes of Mode 1, four pixels each (the last filled up with pen 0), and
+;   their sums cleared for the next line. A cell's luminance L (its sum's high byte; 250 and more
+;   is white) becomes one of four levels by a threshold that goes round a square of 4 x 4 pixels,
+;   so that 16 shades show: (3 L + threshold) / 256. pat: for each level the bits of its pen as
+;   the last pixel of a byte has them (#00, #10, #01, #11: bit 4 the pen's bit 0, bit 0 its bit 1).
+ifused _gif_pack
+_gif_pack:
+        ld hl,2
+        add hl,sp
+        ld de,__gpa
+        ld bc,10
+        ldir                            ; sums, n, out, y, pat
+        ld a,(__gpa+6)
+        and 3
+        add a,a
+        add a,a
+        ld hl,__gpbay
+        add a,l
+        ld l,a
+        jr nc,.nc
+        inc h
+.nc     ld (__gpb),hl                   ; this line's four thresholds
+        ld hl,(__gpa+4)
+        ld de,(__gpa+8)
+        exx                             ; HL' = the bytes, DE' = pat
+        ld hl,(__gpa)                   ; HL = the sums
+        ld a,(__gpa+2)
+        or a
+        ret z
+        ld b,a                          ; B = the cells
+.byte   ld de,(__gpb)                   ; a byte: DE = the thresholds from the first, C = the byte
+        ld c,0
+        ld a,4
+.pix    ld (__gpk),a
+        ld (hl),0
+        inc hl
+        ld a,(hl)
+        ld (hl),0
+        inc hl
+        cp 250
+        jr c,.dim
+        ld a,255
+.dim    push hl
+        ld l,a                          ; L = the luminance; H = the level: the carries of
+        ld h,0                          ; L + L + L + the threshold
+        add a,l
+        jr nc,.c1
+        inc h
+.c1     add a,l
+        jr nc,.c2
+        inc h
+.c2     ex de,hl
+        add a,(hl)
+        inc hl
+        ex de,hl
+        jr nc,.c3
+        inc h
+.c3     ld a,h
+        exx
+        push hl
+        ld l,a
+        ld h,0
+        add hl,de
+        ld a,(hl)                       ; the level's pen
+        pop hl
+        exx
+        sla c
+        or c
+        ld c,a
+        pop hl
+        dec b
+        jr z,.last
+        ld a,(__gpk)
+        dec a
+        jr nz,.pix
+        ld a,c
+        exx
+        ld (hl),a
+        inc hl
+        exx
+        jr .byte
+.last   ld a,(__gpk)                    ; the last byte: its pixels to the left, pen 0 after them
+        dec a
+        jr z,.put
+        ld b,a
+.left   sla c
+        djnz .left
+.put    ld a,c
+        exx
+        ld (hl),a
+        exx
+        ret
+__gpbay: db 8,136,40,168, 200,72,232,104, 56,184,24,152, 248,120,216,88
+__gpa:  ds 10
+__gpb:  dw 0
+__gpk:  db 0
+endif

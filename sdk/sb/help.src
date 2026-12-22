@@ -1,0 +1,1179 @@
+# help.src - the help of SuperBASIC (plan item 165). tools/mksbhelp.py makes of it
+#   help.txt   a word, how it is written, what it does: desksb's TAB and CTRL+W
+#   HELP.HLP   the book that sbhelp shows: categories, pages, links, an index, a search
+# The format is at the top of tools/mksbhelp.py. A block of "> " lines is a whole program:
+# make test-sb has sb -c look at every one of them.
+
+=== contents | SuperBASIC help | Where the help starts
+
+SuperBASIC is a BASIC for games: labels in place of line numbers, procedures, bytes and fixed-point numbers, pictures, sprites, tiles and sound.
+
+A blue, underlined word is a link: click it, or go to it with the cursor keys and press RETURN. Type a few letters to look for a word; Back, or the left cursor key, goes to the page before.
+
+%topics
+
+The words, by what they are for:
+
+%categories
+
+%index
+
+=== t-start | Getting started | What a program looks like, and how it is run
+
+A program is lines of text in a file, PROG.SB. A line holds one statement, or several with : between them. What follows ' on a line is a comment.
+
+> ' hello.sb
+> for i = 1 to 3
+>   print "Hello "; i
+> next
+> print "Done" : end
+
+There are no line numbers. A place in the program gets a name, a label: a line that begins with :name. {goto} and {gosub} go there.
+
+> n = 3
+> :again
+>   print n
+>   n = n - 1
+>   if n > 0 then goto again
+
+In the editor, Run (CTRL+R) saves the program and runs it in a Terminal window; Check (CTRL+K) only looks for mistakes. On a console: sb PROG.SB runs it, sb -c PROG.SB checks it.
+
+A program that draws ({mode}, {plot}, sprites) needs the whole screen: run it from a console, not from the editor's window. See {The screen|t-screen}.
+
+Next: {Numbers and variables|t-types}, {Program flow|c-flow}, {Text|c-text}.
+
+=== t-types | Numbers and variables | Whole numbers, bytes, fixed point, strings, arrays
+
+A variable needs no declaration unless it is a byte or an array. It is 0 (a string: empty) when the program starts.
+
+! x  or x%   a whole number, -32768 to 32767
+! x!         a fixed-point number, in sixteenths:
+!            -2048 to 2047.9375
+! x$         a string of up to 40 characters
+! {byte} x     a byte, 0 to 255: the fastest
+
+x, x! and x$ are three different variables. A string holds more than 40 characters when {dim} gives it room: dim a$ * 80.
+
+Numbers are written 123, &FF (hexadecimal), &X1010 (binary) or 1.5. A name for a number that never changes: {const}.
+
+Arrays are made by {dim}: dim a(9) has a(0) to a(9); dim byte m(19, 9) is a table of bytes; dim n$(4) * 8 five strings of 8 characters.
+
+> dim score(4)
+> byte lives
+> lives = 3 : speed! = 1.5 : name$ = "ANNA"
+> score(0) = 100
+> print name$; " "; score(0); " "; lives; " "; speed!
+
+Numbers that a program reads one after the other: {data}. Sums and comparisons: {Operators|t-ops}.
+
+=== t-ops | Operators | Sums, comparisons, and their order
+
+From the tightest to the loosest; those of one line are worked from left to right:
+
+! ( )
+! -          minus, before a value
+! * /        multiply; divide, cut towards zero
+! {mod}        the remainder
+! + -        add, subtract; + also joins strings
+! << >>      shift left, shift right
+! = <> < > <= >=   compare: -1 if true, 0 if false
+! {not}
+! {and}
+! {or}
+! {xor}
+
+{and}, {or}, {xor} and {not} work on all 16 bits of a number, so they do both jobs: bits (j and JOY_FIRE) and the results of comparisons (x < 0 or x > 159). {true} is -1 and {false} is 0; anything that is not 0 counts as true in {if}, {while} and {until}.
+
+> a = 7 : b = 2
+> print a / b; " "; a mod b; " "; a << 2; " "; a > b
+> if a > 5 and b < 5 then print "both"
+
+Strings are compared by the order of the alphabet, and joined with +: {Strings|c-strings}.
+
+=== t-screen | The screen | Text on the terminal; mode and its pens and colours
+
+Without {mode}, a program writes text on the terminal it was started from: {print}, {locate}, {cls}, {pen}, {paper}. That works in a window of the desktop too.
+
+{mode} takes the whole screen, as a game does:
+
+! mode   pixels      pens   characters
+!  0     160 x 200    16     20 x 25
+!  1     320 x 200     4     40 x 25
+!  2     640 x 200     2     80 x 25
+
+From then on {print} draws on that screen, and the drawing words work: {Drawing|c-draw}, {Sprites|c-sprites}, {Tiles and maps|c-tiles}. When the program ends the picture stays until a key is pressed.
+
+A pen is a number in a picture or a statement; {ink} says which of the 27 colours a pen shows:
+
+! 0 black        9 green         18 bright green
+! 1 blue        10 cyan          19 sea green
+! 2 bright blue 11 sky blue      20 bright cyan
+! 3 red         12 yellow        21 lime
+! 4 magenta     13 white         22 pastel green
+! 5 mauve       14 pastel blue   23 pastel cyan
+! 6 bright red  15 orange        24 bright yellow
+! 7 purple      16 pink          25 pastel yellow
+! 8 bright magenta  17 pastel magenta  26 bright white
+
+Where there is no screen to take (a window of the desktop, a program started with &), nothing is drawn and the text goes to the terminal: write and check a game in the editor, run it from a console.
+
+=== t-pictures | Pictures and sprites | How a picture is written, drawn and moved
+
+A picture is data in the program, behind a label: two bytes, its width in bytes of the screen and its height in lines, then its rows. {pixels} writes the rows as text, a digit a pen:
+
+~ :wall bytes 2, 2
+~ pixels 0, "1212", "2121"
+
+A byte of the screen is 2 pixels in mode 0, 4 in mode 1 and 8 in mode 2: the picture above is 4 pixels across. {blit} draws it; its place is given as @wall, the address of what follows the label.
+
+A sprite is a picture with holes, written with {pixelsm}: a dot is a hole, and the screen shows through. {sprite} says where each of the 16 sprites is, and {sprites} draws them all, once a frame, straight after {frame}:
+
+> mode 0
+> ink 1, 26 : ink 2, 6
+> x = 0
+> :again
+>   frame
+>   sprites
+>   x = x + 2
+>   sprite 0, @ball, x, 60
+>   if x < 140 then goto again
+> end
+> :ball bytes 2, 4
+> pixelsm 0, ".11.", "1221", "1221", ".11."
+
+{collide} says whether two sprites touch. A sprite stands on a whole byte of the screen unless its picture is a set made by {preshift}.
+
+The sprite editor, sbsprite, draws pictures and writes them as such lines, or as a file for {incbin}. For backgrounds made of small pictures: {Tiles and maps|c-tiles}.
+
+=== t-sound | Sound and music | A tone, a tune of three voices, effects over it
+
+{sound} plays one tone. A tune plays by itself while the program does other things: {music}, with {env} for the shape of its notes and {sfx} for an effect over it.
+
+A tune is three addresses, one for each voice (0: none), and each voice is a stream of bytes:
+
+! 1 to 96, length   a note: 1 is the lowest C, 13 the C
+!                   above it, 46 the A of 440 Hz
+! 0, length         a rest
+! &80 to &8F        the volume, 0 to 15, from here on
+! &90 to &97        the envelope ({env}) of the notes
+! &A0, n            noise of period 1 to 31 (0: none)
+! &A3, n            the tempo: n frames to a step
+! &FE               again from the start
+! &FF               the end
+
+> env 1, 1, 6, 9, 8
+> music @tune
+> :again
+>   frame
+>   if inkey$ = "" then goto again
+> music 0
+> end
+> :tune words @lead, 0, 0
+> :lead bytes &A3, 6, &91, &8D, 37, 2, 41, 2, 44, 4, &FE
+
+The notes are sent on at every {frame}: a program that plays a tune goes round a loop with frame in it.
+
+=== t-keys | Keys and joystick | Asking what is pressed
+
+{inkey$} gives the character of a key that was pressed, once; an empty string when none was. It is for menus and for text.
+
+{key} says whether a key is down at this moment, and {joy} gives a joystick's directions and buttons as bits: these are for games, asked once a frame. The keys have names: {KEY_UP} and the other cursor keys, {KEY_SPACE}, {KEY_SHIFT}, {KEY_Q}; the bits of a joystick {JOY_UP} and the rest.
+
+> x = 80
+> :again
+>   frame
+>   if key(KEY_LEFT) and x > 0 then x = x - 1
+>   if key(KEY_RIGHT) and x < 159 then x = x + 1
+>   if joy(0) and JOY_FIRE then print "fire"
+>   if not key(KEY_ESC) then goto again
+
+To wait for any key:
+
+~ :wait if inkey$ = "" then goto wait
+
+=== t-memory | Memory and files | Addresses, peek and poke, load and save
+
+A program has memory of its own: its variables, arrays, the {bytes} and {words} in it, its pictures. An address is a place in that memory: @name is where what follows the label name is, @a(0) where an array's first element is.
+
+{peek} and {poke} read and write a byte there, {dpeek} and {dpoke} 16 bits. {load} reads a file into an array, {save} writes memory to a file:
+
+> dim byte level(799)
+> dim best(9)
+> best(0) = 100
+> save "scores.dat", @best(0), 20
+> load "scores.dat", @level(0)
+> print peek(@level(0))
+
+A file that is part of the program: {incbin} puts its bytes where the line stands, {include} its lines of SuperBASIC.
+
+An address is not one of the CPC's own memory: there is no screen memory to poke.
+
+=== t-time | Time | Frames, pauses and timers
+
+A frame is a fiftieth of a second. {frame} waits for the next one: a game's loop has one frame in it, and everything else of a turn follows it. {pause} waits several, {time} counts them since the program started.
+
+{every} has a subroutine called again and again, {after} once, while the rest of the program goes on: for a clock, or for what happens some time later.
+
+> every 50 gosub tick
+> :again
+>   frame
+>   if seconds < 3 then goto again
+> end
+> :tick seconds = seconds + 1 : print seconds : return
+
+A timer's subroutine is called from {frame}: a loop without frame never calls it.
+
+=== t-speed | A fast program | What takes time, and what does not
+
+SuperBASIC is run by an interpreter. The statements of a loop are quick when they keep to whole numbers and bytes:
+
+! a = a + i                 0.5 ms
+! if i > 5000 then ...      0.5 ms
+! next                      0.3 ms
+! a = abs(i)                2 ms: a function
+! a procedure, called       1.3 ms
+
+So: counters and cells of a map as {byte}; no functions and no fixed point in the innermost loop; {gosub} is quicker than a procedure; a sum worked out once before the loop, not in it.
+
+On the screen it is the drawing that takes the time: {sprites} for what moves, {tile} for what changes, {print} and {line} not in every frame. A turn of a game with two sprites takes two frames.
+
+=== t-errors | Messages | What sb says when something is wrong
+
+A message names the line: Syntax error in line 12. Check (CTRL+K in the editor, sb -c on a console) finds what can be found without running; the rest shows when the line runs.
+
+! Syntax error          a word or a sign out of place
+! Bad character         a character the language has not
+! Unknown label         goto, gosub or @ to no label
+! Label defined twice
+! Block not closed      an if, for, while, repeat, proc
+!                       without its end
+! No block to end here  endif, next, wend, until alone
+! Type mismatch         a string where a number belongs
+! Not an array          name(i) of a name without {dim}
+! Subscript out of rangea(i) with i past what dim gave
+! Division by zero
+! Out of data           {read} past the last {data}
+! Stack full            gosub or procedures 48 deep
+! Program too large     tokens and data are over 13,300
+!                       bytes: sb -c says what is free
+! Not in this version yet call, inline, bank
+
+=== t-differ | Not as on the CPC | What differs from SuperBasic CPC
+
+The language is that of SuperBasic CPC. What is different here:
+
+An address is a place in the program's own memory ({Memory and files|t-memory}), not in the CPC's: there is no screen memory and no firmware. call, inline and bank say Not in this version yet.
+
+{point} is new. {flip} does nothing: there is one screen. {scroll} moves the picture itself and what comes in is the paper colour. {ink} and {border} take one colour: a second one, for flashing, is left out.
+
+In a tune the notes, rests, volume, noise and tempo are played; arpeggio, vibrato and the chip's own envelope are left out.
+
+The limits: 13,300 bytes for the program's tokens and all its data, 160 names, 100 labels, 48 calls deep, 8 timers, 16 sprites.
+
+=== t-editor | The editor | desksb: its keys and menus
+
+! TAB      completes the word at the cursor
+! CTRL+W   how the word at the cursor is written
+! CTRL+A   this help, at the word at the cursor
+! CTRL+K   Check: sb -c looks for mistakes, and the
+!          cursor goes to the line of the first
+! CTRL+R   Run: in a Terminal window
+! CTRL+S   Save
+
+File has New, Open, Save, Save as and Quit; Open and Save as ask for the file with the desktop's dialog. The editor holds a program of 6,000 bytes: a longer one is put together with {include}.
+
+In this help: type to look for a word; RETURN follows the link that is marked; the cursor keys go from link to link, left goes back; SPACE turns the page; ESC closes the window.
+
+== c-flow | Program flow | Decisions, loops, jumps and subroutines
+
+-- if then else elseif endif | if condition then ... [else ...]
+One line; or a block: elseif, else, endif.
+
+On one line, what follows then is done when the condition is true (not 0), what follows else when it is not. With nothing after then it is a block of lines, closed by endif; elseif tries another condition, else takes what is left.
+
+> n = 3
+> if n > 5 then print "many" else print "few"
+> if n > 5 then
+>   print "many"
+> elseif n > 0 then
+>   print "some"
+> else
+>   print "none"
+> endif
+@ while on and or not
+
+-- for to step | for v = first to last [step c]
+A loop that counts; ends with next.
+
+v goes from first to last, by 1 or by the step, which is a constant and may be negative. The loop is not gone round at all when first is already past last.
+
+> for i = 1 to 10 step 2
+>   print i; " ";
+> next
+> for j = 3 to 1 step -1 : print j : next
+@ next exit while repeat byte
+
+-- next | next [v]
+Ends a for loop.
+
+The variable may be named, for the eye: it is the innermost loop that ends.
+
+> for y = 0 to 1
+>   for x = 0 to 2 : print x + y; : next x
+> next y
+@ for exit
+
+-- while wend | while condition
+A loop that ends with wend.
+
+The lines between while and wend are done as long as the condition is true: not once, if it is not true at the start.
+
+> n = 1
+> while n < 100
+>   n = n * 2
+> wend
+> print n
+@ repeat for exit if
+
+-- repeat until | repeat // until condition
+A loop that ends with until condition.
+
+It goes round once at least: the condition is looked at after the lines.
+
+> n = 5
+> repeat
+>   n = n - 1
+>   print n
+> until n = 0
+@ while for exit
+
+-- exit | exit for | exit while | exit repeat
+Leaves the innermost loop of that kind.
+
+The program goes on after the loop's next, wend or until.
+
+> for i = 1 to 100
+>   if i * i > 50 then exit for
+> next
+> print i
+@ for while repeat
+
+-- goto | goto name
+Goes on from the label.
+
+A label is a line that begins with :name. Inside a procedure, :.name is a label of its own.
+
+> n = 0
+> :again
+>   n = n + 1
+>   if n < 3 then goto again
+> print n
+@ gosub on if
+
+-- gosub | gosub name
+Goes on from the label; return comes back.
+
+A subroutine: lines the program goes to from several places. It ends with return, which goes on after the gosub. Quicker than a procedure, without parameters.
+
+> gosub hello
+> gosub hello
+> end
+> :hello
+>   print "Hello"
+>   return
+@ return proc goto on every
+
+-- return | return
+Back from a gosub.
+
+Also leaves a procedure before its endproc.
+@ gosub proc
+
+-- on | on e goto a, b, ... | on e gosub ...
+To the e-th label (1 the first).
+
+When e is 1 the program goes to the first label, 2 the second, and so on; with any other value, on to the next statement.
+
+> n = 2
+> on n goto one, two
+> print "neither" : end
+> :one print "one" : end
+> :two print "two" : end
+@ goto gosub if
+
+-- end | end
+Stops the program.
+
+A program also stops after its last line. Put end before the subroutines and the data that follow the main part.
+@ gosub proc
+
+== c-vars | Variables and data | Values, arrays, constants and data lines
+
+-- let | [let] v = expression
+Puts a value in a variable or an element.
+
+let may be left out, and always is.
+
+> a = 5 : a$ = "five" : x! = 2.5
+> dim t(3) : t(2) = a * 2
+> print a; " "; a$; " "; x!; " "; t(2)
+@ dim byte const
+
+-- byte | byte a, b, ...
+Declares byte variables (0-255): fast counters.
+
+A byte is the quickest kind of number. 255 + 1 is 0, and 0 - 1 is 255.
+
+> byte i, lives
+> lives = 3
+> for i = 0 to 9 : next
+> print i; " "; lives
+@ dim let for
+
+-- dim | dim a(n), b(n, m), a$ * n
+Arrays from 0 to n; dim byte a(n); a$ * n: n characters.
+
+dim a(n) is an array of whole numbers, a(0) to a(n); dim b(n, m) a table. dim byte makes them of bytes; with ! at the name they hold fixed-point numbers. dim a$ * n is a string that holds n characters (1 to 255); dim a$(n) * c an array of strings of c characters each (40 without).
+
+> dim score(4), grid(9, 9)
+> dim byte map(19)
+> dim line$ * 80, name$(3) * 8
+> score(4) = 7 : grid(2, 3) = 1 : name$(0) = "ANNA"
+> print score(4); grid(2, 3); " "; name$(0)
+@ byte let local const
+
+-- const | const NAME = expression
+A name for a number known before the program runs.
+
+It costs no time when the program runs, and it cannot be changed.
+
+> const WIDTH = 160
+> const LAST = WIDTH - 1
+> dim byte row(LAST)
+> print LAST
+@ let dim
+
+-- data | data item, ...
+Numbers and strings for read.
+
+The data lines of a program are one list, in their order, wherever they stand.
+
+> for i = 1 to 2
+>   read n$, age
+>   print n$; " "; age
+> next
+> data "ANNA", 31, "BEN", 25
+@ read restore bytes
+
+-- read | read v, ...
+Takes the next items of the data lines.
+
+A number for a number's variable, a string for a string's.
+@ data restore
+
+-- restore | restore [name]
+read starts again: after the label, or at the first.
+
+> restore second
+> read a : print a
+> end
+> data 1, 2
+> :second
+> data 3, 4
+@ data read
+
+-- bytes | bytes b, ...
+Those bytes, in the program; reached by a label.
+
+For pictures' sizes, maps, tunes: what a statement takes as @label.
+
+> :level bytes 1, 0, 0, 1
+> print peek(@level); peek(@level + 3)
+@ words pixels peek incbin
+
+-- words | words w, ...
+16-bit numbers in the program; one may be @label.
+
+> :table words 1000, 2000, @table
+> print dpeek(@table + 2)
+@ bytes dpeek music
+
+-- randomize | randomize [seed]
+Starts the random numbers from seed, or the clock.
+
+With a seed the numbers of rnd are the same at every run; without one they differ.
+@ rnd
+
+== c-procs | Procedures and files | Procedures, comments, a program in several files
+
+-- proc endproc | proc name[(parameters)]
+Begins a procedure; called by its name: name a, b.
+
+A procedure is a statement of your own. Its lines end at endproc; its parameters are variables of its own, a byte when the word byte stands before it. It is called by its name, with the values after it. Procedures stand after the end of the main part.
+
+> box 10, 3
+> box 20, 1
+> end
+> proc box(x, byte rows)
+>   local i
+>   for i = 1 to rows
+>     locate x, i : print "#"
+>   next
+> endproc
+@ local return gosub
+
+-- local | local a, b$, ...
+In a procedure: variables of its own.
+
+They do not touch the program's variables of the same names. Also local byte ... and local dim ....
+@ proc dim byte
+
+-- rem | rem text
+A comment; so is everything after '.
+
+> rem a comment
+> print 1   ' and another
+@ include
+
+-- include | include "FILE.SB"
+The lines of that file, as if they were here.
+
+Alone on its line; not in a file that is itself included. For a program longer than the editor holds: its procedures in a second file.
+@ incbin proc
+
+-- incbin | incbin "FILE"
+The bytes of a file, in the program at this line.
+
+Behind a label: a picture or a map made with sbsprite, a level. The file is read when the program starts.
+
+~ :ship incbin "ship.spr"
+@ include bytes load
+
+== c-text | Text | Printing, the cursor and the colours of text
+
+-- print | print [item] [; item] ... [;]
+Prints numbers and strings; ; keeps the line.
+
+The items are printed one after the other, with nothing between them. A ; at the end keeps the cursor on the line; without it the next print starts a new line. print alone: an empty line.
+
+> a = 7 : n$ = "ANNA"
+> print "Hello "; n$; ", you have "; a
+> print "one "; : print "line"
+> print
+@ locate pen paper str$ hex$ cls
+
+-- locate | locate column, row
+Moves the text cursor; both count from 1.
+
+> cls
+> locate 10, 5 : print "here"
+@ print cls
+
+-- cls | cls
+Clears the screen to the paper colour.
+@ paper mode locate
+
+-- pen | pen n
+The pen of the text that follows.
+
+On the terminal, pen 0 on another paper is inverse video.
+
+> pen 0 : paper 1 : print " inverse "; : pen 1 : paper 0
+> print " plain"
+@ paper ink print
+
+-- paper | paper n
+The pen behind the text that follows.
+@ pen cls ink
+
+== c-screen | Screen and colours | The screen mode and the colours of its pens
+
+-- mode | mode n
+The screen: 0 160x200 16 pens, 1 320x200 4, 2 640x200 2.
+
+Takes the whole screen in that mode and clears it. From then on the drawing words work and print draws on it. A program that draws without mode gets mode 1. See {The screen|t-screen}.
+
+> mode 1
+> ink 0, 1 : ink 1, 24
+> print "Yellow on blue"
+> fill 100, 80, 120, 40, 2
+@ ink border cls plot
+
+-- ink | ink pen, colour
+The colour (0-26) of a pen.
+
+The colours are listed in {The screen|t-screen}.
+
+> mode 0
+> ink 3, 6 : fill 0, 0, 160, 100, 3
+@ border mode pen paper
+
+-- border | border colour
+The colour (0-26) round the screen.
+@ ink mode
+
+-- flip | flip
+Nothing here: what is drawn shows at once.
+
+On the CPC it shows the second of two screens. Programs that have it run here as they are.
+@ frame sprites
+
+== c-draw | Drawing | Pixels, lines, rectangles and pictures
+
+-- plot | plot x, y, pen
+One pixel.
+
+x from the left, y from the top, in pixels of the mode.
+
+> mode 1
+> for a = 0 to 255 step 4
+>   plot 160 + cos(a, 60), 100 + sin(a, 60), 1
+> next
+@ line fill point mode
+
+-- line | line x1, y1, x2, y2, pen
+A line, both ends drawn.
+
+Slow: not for every frame of a game.
+
+> mode 1
+> line 0, 0, 319, 199, 1
+> line 0, 199, 319, 0, 2
+@ plot fill
+
+-- fill | fill x, y, w, h, pen
+A filled rectangle, w pixels across, h lines down.
+
+Also the quickest way to clear part of the screen: fill with pen 0.
+
+> mode 0
+> fill 20, 20, 60, 40, 3
+> fill 30, 30, 40, 20, 0
+@ plot line cls
+
+-- point | point(x, y)
+The pen of a pixel; -1 off the screen.
+
+> mode 1
+> plot 10, 10, 2
+> print point(10, 10); " "; point(999, 0)
+@ plot
+
+-- pixels | pixels mode, "row", ...
+Rows of a picture: a digit 0-F a pen, . pen 0.
+
+After the picture's two bytes of size, its width in bytes of the screen and its height in lines. A byte is 2 pixels in mode 0, 4 in mode 1, 8 in mode 2. See {Pictures and sprites|t-pictures}.
+
+> mode 0
+> blit @wall, 40, 100
+> end
+> :wall bytes 2, 2
+> pixels 0, "1212", "2121"
+@ pixelsm blit bytes incbin
+
+-- pixelsm | pixelsm mode, "row", ...
+Rows of a masked picture: . is a hole.
+
+For sprites and blitm: where a dot stands, the screen shows through.
+
+> mode 0
+> fill 0, 0, 160, 200, 3
+> blitm @ball, 40, 100
+> end
+> :ball bytes 2, 4
+> pixelsm 0, ".11.", "1221", "1221", ".11."
+@ pixels blitm sprite preshift
+
+-- blit | blit picture, x, y
+Draws a picture, covering what is there.
+
+Its left edge goes on a whole byte of the screen. The picture is given as @label.
+@ blitm blitx pixels tile
+
+-- blitm | blitm picture, x, y
+Draws a masked picture (pixelsm) or a preshift set.
+
+Its holes show the screen. Given a set made by preshift, it draws at the pixel x, not at the byte x falls in.
+@ blit pixelsm preshift sprite
+
+-- blitx | blitx picture, x, y
+Draws a picture with XOR: twice, and it is gone.
+
+A way to move something over a background without keeping what it covers: draw it, then draw it again in the same place.
+
+> mode 0
+> blitx @dot, 20, 50
+> pause 25
+> blitx @dot, 20, 50
+> end
+> :dot bytes 1, 2
+> pixels 0, "33", "33"
+@ blit sprite
+
+-- preshift | preshift picture, room
+A set of a masked picture, for any pixel x.
+
+Makes at room the picture at every pixel of a byte, so that sprite and blitm draw it at any x. The room is an array of bytes: 3, and for each pixel of a byte in this mode (2, 4 or 8) 2 + 2 x (bytes across + 1) x lines.
+
+> dim byte set(54)
+> mode 0
+> preshift @ball, @set(0)
+> for x = 0 to 100
+>   frame : sprites
+>   sprite 0, @set(0), x, 60
+> next
+> end
+> :ball bytes 2, 4
+> pixelsm 0, ".11.", "1221", "1221", ".11."
+@ sprite blitm pixelsm dim
+
+-- scroll | scroll across, down
+Moves the picture left and up, by 2 bytes and 8 lines.
+
+across and down count characters and rows; what comes in at the edge is the paper colour, and the program draws there. Negative numbers move it right and down.
+
+> mode 0
+> fill 0, 0, 160, 200, 2
+> for n = 1 to 10
+>   scroll 1, 0
+>   frame
+> next
+@ tile drawmap frame
+
+== c-sprites | Sprites | Pictures that move over the screen
+
+-- sprite | sprite n, picture, x, y
+Sprite n (0-15) is this masked picture, here.
+
+Nothing is drawn yet: {sprites} draws them all. The picture is one made with pixelsm, or a set made by preshift, which then stands at the pixel x.
+
+> mode 0
+> for x = 0 to 100 step 2
+>   frame
+>   sprites
+>   sprite 0, @ball, x, 60
+> next
+> end
+> :ball bytes 2, 4
+> pixelsm 0, ".11.", "1221", "1221", ".11."
+@ sprites spriteoff collide pixelsm preshift
+
+-- sprites | sprites
+Puts back what the sprites covered, draws them anew.
+
+Once a frame, straight after frame: every sprite goes off the screen and comes back where it now is.
+@ sprite frame spriteoff
+
+-- spriteoff | spriteoff n
+Sprite n is no longer drawn.
+
+It goes at the next sprites.
+@ sprite sprites
+
+-- collide | collide(a, b)
+True if sprites a and b are on and overlap.
+
+> mode 0
+> sprite 0, @ball, 40, 60
+> sprite 1, @ball, 42, 62
+> sprites
+> if collide(0, 1) then sound 1, 200, 12, 3
+> end
+> :ball bytes 2, 4
+> pixelsm 0, ".11.", "1221", "1221", ".11."
+@ sprite point
+
+== c-tiles | Tiles and maps | A background made of small pictures
+
+-- tileset | tileset pictures, w, h
+The tile pictures: w bytes across, h lines.
+
+The tiles are pictures of one size, one after the other, without the two bytes of size: tile 0, tile 1 and so on. The screen is then cells of that size.
+
+> mode 1
+> tileset @tiles, 2, 4
+> tile 5, 1, 1
+> end
+> :tiles
+> pixels 1, "........", "........"
+> pixels 1, "........", "........"
+> pixels 1, "11111111", "12121212"
+> pixels 1, "11111111", "21212121"
+@ tile drawmap mapget pixels
+
+-- tile | tile column, row, n
+Draws tile n in a cell of the screen.
+
+The cell's tile in the map becomes n too.
+@ tileset drawmap mapget
+
+-- drawmap | drawmap map, columns, rows
+Draws a map of tiles, a byte a cell, and keeps it.
+
+The map is bytes in the program, or an array, or a file from sbsprite's map editor: row after row, a tile's number each. mapget reads it later.
+
+> mode 1
+> tileset @tiles, 2, 4
+> drawmap @level, 4, 2
+> print mapget(0, 0); mapget(1, 0)
+> end
+> :tiles
+> pixels 1, "........", "........"
+> pixels 1, "........", "........"
+> pixels 1, "11111111", "12121212"
+> pixels 1, "11111111", "21212121"
+> :level
+> bytes 1, 0, 0, 1
+> bytes 1, 1, 1, 1
+@ tileset tile mapget bytes incbin
+
+-- mapget | mapget(column, row)
+The tile in a cell of the map.
+
+What a game asks before something moves: is there a wall? Off the map: 0.
+@ drawmap tile
+
+== c-sound | Sound | Tones, tunes and effects
+
+-- sound | sound channel, period, volume [, frames]
+A tone of 62500/period Hz, volume 0-15.
+
+On channel 1, 2 or 3, for so many frames (255 without a length), or until the next sound on that channel. A period of 142 is the A of 440 Hz.
+
+> sound 1, 142, 12, 25
+> pause 25
+> sound 1, 0, 0
+@ sfx music env pause
+
+-- env | env n, attack, decay, sustain, release
+Envelope n (1-7) for the notes of a tune.
+
+Frames up to the full volume, frames down to the level sustain (0 to 15), frames to silence at the end of a note. A tune's byte &90 + n chooses it.
+@ music sfx sound
+
+-- music | music tune
+Plays a tune round and round; music 0 stops it.
+
+The tune is three addresses, one for each voice, written with words; each voice a stream of bytes: see {Sound and music|t-sound}.
+
+> music @tune
+> pause 200
+> music 0
+> end
+> :tune words @lead, 0, 0
+> :lead bytes &A3, 6, &8D, 37, 2, 41, 2, 44, 4, &FE
+@ sfx env words frame
+
+-- sfx | sfx channel, stream
+A sound effect on channel 1-3, over the music.
+
+The stream is bytes as a voice of a tune has them, ended by &FF. sfx channel, 0 stops it.
+
+> sfx 3, @zap
+> pause 50
+> end
+> :zap bytes &A3, 1, &8F, 60, 3, 50, 3, 40, 3, &FF
+@ music sound env
+
+== c-time | Time and timers | Frames, pauses and what happens later
+
+-- frame | frame
+Waits for the next frame, a 50th of a second.
+
+A game's loop has one: then sprites, the keys, what moves. The timers of every and after are called from it, and a tune's notes are sent on.
+@ pause time sprites every
+
+-- pause | pause n
+Waits n frames.
+
+pause 50 is a second.
+@ frame time
+
+-- time | time
+Frames since the program started.
+
+> t = time
+> for i = 1 to 500 : next
+> print time - t; " frames"
+@ frame pause every
+
+-- every | every n gosub name
+Calls the subroutine every n frames (0: stops it).
+
+The subroutine is called from frame, and ends with return. Eight timers at most. every 0 gosub name stops that one.
+
+> every 25 gosub tick
+> :again
+>   frame
+>   if n < 4 then goto again
+> end
+> :tick n = n + 1 : print n : return
+@ after frame gosub
+
+-- after | after n gosub name
+Calls the subroutine once, n frames from now (0: not).
+
+> after 100 gosub done
+> :again
+>   frame
+>   if not over then goto again
+> end
+> :done over = true : return
+@ every frame gosub
+
+== c-input | Keyboard and joystick | What is pressed, for text and for games
+
+-- inkey$ | inkey$
+The character of a key pressed, or "".
+
+Each key press is given once.
+
+> print "Press a key"
+> :wait a$ = inkey$ : if a$ = "" then goto wait
+> print "It was "; a$
+@ key joy asc
+
+-- key | key(n)
+True while key n is down: KEY_SPACE ...
+
+n is a name the language has, or the key's number in the CPC's own manual, 0 to 79. Several keys can be down at once.
+
+> :again
+>   frame
+>   if key(KEY_SPACE) then print "space"
+>   if not key(KEY_ESC) then goto again
+@ KEY_UP KEY_SPACE KEY_SHIFT KEY_Q joy inkey$
+
+-- joy | joy(n)
+Joystick 0 or 1 as bits: JOY_UP, JOY_FIRE ...
+
+The value is 0 when nothing is pressed. Several bits are set at once when the stick is held diagonally or a button is down too.
+
+> :again
+>   frame
+>   j = joy(0)
+>   if j and JOY_LEFT then print "left"
+>   if not (j and JOY_FIRE) then goto again
+@ JOY_UP key and
+
+-- JOY_UP JOY_DOWN JOY_LEFT JOY_RIGHT JOY_FIRE JOY_FIRE2 | JOY_UP JOY_DOWN JOY_LEFT JOY_RIGHT JOY_FIRE JOY_FIRE2
+The bits of joy(n): 1, 2, 4, 8, and 32, 16 for fire.
+
+Tested with and: if joy(0) and JOY_UP then ...
+@ joy and
+
+-- KEY_UP KEY_DOWN KEY_LEFT KEY_RIGHT | KEY_UP KEY_DOWN KEY_LEFT KEY_RIGHT
+The cursor keys, for key(n): 0, 2, 8, 1.
+@ key KEY_SPACE KEY_SHIFT KEY_Q
+
+-- KEY_SPACE KEY_RETURN KEY_ESC KEY_COPY | KEY_SPACE KEY_RETURN KEY_ESC KEY_COPY
+Keys for key(n): 47, 18, 66, 9.
+@ key KEY_UP KEY_SHIFT KEY_Q
+
+-- KEY_SHIFT KEY_CTRL | KEY_SHIFT KEY_CTRL
+Keys for key(n): 21, 23.
+@ key KEY_UP KEY_SPACE KEY_Q
+
+-- KEY_Q KEY_A KEY_O KEY_P KEY_Z KEY_X | KEY_Q KEY_A KEY_O KEY_P KEY_Z KEY_X
+Keys for key(n): 67, 69, 34, 27, 71, 63.
+
+The usual keys of a game: Q up, A down, O left, P right. Any other key is its number in the CPC's own manual.
+@ key KEY_UP KEY_SPACE KEY_SHIFT
+
+== c-memory | Memory and files | Bytes of the program's memory, files read and written
+
+-- peek | peek(address)
+The byte stored there.
+
+An address is given by @label or @array(0), and what is added to it. See {Memory and files|t-memory}.
+
+> :table bytes 10, 20, 30
+> print peek(@table + 1)
+@ poke dpeek bytes
+
+-- poke | poke address, value
+Stores a byte at an address of the program's memory.
+
+> dim byte a(3)
+> poke @a(0) + 2, 99
+> print a(2)
+@ peek dpoke
+
+-- dpeek | dpeek(address)
+The 16 bits stored there.
+
+The low byte first, as words writes them.
+@ dpoke peek words
+
+-- dpoke | dpoke address, value
+Stores 16 bits at an address of the program's memory.
+@ dpeek poke
+
+-- load | load name$, address
+Reads a file into memory from the address on.
+
+The whole file: the array it goes into has to be as long.
+
+~ dim byte level(799)
+~ load "level1.bin", @level(0)
+@ save incbin dim
+
+-- save | save name$, address, length
+Writes memory to a file.
+
+> dim best(9)
+> best(0) = 100
+> save "scores.dat", @best(0), 20
+@ load
+
+== c-maths | Numbers: functions | Sign, size, chance, sine and cosine
+
+-- abs | abs(x)
+x without its sign.
+@ sgn
+
+-- sgn | sgn(x)
+-1, 0 or 1.
+
+> print abs(-3); " "; sgn(-3); " "; sgn(0)
+@ abs
+
+-- min | min(a, b)
+The smaller.
+
+> x = 200
+> x = min(max(x, 0), 159)
+> print x
+@ max
+
+-- max | max(a, b)
+The larger.
+@ min
+
+-- rnd | rnd(n)
+A random whole number from 0 to n - 1.
+
+> randomize
+> print rnd(6) + 1; " "; rnd(6) + 1
+@ randomize
+
+-- int | int(x!)
+The whole part of a fixed-point number.
+
+Rounded down. A fixed-point number given where a whole one is wanted (plot x!, y!, 1) is cut the same way.
+
+> x! = 7.75
+> print int(x!)
+@ sin cos
+
+-- sin | sin(a) | sin(a, r)
+Sine, a full turn being 256; r times it.
+
+sin(a) is a fixed-point number from -1 to 1. sin(a, r) is r times it, as a whole number: a point on a circle of radius r.
+
+> for a = 0 to 255 step 64
+>   print sin(a, 100); " "; cos(a, 100)
+> next
+@ cos plot
+
+-- cos | cos(a) | cos(a, r)
+Cosine, a full turn being 256; r times it.
+@ sin
+
+== c-strings | Strings: functions | Parts of strings, and numbers as text
+
+-- len | len(s$)
+How many characters.
+
+> a$ = "SuperBASIC"
+> print len(a$); " "; left$(a$, 5); " "; right$(a$, 5)
+@ left$ right$ mid$
+
+-- left$ | left$(s$, n)
+The first n characters.
+@ right$ mid$ len
+
+-- right$ | right$(s$, n)
+The last n characters.
+@ left$ mid$ len
+
+-- mid$ | mid$(s$, p [, n])
+From character p on (1 the first), n or all.
+
+> a$ = "SuperBASIC"
+> print mid$(a$, 6, 3); " "; mid$(a$, 6)
+@ left$ right$ len
+
+-- chr$ | chr$(n)
+The character with code n.
+
+> print chr$(65); chr$(66); " "; asc("A")
+@ asc
+
+-- asc | asc(s$)
+The code of the first character; 0 if empty.
+@ chr$ inkey$
+
+-- str$ | str$(x)
+The number as print writes it.
+
+For joining a number to a string.
+
+> score = 310
+> t$ = "Score " + str$(score)
+> print t$; " "; hex$(255, 4); " "; val("42 keys") + 1
+@ val hex$ print
+
+-- val | val(s$)
+The whole number a string begins with.
+
+0 when it begins with no number.
+@ str$
+
+-- hex$ | hex$(n [, digits])
+n in hexadecimal.
+
+With digits, that many of them, zeroes first.
+@ str$
+
+== c-ops | Operators and names | mod, and, or, xor, not; true and false
+
+-- mod | a mod b
+The remainder, with the sign of a.
+
+> print 17 mod 5; " "; -17 mod 5
+@ and
+
+-- and | a and b
+Both: on all 16 bits.
+
+Between comparisons: both true. Between numbers: the bits that are set in both. See {Operators|t-ops}.
+
+> x = 50
+> if x >= 0 and x < 160 then print "on the screen"
+> print 12 and 10
+@ or xor not if
+
+-- or | a or b
+Either: on all 16 bits.
+@ and xor not
+
+-- xor | a xor b
+One of the two: on all 16 bits.
+@ and or not
+
+-- not | not a
+The other way round: on all 16 bits.
+
+not true is false; not 0 is -1.
+@ and or true
+
+-- true | true
+-1.
+
+What a comparison that holds gives.
+@ false not
+
+-- false | false
+0.
+@ true not

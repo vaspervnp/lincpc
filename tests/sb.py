@@ -98,6 +98,32 @@ def main():
         check("PC: %s" % f, got == want, lambda: "got  %s\nwant %s" % (got, want))
     work = tempfile.mkdtemp(prefix="sbtest")
     try:
+        # the help's book (plan item 165, sdk/sb/help.src): it builds, every word of the language that
+        # desksb completes has a page, and every example in it is a program that sb finds in order
+        ex = os.path.join(work, "helpex")
+        r = subprocess.run([sys.executable, os.path.join(ROOT, "tools", "mksbhelp.py"), os.path.join(ROOT, "sdk", "sb", "help.src"),
+                            "--txt", os.path.join(work, "help.txt"), "--book", os.path.join(work, "HELP.HLP"),
+                            "--examples", ex], capture_output=True, text=True)
+        check("the help's book builds of sdk/sb/help.src", r.returncode == 0, r.stdout + r.stderr)
+        if r.returncode == 0:
+            words = [l.split("\t")[0] for l in open(os.path.join(work, "help.txt"))]
+            book = open(os.path.join(work, "HELP.HLP"), "rb").read()     # (its tables: tools/mksbhelp.py)
+            np, nn, plen = book[4], book[5], book[8] | book[9] << 8
+            pool = book[10 + 2 * (np + 1) + 3 * np + 3 * nn:][:plen]
+            listed = pool.split(b"\0")[:-1]
+            names = set(n.decode().lower() for n in listed)
+            check("the help: %d words, in the order of the alphabet, each with a page of the book" % len(words),
+                  book[:4] == b"SBH2" and len(listed) == nn and len(words) > 120 and words == sorted(words, key=str.lower)
+                  and all(w.lower() in names for w in words),
+                  lambda: [w for w in words if w.lower() not in names])
+            wrong = []
+            for f in sorted(os.listdir(ex)):
+                r = subprocess.run([pc, "-c", f], cwd=ex, capture_output=True, text=True, timeout=30,
+                                   env=dict(os.environ, SB_NOSCREEN="1"))
+                if r.returncode or "in order" not in r.stdout:
+                    wrong.append((f, (r.stdout + r.stderr).strip()))
+            check("the help: its %d examples are programs in order (sb -c)" % len(os.listdir(ex)),
+                  len(os.listdir(ex)) > 60 and not wrong, wrong)
         # sound: what a tune, an effect over it and a plain tone queue for the system to play
         open(os.path.join(work, "tune.sb"), "w").write(TUNE)
         r = subprocess.run([pc, "tune.sb"], cwd=work, capture_output=True, timeout=30, env=dict(os.environ, SB_SOUND="1"))

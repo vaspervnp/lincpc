@@ -321,8 +321,8 @@ int main(int argc, char **argv)
     go(start);
     win_show(g_win);
     struct DeskEvent e;
-    int esc = 0;
-    while (desk_event(&e, -1) > 0) {
+    int esc = 0, out = 0;
+    while (!out && desk_event(&e, -1) > 0) {
         if (e.kind == EV_CLOSE)
             break;
         if (e.kind == EV_CLICK) {
@@ -364,9 +364,14 @@ int main(int argc, char **argv)
                         choose(g_sel + 1 < g_n ? g_sel + 1 : g_sel);
                 } else if (esc == 1)
                     esc = c == '[' ? 2 : 0;
-                else if (c == 27)
-                    esc = 1;
-                else
+                else if (c == 27) {
+                    if (p[1] == '[')    // (a cursor key: ESC [ A, whole in one turn's keys)
+                        esc = 1;
+                    else {              // ESC alone: Cancel (it did nothing until desk 2.18)
+                        out = 1;
+                        break;
+                    }
+                } else
                     key(c);
             }
     }

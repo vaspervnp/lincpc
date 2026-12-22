@@ -1,11 +1,22 @@
 #!/usr/bin/env python3
 """deskprof - where the time goes on the desktop: a profiler for desk and its programs.
 
-    make profile-desk SCEN="notepad greek"            (notepad greek term md files mail win sheet, or: all)
+    make profile-desk SCEN="notepad greek"            (notepad greek term md files mail win sheet sbhelp
+                                                       dialog calc rows, or: all)
     make profile-desk SCEN=notepad SAVE=before        keeps the numbers in build/prof/before.json
     make profile-desk SCEN=notepad COMPARE=before     the same again, beside those numbers
     CPCEMU_DIR=build/cpcemu1m python3 tools/deskprof.py [--top N] [--lines] [--timeline] [--save NAME]
                                                         [--compare NAME] SCENARIO ...
+    ... tools/deskprof.py --screens DIR [--build DIR2] [--against DIR3] SCENARIO ...
+                                                        no profile: the screen after each phase of the
+                                                        scenarios into DIR (name_NN.scr, the clock aside,
+                                                        and a PNG), with the programs of DIR2 instead of
+                                                        build/desk; then compared with those of DIR3
+
+--screens is how a change to desk's drawing is shown to leave every pixel as it was (plan item 168):
+keep a copy of build/desk from before the change, play the scenarios against it and against the new
+one, and compare (cp -r build/desk /tmp/old; ... --screens /tmp/a --build /tmp/old all; ...
+--screens /tmp/b --against /tmp/a all).
 
 It boots LinCPC in the 1MB headless emulator, installs the desktop from build/desk, starts it and
 plays a scenario, stopping the machine every 0.4 ms to note which process runs and where: a function
@@ -52,6 +63,9 @@ PROGRAMS = {
     "zgreek": ("DESKNOTE", "desknote", "desknote /root/g.txt"),    # (the menu is in the names' order)
     "sheet": ("DESKCALC", "deskcalc", "deskcalc"),
     "mail": ("DESKMAIL", "deskmail", "deskmail"),       # (with `mail` itself, and a message to read)
+    "sbhelp": ("SBHELP", "sbhelp", "sbhelp"),           # (with its book, build/sb/HELP.HLP)
+    "calculator": ("CALCULAT", "calculator", "calculator"),
+    "rows": ("DESKROWS", "deskrows", "deskrows"),       # (tools/deskrows.cpp, built here: a styled grid's rows)
 }
 MD = "# A heading\n\nSome **strong** text and *em* text, with `code` in it.\n\n" + "".join(
     "- item %d of the list, with a [link](http://x.org) and **bold** words\n" % k for k in range(1, 15))
@@ -66,6 +80,8 @@ def quiet(cmd, **kw):
 def load_map(path):
     """a program's .map: per part its functions and lines by offset, and where its part records are"""
     parts, lines, rec, part, data = {}, {}, 0, -1, {}
+    if not os.path.exists(path):        # (a program in assembler, tools/mklx.py: no map; its time is its own)
+        return {0: [(0, "(assembler)")]}, {0: []}, 0, {}
     for l in open(path, encoding="latin1"):
         if l.startswith("P "):
             part = int(l[2:]); parts[part] = []; lines[part] = []
@@ -103,10 +119,17 @@ class Desk:
         quiet(["iDSK", "b.dsk", "-n"], cwd=work)
         files = {"DESKMOD": os.path.join(B, "kmod.bin"), "DESK": os.path.join(B, "DESK"),
                  "STARTX": os.path.join(B, "STARTX")}
+        if "rows" in self.apps:         # (the profiler's own program: not in a package, built now)
+            quiet([sys.executable, "tools/lcc.py", "tools/deskrows.cpp", "-o", os.path.join(B, "DESKROWS"),
+                   "--pages", "8"], cwd=ROOT)
         for a in self.apps:
             files[PROGRAMS[a][0]] = os.path.join(B, PROGRAMS[a][0])
         if "mail" in self.apps:
             files["MAIL"] = os.path.join(ROOT, "build", "MAIL")     # (the Makefile's; build/desk has the desk test's)
+        if "sbhelp" in self.apps:
+            files["HELP.HLP"] = os.path.join(ROOT, "build", "sb", "HELP.HLP")
+        if "notepad" in self.apps:      # (its File, Open: the desktop's file dialog, a program of its own)
+            files["DESKOPEN"] = os.path.join(B, "DESKOPEN")
         for name, text in (("T.MD", MD), ("G.TXT", GREEK), ("LONG.TXT", LONG)):
             b = text.encode(); files[name] = os.path.join(work, name)
             open(files[name], "wb").write(b + b"\x1a" * (-len(b) % 128))
@@ -140,6 +163,10 @@ class Desk:
                 cmds.append("cp /media/fd0/%s /usr/bin/%s" % (on_disc[f], binname)); done.add(f)
         if "mail" in self.apps:
             cmds.append("cp /media/fd0/%s /usr/bin/mail" % on_disc["MAIL"])
+        if "sbhelp" in self.apps:
+            cmds += ["mkdir /usr/share/sb", "cp /media/fd0/%s /usr/share/sb/help.hlp" % on_disc["HELP"]]
+        if "notepad" in self.apps:
+            cmds.append("cp /media/fd0/%s /usr/bin/deskopen" % on_disc["DESKOPEN"])
         cmds += [1, "chmod 755 /usr/bin/*"]
         if "mail" in self.apps:
             cmds += ["mail --setup", "echo Meet at one. | mail -s Lunch root"]
@@ -543,6 +570,66 @@ def sc_mail(d, run):
     print("   areas: " + d.areas())
 
 
+def sc_sbhelp(d, run):
+    """SuperBASIC's help: the contents, names looked for as they are typed, a page, the text of every page"""
+    run("the help opened: its contents page", lambda: "last change %d frames after the click" % d.launch("sbhelp")[1])
+    run("3 letters typed: the names that have them", lambda: frames_of(d.keys("spr", 60)))
+
+    def enter():
+        d.s.press(0x0D)
+        return "last change after %d frames" % d.settle(3000, 100)[1]
+    run("RETURN: the first of them, a page", enter)
+
+    def text():                         # (no name has "wall": the list's only link is the text of every page)
+        for ch in "wall":
+            d.s.press(ord(ch)); d.settle(900, 60)
+        d.s.press(0x0D)
+        f = d.settle(6000, 150)[1]
+        d.s.cpc.screenshot(os.path.join(PROF, "work", "sbhelp.png"), scale=2, aspect=True)
+        return "last change after %d frames" % f
+    run("a text looked for in every page (57K)", text)
+
+
+def sc_dialog(d, run):
+    """the file dialog (deskopen): Notepad's File, Open until its list of /root is drawn; ESC; again"""
+    d.launch("notepad")
+    ws = d.windows()
+    if len(ws) != 1:
+        sys.exit("deskprof: Notepad's window was to be open, there are %r" % (ws,))
+    i, x, y, w, h = ws[0]
+
+    def opened():
+        d.point((x + 1) * 4, y + 10 + 4); d.s.frames(10); d.click(); d.s.frames(60)
+        d.point((x + 2) * 4, y + 10 + 9 - 1 + 2 + 10 + 4); d.s.frames(10); d.click()
+        f = d.settle(3000, 150)[1]
+        if len(d.windows()) != 2:
+            d.s.cpc.screenshot(os.path.join(PROF, "work", "dialog.png"), scale=2, aspect=True)
+            sys.exit("deskprof: the dialog did not open: %r" % (d.windows(),))
+        return "last change %d frames after the click" % f
+    run("File, Open: the dialog with the files of /root", opened)
+
+    def closed():
+        d.s.press(27)
+        return "last change after %d frames" % d.settle(3000, 100)[1]
+    run("ESC: the dialog closed, Notepad again", closed)
+    run("File, Open a second time", opened)
+    d.s.cpc.screenshot(os.path.join(PROF, "work", "dialog.png"), scale=2, aspect=True)
+
+
+def sc_calc(d, run):
+    """Calculator: opened, a sum typed, a root"""
+    run("Calculator opened", lambda: "last change %d frames after the click" % d.launch("calculator")[1])
+    run("12 keys of a sum", lambda: frames_of(d.keys("123+456*789=", 40)))
+
+
+def sc_rows(d, run):
+    """a styled grid's rows (tools/deskrows.cpp): 24 rows of 56 cells in every style, all drawn again at a key;
+    desk's time by 6 x 24 is what a row costs it (plan item 168)"""
+    d.launch("rows")
+    run("24 styled rows drawn again, 6 times", lambda: frames_of(d.keys("abcdef", 100)))
+    d.s.cpc.screenshot(os.path.join(PROF, "work", "rows.png"), scale=2, aspect=True)
+
+
 def frames_of(out):
     return "frames a key: %.1f %s" % (sum(out) / len(out), out)
 
@@ -556,6 +643,10 @@ SCENARIOS = {
     "mail": (["mail"], sc_mail),
     "sheet": (["sheet"], sc_sheet),
     "win": (["files", "notepad"], sc_win),
+    "sbhelp": (["sbhelp"], sc_sbhelp),
+    "dialog": (["notepad"], sc_dialog),
+    "calc": (["calculator"], sc_calc),
+    "rows": (["rows"], sc_rows),
 }
 
 
@@ -601,12 +692,49 @@ def report(ph, top, old=None):
     sys.stdout.flush()
 
 
+def play(names, out, against):
+    """the scenarios without a profile: the screen after each phase into `out`; compared with `against`"""
+    os.makedirs(out, exist_ok=True)
+    made = []
+    for name in names:
+        apps, fn = SCENARIOS[name]
+        d = Desk(apps, os.path.join(out, "work_" + name))
+        k = [0]
+
+        def snap():
+            f = "%s_%02d" % (name, k[0]); k[0] += 1
+            open(os.path.join(out, f + ".scr"), "wb").write(d.screen())
+            d.s.cpc.screenshot(os.path.join(out, f + ".png"), scale=2, aspect=True)
+            made.append(f + ".scr")
+
+        def run(title, f):
+            r = f()
+            d.settle(600, 100)
+            snap()
+            print("%s %d: %s: %s" % (name, k[0] - 1, title, r)); sys.stdout.flush()
+        snap()
+        fn(d, run)
+        d.settle(600, 100)
+        snap()
+    if not against:
+        return 0
+    diff = [f for f in made if not os.path.exists(os.path.join(against, f))
+            or open(os.path.join(against, f), "rb").read() != open(os.path.join(out, f), "rb").read()]
+    print("deskprof: %d screens, %s" % (len(made), "all as in %s" % against if not diff
+                                        else "DIFFERENT from %s: %s" % (against, " ".join(diff))))
+    return 1 if diff else 0
+
+
 def main():
     args = sys.argv[1:]
     top, with_lines, save, compare, names, timeline = 25, False, None, None, [], False
+    screens, against = None, None
     while args:
         a = args.pop(0)
         if a == "--top": top = int(args.pop(0))
+        elif a == "--screens": screens = args.pop(0)
+        elif a == "--against": against = args.pop(0)
+        elif a == "--build": globals()["B"] = os.path.abspath(args.pop(0))
         elif a == "--lines": with_lines = True
         elif a == "--timeline": timeline = True
         elif a == "--save": save = args.pop(0)
@@ -624,6 +752,8 @@ def main():
     results = {}
     if save and os.path.exists(os.path.join(PROF, save + ".json")):
         results = json.load(open(os.path.join(PROF, save + ".json")))
+    if screens:
+        return play(names, screens, against)
     for name in names:
         apps, fn = SCENARIOS[name]
         print("---- %s ----" % name); sys.stdout.flush()

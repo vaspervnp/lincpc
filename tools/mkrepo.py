@@ -78,10 +78,12 @@ RELEASE = re.search(r'db "([^"]+)"', open(os.path.join(os.path.dirname(os.path.d
                                                      "src", "release.asm")).read()).group(1)
 
 PACKAGES = {
-    # (ram and noram with it, plan item 117: the programs in RAM above 1088K; X: /etc/rc runs ram -b.
+    # (ram and noram with it, plan item 117: the programs in RAM when ram says so; X: /etc/rc runs ram -b.
     # 1.5: 1.4's X line was not in quotes, and installing it moved /usr to RAM at once;
-    # 1.6: progress as apt-get shows it, plan item 124)
-    "cpk": ("1.7", "The package manager: installs, upgrades and removes the packages of LinCPC (cpk ram noram)",
+    # 1.6: progress as apt-get shows it, plan item 124;
+    # 1.8: the programs on the card unless ram says RAM; the download cache never in the RAM file
+    # system, where it was saved with the system, plan item 167)
+    "cpk": ("1.8", "The package manager: installs, upgrades and removes the packages of LinCPC (cpk ram noram)",
             "", "", lambda: prog(os.path.join(B, "cpk", "CPK"), "/usr/bin/cpk")
             + prog(os.path.join(B, "cpk", "RAM"), "/usr/bin/ram") + prog(os.path.join(B, "cpk", "NORAM"), "/usr/bin/noram"),
             ['X "/usr/bin/ram -i"']),
@@ -160,7 +162,7 @@ PACKAGES = {
                 "lang", "ram", lambda: [(os.path.join(B, "lang", "latin2.lp"), "/usr/share/lang/latin2.lp", 0o644)],
                 ["X lang"]),
     # (desk -k loads the kernel's desktop module now, and adds itself to /etc/rc for the next boots)
-    "desk": ("2.17", "A graphical desktop for 1MB of RAM and more: startx, windows, a start menu, Terminal, Files, Notepad, Apps (desk)",
+    "desk": ("2.19", "A graphical desktop for 1MB of RAM and more: startx, windows, a start menu, Terminal, Files, Notepad, Apps (desk)",
              "", "ram", lambda: prog(os.path.join(B, "desk", "DESK"), "/usr/bin/desk")
              + prog(os.path.join(B, "desk", "STARTX"), "/usr/bin/startx")
              + prog(os.path.join(B, "desk", "DESKHI"), "/usr/bin/deskhello")
@@ -207,27 +209,35 @@ PACKAGES = {
                  lambda: prog(os.path.join(B, "desk", "DESKMAIL"), "/usr/bin/deskmail")
                  + [(os.path.join(ROOT, "sdk", "desk", "mail.app"), "/usr/share/desk/apps/mail", 0o644)],
                  []),
-    "deskweb": ("1.9", "Web: a browser on the desktop for FrogFind, its pages kept for Back (deskweb)",
+    # (2.0: the pictures of a page, GIF, in a window of their own; gifpic makes them the desktop's;
+    # it wants desk 2.19, whose ctl_image shows them: plan item 169)
+    "deskweb": ("2.0", "Web: a browser on the desktop for FrogFind, its pages kept for Back, GIF pictures (deskweb, gifpic)",
                 "desk", "ram",
                 lambda: prog(os.path.join(B, "desk", "DESKWEB"), "/usr/bin/deskweb")
+                + prog(os.path.join(B, "desk", "GIFPIC"), "/usr/bin/gifpic")
                 + [(os.path.join(ROOT, "sdk", "desk", "web.app"), "/usr/share/desk/apps/web", 0o644)],
                 []),
     # SuperBASIC (plan items 155-157, docs/SUPERBASIC.md)
-    # (1.1: the map editor in sbsprite; sb's statements of a loop in assembly, three times as fast)
-    "superbasic": ("1.1", "SuperBASIC, a BASIC for games: sb runs a program (text, or a screen of its own with "
+    # (1.1: the map editor in sbsprite; sb's statements of a loop in assembly, three times as fast;
+    #  1.2: help.txt made of sdk/sb/help.src, as desksb's book is)
+    "superbasic": ("1.2", "SuperBASIC, a BASIC for games: sb runs a program (text, or a screen of its own with "
                    "pictures, sprites, tiles and sound), sbsprite draws its sprites in Mode 0, 1 or 2",
                    "", "ram",
                    lambda: prog(os.path.join(B, "sb", "SB"), "/usr/bin/sb")
                    + prog(os.path.join(B, "sb", "SBSPRITE"), "/usr/bin/sbsprite")
-                   + [(os.path.join(ROOT, "sdk", "sb", "help.txt"), "/usr/share/sb/help.txt", 0o644)]
+                   + [(os.path.join(B, "sb", "help.txt"), "/usr/share/sb/help.txt", 0o644)]
                    + [(os.path.join(ROOT, "sdk", "sb", "examples", f), "/usr/share/sb/examples/" + f, 0o644)
                       for f in sorted(os.listdir(os.path.join(ROOT, "sdk", "sb", "examples")))],
                    []),
-    "desksb": ("1.1", "SuperBASIC on the desktop: an editor with help on every word, words completed with TAB, "
-               "Run and Check (desksb)",
+    # (1.2: sbhelp, the help as a book of pages with links, an index and a search; it wants desk 2.18)
+    "desksb": ("1.2", "SuperBASIC on the desktop: an editor with words completed with TAB, Run and Check "
+               "(desksb), and its help, a book of pages by subject with links and a search (sbhelp)",
                "superbasic desk", "ram",
                lambda: prog(os.path.join(B, "desk", "DESKSB"), "/usr/bin/desksb")
-               + [(os.path.join(ROOT, "sdk", "desk", "sbedit.app"), "/usr/share/desk/apps/superbasic", 0o644)],
+               + prog(os.path.join(B, "desk", "SBHELP"), "/usr/bin/sbhelp")
+               + [(os.path.join(B, "sb", "HELP.HLP"), "/usr/share/sb/help.hlp", 0o644)]
+               + [(os.path.join(ROOT, "sdk", "desk", "sbedit.app"), "/usr/share/desk/apps/superbasic", 0o644)]
+               + [(os.path.join(ROOT, "sdk", "desk", "sbhelp.app"), "/usr/share/desk/apps/sbhelp", 0o644)],
                []),
     "desksnake": ("1.1", "Snake on the desktop: the game in a window of its own (desksnake)",
                   "desk", "ram",

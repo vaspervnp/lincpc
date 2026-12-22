@@ -6,7 +6,10 @@
 In Mode 1 a byte is four pixels, so a glyph line of the desktop's text is one byte: three pixels
 of the glyph and one of space. Each glyph is 8 rows of 3 pixels ('#' ink, '.' none): capitals
 on rows 1-5, small letters on rows 2-5 with ascenders from 1 and descenders to 7. The header
-has `font4[152 * 8]`, characters 32-126 and 57 Greek letters, each row as the glyph's pixels in bits 7-5 (left first).
+has `font4[152 * 8]`, characters 32-126 and 57 Greek letters, each row a mask: the glyph's pixels in
+bits 6-4 and again in bits 2-0 (left first), as a cell of a grid has them in Mode 1, a pixel to the
+right and in both halves of the byte (a pen is a bit in each). sdk/desk/pic.asm draws a cell's row
+in any two pens with an AND and an XOR of it (plan item 168; the rows were the pixels in bits 7-5).
 """
 import sys
 
@@ -190,26 +193,25 @@ for name, k in (('ά', 25), ('έ', 29), ('ή', 31), ('ί', 33), ('ό', 39), ('ύ
 assert len(GREEK) == 57
 
 
+def mask(r):
+    """a row "#.#" -> -xxx-xxx: its three pixels in both halves of the byte"""
+    v = sum(4 >> i for i, p in enumerate(r) if p == '#')
+    return v << 4 | v
+
+
 def main():
     out = sys.argv[1]
     data = []
     for c in range(32, 127):
         for r in G[chr(c)]:
-            v = 0
-            for i, p in enumerate(r):
-                if p == '#':
-                    v |= 0x80 >> i
-            data.append(v)
+            data.append(mask(r))
     for rows in GREEK:
         for r in rows:
-            v = 0
-            for i, p in enumerate(r):
-                if p == '#':
-                    v |= 0x80 >> i
-            data.append(v)
+            data.append(mask(r))
     with open(out, "w") as f:
         f.write("/* font4.h, made by tools/mkfont4.py: the desktop's 4x8 font, characters 32-126, then 57\n"
-                "   Greek letters (U+0391-03A9, U+03B1-03C9, ά έ ή ί ό ύ ώ) */\n")
+                "   Greek letters (U+0391-03A9, U+03B1-03C9, ά έ ή ί ό ύ ώ); a row is -xxx-xxx, the glyph's\n"
+                "   three pixels twice */\n")
         f.write("const unsigned char font4[%d] = {\n" % len(data))
         for i in range(0, len(data), 16):
             f.write("    " + ", ".join("%d" % v for v in data[i:i + 16]) + ",\n")

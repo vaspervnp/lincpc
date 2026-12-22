@@ -777,23 +777,53 @@ int writable(const char *dir)           // can a file be made there? (and it is 
     return 1;
 }
 
-void cache_dir()                        // where downloads go: the SD card if there is one, else /tmp
+int card_mnt()                          // /mnt has the SD card mounted on it (the mount table: stat
+{                                       // sees the directory under a mount)
+    char b[64];
+    for (int slot = 0; slot < 8; slot++)
+        if (sysinfo(SI_MOUNT, slot, b) >= 0 && (b[0] || b[1]) && !strcmp(b + 10, "/mnt"))
+            return b[2] == 5;           // (FS_M4FS, src/defs.asm)
+    return 0;
+}
+
+// Where downloads go: the SD card if there is one, else /tmp. /mnt with no card mounted on it is a
+// directory of the RAM file system: a cache made there (cpk to 1.7 did, when /mnt was not mounted
+// yet: mkdir worked, so it never mounted the card) was saved with the system, every package
+// downloaded written into LINCPC.LOG, 856K of it after forty packages, and read back at every
+// boot (plan item 167). What such a cpk left there goes.
+void cache_dir()
 {
     struct stat st;
+    char name[16], path[40];
     if (g_cache[0])
         return;
-    if (stat("/mnt/cpk/cache", &st) < 0) {
-        if (mkdir("/mnt/cpk", 0755) < 0 && stat("/mnt/cpk", &st) < 0) {
-            run("/bin/mount", "/mnt");
-            mkdir("/mnt/cpk", 0755);
+    if (!card_mnt()) {
+        int d = opendir("/mnt/cpk/cache");
+        if (d >= 0) {
+            while (readdir(d, name) > 0)
+                if (name[0] != '.') {
+                    path2(path, "/mnt/cpk/cache", name);
+                    unlink(path);
+                }
+            close(d);
+            rmdir("/mnt/cpk/cache");
+            rmdir("/mnt/cpk");
         }
-        mkdir("/mnt/cpk/cache", 0755);
+        sysinfo(SI_HW, 0, path);
+        if (path[0])                    // (an M4 Board: without one mount would only complain)
+            run("/bin/mount", "/mnt");
     }
-    if (writable("/mnt/cpk/cache"))
-        strcpy(g_cache, "/mnt/cpk/cache");
-    else if (writable("/mnt"))          // (a card on which no directory can be made: its top)
-        strcpy(g_cache, "/mnt");
-    else
+    if (card_mnt()) {
+        if (stat("/mnt/cpk/cache", &st) < 0) {
+            mkdir("/mnt/cpk", 0755);
+            mkdir("/mnt/cpk/cache", 0755);
+        }
+        if (writable("/mnt/cpk/cache"))
+            strcpy(g_cache, "/mnt/cpk/cache");
+        else if (writable("/mnt"))      // (a card on which no directory can be made: its top)
+            strcpy(g_cache, "/mnt");
+    }
+    if (!g_cache[0])
         strcpy(g_cache, "/tmp");
 }
 

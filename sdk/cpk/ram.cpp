@@ -13,8 +13,9 @@
 // With an M4 Board /etc/rc mounts the card's /usr: what cpk installs is on the card, and a program
 // is read through the board each time it starts. In RAM (the RAM file system's /usr, saved in
 // LINCPC.SAV with the rest of it) a program starts at once, but takes memory and makes the save
-// larger. The choice: /etc/noram (the card) or /etc/ram (RAM), else RAM above 1088K (a 6128 with
-// more than a 1MB expansion), the card below. The RAM /usr is a copy of the card's the first time
+// larger, so the machine is longer in coming up after a reboot. The choice: the card, unless ram
+// said RAM (/etc/ram; plan item 167: until cpk 1.7 it was RAM above 1088K, and a machine with
+// forty packages took minutes to boot). The RAM /usr is a copy of the card's the first time
 // (/etc/ramusr says it is there), and when there is not room for it with 256K left free the programs
 // stay on the card. noram copies what is in RAM to the card and frees the memory.
 #include <stdio.h>
@@ -25,7 +26,7 @@
 #include <errno.h>
 #include <lincpc.h>
 
-enum { MT_M4FS = 5, KEEP_K = 256, BIG_K = 1088 };    // (MT_M4FS: a mount's kind, src/defs.asm FS_M4FS)
+enum { MT_M4FS = 5, KEEP_K = 256 };    // (MT_M4FS: a mount's kind, src/defs.asm FS_M4FS)
 const char *g_marker = "/etc/ramusr";   // the RAM /usr holds the programs
 char g_buf[512];
 int g_files;                            // files copied
@@ -71,13 +72,9 @@ int free_k()                            // free memory for files, in K
     return sysinfo(SI_MEM, 0, b) < 0 ? 0 : u16(b + 4) / 4;
 }
 
-int want_ram()                          // 1: the programs belong in RAM
+int want_ram()                          // 1: the programs belong in RAM: ram said so
 {
-    if (exists("/etc/ram"))
-        return 1;
-    if (exists("/etc/noram"))
-        return 0;
-    return mem_k() > BIG_K;
+    return exists("/etc/ram");
 }
 
 int run(const char *prog, const char *args)     // a command of the system, to its end: 0 when it went well
@@ -377,6 +374,18 @@ void pace_say()
         printf("The save of LINCPC.SAV takes %d%% of the Z80's time (ram -p N: 1 to 100).\n", n);
 }
 
+// ram -i, as cpk installs a new ram: with the programs in RAM the one that /etc/rc runs at boot is
+// the card's (/usr is the card's until ram -b unmounts it), the one of the day they were copied. The
+// new ones go there too, or a machine that has its programs in RAM from the time that was the
+// choice above 1088K would keep them there: the old ram -b says RAM
+void renew()
+{
+    if (on_card("/usr") || !exists(g_marker) || card_root() < 0)
+        return;
+    copy_file("/usr/bin/ram", "/mnt/usr/bin/ram", 0755);
+    copy_file("/usr/bin/noram", "/mnt/usr/bin/noram", 0755);
+}
+
 int add_rc()                            // the line of ram -b after mount /usr in /etc/rc
 {
     char rc[600], out[680];
@@ -414,11 +423,10 @@ int main(int argc, char **argv)
 #endif
     const char *opt = argc > 1 ? argv[1] : "";
     if (!strcmp(opt, "-s")) {
-        int k = mem_k();
         printf("The programs (/usr) are %s. Chosen: %s.\n",
                on_card("/usr") ? "on the SD card" : "in RAM",
                exists("/etc/ram") ? "RAM (ram)" : exists("/etc/noram") ? "the SD card (noram)"
-               : k > BIG_K ? "RAM, the machine has more than 1088K" : "the SD card, the machine has 1088K or less");
+               : "the SD card, where they are unless ram puts them in RAM");
         pace_say();
         return 0;
     }
@@ -430,13 +438,21 @@ int main(int argc, char **argv)
         printf("%s: only root chooses where the programs are\n", me);
         return 1;
     }
-    if (!strcmp(opt, "-i"))
+    if (!strcmp(opt, "-i")) {
+        renew();
         return add_rc();
+    }
     if (!strcmp(opt, "-b")) {
         int n = pace_file();
         if (n)
             pace_set(n);
-        return want_ram() ? to_ram(1) : 0;
+        if (want_ram())
+            return to_ram(1);
+        if (exists(g_marker)) {         // in RAM since the time that was the choice above 1088K, and
+            run("/bin/umount", "/usr"); // nobody said ram: onto the card, with what was put there since
+            return to_card();
+        }
+        return 0;
     }
     if (!strcmp(opt, "-p")) {
         int n = atoi(argv[2]);
@@ -475,9 +491,6 @@ int main(int argc, char **argv)
         return to_card();
     }
     unlink("/etc/noram");
-    if (mem_k() <= BIG_K)
-        touch("/etc/ram");
-    else
-        unlink("/etc/ram");
+    touch("/etc/ram");
     return to_ram(0);
 }

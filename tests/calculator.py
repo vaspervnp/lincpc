@@ -153,7 +153,7 @@ def desktop(shots):
     nums = [int(v) for v in re.findall(r"\d+", open(os.path.join(ROOT, "build", "desk", "font4.h")).read().split("{", 1)[1])]
     font = {}
     for c in range(95):
-        font.setdefault(tuple(nums[c * 8 + r] >> 5 for r in range(1, 8)), chr(32 + c))
+        font.setdefault(tuple(nums[c * 8 + r] & 7 for r in range(1, 8)), chr(32 + c))
 
     def grid_text(xb, y, cols):         # a grid's row, glyph by glyph: plain cells (pen 1 on pen 0)
         ram = s.screen_ram()

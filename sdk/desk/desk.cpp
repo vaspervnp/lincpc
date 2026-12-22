@@ -25,7 +25,7 @@
 #include <lincpc.h>
 // Small routines that every part calls: each part has its own copy, since a call into another
 // part costs about half a millisecond (plan item 127: a row drawn again made some twenty)
-#pragma everypart ctl_h ctop win_of pput tget tput scr_at set_stride bfill bcol u8next grid_part grid_dirty grid_clean
+#pragma everypart ctl_h ctop win_of pput tget tput scr_at set_stride bfill bcol u8next grid_part grid_dirty grid_clean band_show
 // What is used once, at the start or at the end, or seldom, fills part 0 (the library, the data and
 // 5K of functions), so that what draws a band (bfill, bcol, btext, the grids, the controls, the
 // windows) is in one part: bfill and its like were in part 0 and their callers in part 1, and
@@ -238,13 +238,13 @@ int setup_pic()
 {
     // pic.asm's code runs where it is, in desk's data (plan item 128: a copy at a whole page of the
     // heap took 2.7K more of desk's 86 pages, and with the Greek routines there was no room for it).
-    // tools/mkblob.py lists the high bytes of its own addresses; each is the second byte of a word,
-    // to which the code's address is added.
+    // tools/mkblob.py lists the high bytes of its own addresses, each by how far it is from the
+    // one before; each is the second byte of a word, to which the code's address is added.
     unsigned a = (unsigned)pic_code;
-    char *q = (char *)a;
+    char *q = (char *)a, *h = q - 1;
     for (int i = 0; i < pic_nrel; i++) {
-        unsigned *w = (unsigned *)(q + pic_rel[i] - 1);
-        *w += a;
+        h += pic_gap[i];
+        *(unsigned *)h += a;
     }
     int nb = 1;                         // (the text bank)
     g_tbank = g_bank[nb - 1] & 255;
@@ -269,14 +269,16 @@ enum { NW = 12, NC = 10, TH = 10, MH = 9 };    // windows, controls in one, the 
                                                 // the menu bar's
 enum { W_FREE, W_HIDDEN, W_AWAY, W_SHOWN, W_MENU };    // W_AWAY: shown, on another desktop than g_ws
 enum { PM = -5 };                       // kf of a menu of programs (the start menu, a category's)
-enum { C_LABEL = 1, C_BUTTON, C_FIELD, C_LIST, C_GRID, C_ICON, C_SCROLL };
+enum { C_LABEL = 1, C_BUTTON, C_FIELD, C_LIST, C_GRID, C_ICON, C_SCROLL, C_IMAGE };
 enum { I_UP, I_DOWN, I_LEFT, I_RIGHT, I_CLOSE, I_FOLDER, I_FILE, I_TERMINAL, I_NOTEPAD, I_SETTINGS,
        I_TASKS, I_INFO, I_HELLO, I_OK, I_WARN, I_DISK, I_HOME, I_LEAVE, I_WINDOW, I_PLAY };
 enum { TXT = 34, LMAX = 24, ITW = 22, NLB = 4 };    // a text; a list's items, their width; lists at once
 struct Ctl {
     char kind, id, x, y, w, down;       // down: a button held; a list's or a grid's rows
     char top, lb, n;                    // a list: the first shown, its block, its items; a grid: its
-                                        // cursor's row (255: none), its slot, the cursor's column
+                                        // cursor's row (255: none), its slot, the cursor's column;
+                                        // a picture: lb its store (g_ib; NI: none), text[0] to
+                                        // text[1] its lines to draw again
     int sel;                            // the line chosen, -1 none (a char is unsigned in lcc)
     char text[TXT];                     // a label's, a button's, a field's (up to 32 characters);
                                         // a grid: the rows to draw again, text[0] to text[1]
@@ -316,6 +318,12 @@ char *item(Ctl *c, int i)
 {
     return g_items + (c->lb * LMAX + i) * ITW;
 }
+// A picture a program shows (ctl_image of desk.h, a GIF in Web: plan item 169) is kept in the banks
+// of the windows' own pictures, beside them: NI at once, each in bank g_ib - 1 (0: free) at g_iat,
+// g_isz bytes; one stays while its window is open (a window's own picture gives way to it).
+enum { NI = 2 };
+char g_ib[NI];
+int g_iat[NI], g_isz[NI];
 char g_z[NW];                           // the order: g_z[0] at the back
 int g_nz;
 int g_focus = -1;                       // the window in front with the keyboard
@@ -357,12 +365,8 @@ void z_top(int w)
 int bx, by, bw, bh;                     // the band: where on the desktop, how big
 char g_tab[16];                         // a glyph's 4 pixels -> the byte, for the pens of the text
 
-char g_gtab[32];                        // a grid's glyphs: 1 on 0, 0 on 1 (inverse); chosen: 1 on 2, 2 on 1
-char g_stab[64];                        // a styled grid's (desk.h GA_...): strong 3 on 0, em 2 on 0,
-                                        // code 1 on 2, head 0 on 3; each with its inverse
-char g_sul[5] = {0xF0, 0xFF, 0x0F, 0xF0, 0x00};    // the underline (GA_LINE) of each, in its pen
-char g_gcache[665];                     // the 95 glyphs, 7 bytes each, as g_gtab draws them (ctext)
-
+// (A grid's cells are pic.asm's from the font's rows, which are masks: tools/mkfont4.py. The tables
+// of each style's bytes and the glyphs kept drawn for plain cells, 760 bytes, are gone: plan item 168.)
 int g_pfg = -1, g_pbg;                  // the pens g_tab holds
 
 
@@ -448,7 +452,7 @@ void btext(int x, int y, const char *s, int n)
         const unsigned char *f = font4 + (c << 3) + r0;
         char *p = at;
         for (int r = rows; r > 0; r--, p += line)
-            *p = g_tab[*f++ >> 4];
+            *p = g_tab[(*f++ & 7) << 1];        // (the font's row: -xxx-xxx)
     }
 }
 
@@ -475,102 +479,60 @@ void bframe(int x, int y, int w, int h)  // a black line around a rectangle
 
 void bicon(int x, int y, int k);
 
-// a grid: the rows that meet the band, from the text bank, by pic.asm's text
-char g_row[82];
+char g_row[82];                         // a row of a grid's text
 char g_rowa[82];                        // a styled grid's row of styles
 enum { GA_GREEK = 16 };                 // in a styled grid's styles: the cell's character c is Greek
                                         // letter c - 32 (bit 7: inverse), from UTF-8 (grid_put)
 
-// n cells of Greek letters (as GA_GREEK says) into the band at `at`, its rows r0 to r1 - 1, in the
-// grid's way (the glyph's rows 1-7, a pixel to the right, by pic.asm's tables: tab)
-void gtext(char *at, const char *s, int n, int r0, int r1, const char *tab)
-{                                       // (pic.asm's gtext: the loop of C here took 3 ms a letter,
-    desk_call(g_pic + 56, (int)at, (int)s, n | r0 << 8, bw | r1 << 8, (int)tab);     // plan item 128)
-}
-
+// a grid: the rows that meet the band, by pic.asm's grows, from the text bank: the cells in their
+// styles, the underlines, the icons, the chosen row and the cursor. Rows that are whole in the band
+// go in one call; one that the band cuts (a window drawn in bands) in a call of its own, which
+// draws the lines of it that the band holds. (All of this was C, a call to pic.asm for each run of
+// cells of one style: 5 ms of C a row, and the cells with a style from a table at 300 microseconds
+// each. A row of 56 cells with styles took desk 59 ms from message to screen, now 32: plan item 168.)
 void draw_grid(Ctl *c, int x, int y)
 {
     int cols = c->w, rows = c->down;
     int c0 = x < bx ? bx - x : 0, c1 = x + cols > bx + bw ? bx + bw - x : cols;
     if (c0 >= c1)
         return;
-    int at = TB_GRID + c->lb * 2048, bs = 0, bn = 0;
     int rf = by > y ? (by - y) / 7 : 0, rl = (by + bh - 1 - y) / 7 + 1;   // (the rows that meet the
     if (rl > rows)                                                      // band: one, when a key
         rl = rows;                                                      // changed one)
-    int simple = !c->text[3];     // (icons too: grows draws them)
-    for (int r = rf; r <= rl; r++) {
-        // Rows of a plain grid that lie whole in the band, not chosen and without the cursor and
-        // icons, go to pic.asm's grows together (a loop of C here, a row at a time, cost about
-        // as much as the drawing itself)
-        if (r < rl && simple && r != c->sel && r != c->top && y + r * 7 >= by && y + r * 7 + 7 <= by + bh) {
-            if (!bn)
-                bs = r;
-            bn++;
-            continue;
-        }
-        if (bn) {
-            int par[13];
-            par[0] = (int)(g_band + (y + bs * 7 - by) * bw + x + c0 - bx);
-            par[1] = at + bs * cols + c0;
-            par[2] = c1 - c0;
-            par[3] = bn;
-            par[4] = 7 * bw;
-            par[5] = cols;
-            par[6] = bw;
-            par[7] = (int)g_gtab;
-            par[8] = g_tbank;
-            par[9] = (int)g_row;
-            par[10] = c->text[2] ? (int)icons : 0;
-            par[11] = (int)icon_mask;
-            par[12] = NICON;
-            desk_call(g_pic + 53, (int)par, 0, 0, 0, 0);
-            bn = 0;
-        }
-        if (r == rl)
-            break;
+    int par[14];
+    par[2] = c1 - c0;
+    par[5] = cols;
+    par[6] = bw;
+    par[8] = g_tbank;
+    par[10] = c->text[2] ? (int)icons : 0;      // (characters 1-31: only in a grid that has had any)
+    par[11] = (int)icon_mask;
+    par[12] = NICON;
+    int cc = c->n, top = c->top;                // the cursor: its cell, if that is among those drawn
+    par[13] = cc - c0;
+    if (cc < c0 || cc >= c1)
+        top = 255;
+    int at = TB_GRID + c->lb * 2048 + c0, sat = c->text[3] ? TB_GRID + ((c->text[3] & 255) - 1) * 2048 + c0 : 0;
+    for (int r = rf, n; r < rl; r += n) {
         int ry = y + r * 7;
-        if (ry + 7 <= by || ry >= by + bh)
-            continue;
         int r0 = ry < by ? by - ry : 0, r1 = ry + 7 > by + bh ? by + bh - ry : 7;
-        tget(at + r * cols + c0, g_row, c1 - c0);
-        char *tab = r == c->sel ? g_gtab + 16 : g_gtab;
-        char *band = g_band + (ry + r0 - by) * bw + x + c0 - bx;
-        if (c->text[3]) {                       // a styled grid: runs of one style each
-            tget(TB_GRID + ((c->text[3] & 255) - 1) * 2048 + r * cols + c0, g_rowa, c1 - c0);
-            int ul = ry + 6 >= by && ry + 6 < by + bh;
-            char *under = g_band + (ry + 6 - by) * bw + x + c0 - bx;
-            for (int s = 0, e; s < c1 - c0; s = e) {
-                int a = g_rowa[s] & 31;         // (the run by memrun: the loop of C was 8 ms a row)
-                e = s + memrun(g_rowa + s, c1 - c0 - s, g_rowa[s] & 255, g_rowa[s] & 255);
-                int st = a & 7;
-                if (st > 4)
-                    st = 0;
-                char *t = st ? g_stab + (st - 1) * 16 : tab;
-                if (a & GA_GREEK)
-                    gtext(band + s, g_row + s, e - s, r0, r1, t);
-                else
-                    desk_call(t == g_gtab ? g_pic + 30 : g_pic + 15, (int)(band + s), (int)(g_row + s),
-                              (e - s) | r0 << 8, bw | r1 << 8, (int)t);
-                if ((a & 8) && ul)
-                    memset(under + s, g_sul[st], e - s);
-            }
-        } else
-            desk_call(tab == g_gtab ? g_pic + 30 : g_pic + 15, (int)band, (int)g_row,
-                      (c1 - c0) | r0 << 8, bw | r1 << 8, (int)tab);
-        if (c->text[2])                         // characters 1-31: icons, two cells wide
-            for (int i = 0; i < c1 - c0; i++)   // (only in a grid that has had any)
+        n = 1;
+        if (!r0 && r1 == 7) {                   // whole rows from here: as many as the band holds
+            n = (by + bh - ry) / 7;
+            if (n > rl - r)
+                n = rl - r;
+        }
+        par[0] = (int)(g_band + (ry + r0 - by) * bw + x + c0 - bx);
+        par[1] = at + r * cols;
+        par[3] = n;
+        par[4] = r0 | r1 << 8;
+        par[7] = sat ? sat + r * cols : 0;
+        par[9] = (c->sel >= r && c->sel < r + n ? c->sel - r : 255) | (top >= r && top < r + n ? top - r : 255) << 8;
+        desk_call(g_pic + 53, (int)par, 0, 0, 0, 0);
+        if (c->text[2] && r1 - r0 < 7) {        // the icons of a row the band cuts: bicon clips them
+            tget(at + r * cols, g_row, c1 - c0);
+            for (int i = 0; i < c1 - c0; i++)
                 if (g_row[i] > 0 && g_row[i] < 32)
                     bicon(x + c0 + i, ry, g_row[i] - 1);
-        int cc = c->n;
-        if (r == c->top && cc >= c0 && cc < c1) {       // the cursor: the character inverted
-            g_row[0] = g_row[cc - c0] ^ 0x80;
-            char *cat = g_band + (ry + r0 - by) * bw + x + cc - bx;
-            if (c->text[3] && (g_rowa[cc - c0] & GA_GREEK))
-                gtext(cat, g_row, 1, r0, r1, tab);
-            else
-                desk_call(tab == g_gtab ? g_pic + 30 : g_pic + 15, (int)cat, (int)g_row,
-                          1 | r0 << 8, bw | r1 << 8, (int)tab);
         }
     }
 }
@@ -643,6 +605,22 @@ int get16(const char *p)
     return (p[0] & 255) | (p[1] & 255) << 8;
 }
 
+void set_stride(int s);
+
+// h lines of w bytes kept in a bank at `at` (a window's own picture, a program's), which are the
+// rectangle at x, y of the desktop: what the band holds of them, into the band
+void bcopy(int bank, int at, int x, int y, int ww, int hh)
+{
+    int ax = x > bx ? x : bx, ay = y > by ? y : by;
+    int ex = x + ww < bx + bw ? x + ww : bx + bw, ey = y + hh < by + bh ? y + hh : by + bh;
+    if (ax >= ex || ay >= ey)
+        return;
+    set_stride(ww);
+    desk_call(g_pic + 12, bank, at + (ay - y) * ww + (ax - x), (int)(g_band + (ay - by) * bw + (ax - bx)),
+              (ex - ax) | bw << 8, ey - ay);
+    set_stride(STRIDE);
+}
+
 void draw_ctl(Win *w, int k)
 {
     Ctl *c = &w->ctl[k];
@@ -669,6 +647,11 @@ void draw_ctl(Win *w, int k)
     } else if (c->kind == C_SCROLL) {
         draw_bar(x, y, c->down, get16(c->text), get16(c->text + 2), get16(c->text + 4));
         bframe(x, y, 2, c->down);
+    } else if (c->kind == C_IMAGE) {    // a picture: the lines of it that have come, from the bank
+        if (c->lb == NI)                // (no memory for it: a box)
+            bframe(x, y, c->w, c->down & 255);
+        else
+            bcopy(g_wb[g_ib[c->lb] - 1], g_iat[c->lb], x, y, c->w, c->top & 255);
     } else if (c->kind == C_FIELD) {
         bfill(x, y, c->w, 12, P0);
         bframe(x, y, c->w, 12);
@@ -812,6 +795,7 @@ void set_stride(int s)                  // the line of the picture pic.asm copie
     q[24] = s >> 8;
 }
 
+// (A program's pictures, g_ib, are kept in these banks too: where a window's picture goes, none is.)
 // (ints are 16 bits: #7904 + 14596 is negative, so the sums are kept under #7F00 by asking
 // how much room is left, never adding past it)
 int pic_fit(int b, int size)            // a place in bank b for size bytes, 0 none
@@ -831,8 +815,40 @@ int pic_fit(int b, int size)            // a place in bank b for size bytes, 0 n
                 moved = 1;
             }
         }
+        for (int k = 0; k < NI; k++)
+            if (g_ib[k] == b + 1 && g_iat[k] < at + size && g_iat[k] + g_isz[k] > at) {
+                at = g_iat[k] + g_isz[k];
+                moved = 1;
+            }
     }
     return at;
+}
+
+int img_get(int size)                   // a store of size bytes for a picture: which, NI none
+{
+    int k = 0;
+    while (k < NI && g_ib[k])
+        k++;
+    if (k == NI || !g_nwb)
+        return NI;
+    for (;;) {
+        for (int b = 0; b < g_nwb; b++) {
+            int at = pic_fit(b, size);
+            if (at) {
+                g_ib[k] = b + 1;
+                g_iat[k] = at;
+                g_isz[k] = size;
+                return k;
+            }
+        }
+        int v = -1;                     // no room: the window furthest back gives its picture up
+        for (int z = 0; z < g_nz && v < 0; z++)
+            if (g_win[g_z[z]].pb)
+                v = g_z[z];
+        if (v < 0)
+            return NI;
+        g_win[v].pb = 0;
+    }
 }
 
 int pic_get(int i)                      // window i's picture: 1 it has one, 2 a new one, 0 none
@@ -902,15 +918,7 @@ void pic_fresh(int i)
 void wcopy(int i)
 {
     Win *w = &g_win[i];
-    int x = w->x > bx ? w->x : bx, y = w->y > by ? w->y : by;
-    int x1 = w->x + w->w < bx + bw ? w->x + w->w : bx + bw;
-    int y1 = w->y + w->h < by + bh ? w->y + w->h : by + bh;
-    if (x >= x1 || y >= y1)
-        return;
-    set_stride(w->w);
-    desk_call(g_pic + 12, g_wb[w->pb - 1], w->pat + (y - w->y) * w->w + (x - w->x),
-              (int)(g_band + (y - by) * bw + (x - bx)), (x1 - x) | bw << 8, y1 - y);
-    set_stride(STRIDE);
+    bcopy(g_wb[w->pb - 1], w->pat, w->x, w->y, w->w, w->h);
 }
 
 // ---- a rectangle of the desktop, drawn into the picture and shown -------------------------
@@ -1315,7 +1323,8 @@ int tell(int pid, int kind, int a, int b, int v, const char *text)       // -1 a
 int ctl_h(Ctl *c)                       // a control's height in lines
 {
     return c->kind == C_LIST ? c->down * 9 + 2 : c->kind == C_GRID ? c->down * 7
-           : c->kind == C_SCROLL ? c->down : c->kind == C_ICON ? 7 : c->kind == C_LABEL ? 8 : 12;
+           : c->kind == C_SCROLL || c->kind == C_IMAGE ? c->down & 255 : c->kind == C_ICON ? 7
+           : c->kind == C_LABEL ? 8 : 12;
 }
 
 void redraw_ctl(int i, int k)
@@ -1347,10 +1356,19 @@ void redraw_ctl(int i, int k)
             }
         return;
     }
+    int y0 = 0, hh = ctl_h(c);
+    if (c->kind == C_IMAGE) {           // a picture: the lines that came
+        y0 = c->text[0] & 255;
+        hh = (c->text[1] & 255) - y0 + 1;
+        c->text[0] = 255;
+        c->text[1] = 0;
+        if (hh < 1)
+            return;
+    }
     if (w->state != W_SHOWN)            // (on another desktop or minimized: its picture is behind
         w->stale = 1;                   // from now, and good until now: plan item 147)
     else
-        redraw_in(i, w->x + c->x, ctop(w) + c->y, c->kind == C_LABEL ? w->w - c->x : c->w, ctl_h(c));
+        redraw_in(i, w->x + c->x, ctop(w) + c->y + y0, c->kind == C_LABEL ? w->w - c->x : c->w, hh);
 }
 
 // A grid's rows to be drawn again are a byte each from text[6] on (the first 28 rows), between
@@ -1363,16 +1381,22 @@ void redraw_ctl(int i, int k)
 // the 85 a key took desk (plan item 132).
 void grid_part(Ctl *c, int r0, int r1, int c0, int c1)
 {
-    if (r0 < (c->text[0] & 255))
-        c->text[0] = r0;
-    if (r1 > (c->text[1] & 255))
-        c->text[1] = r1;
-    if (c0 < (c->text[4] & 255))
-        c->text[4] = c0;
-    if (c1 > (c->text[5] & 255))
-        c->text[5] = c1 > 255 ? 255 : c1;
+    char *t = c->text;                  // (once: a row's text and its styles each come through here)
+    if (r0 < (t[0] & 255))
+        t[0] = r0;
+    if (r1 > (t[1] & 255))
+        t[1] = r1;
+    if (c0 < (t[4] & 255))
+        t[4] = c0;
+    if (c1 > (t[5] & 255))
+        t[5] = c1 > 255 ? 255 : c1;
+    if (r0 == r1) {                     // (one row, nearly always)
+        if (r0 < 28)
+            t[6 + r0] = 1;
+        return;
+    }
     for (; r0 <= r1 && r0 < 28; r0++)
-        c->text[6 + r0] = 1;
+        t[6 + r0] = 1;
 }
 
 void grid_dirty(Ctl *c, int r0, int r1)  // rows r0 to r1 of a grid to be drawn again, whole
@@ -1437,7 +1461,8 @@ void close_win(int i)
             g_gown[w->ctl[k].lb] = 0;
             if (w->ctl[k].text[3])
                 g_gown[(w->ctl[k].text[3] & 255) - 1] = 0;
-        }
+        } else if (w->ctl[k].kind == C_IMAGE && w->ctl[k].lb < NI)
+            g_ib[w->ctl[k].lb] = 0;
     w->state = W_FREE;
     w->pb = 0;
     z_out(i);
@@ -1521,10 +1546,34 @@ void busy_set(int pid, int on)
     wait_set();
 }
 
+// a program and its arguments, started: the hourglass until its window is there. (The start
+// menu's, and what a program asks for with desk_run: started by the desktop, it does not lie
+// over the desktop's memory as a program's own child would, plan item 165.)
+void run(char *cmd)
+{
+    char *sp = strchr(cmd, ' ');
+    if (sp)
+        *sp++ = 0;
+    int pid = spawn(cmd, sp ? sp : "");
+    if (pid > 0) {
+        g_lpid = pid;
+        g_ltime = jiffies();
+        wait_set();
+    }
+}
+
 void message(char *m, int n)
 {
     int pid = m[0] & 255, k = m[1];
-    memset(m + n, 0, 64 - n);           // (what a short message does not say is 0, not the last one's)
+    // What a short message does not say is 0, not the last one's. (Not for a grid's text, styles and
+    // cursor, the most of all messages: they are whole from 6 bytes on, the text ends where the
+    // message does and pic.asm's sty reads no run past it. The fill was 0.3 ms a message.)
+    if (n < 6 || (k != 'R' && k != 'E' && k != 'U'))
+        memset(m + n, 0, 64 - n);
+    if (k == 'O') {                     // desk_run: start this program (desk 2.18)
+        run(m + 2);
+        return;
+    }
     if (k == 'P') {                     // Settings saved ~/.deskrc: what can change now does
         int bg = g_bg;
         read_rc();
@@ -1590,13 +1639,14 @@ void message(char *m, int n)
             redraw_win(i);
         return;
     }
-    if (k == 'L' || k == 'B' || k == 'F' || k == 'I' || k == 'G' || k == 'N' || k == 'Y') {
+    if (k != 'R' && k != 'E' && k != 'Q'
+        && (k == 'L' || k == 'B' || k == 'F' || k == 'I' || k == 'G' || k == 'N' || k == 'Y' || k == 'C')) {
         if (w->nctl == NC)
             return;
         Ctl *c = &w->ctl[w->nctl];
         memset(c, 0, sizeof(Ctl));
         c->kind = k == 'L' ? C_LABEL : k == 'B' ? C_BUTTON : k == 'F' ? C_FIELD
-                  : k == 'G' ? C_GRID : k == 'N' ? C_ICON : k == 'Y' ? C_SCROLL : C_LIST;
+                  : k == 'G' ? C_GRID : k == 'N' ? C_ICON : k == 'Y' ? C_SCROLL : k == 'C' ? C_IMAGE : C_LIST;
         c->id = m[3];
         c->x = m[4];
         c->y = m[5];
@@ -1614,6 +1664,17 @@ void message(char *m, int n)
         } else if (k == 'N') {          // an icon: its number
             c->n = c->w;
             c->w = 2;
+        } else if (k == 'C') {          // a picture of w bytes by h lines (ctl_image): a store for it;
+            int h = m[7] & 255;         // its lines are shown as they come (top: how many have)
+            if (c->w < 1 || c->w > DW || h < 1 || h > 200 || h > 16128 / c->w)
+                return;
+            c->down = h;
+            c->lb = img_get(c->w * h);
+            c->text[0] = 255;
+            if (c->lb == NI) {          // (none: the box, at once)
+                c->text[0] = 0;
+                c->text[1] = h - 1;
+            }
         } else if (k == 'Y') {          // a scroll bar: its height in lines
             c->down = c->w < 24 ? 24 : c->w;
             c->w = 2;
@@ -1663,30 +1724,26 @@ void message(char *m, int n)
         keys_to(i, j < w->nctl && w->ctl[j].kind == C_FIELD ? j : -1);
         return;
     }
-    if (j < w->nctl && w->ctl[j].kind == C_GRID && strchr("RUHVZE", k)) {
+    if (j < w->nctl && w->ctl[j].kind == C_GRID
+        && (k == 'R' || k == 'E' || k == 'U' || k == 'H' || k == 'V' || k == 'Z')) {
         Ctl *c = &w->ctl[j];
         int rows = c->down & 255, r = m[4] & 255;
         int sat = c->text[3] ? TB_GRID + ((c->text[3] & 255) - 1) * 2048 : 0;   // its styles
         if (k == 'R' && r < rows) {     // text at row, column
             int col = m[5] & 255;
             m[n] = 0;
-            int len = strlen(m + 6);
             if (col < c->w) {
-                if (sat) {              // a styled grid's text is UTF-8: a cell a character, plain
+                // pic.asm's rtext: the text into the bank; a styled grid's is UTF-8, a cell a
+                // character, plain again, Greek letters GA_GREEK (plan items 128, 168: it came by
+                // a buffer of desk's, in four calls)
+                int at = r * c->w + col;
+                if (sat)
                     g_more = 2;
-                    // again; Greek letters GA_GREEK: pic.asm's gcells (plan item 128; with
-                    // u8next and greek a character at a time a Greek letter was 1.3 ms)
-                    len = desk_call(g_pic + 59, (int)g_row, (int)g_rowa, (int)(m + 6), c->w - col, 0);
-                    tput(TB_GRID + c->lb * 2048 + r * c->w + col, g_row, len);
-                    tput(sat + r * c->w + col, g_rowa, len);
-                } else {
-                    if (len > c->w - col)
-                        len = c->w - col;
-                    tput(TB_GRID + c->lb * 2048 + r * c->w + col, m + 6, len);
-                }
-                grid_part(c, r, r, col, col + len);
-                if (!c->text[2] && desk_call(g_pic + 35, (int)(m + 6), len, 0, 0, 0))
+                int len = desk_call(g_pic + 59, g_tbank, TB_GRID + c->lb * 2048 + at, sat ? sat + at : 0,
+                                    (int)(m + 6), c->w - col);
+                if (len >> 8)
                     c->text[2] = 1;         // (an icon in it: its cells are looked at when drawn)
+                grid_part(c, r, r, col, col + (len & 255));
             }
         } else if (k == 'U') {          // the cursor (row 255: none)
             if (g_more == 2)
@@ -1734,23 +1791,28 @@ void message(char *m, int n)
             grid_blank(c, 0, rows - 1);
         else if (k == 'E' && sat && r < rows) {    // styles of row r: runs of column, count, style
             if (g_more == 2)
-                g_more = 0;
-            for (int q = 0; q < (m[5] & 255) && 8 + q * 3 < n; q++) {
-                int col = m[6 + q * 3] & 255, cnt = m[7 + q * 3] & 255;
-                if (col >= c->w)
-                    continue;
-                if (cnt > c->w - col)
-                    cnt = c->w - col;
-                tget(sat + r * c->w + col, g_rowa, cnt);    // (a cell stays Greek)
-                if (memrun(g_rowa, cnt, 0, 15) == cnt)      // (none Greek: the loop was 0.3 ms a cell)
-                    memset(g_rowa, m[8 + q * 3] & 15, cnt);
-                else
-                    for (int a = 0; a < cnt; a++)
-                        g_rowa[a] = (g_rowa[a] & GA_GREEK) | (m[8 + q * 3] & 15);
-                tput(sat + r * c->w + col, g_rowa, cnt);
-            }
-            grid_dirty(c, r, r);
+                g_more = 0;                 // (pic.asm's sty: the runs straight into the bank; what a
+            desk_call(g_pic + 15, g_tbank, sat + r * c->w, (int)(m + 6), (m[5] & 255) | c->w << 8, n - 6);
+            grid_dirty(c, r, r);            // message does not hold is not read)
         }
+        w->dirty |= 1 << j;
+        g_dirty = 1;
+        return;
+    }
+    if (j < w->nctl && k == 'Q' && w->ctl[j].kind == C_IMAGE) {       // a picture's bytes: line, column
+        Ctl *c = &w->ctl[j];
+        int line = m[4] & 255, col = m[5] & 255, len = n - 6;
+        if (c->lb == NI || line >= (c->down & 255) || col >= c->w || len < 1)
+            return;
+        if (len > c->w - col)
+            len = c->w - col;
+        pput(g_wb[g_ib[c->lb] - 1], g_iat[c->lb] + line * c->w + col, m + 6, len, 1);
+        if (line < (c->text[0] & 255))
+            c->text[0] = line;
+        if (line > (c->text[1] & 255))
+            c->text[1] = line;
+        if (line >= (c->top & 255))
+            c->top = line + 1;
         w->dirty |= 1 << j;
         g_dirty = 1;
         return;
@@ -2200,15 +2262,7 @@ void launch(int k)
     nl = strchr(cmd, '\n');
     if (nl)
         *nl = 0;
-    char *sp = strchr(cmd, ' ');
-    n = sp ? sp - cmd : strlen(cmd);
-    scpy(path, cmd, n + 1);
-    int pid = spawn(path, sp ? sp + 1 : "");
-    if (pid > 0) {
-        g_lpid = pid;
-        g_ltime = jiffies();
-        wait_set();
-    }
+    run(cmd);
 }
 
 // ---- four desktops ------------------------------------------------------------------------
@@ -2587,23 +2641,6 @@ int main(int argc, char **argv)
     gfx_inks(g_inks);
     ttymode(0, 1 << TL_NDELAY);         // the keys, without waiting for them
     ptr_make();
-    for (int t = 0; t < 4; t++) {       // the tables of grids' glyphs
-        pens(t == 3 ? 2 : t & 1 ? 0 : 1, t == 1 ? 1 : t == 2 ? 2 : t == 3 ? 1 : 0);
-        memcpy(g_gtab + 8 * t, g_tab, 8);
-    }
-    for (int s = 0; s < 4; s++) {       // a styled grid's: GA_STRONG, GA_EM, GA_CODE, GA_HEAD
-        int fg = s == 0 ? 3 : s == 1 ? 2 : s == 2 ? 1 : 0, bg = s == 2 ? 2 : s == 3 ? 3 : 0;
-        pens(fg, bg);
-        memcpy(g_stab + 16 * s, g_tab, 8);
-        pens(bg, fg);
-        memcpy(g_stab + 16 * s + 8, g_tab, 8);
-    }
-    for (int c = 0; c < 95; c++)        // a grid's glyphs ready drawn, for ctext of pic.asm
-        for (int r = 0; r < 7; r++)
-            g_gcache[c * 7 + r] = g_gtab[(font4[c * 8 + 1 + r] >> 5) & 7];
-    char *gq = (char *)g_pic;
-    gq[33] = (int)g_gcache;
-    gq[34] = (int)g_gcache >> 8;
     clock_text();
     taskbar();                          // (first: the desktop takes a while)
     redraw(0, 0, DW, DH);

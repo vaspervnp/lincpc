@@ -2,20 +2,20 @@
 //
 //      desksb [file.sb]
 //
-//      on the PC:   tools/lcc.py sdk/desk/sbedit.cpp -o DESKSB --pages 52
+//      on the PC:   tools/lcc.py sdk/desk/sbedit.cpp -o DESKSB --pages 41
 //
 // Notepad's editor (edit.h) with what a language wants around it:
 //   TAB       completes the word at the cursor: a word of the language, or a name the program
 //             has already; when several fit, as far as they agree, and they are shown
 //   CTRL+W    help on the word at the cursor: how it is written, and what it does
-//   CTRL+A    all the words of the language, in a window of their own (ESC closes it)
+//   CTRL+A    the help's book, sbhelp, in a window of its own, at the page of that word
 //   CTRL+R    saves, and runs the program in a Terminal window (sb -w: it waits for a key at the end)
 //   CTRL+K    saves, and has sb look for mistakes (sb -c); the cursor goes to the line of one
-// and the menus: File, Run (Run, Check), Help (This word, All words, Keys). "All words" is a second
-// window with every word of the language, two lines a word.
+// and the menus: File, Run (Run, Check), Help (This word, Help pages, Keys).
 //
 // The words and what is said of them are a file, /usr/share/sb/help.txt: a word, how it is written
-// and what it does, with a TAB between them. It is read when asked, not kept.
+// and what it does, with a TAB between them. It is read when asked, not kept. tools/mksbhelp.py
+// makes it, and the book, of sdk/sb/help.src (plan item 165).
 // A program that takes the screen (mode, plot, sprites) draws nothing in a window: such a one is
 // run from a console, `sb file.sb`.
 // The desktop starts it, and a program's pages and those of the one that starts it are 127 at
@@ -28,12 +28,9 @@ enum { TMAX = 6000, COLS = 56, ROWS = 17 };
 #define ED_EXT "sb"
 #include "edit.h"
 
-enum { HR = 16, HMAX = 150, NC = 12, CW = 20 };
+enum { NC = 12, CW = 20 };
 const char *HELP = "/usr/share/sb/help.txt";
 int g_hints;                            // two lines under the status: help, or the words that fit
-int g_hwin = -1, g_hgrid, g_hbar;       // the window of all words
-int g_htop, g_hn;                       // its first word, how many there are
-unsigned h_off[HMAX];                   // where each word's line starts in the file
 int h_fd = -1, h_n, h_p;                // the file as it is read: u_buf holds h_n bytes of it
 char h_line[180];
 char *h_syn, *h_desc;                   // the line's second and third part
@@ -135,11 +132,9 @@ int word_end()
     return e;
 }
 
-void help_page();
-
 void help_word()                        // CTRL+W
 {
-    int a = word_start(), e = word_end(), n = e - a, k = 0;
+    int a = word_start(), e = word_end(), n = e - a;
     if (!n) {
         hints("The cursor is on no word", "");
         return;
@@ -152,13 +147,8 @@ void help_word()                        // CTRL+W
         if ((int)strlen(h_line) == n && same(h_line, g_text + a, n)) {
             hints(h_syn, h_desc);
             h_close();
-            if (g_hwin >= 0) {          // the window of all words goes there too
-                g_htop = k;
-                help_page();
-            }
             return;
         }
-        k++;
     }
     h_close();
     hints("Not a word of the language: a name of the program's", "");
@@ -318,82 +308,29 @@ void check_prog()
     }
 }
 
-// ---------------------------------------------------------------- the window of all words
-void help_page()
+// ---------------------------------------------------------------- the help's book
+// sbhelp, a window of its own (sdk/desk/sbhelp.cpp): at the page of the word at the cursor, if
+// there is one. The desktop starts it (desk_run): started from here, its memory would lie over
+// the desktop's, and the two would exchange it at every turn.
+void help_pages()
 {
-    char row[60];
-    int r, k;
-    if (g_htop > g_hn - HR / 2)
-        g_htop = g_hn - HR / 2;
-    if (g_htop < 0)
-        g_htop = 0;
-    if (h_open() < 0)
-        return;
-    lseek(h_fd, h_off[g_htop]);
-    for (r = 0; r < HR / 2; r++) {
-        int got = g_htop + r < g_hn && h_next();
-        memset(row, ' ', 56);
-        row[56] = 0;
-        if (got) {
-            k = strlen(h_syn);
-            memcpy(row, h_syn, k > 56 ? 56 : k);
-        }
-        grid_put(g_hwin, g_hgrid, r * 2, 0, row);
-        memset(row, ' ', 56);
-        if (got) {
-            k = strlen(h_desc);
-            memcpy(row + 3, h_desc, k > 53 ? 53 : k);
-        }
-        grid_put(g_hwin, g_hgrid, r * 2 + 1, 0, row);
-    }
-    h_close();
-    scroll_set(g_hwin, g_hbar, g_htop, g_hn, HR / 2);
-}
-
-void help_all()
-{
-    if (g_hwin >= 0) {
-        help_page();
+    char cmd[48];
+    struct stat st;
+    if (stat("/usr/bin/sbhelp", &st) < 0) {
+        hints("The help's pages are not there (/usr/bin/sbhelp)", "");
         return;
     }
-    if (h_open() < 0) {
-        hints("The help is not there (/usr/share/sb/help.txt)", "");
-        return;
-    }
-    unsigned at = 0;
-    g_hn = 0;
-    while (g_hn < HMAX && h_next()) {   // where each line starts: its three parts and two TABs
-        h_off[g_hn++] = at;             // and its end (h_syn and h_desc are in h_line)
-        at += (h_desc - h_line) + strlen(h_desc) + 1;
-    }
-    h_close();
-    g_hwin = win_new("SuperBASIC: the words", 12, 30, 56 + 5, HR * 7 + 4);
-    g_hgrid = ctl_grid(g_hwin, 1, 1, 56, HR);
-    g_hbar = ctl_scroll(g_hwin, 58, 1, HR * 7);
-    help_page();
-    win_show(g_hwin);
-}
-
-void help_event(struct DeskEvent *e)
-{
-    int key = e->kind == EV_KEY ? e->text[0] : 0;
-    if (key == 27 && e->text[1] == '[')         // a cursor key: up or down a word
-        key = e->text[2] == 'A' ? -1 : e->text[2] == 'B' ? -2 : 0;
-    if (e->kind == EV_CLOSE || key == 27) {     // ESC closes it too
-        win_close(g_hwin);
-        g_hwin = -1;
-        return;
-    }
-    if (key < 0) {
-        g_htop += key == -1 ? -1 : 1;
-        help_page();
-        return;
-    }
-    if (e->kind == EV_SCROLL) {
-        int k = e->key;
-        g_htop += k == SCROLL_UP ? -1 : k == SCROLL_DOWN ? 1 : k == SCROLL_PAGEUP ? -(HR / 2) : HR / 2;
-        help_page();
-    }
+    strcpy(cmd, "/usr/bin/sbhelp ");
+    int a = word_start(), e = word_end(), n = e - a;
+    if (n > 0 && n <= 16)
+        memcpy(cmd + 16, g_text + a, n);
+    else
+        n = 0;
+    cmd[16 + n] = 0;
+    if (!n)
+        cmd[15] = 0;
+    desk_run(cmd);
+    hints("The help opens in a window of its own", "");
 }
 
 int main(int argc, char **argv)
@@ -405,14 +342,14 @@ int main(int argc, char **argv)
     g_win = win_new("SuperBASIC", 4, 4, COLS + 5, 14 + ROWS * 7 + 28);
     win_menu(g_win, "File|New|Open|Save|Save as|Quit");
     win_menu(g_win, "Run|Run|Check");
-    win_menu(g_win, "Help|This word|All words|Keys");
+    win_menu(g_win, "Help|This word|Help pages|Keys");
     g_grid = ctl_sgrid(g_win, 1, 14, COLS, ROWS);
     g_bar = ctl_scroll(g_win, COLS + 2, 14, ROWS * 7);
     ctl_label(g_win, 1, 2, "File:");
     g_name = ctl_label(g_win, 7, 2, "");
     g_status = ctl_label(g_win, 1, 14 + ROWS * 7 + 2, "");
     g_hints = ctl_grid(g_win, 1, 14 + ROWS * 7 + 12, 56, 2);
-    hints("TAB completes a word  CTRL+W explains it  CTRL+A: all", "CTRL+R runs the program  CTRL+K checks it  CTRL+S saves");
+    hints("TAB completes a word  CTRL+W explains it  CTRL+A: help", "CTRL+R runs the program  CTRL+K checks it  CTRL+S saves");
     if (argc > 1) {
         set_path(argv[1]);
         ed_named();
@@ -422,10 +359,6 @@ int main(int argc, char **argv)
     win_show(g_win);
     struct DeskEvent e;
     while (!g_quit && desk_event(&e, -1) > 0) {
-        if (g_hwin >= 0 && e.win == g_hwin) {
-            help_event(&e);
-            continue;
-        }
         if (e.kind == EV_KEY) {
             for (char *p = e.text; *p; p++) {
                 int c = *p & 255;
@@ -436,7 +369,7 @@ int main(int argc, char **argv)
                 else if (c == 23)
                     help_word();
                 else if (c == 1)
-                    help_all();
+                    help_pages();
                 else if (c == 18)
                     run_prog();
                 else if (c == 11)
@@ -462,15 +395,13 @@ int main(int argc, char **argv)
             } else if (e.key == 0)
                 help_word();
             else if (e.key == 1)
-                help_all();
+                help_pages();
             else
-                hints("TAB completes a word  CTRL+W explains it  CTRL+A: all", "CTRL+R runs the program  CTRL+K checks it  CTRL+S saves");
+                hints("TAB completes a word  CTRL+W explains it  CTRL+A: help", "CTRL+R runs the program  CTRL+K checks it  CTRL+S saves");
             show();
         } else if (e.kind == EV_CLOSE)
             g_quit = 1;
     }
-    if (g_hwin >= 0)
-        win_close(g_hwin);
     win_close(g_win);
     desk_close();
     return 0;

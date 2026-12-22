@@ -353,6 +353,8 @@ void scroll_set(int win, int ctl, int top, int total, int shown)
     desk_send(9);
 }
 
+/* (a picture in a window: ctl_image and image_put, in <deskimg.h>) */
+
 /* 1: the pointer is an hourglass while this program is at work (until desk_busy(0), or it
    ends); 0: done */
 void desk_busy(int on)
@@ -361,6 +363,15 @@ void desk_busy(int on)
     desk_msg[1] = 0;
     desk_msg[2] = on != 0;
     desk_send(3);
+}
+
+/* the desktop starts a program: "/usr/bin/sbhelp for" (61 characters; desk 2.18). A window that
+   goes with this program's own is better started so than with spawn: a program's child may be
+   given the desktop's memory to lie over, and then the two exchange it at every turn */
+void desk_run(const char *cmd)
+{
+    desk_msg[0] = 'O';
+    desk_send(desk_text(1, cmd));
 }
 
 void desk_reload(void)                  /* the desktop reads ~/.deskrc again (Settings) */

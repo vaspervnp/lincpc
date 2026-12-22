@@ -1,12 +1,14 @@
 #!/usr/bin/env python3
 """mkblob - assemble position-independent-by-relocation machine code for a C++ program.
 
-    python3 tools/mkblob.py sdk/desk/pic.asm build/desk/pic.h pic
+    python3 tools/mkblob.py sdk/desk/pic.asm build/desk/pic.h pic [gaps]
 
 The source is assembled twice by rasm, with BLORG = 0 and BLORG = #100; the bytes that differ
 by one are the high bytes of its own addresses. The header has the code as `NAME_code[]`, its
 size `NAME_size`, and the offsets of those bytes as `NAME_rel[]` (`NAME_nrel` of them): a program
 copies the code to a page-aligned buffer and adds the buffer's page (address >> 8) to each.
+With `gaps` the header has `NAME_gap[]` instead, a byte each: how far each of those bytes is from
+the one before (the first: from the start), half the table (desk's file has little room, plan item 169).
 """
 import os, subprocess, sys, tempfile
 
@@ -22,6 +24,7 @@ def build(src, org, out):
 
 def main():
     src, hdr, name = sys.argv[1:4]
+    gaps = len(sys.argv) > 4 and sys.argv[4] == "gaps"
     tmp = tempfile.mkdtemp()
     a = build(src, 0, os.path.join(tmp, "a.bin"))
     b = build(src, 0x100, os.path.join(tmp, "b.bin"))
@@ -40,8 +43,15 @@ def main():
         f.write("const unsigned char %s_code[%d] = {\n" % (name, len(a)))
         for i in range(0, len(a), 16):
             f.write("    " + ", ".join("%d" % v for v in a[i:i + 16]) + ",\n")
-        f.write("};\nconst int %s_rel[%d] = {\n" % (name, max(1, len(rel))))
-        f.write("    " + ", ".join("%d" % v for v in (rel or [0])) + "\n};\n")
+        if gaps:
+            gap = [b - a for a, b in zip([0] + rel, rel)]
+            if max(gap + [0]) > 255:
+                sys.exit("mkblob: two of its addresses are more than 255 bytes apart: no table of gaps")
+            f.write("};\nconst unsigned char %s_gap[%d] = {\n" % (name, max(1, len(gap))))
+            f.write("    " + ", ".join("%d" % v for v in (gap or [0])) + "\n};\n")
+        else:
+            f.write("};\nconst int %s_rel[%d] = {\n" % (name, max(1, len(rel))))
+            f.write("    " + ", ".join("%d" % v for v in (rel or [0])) + "\n};\n")
     print("mkblob: %s, %d bytes, %d to relocate" % (name, len(a), len(rel)))
 
 
