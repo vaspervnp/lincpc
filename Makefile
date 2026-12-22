@@ -704,7 +704,7 @@ test-desk: $(DSK) $(BUILD)/cpcemu1m/libcpcheadless.so
 	CPCEMU_DIR=$(BUILD)/cpcemu1m $(PYTHON) tests/desk.py
 
 # where the time goes on the desktop (tools/deskprof.py): make profile-desk SCEN="notepad greek"
-# [SAVE=name] [COMPARE=name] [TOP=n] [LINES=1] [TIMELINE=1]; the scenarios: notepad greek term md files mail win sheet sbhelp dialog calc rows, or all
+# [SAVE=name] [COMPARE=name] [TOP=n] [LINES=1] [TIMELINE=1]; the scenarios: notepad greek term md files mail win sheet sbhelp dialog calc rows size mode0 mode2, or all
 # SCREENS=dir [FROM=a copy of build/desk] [AGAINST=dir2]: no profile, the screen after each phase kept in dir
 # and compared with dir2's: a change to desk's drawing shown to leave the pixels as they were (plan item 168)
 SCEN ?= notepad

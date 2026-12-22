@@ -48,6 +48,8 @@ p_m2:   db 0                            ; +34 1: in Mode 2 (plan item 171): a by
         jp p_rtext                      ; +59 rtext(bank, at, sat, s, room): a row's text into the bank
                                         ;   (a styled grid's from UTF-8) -> the cells, + 256: an icon
         jp p_skip                       ; +62 skip(utf8, n): n characters on -> bytes + 256 * characters
+        jp p_sxor                       ; +65 sxor(at, mask + 256 * off, n, h): n bytes of the screen and h
+                                        ;   lines, each XOR mask, from `off` bytes after the column at
 p_old:  db 0
 p_w:    dw 0
 p_src:  dw 0
@@ -198,24 +200,41 @@ p_wide: ld a,(p_m0)
         add a,a
         ret
 
-; p_out - C bytes of a band (B = 0) from HL to the screen at DE
+; p_out - C bytes of a band (B = 0) from HL to the screen at DE (in Mode 0 an even address: a
+; column's first byte, so the step to its second never carries). Mode 0, two bytes of the band a
+; turn: 62.5 T-states a byte for the 82 of the first loop (plan item 179), where the band's byte
+; was kept and masked twice: b AND #CC, and what that leaves of b, its other two pixels, twice
+; to the left.
 p_out:  ld a,(p_m0)
         or a
         jp z,p_copy
         ld b,c
-.byte   ld a,(hl)
+        ld c,#CC
+        inc b                           ; (an odd one: the turn's second half first)
+        srl b
+        jr c,.two
+        jr .one
+.two    ld a,(hl)
+        and c
+        ld (de),a
+        inc e
+        xor (hl)
+        add a,a
+        add a,a
         inc hl
-        ld c,a
-        and #CC
         ld (de),a
         inc de
-        ld a,c
+.one    ld a,(hl)
+        and c
+        ld (de),a
+        inc e
+        xor (hl)
         add a,a
         add a,a
-        and #CC
+        inc hl
         ld (de),a
         inc de
-        djnz .byte
+        djnz .two
         ret
 
 ; p_copy - C bytes (1-255, B = 0) from HL to DE, as LDIR does: of 24 and more in sixteens of LDI,
@@ -409,6 +428,61 @@ p_sfill: push ix
         call p_next
         pop bc
         djnz .line
+        jp p_done
+
+; sxor(at, mask + 256 * off, n, h): n bytes of the screen, h lines of them, each XOR mask, from
+; `off` bytes after the desktop's column at (a column + 256 * a line): a corner of the window that
+; is being moved or sized (plan item 173). Twice puts back what was there. In Mode 2 the mask is
+; every other pixel, the other ones on the next line: what a grey (the desktop there, the titles
+; of the windows behind) and its inverse would both leave grey, this makes one colour, and one
+; colour grey.
+p_sxor: push ix
+        ld ix,6
+        add ix,sp
+        ld hl,(p_curb)
+        ld a,(hl)
+        ld (p_old),a
+        ld a,(p_scr)
+        call p_bank
+        ld l,(ix+0)
+        ld h,(ix+1)
+        call p_sat
+        ld e,(ix+3)
+        ld d,0
+        add hl,de
+        ld d,(ix+2)                     ; D = this line's mask, E = the next line's
+        ld e,d
+        ld a,(p_m2)
+        or a
+        jr z,.go
+        ld a,d
+        and #AA
+        ld d,a
+        ld a,e
+        and #55
+        ld e,a
+        bit 0,(ix+1)                    ; (an odd line first: the other way round)
+        jr z,.go
+        ld a,d
+        ld d,e
+        ld e,a
+.go     ld c,(ix+6)
+.line   push hl
+        ld b,(ix+4)
+.byte   ld a,(hl)
+        xor d
+        ld (hl),a
+        inc hl
+        djnz .byte
+        pop hl
+        push de
+        call p_next
+        pop de
+        ld a,d
+        ld d,e
+        ld e,a
+        dec c
+        jr nz,.line
         jp p_done
 
 ; rfill(at, byte + 256 * y, w, h, line): the same in memory (the band, in HIGH), its lines `line`
@@ -976,27 +1050,31 @@ p_tbg equ $ + 1
         jr nz,.row2
         pop bc
         jr .cell
-.row    push bc
-        push hl
-        ld a,(de)
-        inc de
+.row    push de                         ; (the glyph's rows: HL', the band's line: DE; tab in
+        ld e,(ix+6)                     ; DE' and the row's index in BC', B' = 0. With tab and the
+        ld d,0                          ; line read from the arguments for every row of every
+        exx                             ; glyph, a row was 188 T-states; it is 108: plan item 179)
+        pop hl
+        ld e,(ix+8)
+        ld d,(ix+9)
+        ld b,0
+        exx
+.row1   exx
+        ld a,(hl)
+        inc hl
         add a,a                         ; (the font's row is a mask, -xxx-xxx: tab's byte of xxx-)
         and 14
-        ld l,(ix+8)
-        ld h,(ix+9)
-        add a,l
-        ld l,a
-        adc a,h
-        sub l
-        ld h,a
-        ld a,(hl)                       ; tab's byte
-        pop hl
-        ld (hl),a
-        ld c,(ix+6)
-        ld b,0
+        ld c,a
+        ex de,hl
         add hl,bc
-        pop bc
-        djnz .row
+        ld a,(hl)                       ; tab's byte
+        or a                            ; (no carry: tab is put back whole)
+        sbc hl,bc
+        ex de,hl
+        exx
+        ld (hl),a
+        add hl,de
+        djnz .row1
 .cell   ld l,(ix+0)                     ; the next cell
         ld h,(ix+1)
         inc hl

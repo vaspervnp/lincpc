@@ -120,10 +120,14 @@ def desktop(shots):
     dsk = os.path.join(BUILD, "calcd.dsk")
     shutil.copy(os.path.join(ROOT, "dist", "lincpc.dsk"), dsk)
     cpctest.disc_remove(dsk, "FM", "NEOFETCH", "SERVICE", "CPK", "MORE")
+    dsk2 = os.path.join(BUILD, "calcd2.dsk")    # (the calculator on a disc of its own: desk, 80K in its
+    if os.path.exists(dsk2):                    # two files, leaves it no room beside the system)
+        os.remove(dsk2)
+    subprocess.run(["iDSK", "calcd2.dsk", "-n"], cwd=BUILD, check=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
     for f in list(src) + ["CALCULAT", "CALC.APP"]:
-        subprocess.run(["iDSK", "calcd.dsk", "-i", f, "-t", "0" if f == "CALC.APP" else "2"], cwd=BUILD, check=True,
-                       stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-    if cpctest.disc_free(dsk)[0] < 0:
+        subprocess.run(["iDSK", "calcd.dsk" if f in src else "calcd2.dsk", "-i", f, "-t", "0" if f == "CALC.APP" else "2"],
+                       cwd=BUILD, check=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    if cpctest.disc_free(dsk)[0] < 0 or cpctest.disc_free(dsk2)[0] < 0:
         sys.exit("FAIL: the test disc is full")
     s = cctest.login(dsk)
     until = cctest.until
@@ -133,9 +137,13 @@ def desktop(shots):
                            "cp /media/fd0/deskmod /usr/lib/desk/kmod.bin",
                            "cp /media/fd0/desk /usr/bin/desk", "cp /media/fd0/startx /usr/bin/startx"]
                           + ["cp /media/fd0/desk.1 /usr/bin/desk.1; chmod 755 /usr/bin/desk.1" for f in src if f == "DESK.1"] + [
+                           None,        # (the second disc)
                            "cp /media/fd0/calculat /usr/bin/calculator",
                            "chmod 755 /usr/bin/desk /usr/bin/startx /usr/bin/calculator",
                            "cp /media/fd0/calc.app /usr/share/desk/apps/calculator"]):
+        if c is None:
+            cctest.swap(s, dsk2)
+            continue
         r = until(s, c, "i%d" % i)
         ok = ok and (r or i < 3)
     check("installed: the desktop and the calculator", ok, s.text)

@@ -176,7 +176,9 @@ PACKAGES = {
     # the file dialog have the rows that fit; EventKind.Size and Window.Place for C#: plan item 178.
     # With it: deskweb 2.3, deskmail 1.12, spreadsheet 1.9, desksb 1.3, workbench 1.3, and markdown
     # 1.14 and document 1.8 for the editor they share)
-    "desk": ("2.24", "A graphical desktop for 1MB of RAM and more: startx, windows, a start menu, Terminal, Files, Notepad, Apps (desk)",
+    # (2.25: a window held by its title or an edge stays as it is, and four corners show where it will
+    # be: plan item 173. 2.26: a size drawn once, the change of mode, Mode 0's bytes, text: item 179)
+    "desk": ("2.26", "A graphical desktop for 1MB of RAM and more: startx, windows, a start menu, Terminal, Files, Notepad, Apps (desk)",
              "", "ram", lambda: prog(os.path.join(B, "desk", "DESK"), "/usr/bin/desk")
              + prog(os.path.join(B, "desk", "STARTX"), "/usr/bin/startx")
              + prog(os.path.join(B, "desk", "DESKHI"), "/usr/bin/deskhello")

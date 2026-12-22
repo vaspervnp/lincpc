@@ -102,7 +102,7 @@ def main():
         if not until(s, c, "i%d" % i) and i >= 3:
             failed.append(c)
     check("installed: the desktop and its programs", not failed, failed)
-    until(s, "echo mode 1 0 1 1 > /root/.deskrc", "rc")     # (the second desktop in Mode 0)
+    until(s, "echo mode 1 0 2 1 > /root/.deskrc", "rc")     # (the second desktop in Mode 0, the third in Mode 2)
     if shots:
         until(s, "mkdir /root/doc; cp /media/fd0/notes.txt /root/doc/notes.txt", "nt")
         until(s, "cp /media/fd0/para.md /root/doc/page.md; cp /root/doc/notes.txt /root/doc/todo.txt", "nt2")
@@ -269,6 +269,47 @@ def main():
     def away():                         # the pointer off the windows, on the taskbar's free part
         point(200, 196)
 
+    # ---- the corners of a window that is held (plan item 173) ----
+    def marks(x, y, w, h):              # the bytes of the screen the four corners change, and how:
+        m0, m2 = s.cpc.mode == 0, s.cpc.mode == 2       # an arm across of three columns and two lines,
+        bpc = 2 if m0 else 1            # one down of eight lines, as wide as two of Mode 1's pixels
+        hm = 0xCC if m0 else 0xFF
+        lm, rm = (0x88, 0x44) if m0 else (0xF0, 0x0F) if m2 else (0xCC, 0x33)
+        x1, y1, out = x + w - 1, y + h - 1, {}
+        dots = lambda yy: (0x55 if yy & 1 else 0xAA) if m2 else 0xFF   # (Mode 2: every other pixel, the
+        for cx in (x, x1 - 2):                                          # others on the next line: a grey
+            for yy in (y, y + 1, y1 - 1, y1):                           # would stay grey)
+                for b in range(3 * bpc):
+                    out[at(cx * bpc + b, yy)] = hm & dots(yy)
+        for yy in list(range(y + 2, y + 10)) + list(range(y1 - 9, y1 - 1)):
+            out[at(x * bpc, yy)] = lm & dots(yy)
+            out[at(x1 * bpc + bpc - 1, yy)] = rm & dots(yy)
+        return out
+
+    def changed(before, points):        # the bytes of the desktop that differ from `before`, and by
+        ram, skip = s.screen_ram(), set()               # what, but under the pointer (then and now)
+        for (qx, qy) in points:
+            for yy in range(qy, min(qy + 10, 200)):
+                for b in range(4):
+                    skip.add(at((qx >> 2) + b, yy))
+        return {a: before[a] ^ ram[a] for yy in range(189) for a in range(at(0, yy), at(0, yy) + 80)
+                if before[a] != ram[a] and a not in skip}
+
+    def cornered(before, points, rect): # nothing on the desktop changed but that rectangle's corners
+        want = marks(*rect)
+        got = changed(before, points)
+        under = set()
+        for (qx, qy) in points:
+            for yy in range(qy, min(qy + 10, 200)):
+                for b in range(4):
+                    under.add(at((qx >> 2) + b, yy))
+        want = {a: m for a, m in want.items() if a not in under}
+        return got == want
+
+    def held(what, before, p0, rect, title, place):
+        check(what, wait(lambda: cornered(before, [p0, where()], rect), 20) and win(title)[:4] == place,
+              lambda: (win(title), sorted(changed(before, [p0, where()]).items())[:12], sorted(marks(*rect).items())[:6]))
+
     check("startx: Mode 1, the taskbar", s.cpc.mode == 1 and line_text(1, 191, 6) == "LinCPC", lambda: line_text(0, 191, 40))
     from_tty2("desknotepad long.txt &", first=True)
     away()
@@ -296,11 +337,85 @@ def main():
     check("the desktop beside it", paper(70, 100) and paper(3, 100) and paper(40, 180))
     shot("note")
 
+    # ---- held by its title or an edge: the window stays, its corners show where it would go ----
+    home = (6, 8, 61, 163)
+    point(col_x(20), 12)
+    before, p0 = s.screen_ram(), where()
+    press()
+    s.frames(30)
+    check("the button down on its title, the pointer still: nothing on the screen changes (it would stay as it is)",
+          changed(before, [p0, where()]) == {}, lambda: sorted(changed(before, [p0, where()]).items())[:12])
+    point(col_x(30), 20)                # ten columns to the right, eight lines down
+    held("the pointer moved: four corners there, in XOR, and nothing else; the window where it was", before, p0,
+         (16, 16, 61, 163), "Notepad", home)
+    shot("corners")
+    point(0, 100)
+    held("the pointer at the left side of the screen: the corners of that half of the desktop", before, p0,
+         (0, 0, 40, 189), "Notepad", home)
+    point(col_x(30), 199)
+    held("at the bottom: the lower half", before, p0, (0, 95, 80, 94), "Notepad", home)
+    point(col_x(30), 20)
+    held("and back: the corners of its own size again", before, p0, (16, 16, 61, 163), "Notepad", home)
+    mouse(0, 0, 0)
+    s.frames(150)
+    away()
+    ok = wait(lambda: win("Notepad") == (16, 16, 61, 163, 0, 0))
+    now = s.screen_ram()
+    s.fkey(2)                           # another console and back: the desktop drawn anew, for comparing
+    s.frames(150)
+    s.fkey(1)
+    s.frames(300)
+    away()
+    check("let go: the window is there, and the screen is as a desktop drawn anew has it (no corner left)",
+          ok and changed(now, [where()]) == {}, lambda: (win("Notepad"), sorted(changed(now, [where()]).items())[:12]))
+    drag(30, 20, 20, 12)                # (and home again)
+    away()
+    check("moved back by its title", wait(lambda: win("Notepad") == home + (0, 0) and laid(56, 17)), lambda: win("Notepad"))
+    point(col_x(66), 100)               # its right edge held, and taken 16 columns to the left
+    before, p0 = s.screen_ram(), where()
+    press()
+    point(col_x(50), 100)
+    held("its right edge held and moved: the corners of the size it would have", before, p0, (6, 8, 45, 163), "Notepad", home)
+    point(col_x(66), 100)
+    mouse(0, 0, 0)                      # let go where it was taken: nothing changes
+    s.frames(100)
+    away()
+    point(col_x(66), 100)
+    check("let go where it was taken: the same size, and no corner left",
+          win("Notepad") == home + (0, 0) and changed(before, [p0, where()]) == {},
+          lambda: (win("Notepad"), sorted(changed(before, [p0, where()]).items())[:12]))
+    away()
+
+    # A window whose size changed is drawn once, when its program has laid it out, and where it was
+    # only the strips it left are drawn again (plan item 179): what is on the screen then is what a
+    # desktop drawn anew has there (another console and back), every byte of it.
+    def anew(what):
+        s.frames(100)
+        away()
+        s.frames(50)
+        now = s.screen_ram()
+        s.fkey(2)
+        s.frames(150)
+        s.fkey(1)
+        s.frames(300)
+        away()
+        s.frames(50)
+        check("%s: the screen is as a desktop drawn anew has it" % what, changed(now, [where()]) == {},
+              lambda: sorted(changed(now, [where()]).items())[:12])
+
     # ---- the box in its title: the whole desktop, and back ----
-    click(6 + 61 - 12, 13)
+    before = s.screen_ram()
+    point(col_x(6 + 61 - 12), 13)
+    mouse(0, 0, 1)
+    s.frames(10)
+    mouse(0, 0, 0)
+    s.frames(12)                        # (its program lays it out first: nothing is drawn meanwhile,
+    held_back = changed(before, [where()]) == {}        # where it was drawn at once with its old inside)
+    s.frames(50)
     away()
     check("the box in its title: the whole desktop, 80 columns by 189 lines",
           wait(lambda: win("Notepad") == (0, 0, 80, 189, 1, 0)), lambda: win("Notepad"))
+    check("the window was not drawn before its program had laid it out", held_back)
     check("Notepad lays itself out for it: 20 lines of 75 columns, the scroll bar after them",
           wait(lambda: laid(75, 20)) and bar(75), lambda: (note(1, 78), note(19, 78)))
     check("its labels: the file's above the text, the status under it",
@@ -308,6 +423,7 @@ def main():
           lambda: (line_text(0, 21, 40), line_text(0, 175, 40)))
     check("the taskbar under it, as it was", line_text(1, 191, 6) == "LinCPC" and line_text(74, 191, 5)[2] == ":",
           lambda: line_text(0, 191, 80))
+    anew("the whole desktop")
     shot("full")
     click(1 + 70, 33 + 7 * 2 + 3)       # a click in its third line, column 70: the cursor there
     s.frames(60)
@@ -325,6 +441,7 @@ def main():
     check("and Notepad in 17 lines of 56 columns again, the desktop beside it",
           wait(lambda: laid(56, 17)) and bar(56) and paper(70, 100) and paper(3, 100) and paper(40, 180),
           lambda: (note(1, 60), note(16, 60)))
+    anew("its own size again (the strips it left above, below and beside it)")
 
     # ---- its title let go at a side of the screen ----
     def snap(what, col, y, px2, y2, want, cols, rows):
@@ -337,6 +454,7 @@ def main():
 
     snap("the left side", 20, 12, 0, 100, (0, 0, 40, 189), 35, 20)
     check("the other half is the desktop", paper(45, 100) and paper(78, 20) and paper(60, 180))
+    anew("the left half")
     shot("left")
     snap("the right side", 10, 4, 319, 100, (40, 0, 40, 189), 35, 20)
     check("the left half is the desktop now", paper(5, 100) and paper(38, 20))
@@ -347,6 +465,7 @@ def main():
     check("the upper half is the desktop", paper(5, 20) and paper(70, 90))
     snap("a corner, the top left", 10, 99, 0, 0, (0, 0, 40, 94), 35, 7)
     snap("the corner at the bottom right", 10, 4, 319, 199, (40, 95, 40, 94), 35, 7)
+    anew("a quarter, from the quarter across the desktop (nothing of the two in common)")
     shot("corner")
     drag(50, 99, 40, 60)                # taken by its title and let go in the middle of the desktop
     away()
@@ -719,15 +838,28 @@ def main():
     s.frames(200)
     from_tty2("deskhello &")
     away()
-    two = lambda: [w for w in (hello(i) for i in range(12)) if w]
+    two = lambda ws=1: [w for w in (hello(i, ws) for i in range(12)) if w]
 
-    def hello(i):                       # the Hello of this desktop: the one whose ws is 1
+    def hello(i, ws):                   # the Hello of a desktop (ws: 1 the second, 2 the third)
         e = s.cpc.read_ram(data[0] + syms["g_win"] + 512 * i, 512)
-        if not e[0] or bytes(e[18:23]) != b"Hello" or e[498] != 1:
+        if not e[0] or bytes(e[18:23]) != b"Hello" or e[498] != ws:
             return None
         return tuple(e[k] | e[k + 1] << 8 for k in (10, 12, 14, 16)) + (e[500], e[501])
     check("Mode 0, the second desktop: Hello, 34 columns of the 40", s.cpc.mode == 0 and wait(lambda: two() == [(6, 30, 34, 74, 0, 0)]),
           lambda: (s.cpc.mode, two()))
+    point(col_x(10), 34)                # held by its title and moved: the corners in Mode 0's bytes
+    before, p0 = s.screen_ram(), where()
+    press()
+    point(col_x(8), 44)                 # two columns to the left, ten lines down
+    check("Mode 0: a window held and moved has its corners there, a pixel of Mode 0 wide, in the desktop's four pens",
+          wait(lambda: cornered(before, [p0, where()], (4, 40, 34, 74)), 20),
+          lambda: (two(), sorted(changed(before, [p0, where()]).items())[:12], sorted(marks(4, 40, 34, 74).items())[:6]))
+    shot("held0")
+    point(col_x(10), 34)                # back where it was taken, and let go: as it was
+    mouse(0, 0, 0)
+    s.frames(100)
+    check("let go where it was: no corner left", changed(before, [p0, where()]) == {} and two() == [(6, 30, 34, 74, 0, 0)],
+          lambda: (two(), sorted(changed(before, [p0, where()]).items())[:12]))
     click(6 + 34 - 12, 35)
     away()
     check("its box: the whole desktop is 40 columns here", wait(lambda: two() == [(0, 0, 40, 189, 1, 0)])
@@ -744,6 +876,30 @@ def main():
     away()
     check("the first desktop again: Mode 1, nothing on it", back and paper(40, 100) and line_text(1, 191, 6) == "LinCPC",
           lambda: (s.cpc.mode, line_text(0, 191, 40)))
+
+    # ---- a desktop in Mode 2: the corners in its bytes ----
+    click(70, 194)                      # the third desktop
+    wait(lambda: s.cpc.mode == 2)
+    s.frames(200)
+    from_tty2("deskhello &")
+    away()
+    ok = wait(lambda: two(2) == [(20, 30, 34, 74, 0, 0)])
+    point(col_x(30), 34)
+    before, p0 = s.screen_ram(), where()
+    press()
+    point(col_x(40), 60)                # ten columns to the right, 26 lines down
+    check("Mode 2: a window held and moved has its corners there, half a byte wide",
+          ok and wait(lambda: cornered(before, [p0, where()], (30, 56, 34, 74)), 20),
+          lambda: (s.cpc.mode, two(2), sorted(changed(before, [p0, where()]).items())[:12], sorted(marks(30, 56, 34, 74).items())[:6]))
+    shot("held2")
+    mouse(0, 0, 0)
+    s.frames(150)
+    check("let go: the window is there", wait(lambda: two(2) == [(30, 56, 34, 74, 0, 0)]), lambda: two(2))
+    click(66, 194)
+    back = wait(lambda: s.cpc.mode == 1)
+    s.frames(200)
+    away()
+    check("and the first desktop again", back and paper(40, 100), lambda: s.cpc.mode)
 
     if shots:                           # the picture of docs/DESKTOP.md: two windows, each half the desktop
         from_tty2("desknotepad doc/notes.txt &")

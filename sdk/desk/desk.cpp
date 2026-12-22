@@ -229,8 +229,13 @@ void pput(int bank, int at, const char *from, int w, int h)
     desk_call(g_pic + 3, bank, at, (int)from, w, h);
 }
 
+int g_con;                              // the corners of a window being moved are on the screen
+void corners_off();                     // (plan item 173, below: off before the screen is drawn on)
+
 void pmove(int at, int from, int w, int h, int back)
 {
+    if (g_con)
+        corners_off();
     desk_call(g_pic + 9, at, from, w, h, back);
 }
 
@@ -323,13 +328,19 @@ struct Win {
     int rx;
     char ry, rw, rh;
     char zt;                            // its program is still to be told its size (it was busy)
-    char pad[4];                        // (512 bytes: g_win[i] is a shift, not a call of __mul)
+    char zw;                            // its size changed and it is not drawn yet: 1 its program was
+                                        // told, 2 the program placed its controls, 3 and sends what
+                                        // is in them (plan item 179)
+    char deaf;                          // its program did not answer a size: drawn at once
+    char pad[2];                        // (512 bytes: g_win[i] is a shift, not a call of __mul)
 };
 Win g_win[NW];
 int g_ws;                               // the desktop on the screen, 0-3 (four of the screen's size: a
                                         // window remembers which it is on, nothing more is kept)
 
 int g_dirty;                            // some window has dirty controls (the main loop looks only then)
+long g_zt, g_zlast;                     // a window waits to be drawn in its new size (Win.zw): since
+                                        // when, and its program's last message (plan item 179)
 int g_more;                             // 1: the last message scrolled a grid: its new rows are on their
                                         // way (plan item 131); 2: a styled grid's row got its text,
                                         // and its styles (or the cursor) follow: drawn at once, the
@@ -860,7 +871,22 @@ void draw_win(int i)
         bfill(w->x + w->w - 3, w->y + 1, 2, 8, P0);          // the close box
         bicon(w->x + w->w - 3, w->y + 2, I_CLOSE);
     }
-    bfill(w->x, w->y + TH, w->w, w->h - TH, P0);
+    // The window's paper, but not under a grid that is over all the band's lines: it draws every
+    // cell, and its rows were filled twice, most of a large window (plan item 179).
+    int g0 = w->x + w->w, g1 = g0;
+    if (!w->cut)
+        for (int k = 0; k < w->nctl; k++) {
+            Ctl *c = &w->ctl[k];
+            int cy = ctop(w) + c->y;
+            if (c->kind == C_GRID && cy <= by && cy + c->down * 7 >= by + bh && c->w > g1 - g0) {
+                g0 = w->x + c->x;
+                g1 = g0 + c->w;
+            }
+        }
+    if (g0 > w->x)
+        bfill(w->x, w->y + TH, g0 - w->x, w->h - TH, P0);
+    if (g1 < w->x + w->w)
+        bfill(g1, w->y + TH, w->x + w->w - g1, w->h - TH, P0);
     bframe(w->x, w->y, w->w, w->h);
     bfill(w->x, w->y + TH - 1, w->w, 1, P1);
     if (w->nmenu) {                     // the menu bar: the titles
@@ -1084,8 +1110,25 @@ void redraw(int x, int y, int w, int h)
             band_show(yy + lines < y + h, 1);
             continue;
         }
-        if (k0 < 0) {                   // the desktop: one colour (the band at once)
-            bfill(bx, by, bw, bh, bg_pen());    // (the pen's byte is the mode's: pic.asm's rfill)
+        if (k0 < 0) {                   // the desktop: one colour (the pen's byte is the mode's:
+            // pic.asm's rfill), but not under the window that is over most of the band's columns
+            // on all of its lines, which is drawn over it: a desktop with a large window on it had
+            // the colour put under nearly all of it first (plan item 179)
+            int c0 = bx + bw, c1 = c0;
+            for (int k = 0; k < g_nz; k++) {
+                Win *o = &g_win[g_z[k]];
+                if (o->state < W_SHOWN || o->y > by || o->y + o->h < by + bh)
+                    continue;
+                int a = o->x > bx ? o->x : bx, e = o->x + o->w < bx + bw ? o->x + o->w : bx + bw;
+                if (e - a > c1 - c0) {
+                    c0 = a;
+                    c1 = e;
+                }
+            }
+            if (c0 > bx)
+                bfill(bx, by, c0 - bx, bh, bg_pen());
+            if (c1 < bx + bw)
+                bfill(c1, by, bx + bw - c1, bh, bg_pen());
             k0 = 0;
         }
         for (int k = k0; k < g_nz; k++) {
@@ -1109,6 +1152,8 @@ void band_show(int more, int fill)       // (fill: not the band, the desktop's c
 {
     if (!g_shown)
         return;
+    if (g_con)
+        corners_off();
     int on = g_ptr_on && g_ux < bx - x0 + bw && bx - x0 < g_ux + 3 && g_uy < by - y0 + bh
              && by - y0 < g_uy + 10;
     if (on)
@@ -1321,10 +1366,13 @@ void taskbar()
 
 // ---- the pointer --------------------------------------------------------------------------
 int px = 160, py = 100;                 // on the screen, in pixels
-const char *g_arrow[10] = {"1.....", "11....", "101...", "1001..", "10001.", "100001",
-                           "100111", "101...", "11....", "1....."};
-const char *g_hglass[10] = {"111111", "100001", "100001", "010010", "001100", "001100", "010010",
-                            "110011", "111111", "111111"};
+// The arrow and the hourglass, six pixels by ten lines, two bits a pixel from bit 15 down: 0 the
+// screen as it is, 1 paper, 2 ink (as strings of ".01" they were 180 bytes of desk's memory, which
+// is its stack's: plan item 179). The arrow:  1.....  11....  101...  1001..  10001.  100001  100111
+// 101...  11....  1.....   The hourglass:  111111  100001  100001  010010  001100  001100  010010
+// 110011  111111  111111
+int g_arrow[10] = {0x8000, 0xA000, 0x9800, 0x9600, 0x9580, 0x9560, 0x96A0, 0x9800, 0xA000, 0x8000};
+int g_hglass[10] = {0xAAA0, 0x9560, 0x9560, 0x6590, 0x5A50, 0x5A50, 0x6590, 0xA5A0, 0xAAA0, 0xAAA0};
 char g_ptr[4][60];                      // four shifts: 3 bytes x 10 lines of mask and picture
 char g_hptr[4][60];                     // the same of the hourglass. (In Mode 0, of two pixels a
                                         // byte: two shifts of 4 bytes x 10 lines, in the same room)
@@ -1332,26 +1380,46 @@ int g_wait;                             // the hourglass is shown
 char g_under[40];
 int g_us;                               // the pointer's byte on the screen (g_ux: its column)
 
-void ptr_make1(const char **shape, char *out)
+// (A pixel at a time, its byte and its bits kept as they go: with a division and a remainder for
+// every pixel of every byte this was 0.4 to 0.65 s at each change of the screen's mode, most of the
+// second a desktop of another mode took to come: plan item 179.)
+void ptr_make1(int *shape, char *out)
 {
-    int ppb = g_m0 ? 2 : 4, nb = g_m0 ? 4 : 3, m = g_m0 ? 0xAA : g_m2 ? 0xC0 : 0x88;     // pixels a byte, bytes
-    int one = g_m2 ? 0xC0 : 0x80, sh = g_m2 ? 1 : 0;    // across, the first pixel's bits (in Mode 2 a
-    for (int s = 0; s < ppb; s++)                       // pixel of the pointer is two of the screen's)
-        for (int r = 0; r < 10; r++)
-            for (int b = 0; b < nb; b++) {
-                int mask = 0xFF, pic = 0;
-                for (int i = 0; i < 6; i++) {
-                    int at = i + s;
-                    if (at / ppb != b || shape[r][i] == '.')
-                        continue;
-                    int j = at % ppb << sh;
-                    mask &= ~(m >> j);
-                    if (shape[r][i] == '1')
-                        pic |= one >> j;
-                }
-                *out++ = mask;          // (shift after shift, line after line)
-                *out++ = pic;
+    int ppb = g_m0 ? 2 : 4, nb = g_m0 ? 8 : 6, m = g_m0 ? 0xAA : g_m2 ? 0xC0 : 0x88;     // pixels a byte, bytes
+    int one = g_m2 ? 0xC0 : 0x80;       // across (a mask and a picture each), the first pixel's bits (in
+    for (int s = 0; s < ppb; s++)       // Mode 2 a pixel of the pointer is two of the screen's)
+        for (int r = 0; r < 10; r++) {
+            int row = shape[r];
+            for (int b = 0; b < nb; b += 2) {
+                out[b] = 0xFF;
+                out[b + 1] = 0;
             }
+            int b = 0, j = 0, mk = m, on = one;
+            for (int i = -s; i < 6; i++) {      // (the s pixels before it: the shift)
+                if (i >= 0) {
+                    if (row & 0xC000) {
+                        out[b] &= ~mk;
+                        if (row & 0x8000)
+                            out[b + 1] |= on;
+                    }
+                    row <<= 2;
+                }
+                if (++j == ppb) {
+                    j = 0;
+                    b += 2;
+                    mk = m;
+                    on = one;
+                } else {
+                    mk >>= 1;
+                    on >>= 1;
+                    if (g_m2) {
+                        mk >>= 1;
+                        on >>= 1;
+                    }
+                }
+            }
+            out += nb;                  // (shift after shift, line after line)
+        }
 }
 
 void ptr_make()
@@ -1827,6 +1895,11 @@ void message(char *m, int n)
     if (i < 0)
         return;
     Win *w = &g_win[i];
+    if (w->zw) {                        // (its size changed: drawn when its program is quiet)
+        g_zlast = jiffies();
+        if (w->zw == 2 && k != 'p')
+            w->zw = 3;
+    }
     if (k == 'M') {                     // a menu: "Title|item|item..."
         if (w->nmenu == 4)
             return;
@@ -2063,6 +2136,9 @@ void message(char *m, int n)
             c->w = cw;
         w->dirty = 0x8000;              // (the whole window, when the messages stop)
         g_dirty = 1;
+        w->deaf = 0;
+        if (w->zw == 1)                 // (its size changed: its rows come next)
+            w->zw = 2;
         return;
     }
     if (j < w->nctl && (k == 'T' || k == 'A' || k == 'Z')) {
@@ -2489,18 +2565,34 @@ void size_tell()                        // the programs that were not told yet: 
 // under it, no larger than a desktop, and on the desktop. Its picture is of the new size, and its
 // program is told how large its inside is now ('z': EV_SIZE; one that does not know it goes on as
 // it was, and what does not fit in its window is not drawn).
+// a place and a size as a window may have them: r[0] to r[3], its x, y, columns and lines
+void fit(int i, int *r)
+{
+    Win *w = &g_win[i];
+    int least = ctop(w) - w->y + 9;
+    if (r[2] < 16) r[2] = 16;
+    if (r[2] > VW) r[2] = VW;
+    if (r[3] < least) r[3] = least;
+    if (r[3] > DH) r[3] = DH;
+    if (r[0] + r[2] > DW) r[0] = DW - r[2];
+    if (r[0] < 0) r[0] = 0;
+    if (r[1] + r[3] > DH) r[1] = DH - r[3];
+    if (r[1] < 0) r[1] = 0;
+}
+
 void win_size(int i, int x, int y, int ww, int hh)
 {
     Win *w = &g_win[i];
-    int ox = w->x, oy = w->y, ow = w->w, oh = w->h, least = ctop(w) - w->y + 9;
-    if (ww < 16) ww = 16;
-    if (ww > VW) ww = VW;
-    if (hh < least) hh = least;
-    if (hh > DH) hh = DH;
-    if (x + ww > DW) x = DW - ww;
-    if (x < 0) x = 0;
-    if (y + hh > DH) y = DH - hh;
-    if (y < 0) y = 0;
+    int ox = w->x, oy = w->y, ow = w->w, oh = w->h, r[4];
+    r[0] = x;
+    r[1] = y;
+    r[2] = ww;
+    r[3] = hh;
+    fit(i, r);
+    x = r[0];
+    y = r[1];
+    ww = r[2];
+    hh = r[3];
     if (x == ox && y == oy && ww == ow && hh == oh)
         return;
     menu_close();
@@ -2511,10 +2603,34 @@ void win_size(int i, int x, int y, int ww, int hh)
     cut_check(w);
     w->pb = 0;                          // (a picture of the new size)
     w->stale = 1;
-    if (x > ox || y > oy || x + ww < ox + ow || y + hh < oy + oh)      // what it leaves
+    // What it leaves: the strips of where it was that it is not over now (all of where it was, the
+    // window in it, was drawn before the window itself: plan item 179).
+    if (x >= ox + ow || x + ww <= ox || y >= oy + oh || y + hh <= oy)
         redraw(ox, oy, ow, oh);
-    redraw_win(i);
+    else {
+        int t = y > oy ? y : oy, b = y + hh < oy + oh ? y + hh : oy + oh;      // (the lines both have)
+        if (y > oy)
+            redraw(ox, oy, ow, y - oy);
+        if (y + hh < oy + oh)
+            redraw(ox, y + hh, ow, oy + oh - y - hh);
+        if (x > ox)
+            redraw(ox, t, x - ox, b - t);
+        if (x + ww < ox + ow)
+            redraw(x + ww, t, ox + ow - x - ww, b - t);
+    }
+    // The window itself: a program that lays its window out for the size (EV_SIZE) places its
+    // controls and sends its rows again, and the window drawn now was drawn again then, and its
+    // rows a third time as they came: 2.5 s for a Notepad made the whole desktop. So it waits for
+    // its program (the main loop: a fifth of a second for the controls, then until the program is
+    // quiet) and is drawn once. One whose program did not answer the last time is drawn now.
     w->zt = 1;
+    if (w->pid && !w->deaf && w->state == W_SHOWN) {
+        w->zw = 1;
+        w->dirty = 0x8000;
+        g_dirty = 1;
+        g_zt = g_zlast = jiffies();
+    } else
+        redraw_win(i);
     size_tell();
 }
 
@@ -2649,54 +2765,161 @@ void win_min(int i)                     // window i minimized: its button on the
     focus_top();
 }
 
+// ---- the corners of a window being moved or sized (plan item 173) ---------------------------
+// While the button is held on a title or on an edge, the window stays as it is and four corners
+// show where it will be when the button is let go: under the pointer, the half or the quarter of
+// the desktop at a side of the screen, the size an edge gives it. They are on the screen alone,
+// in XOR (pic.asm's sxor: twice puts back what was there): put on when a turn of the main loop
+// ends, taken off before anything else draws on the screen (a band, pixels moved), and both with
+// the pointer hidden, which keeps what lies under it.
+// (Here, with what is done when the button is let go, and not beside band_show, which they come
+// off for: in that part of the program they pushed the pointer's routines into the next one, and
+// a call between parts is a fifth of a millisecond.)
+int g_kx, g_ky, g_kw, g_kh;             // where they are (the desktop's columns and lines)
+
+void corners_xor()
+{
+    // an arm across of three columns and two lines; one down of eight lines, as wide as two of
+    // Mode 1's pixels: half a byte there, a pixel of Mode 0 (in the desktop's four pens), half a
+    // byte of Mode 2 (where sxor takes every other pixel of the mask: a grey would stay grey)
+    int hb = g_m0 ? 6 : 3, hm = g_m0 ? 0xCC : 0xFF;
+    int lm = g_m0 ? 0x88 : g_m2 ? 0xF0 : 0xCC, rm = g_m0 ? 0x144 : g_m2 ? 0x0F : 0x33;
+    int x1 = g_kx + g_kw - 1, ya = g_ky << 8, yb = (g_ky + g_kh - 2) << 8;
+    if (g_kx >= 0 && g_kx + 3 <= DW) {  // (of a window wider than the desktop: the ends that are on it)
+        desk_call(g_pic + 65, g_kx + ya, hm, hb, 2, 0);
+        desk_call(g_pic + 65, g_kx + ya + 0x200, lm, 1, 8, 0);
+        desk_call(g_pic + 65, g_kx + yb, hm, hb, 2, 0);
+        desk_call(g_pic + 65, g_kx + yb - 0x800, lm, 1, 8, 0);
+    }
+    if (x1 < DW && x1 >= 2) {
+        desk_call(g_pic + 65, x1 - 2 + ya, hm, hb, 2, 0);
+        desk_call(g_pic + 65, x1 + ya + 0x200, rm, 1, 8, 0);
+        desk_call(g_pic + 65, x1 - 2 + yb, hm, hb, 2, 0);
+        desk_call(g_pic + 65, x1 + yb - 0x800, rm, 1, 8, 0);
+    }
+}
+
+void corners_off()
+{
+    if (!g_con)
+        return;
+    int on = g_ptr_on;
+    if (on)
+        ptr_hide();
+    if (g_shown)
+        corners_xor();
+    g_con = 0;
+    if (on)
+        ptr_show();
+}
+
+void corners_at(int x, int y, int w, int h)     // on, there (as they are, if they are there)
+{
+    if (g_con && x == g_kx && y == g_ky && w == g_kw && h == g_kh)
+        return;
+    int on = g_ptr_on;
+    if (on)
+        ptr_hide();
+    if (g_con)
+        corners_xor();
+    g_kx = x;
+    g_ky = y;
+    g_kw = w;
+    g_kh = h;
+    corners_xor();
+    g_con = 1;
+    if (on)
+        ptr_show();
+}
+
+// Where the window whose title or edge is held would be if the button were let go now: r[0] to
+// r[3]. An edge (3): that wide, that high, on the desktop. A title at a side of the screen (taken
+// elsewhere and brought there) (1): that half of the desktop, the left, the right, the top, the
+// bottom, as Windows does, and at a corner that quarter; the sides are the pointer's last two
+// pixels, as the top is two lines, and not for a window wider than the desktop, Mode 0's, whose
+// title moves it from end to end. A window that was at a side or full size, let go elsewhere (2):
+// its own size again, there. Else (0): where the title takes it. The corners show it while the
+// button is held (plan item 173), and click() does it when it is let go.
+int drop(int *r)
+{
+    int sx = g_ux, sy = py;
+    if (g_size >= 0) {
+        Win *w = &g_win[g_size];
+        r[0] = w->x;
+        r[1] = w->y;
+        r[2] = g_sw ? x0 + sx - w->x + 1 : w->w;
+        r[3] = g_sh ? y0 + sy - w->y + 1 : w->h;
+        if (r[3] > DH - w->y)
+            r[3] = DH - w->y;
+        fit(g_size, r);
+        return 3;
+    }
+    Win *w = &g_win[g_drag];
+    int ax = g_dx + w->x - x0, ay = g_dy + w->y - y0;   // (where it was taken)
+    int l = px <= 1 && ax > 0 && w->w <= DW, rt = px >= 318 && ax < DW - 1 && w->w <= DW;
+    int u = sy <= 1 && ay > 1, d = sy >= 198, hw = DW >> 1, hh = DH >> 1;
+    if (l || rt || u || d) {
+        r[0] = rt ? DW - hw : 0;
+        r[1] = d ? DH - hh : 0;
+        r[2] = l || rt ? hw : DW;
+        r[3] = u || d ? hh : DH;
+        fit(g_drag, r);
+        return 1;
+    }
+    if (w->big && (sx != ax || sy != ay)) {
+        r[2] = w->rw & 255;
+        r[3] = w->rh & 255;
+        r[0] = x0 + sx - (r[2] >> 1);
+        r[1] = y0 + sy - g_dy;
+        fit(g_drag, r);
+        return 2;
+    }
+    int lo = DW - w->w, hi = 0;         // (one wider than the desktop: from its left end to its right)
+    if (lo > 0) {
+        hi = lo;
+        lo = 0;
+    }
+    r[0] = x0 + sx - g_dx;
+    r[1] = y0 + sy - g_dy;
+    r[2] = w->w;
+    r[3] = w->h;
+    if (r[0] < lo) r[0] = lo;
+    if (r[0] > hi) r[0] = hi;
+    if (r[1] < 0) r[1] = 0;
+    if (r[1] + r[3] > DH) r[1] = DH - r[3];
+    return 0;
+}
+
 void click(int down)
 {
     int sx = g_ux, sy = py;             // (the pointer's column, of four pixels of the mode: ptr_show)
     if (!down) {
-        if (g_size >= 0) {              // an edge let go: that wide, that high (on the desktop)
-            Win *w = &g_win[g_size];
-            int ww = g_sw ? x0 + sx - w->x + 1 : w->w, hh = g_sh ? y0 + sy - w->y + 1 : w->h;
-            if (hh > DH - w->y)
-                hh = DH - w->y;
-            if (ww != w->w || hh != w->h) {
-                w->big = 0;
-                win_size(g_size, w->x, w->y, ww, hh);
-            }
-            g_size = -1;
-        }
-        // A title let go at a side of the screen (taken elsewhere and brought there): the window
-        // takes that half of the desktop, the left, the right, the top, the bottom, as Windows
-        // does, and at a corner that quarter. One that was at a side or full size and is let go
-        // elsewhere is its own size again, there.
-        if (g_drag >= 0) {
-            int i = g_drag, hw = DW >> 1, hh = DH >> 1;
+        int r[4];
+        if (g_size >= 0) {              // an edge let go: that wide, that high (drop)
+            int i = g_size;
             Win *w = &g_win[i];
-            int ax = g_dx + w->x - x0, ay = g_dy + w->y - y0;   // (where it was taken)
-            // (the sides: the pointer's last two pixels, as the top's two lines; and not for a
-            // window wider than the desktop, Mode 0's, whose title moves it from end to end)
-            int l = px <= 1 && ax > 0 && w->w <= DW, r = px >= 318 && ax < DW - 1 && w->w <= DW;
-            int u = sy <= 1 && ay > 1, d = sy >= 198;
-            if (l || r || u || d) {
-                g_drag = -1;
-                win_big(i, r ? DW - hw : 0, d ? DH - hh : 0, l || r ? hw : DW, u || d ? hh : DH);
-            } else if (w->big && (sx != ax || sy != ay)) {
-                g_drag = -1;
+            drop(r);
+            g_size = -1;
+            if (r[2] != w->w || r[3] != w->h) {
                 w->big = 0;
-                win_size(i, x0 + sx - ((w->rw & 255) >> 1), y0 + sy - g_dy, w->rw & 255, w->rh & 255);
+                win_size(i, r[0], r[1], r[2], r[3]);
+            }
+        }
+        if (g_drag >= 0) {              // a title let go: at a side of the screen, its own size again
+            int i = g_drag, k = drop(r);        // elsewhere, or moved (below)
+            if (k) {
+                g_drag = -1;
+                if (k == 1)
+                    win_big(i, r[0], r[1], r[2], r[3]);
+                else {
+                    g_win[i].big = 0;
+                    win_size(i, r[0], r[1], r[2], r[3]);
+                }
             }
         }
         if (g_drag >= 0) {
             Win *w = &g_win[g_drag];
-            int nx = x0 + sx - g_dx, ny = y0 + sy - g_dy;
-            int lo = DW - w->w, hi = 0; // (one wider than the desktop: from its left end to its right)
-            if (lo > 0) {
-                hi = lo;
-                lo = 0;
-            }
-            if (nx < lo) nx = lo;
-            if (nx > hi) nx = hi;
-            if (ny < 0) ny = 0;
-            if (ny + w->h > DH) ny = DH - w->h;
+            int nx = r[0], ny = r[1];
             int ox = w->x, oy = w->y;
             w->x = nx;
             w->y = ny;
@@ -3102,6 +3325,22 @@ int main(int argc, char **argv)
             Win *w = g_win;
             for (int i = 0; i < NW; i++, w++)
                 if (w->dirty) {
+                    // Its size changed (win_size) and its program lays it out: not drawn before
+                    // the controls are placed, a fifth of a second at most (then its program does
+                    // not do that: drawn at once from now on), nor while its rows still come: until
+                    // three jiffies pass without a message of it (eight before the first row: a
+                    // page laid out for the width takes a while), a second at most.
+                    if (w->zw) {
+                        long now = jiffies();
+                        int q = w->zw == 2 ? 8 : 3;
+                        if (w->zw == 1 ? now - g_zt < 10 : now - g_zlast < q && now - g_zt < 50) {
+                            g_dirty = 1;
+                            continue;
+                        }
+                        if (w->zw == 1)
+                            w->deaf = 1;
+                        w->zw = 0;
+                    }
                     int d = w->dirty;
                     w->dirty = 0;
                     if (d < 0) {        // (its controls were placed again: all of it)
@@ -3134,6 +3373,7 @@ int main(int argc, char **argv)
         }
         if (!g_shown) {                 // back from another console: the picture as it is
             g_shown = 1;
+            g_con = 0;                  // (a held window's corners went with the screen)
             gfx_inks(g_inks);
             redraw(0, 0, DW, DH);
             taskbar();
@@ -3185,6 +3425,16 @@ int main(int argc, char **argv)
             if (mm != g_clock[4])
                 taskbar();
         }
+        if (g_drag >= 0 || g_size >= 0) {       // a window held by its title or an edge: its corners
+            int r[4];                           // where it would be now (plan item 173). None while
+            drop(r);                            // it would stay as it is: a click on a title, to
+            Win *w = &g_win[g_drag >= 0 ? g_drag : g_size];     // bring a window to the front,
+            if (g_shown && (r[0] != w->x || r[1] != w->y || r[2] != w->w || r[3] != w->h))  // shows none
+                corners_at(r[0], r[1], r[2], r[3]);
+            else if (g_con)
+                corners_off();
+        } else if (g_con)
+            corners_off();
     }
     leave();
     return 0;

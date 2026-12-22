@@ -482,6 +482,9 @@ def main():
             b <<= 1
         return (b >> 7 & 1) | (b >> 3 & 1) << 1 | (b >> 5 & 1) << 2 | (b >> 1 & 1) << 3
     try:                                # the colours themselves, as the emulator draws them
+        s.frames(3)                     # (a frame drawn after the picture's last bytes: its last line came
+                                        # in the frame the loop above ended in, once, and the emulator's
+                                        # picture of the screen still had the window's paper there)
         img = s.cpc.image(full_framebuffer=True).convert("RGB")
         level = lambda v: 0 if v < 64 else 1 if v < 192 else 2
         seen = lambda x, y: (lambda c: 9 * level(c[1]) + 3 * level(c[0]) + level(c[2]))(img.getpixel((x, y)))

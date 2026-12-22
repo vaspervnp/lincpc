@@ -2,7 +2,7 @@
 """deskprof - where the time goes on the desktop: a profiler for desk and its programs.
 
     make profile-desk SCEN="notepad greek"            (notepad greek term md files mail win sheet sbhelp
-                                                       dialog calc rows, or: all)
+                                                       dialog calc rows size mode0 mode2, or: all)
     make profile-desk SCEN=notepad SAVE=before        keeps the numbers in build/prof/before.json
     make profile-desk SCEN=notepad COMPARE=before     the same again, beside those numbers
     CPCEMU_DIR=build/cpcemu1m python3 tools/deskprof.py [--top N] [--lines] [--timeline] [--save NAME]
@@ -61,6 +61,7 @@ PROGRAMS = {
     "markdown": ("DESKMD", "deskmd", "deskmd /root/t.md"),
     "terminal": ("DESKTERM", "deskterm", "deskterm"),
     "zgreek": ("DESKNOTE", "desknote", "desknote /root/g.txt"),    # (the menu is in the names' order)
+    "zlong": ("DESKNOTE", "desknote", "desknote /root/long"),       # (Notepad on 60 lines: the `size` scenario)
     "sheet": ("DESKCALC", "deskcalc", "deskcalc"),
     "mail": ("DESKMAIL", "deskmail", "deskmail"),       # (with `mail` itself, and a message to read)
     "sbhelp": ("SBHELP", "sbhelp", "sbhelp"),           # (with its book, build/sb/HELP.HLP)
@@ -108,7 +109,7 @@ def name_of(t, a):
 class Desk:
     """a machine with the desktop running and the programs of one scenario in its start menu"""
 
-    def __init__(self, apps, work):
+    def __init__(self, apps, work, rc=None):
         self.apps = sorted(apps)
         os.makedirs(work, exist_ok=True)
         dsk = os.path.join(work, "a.dsk"); shutil.copy(os.path.join(ROOT, "dist", "lincpc.dsk"), dsk)
@@ -182,6 +183,8 @@ class Desk:
                 cctest.swap(s, dsk if c == 1 else dsk2); continue
             if not cctest.until(s, c, "i%d" % i, 9000):
                 sys.exit("deskprof: this failed in the machine: %s\n%s" % (c, s.text()[-400:]))
+        if rc and not cctest.until(s, "echo %s > /root/.deskrc" % rc, "rc"):
+            sys.exit("deskprof: ~/.deskrc could not be written\n" + s.text()[-400:])
         if not cctest.until(s, "desk -k", "k"):
             sys.exit("deskprof: desk -k failed\n" + s.text()[-400:])
         s.line("startx", settle=0)
@@ -412,12 +415,26 @@ class Desk:
     def click(self):
         self.mouse(0, 0, 1); self.s.frames(2); self.mouse(0, 0, 0)
 
+    def press(self):
+        """the button down, and desk knows (an event at the end of one of its turns wakes nothing: again)"""
+        self.mouse(0, 0, 1)
+        for _ in range(25):
+            self.s.frames(2)
+            if self.var("g_mb", 1)[0] & 1:
+                return
+            self.s.cpc.write_ram(self.sym["MOUSE_EVT"], b"\x01")
+
+    def cols(self):
+        """the bytes of the screen in a column of the desktop: 2 in Mode 0"""
+        return 2 if self.s.cpc.mode == 0 else 1
+
     def screen(self):
         """the screen's bytes without the taskbar's clock (a minute that turns is not the program's)"""
         b = bytearray(self.s.screen_ram()[:0x4000])
+        c0 = 67 if self.s.cpc.mode == 0 else 73         # (Mode 0: its six columns are twelve bytes)
         for y in range(189, 200):
             a = (y // 8) * 80 + (y % 8) * 0x800
-            b[a + 73:a + 80] = bytes(7)
+            b[a + c0:a + 80] = bytes(80 - c0)
         return bytes(b)
 
     def settle(self, limit=6000, still=150):
@@ -634,6 +651,94 @@ def sc_rows(d, run):
     d.s.cpc.screenshot(os.path.join(PROF, "work", "rows.png"), scale=2, aspect=True)
 
 
+def sc_size(d, run):
+    """a window's size (plan items 172, 178): Notepad on 60 lines made the whole desktop by the box in its
+    title and back, let go at the left side of the screen, its right edge dragged"""
+    d.launch("zlong")
+
+    def box():
+        i, x, y, w, h = d.windows()[-1]
+        r = d.click_at(x + w - 11, y + 4, 100)
+        if d.windows()[-1][1:] == (x, y, w, h):
+            sys.exit("deskprof: the window kept its size: %r" % (d.windows(),))
+        return r
+    run("Notepad's window made the whole desktop (the box in its title)", box)
+    run("and back to its own size", box)
+
+    def held(px, py, to):               # the button down at a place, let go at another
+        i, x, y, w, h = d.windows()[-1]
+        d.point(px, py); d.s.frames(5)
+        d.press(); d.s.frames(5)
+        d.point(*to); d.s.frames(5)
+        d.mouse(0, 0, 0)
+        r = "last change after %d frames" % d.settle(3000, 100)[1]
+        if d.windows()[-1][1:] == (x, y, w, h):
+            sys.exit("deskprof: the window is as it was: %r" % (d.windows(),))
+        return r
+
+    def side():
+        i, x, y, w, h = d.windows()[-1]
+        return held(4 * (x + 3) + 1, y + 4, (0, 100))
+    run("its title let go at the left side of the screen: that half of the desktop", side)
+
+    def edge():
+        i, x, y, w, h = d.windows()[-1]
+        return held(4 * (x + w - 1) + 1, y + 60, (4 * (x + w + 15) + 1, y + 60))
+    run("its right edge dragged 16 columns to the right", edge)
+    d.s.cpc.screenshot(os.path.join(PROF, "work", "size.png"), scale=2, aspect=True)
+
+
+def sc_mode(d, run, n, desktop):
+    """the desktop in another mode (plan items 170, 171): desktop 2 is in Mode 0 and desktop 3 in Mode 2
+    (~/.deskrc); there, Notepad and Files opened, keys typed, a window to the front, moved, and back"""
+    def go(col, mode):                  # (a column of the desktop that is on the screen)
+        r = d.click_at(col * d.cols(), 195, 100)
+        if d.s.cpc.mode != mode:
+            sys.exit("deskprof: the screen is in Mode %d, not %d" % (d.s.cpc.mode, mode))
+        return r
+    run("desktop %d on the screen: Mode %d (empty)" % (desktop, n), lambda: go(67 if desktop == 2 else 70, n))
+    c = d.cols()
+    run("Notepad opened there", lambda: "last change %d frames after the click" % d.launch("notepad")[1])
+    run("20 keys in it", lambda: frames_of(d.keys("the quick brown fox ")))
+    run("Files opened there", lambda: "last change %d frames after the click" % d.launch("files")[1])
+    ws = d.windows()
+    if len(ws) != 2:
+        sys.exit("deskprof: two windows were to be open, there are %r" % (ws,))
+
+    def bare(a, b):                             # a place of window a on the desktop that b does not cover
+        return next(((x, y) for y in range(a[2] + 12, a[2] + a[4] - 2, 2)
+                     for x in range(max(a[1] + 1, 0), min(a[1] + a[3] - 1, 80 // c))
+                     if not (b[1] <= x < b[1] + b[3] and b[2] <= y < b[2] + b[4])), None)
+    spot = bare(ws[0], ws[1])
+    if not spot:
+        sys.exit("deskprof: the window behind is all covered: %r" % (ws,))
+    print("   windows, back to front: %r" % (ws,))
+    run("the window behind brought to the front (a click in it)", lambda: d.click_at(spot[0] * c, spot[1]))
+
+    def drag():
+        i, x, y, w, h = d.windows()[-1]
+        d.point(4 * c * (max(x, 0) + 3) + 1, y + 4); d.s.frames(5)
+        d.press(); d.s.frames(5)
+        d.mouse(-16 * c if x >= 4 else 16 * c, -16 if y + h + 16 <= 189 else 16); d.s.frames(10)    # (down, if
+                                                # there is room: the top of the screen would make it a half)
+        d.mouse(0, 0, 0)
+        r = "last change after %d frames" % d.settle(3000, 60)[1]
+        if d.windows()[-1][1:3] == (x, y):
+            sys.exit("deskprof: the window did not move")
+        return r
+    run("the window in front moved by 4 columns and 16 lines", drag)
+    d.s.cpc.screenshot(os.path.join(PROF, "work", "mode%d.png" % n), scale=2, aspect=True)
+    run("desktop 1 again: Mode 1", lambda: go(26 if n == 0 else 66, 1))
+
+
+def sc_mode0(d, run):
+    sc_mode(d, run, 0, 2)
+
+
+def sc_mode2(d, run):
+    sc_mode(d, run, 2, 3)
+
+
 def frames_of(out):
     return "frames a key: %.1f %s" % (sum(out) / len(out), out)
 
@@ -651,6 +756,9 @@ SCENARIOS = {
     "dialog": (["notepad"], sc_dialog),
     "calc": (["calculator"], sc_calc),
     "rows": (["rows"], sc_rows),
+    "size": (["zlong"], sc_size),
+    "mode0": (["files", "notepad"], sc_mode0, "mode 1 0 2 1"),
+    "mode2": (["files", "notepad"], sc_mode2, "mode 1 0 2 1"),
 }
 
 
@@ -701,8 +809,8 @@ def play(names, out, against):
     os.makedirs(out, exist_ok=True)
     made = []
     for name in names:
-        apps, fn = SCENARIOS[name]
-        d = Desk(apps, os.path.join(out, "work_" + name))
+        apps, fn = SCENARIOS[name][:2]
+        d = Desk(apps, os.path.join(out, "work_" + name), SCENARIOS[name][2] if len(SCENARIOS[name]) > 2 else None)
         k = [0]
 
         def snap():
@@ -759,9 +867,9 @@ def main():
     if screens:
         return play(names, screens, against)
     for name in names:
-        apps, fn = SCENARIOS[name]
+        apps, fn = SCENARIOS[name][:2]
         print("---- %s ----" % name); sys.stdout.flush()
-        d = Desk(apps, os.path.join(PROF, "work", name))
+        d = Desk(apps, os.path.join(PROF, "work", name), SCENARIOS[name][2] if len(SCENARIOS[name]) > 2 else None)
         d.timeline = timeline
         phases = []
 
