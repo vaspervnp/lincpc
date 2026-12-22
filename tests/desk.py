@@ -151,10 +151,10 @@ def main():
             os.remove(d)
         subprocess.run(["iDSK", os.path.basename(d), "-n"], cwd=BUILD, check=True, stdout=subprocess.DEVNULL,
                        stderr=subprocess.DEVNULL)
-    for disc, files in ((dsk, ("DESKMOD", "DESK", "STARTX", "DESKHI", "DESKABT", "DESKSET", "DESKTSK")),
+    for disc, files in ((dsk, ("DESKMOD", "DESK", "STARTX", "DESKHI", "DESKABT", "DESKSET")),    # (the boot disc: full)
                         (dsk4, ("DESKWEB", "A.HTM", "B.HTM", "DESKSNK", "SNAKE.APP", "GIFPIC", "PIC.GIF")),
                         (dsk2, ("DESKNOTE", "DESKFILE", "DESKOPEN", "DESKHICS", "DESKMODX", "DESKMD", "DESKCALC", "XLSX",
-                                "BOOK.XLS")),
+                                "BOOK.XLS", "DESKTSK")),
                         (dsk3, ("DESKDOC", "DOCX", "LETTER.DOC", "DESKMAIL", "MAIL", "MKAPPS", "DESKTERM", "GR.MD"))):
         for f in files:                 # (iDSK with cwd set: it mangles long paths)
             subprocess.run(["iDSK", os.path.basename(disc), "-i", f, "-t", "2"], cwd=BUILD, check=True,
@@ -170,10 +170,11 @@ def main():
                            "cp /media/fd0/deskmod /usr/lib/desk/kmod.bin",
                            "cp /media/fd0/desk /usr/bin/desk", "cp /media/fd0/startx /usr/bin/startx",
                            "cp /media/fd0/deskhi /usr/bin/deskhi", "cp /media/fd0/deskabt /usr/bin/deskabout",
-                           "cp /media/fd0/deskset /usr/bin/desksettings", "cp /media/fd0/desktsk /usr/bin/desktasks",
+                           "cp /media/fd0/deskset /usr/bin/desksettings",
                            "chmod 755 /usr/bin/desk /usr/bin/startx", "chmod 755 /usr/bin/deskhi",
-                           "chmod 755 /usr/bin/deskabout /usr/bin/desksettings", "chmod 755 /usr/bin/desktasks",
+                           "chmod 755 /usr/bin/deskabout /usr/bin/desksettings",
                            "disc2",
+                           "cp /media/fd0/desktsk /usr/bin/desktasks", "chmod 755 /usr/bin/desktasks",
                            "cp /media/fd0/desknote /usr/bin/desknote",
                            "cp /media/fd0/deskfile /usr/bin/deskfiles",
                            "chmod 755 /usr/bin/desknote /usr/bin/deskfiles",
@@ -547,7 +548,7 @@ def main():
     s.frames(60)
     press((16 + 2 + 5) * 4, 16 + 10 + 64 + 5)       # Background: from black to the next pen, orange
     s.frames(60)
-    press((16 + 30 + 3) * 4, 16 + 10 + 78 + 5)     # Save
+    press((16 + 26 + 3) * 4, 16 + 10 + 92 + 5)     # Save
     s.frames(400)
     shot("saved")
     ram = s.screen_ram()
@@ -556,11 +557,11 @@ def main():
     for _ in range(3):                  # and back to black
         press((16 + 2 + 5) * 4, 16 + 10 + 64 + 5)
         s.frames(60)
-    press((16 + 30 + 3) * 4, 16 + 10 + 78 + 5)     # Save
+    press((16 + 26 + 3) * 4, 16 + 10 + 92 + 5)     # Save
     s.frames(400)
     ram = s.screen_ram()
     check("and back to black", ram[at(70, 150)] == 0xF0, lambda: hex(ram[at(70, 150)]))
-    press((16 + 44 - 3) * 4, 20)        # its close box
+    press((16 + 38 - 3) * 4, 20)        # its close box (38 columns: it fits Mode 0 too, plan item 170)
     s.frames(150)
     item(0)                             # About this CPC
     s.frames(300)
@@ -710,9 +711,9 @@ def main():
     press(10 * 4, 8 + 10 + 9 - 1 + 2 + 20 + 4)       # Save: no name yet, the Save dialog asks for one
     # the dialog (deskopen, plan item 162) at (14, 12): its labels at 12 + 10 + 100, + 112 and + 126
     dlg = lambda y, n=32: line_text(15, 22 + y, n).rstrip()
-    for _ in range(40):
+    for _ in range(40):                 # (its labels come one after the other: all of them)
         s.frames(25)
-        if dlg(100) == "Name: _":
+        if dlg(100) == "Name: _" and dlg(112, 12) == "Type: txt":
             break
     shot("savedlg")
     check("Save without a name: the dialog, in the home directory, for .txt files",

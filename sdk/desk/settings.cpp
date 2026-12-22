@@ -2,9 +2,11 @@
 //
 //      on the PC:   tools/lcc.py sdk/desk/settings.cpp -o DESKSET --pages 10
 //
-// The four pens and which of them is the background (black, the text's, unless chosen). Save writes
-// ~/.deskrc and tells the desktop, which takes them at once. (The desktop is the screen's size: the
-// "size" and "step" of a larger one, before plan item 115, are left out when it writes the file.)
+// The four pens, which of them is the background (black, the text's, unless chosen), and the
+// screen's mode: Mode 1, 80 columns, or Mode 0, 40 columns of pixels twice as wide (plan item 170).
+// Save writes ~/.deskrc and tells the desktop, which takes them at once. (The desktop is the
+// screen's size: the "size" and "step" of a larger one, before plan item 115, are left out when it
+// writes the file.) The window is 38 columns wide: it has to fit the 40 of Mode 0, to leave it.
 #include <stdio.h>
 #include <desk.h>
 #include "util.h"
@@ -16,6 +18,7 @@ const char *g_col[27] = {"Black", "Blue", "Bright blue", "Red", "Magenta", "Mauv
 const char *g_what[4] = {"Windows", "Text", "Active", "Titles, blue"};
 int g_pen[4] = {25, 0, 15, 2};
 int g_bg = 1;                           // the pen behind the windows: the text's (black)
+int g_mode = 1;                         // the screen's mode, 0 or 1
 char g_rc[64];
 
 int num(const char *p)
@@ -39,6 +42,8 @@ void load()
             *e = 0;
         if (!memcmp(l, "background ", 11))
             g_bg = num(l + 11) & 3;
+        else if (!memcmp(l, "mode ", 5))
+            g_mode = num(l + 5) != 0;
         else if (!memcmp(l, "pens ", 5)) {
             char *p = l + 5;
             for (int k = 0; k < 4 && *p; k++) {
@@ -70,6 +75,8 @@ int save()
     }
     strcat(t, "\nbackground ");
     u_num(t, g_bg);
+    strcat(t, "\nmode ");
+    u_num(t, g_mode);
     strcat(t, "\n");
     write(fd, t, strlen(t));
     close(fd);
@@ -80,6 +87,11 @@ void bg_text(char *t)                  // the background: the colour of one of t
 {
     strcpy(t, "Background: ");
     strcat(t, g_col[g_pen[g_bg]]);
+}
+
+void mode_text(char *t)
+{
+    strcpy(t, g_mode ? "Screen: Mode 1, 80 columns" : "Screen: Mode 0, 40 columns");
 }
 
 void pen_text(char *t, int k)
@@ -99,18 +111,20 @@ int main()
     strcat(g_rc, "/.deskrc");
     load();
     // (a window holds 10 controls: each button says what it is)
-    int w = win_new("Settings", 16, 16, 44, 98);
+    int w = win_new("Settings", 16, 16, 38, 110);
     char t[40];
     ctl_label(w, 2, 4, "Colours (a click: the next one)");
     int pen[4];
     for (int k = 0; k < 4; k++) {
         pen_text(t, k);
-        pen[k] = ctl_button(w, 2, 14 + 12 * k, 40, t);
+        pen[k] = ctl_button(w, 2, 14 + 12 * k, 34, t);
     }
     bg_text(t);
-    int bg = ctl_button(w, 2, 64, 40, t);
-    int msg = ctl_label(w, 2, 80, "");
-    int ok = ctl_button(w, 30, 78, 12, "Save");
+    int bg = ctl_button(w, 2, 64, 34, t);
+    mode_text(t);
+    int mode = ctl_button(w, 2, 76, 34, t);
+    int msg = ctl_label(w, 2, 94, "");
+    int ok = ctl_button(w, 26, 92, 10, "Save");
     win_show(w);
     struct DeskEvent e;
     while (desk_event(&e, -1) > 0) {
@@ -122,6 +136,10 @@ int main()
             g_bg = (g_bg + 1) & 3;
             bg_text(t);
             ctl_text(w, bg, t);
+        } else if (e.ctl == mode) {
+            g_mode = !g_mode;
+            mode_text(t);
+            ctl_text(w, mode, t);
         } else if (e.ctl == ok) {
             if (save() < 0)
                 ctl_text(w, msg, "Cannot write ~/.deskrc");

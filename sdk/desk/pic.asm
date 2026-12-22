@@ -18,6 +18,7 @@
 ;=============================================================================
         org BLORG
         jp p_sfill                      ; +0 sfill(at, byte, w, h): a rectangle of the screen in one byte
+                                        ;   (at, on the screen: a column + 256 * a line, p_sat)
         jp p_put                        ; +3 put(bank, at, from, w, h): memory (HIGH) to the picture
         jp p_rfill                      ; +6 rfill(at, byte, w, h, line): a rectangle of the band in one byte
         jp p_move                       ; +9 move(at, from, w, h, back): screen to screen
@@ -32,7 +33,8 @@ p_strd: dw 160                          ; +23 the picture's line, in bytes
 p_font: dw 0                            ; +25 the 4x8 font (desk's font4)
         jp p_tmove                      ; +27 tmove(bank, from, to, n): n bytes (a word) down inside a bank
         jp p_done                       ; +30 (free)
-        dw 0                            ; +33 (free)
+p_m0:   db 0                            ; +33 1: the screen is in Mode 0 (plan item 170; see p_out)
+        db 0                            ; +34 (free)
         jp p_done                       ; +35 (free)
         jp p_pens                       ; +38 pens(tab, fg, bg): the 16 bytes of a glyph's 4 pixels in them
         jp p_btext                      ; +41 btext(at, s, n + 256 * rows, line + 256 * r0, tab): ASCII
@@ -91,6 +93,78 @@ p_done: ld a,(p_old)
         pop ix
         ret
 
+; Mode 0 (plan item 170). The desktop is drawn as ever: a band is bytes of four pixels in four
+; pens, as Mode 1 has them, and so are the windows' pictures. Only the screen differs: each of
+; those pixels is a pixel of Mode 0, twice as wide, so a byte of a band is two bytes of the
+; screen and the screen holds 40 columns of the desktop, not 80. A Mode 0 byte has two pixels,
+; bits 0 and 1 of the left one's pen in its bits 7 and 3, of the right one's in bits 6 and 2:
+; where a Mode 1 byte has its first two pixels. Its last two are two bits to the right. So a
+; byte b of a band is b AND #CC, then (b << 2) AND #CC, and a byte of one pen is itself AND #CC.
+; desk says where on the screen as a column and a line (p_sat), and how many columns (p_wide).
+
+; p_sat - HL = a column of the desktop + 256 * a line of the screen -> HL = that byte of the
+; screen, in the window: #4000 + 80 * (line / 8) + #800 * (line mod 8) + the column (twice the
+; column in Mode 0). desk's scr_at, which every part of it had a copy of.
+p_sat:  ld a,(p_m0)
+        or a
+        ld a,l
+        jr z,.x
+        add a,a
+.x      ld e,a
+        ld a,h
+        and 7
+        add a,a
+        add a,a
+        add a,a
+        add a,#40
+        ld d,a                          ; DE = #4000 + #800 * (line mod 8) + the byte across
+        ld a,h
+        rrca
+        rrca
+        rrca
+        and 31
+        ld l,a
+        ld h,0
+        add hl,hl
+        add hl,hl
+        add hl,hl
+        add hl,hl
+        ld b,h
+        ld c,l
+        add hl,hl
+        add hl,hl
+        add hl,bc                       ; 80 * (line / 8)
+        add hl,de
+        ret
+
+; p_wide - A = the width (ix+4) in bytes of the screen; Z: Mode 1
+p_wide: ld a,(p_m0)
+        or a
+        ld a,(ix+4)
+        ret z
+        add a,a
+        ret
+
+; p_out - C bytes of a band (B = 0) from HL to the screen at DE
+p_out:  ld a,(p_m0)
+        or a
+        jp z,p_copy
+        ld b,c
+.byte   ld a,(hl)
+        inc hl
+        ld c,a
+        and #CC
+        ld (de),a
+        inc de
+        ld a,c
+        add a,a
+        add a,a
+        and #CC
+        ld (de),a
+        inc de
+        djnz .byte
+        ret
+
 ; p_copy - C bytes (1-255, B = 0) from HL to DE, as LDIR does: of 24 and more in sixteens of LDI,
 ; 16.6 T-states a byte for LDIR's 21 (a band's line to the picture and to the screen, a window's
 ; picture into a band, a rectangle filled: a fifth of the time of each; plan item 168)
@@ -120,8 +194,15 @@ p_sfill: push ix
         ld (p_old),a
         ld a,(p_scr)
         call p_bank
-        ld l,(ix+0)
+        call p_wide
+        jr z,.m1
+        ld (ix+4),a                     ; (Mode 0: twice the bytes, of the pen as Mode 0 has it)
+        ld a,(ix+2)
+        and #CC
+        ld (ix+2),a
+.m1     ld l,(ix+0)
         ld h,(ix+1)
+        call p_sat
         ld b,(ix+6)
 .line   push bc
         push hl
@@ -130,7 +211,7 @@ p_sfill: push ix
         call p_next
         pop bc
         djnz .line
-        jr p_done
+        jp p_done
 
 ; rfill(at, byte, w, h, line): the same in memory (the band, in HIGH), its lines `line` bytes apart:
 ; desk's bfill, which called memset for every line
@@ -196,7 +277,7 @@ p_move: push ix
         ld hl,(p_curb)
         ld a,(hl)
         ld (p_old),a
-        ld a,(ix+4)
+        call p_wide
         ld (p_w),a
         xor a
         ld (p_w+1),a
@@ -204,9 +285,11 @@ p_move: push ix
         call p_bank
         ld l,(ix+0)
         ld h,(ix+1)
+        call p_sat
         ld (p_dst),hl
         ld l,(ix+2)
         ld h,(ix+3)
+        call p_sat
         ld (p_src),hl
         ld a,(ix+8)
         or a
@@ -1042,13 +1125,14 @@ p_bshow: push ix
         ld (p_src),hl
         ld l,(ix+0)
         ld h,(ix+1)
+        call p_sat
         ld b,(ix+6)
 .line   push bc
         push hl
         ex de,hl
         ld hl,(p_src)
         ld bc,(p_w)
-        call p_copy
+        call p_out
         ld hl,(p_src)
         ld c,(ix+8)
         ld b,0

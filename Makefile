@@ -717,6 +717,10 @@ test-xlsx: $(DSK) $(BUILD)/cpcemu576/libcpcheadless.so
 test-gif: $(DSK) $(BUILD)/cpcemu576/libcpcheadless.so
 	CPCEMU_DIR=$(BUILD)/cpcemu576 $(PYTHON) tests/gif.py
 
+# the desktop in Mode 0 (plan item 170): Settings chooses it; the same picture in 40 columns
+test-deskmode: $(DSK) $(DESKPRG) $(BUILD)/desk/kmod.bin $(BUILD)/cpcemu1m/libcpcheadless.so
+	CPCEMU_DIR=$(BUILD)/cpcemu1m $(PYTHON) tests/deskmode.py
+
 # Web's pictures over the network (plan item 169): web.cpp on the PC against a server of the test
 test-webpic:
 	$(PYTHON) tests/webpic.py
@@ -868,5 +872,5 @@ clean:
 	rm -f $(BUILD)/*.BIN $(BUILD)/*.sym $(BUILD)/*.cpr $(BUILD)/*.rom $(BUILD)/*.bin
 	rm -rf $(DIST)
 
-.PHONY: all dsk rom src hdb games apps sprites hellendb check test test-gif test-sb test-sbdesk test-sh test-savepace test-ramusr test-cpkcache test-csspeed test-sdk test-parts test-cc test-cc-native test-fm \
+.PHONY: all dsk rom src hdb games apps sprites hellendb check test test-gif test-webpic test-deskmode test-sb test-sbdesk test-sh test-savepace test-ramusr test-cpkcache test-csspeed test-sdk test-parts test-cc test-cc-native test-fm \
 	test-hdb test-hdb-cpc test-neofetch test-service test-cs test-snake test-code test-csc test-where test-areas test-trace test-cdb test-gfx test-snd test-romboot test-crypto test-sshd test-autosave test-kexec sshd sshd-pc test-vrouves test-editmd test-curl test-browse test-mail test-desk test-xlsx test-docx test-lang test-pccs pc-vrouves pc-comet lang desk code csc net sdk clean rvm win1984 mailbridge-setup
