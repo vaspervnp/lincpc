@@ -47,20 +47,22 @@ def build():
                    check=True, stdout=subprocess.DEVNULL)
     subprocess.run([py, "tools/mkfont4.py", "build/desk/font4.h"], cwd=ROOT, check=True,
                    stdout=subprocess.DEVNULL)
+    subprocess.run([py, "tools/mkfont8.py", "build/desk/font8.h"], cwd=ROOT, check=True,
+                   stdout=subprocess.DEVNULL)
     subprocess.run([py, "tools/mkicons.py", "build/desk/icons.h"], cwd=ROOT, check=True,
                    stdout=subprocess.DEVNULL)
     for src, out, pages in (("sdk/desk/desk.cpp", "DESK", "86"), ("sdk/desk/startx.cpp", "STARTX", "4"),
                             ("sdk/desk/hello.cpp", "DESKHI", "8"), ("sdk/desk/about.cpp", "DESKABT", "10"),
                             ("sdk/desk/settings.cpp", "DESKSET", "10"), ("sdk/desk/tasks.cpp", "DESKTSK", "10"),
-                            ("sdk/desk/term.cpp", "DESKTERM", "14"), ("sdk/desk/notepad.cpp", "DESKNOTE", "26"),
-                            ("sdk/desk/files.cpp", "DESKFILE", "16"), ("sdk/desk/filedlg.cpp", "DESKOPEN", "16"), ("sdk/desk/markdown.cpp", "DESKMD", "26"),
-                            ("sdk/desk/calc.cpp", "DESKCALC", "33"), ("sdk/desk/xlsx.cpp", "XLSX", "40"),
-                            ("sdk/desk/docedit.cpp", "DESKDOC", "26"), ("sdk/desk/docx.cpp", "DOCX", "40"),
-                            ("sdk/desk/mailwin.cpp", "DESKMAIL", "30"), ("sdk/examples/mail.cpp", "MAIL", "80"),
-                            ("sdk/desk/web.cpp", "DESKWEB", "29"), ("sdk/desk/snake.cpp", "DESKSNK", "8"),
+                            ("sdk/desk/term.cpp", "DESKTERM", "14"), ("sdk/desk/notepad.cpp", "DESKNOTE", "29"),
+                            ("sdk/desk/files.cpp", "DESKFILE", "17"), ("sdk/desk/filedlg.cpp", "DESKOPEN", "16"), ("sdk/desk/markdown.cpp", "DESKMD", "29"),
+                            ("sdk/desk/calc.cpp", "DESKCALC", "36"), ("sdk/desk/xlsx.cpp", "XLSX", "40"),
+                            ("sdk/desk/docedit.cpp", "DESKDOC", "29"), ("sdk/desk/docx.cpp", "DOCX", "40"),
+                            ("sdk/desk/mailwin.cpp", "DESKMAIL", "33"), ("sdk/examples/mail.cpp", "MAIL", "80"),
+                            ("sdk/desk/web.cpp", "DESKWEB", "32"), ("sdk/desk/snake.cpp", "DESKSNK", "8"),
                             ("sdk/desk/gifpic.cpp", "GIFPIC", "76")):
         subprocess.run([py, "tools/lcc.py", src, "-o", os.path.join(BUILD, out), "-I", "build/desk",
-                        "--pages", pages], cwd=ROOT, check=True, stdout=subprocess.DEVNULL)
+                        "--pages", pages, "--file-max", "65408"], cwd=ROOT, check=True, stdout=subprocess.DEVNULL)
     subprocess.run([py, "tools/lcs.py", "sdk/desk/hellocs.cs", "-o", os.path.join(BUILD, "DESKHICS"), "--pages",
                     "20"], cwd=ROOT, check=True, stdout=subprocess.DEVNULL)
     import xlsx as xltest               # a workbook for Spreadsheet (plan item 96), as Excel writes one
@@ -151,10 +153,12 @@ def main():
             os.remove(d)
         subprocess.run(["iDSK", os.path.basename(d), "-n"], cwd=BUILD, check=True, stdout=subprocess.DEVNULL,
                        stderr=subprocess.DEVNULL)
+    # (desk is a program in two files once it is over the 65,408 bytes of one: plan item 175)
+    DESK1 = ("DESK.1",) if os.path.exists(os.path.join(BUILD, "DESK.1")) else ()
     for disc, files in ((dsk, ("DESKMOD", "DESK", "STARTX", "DESKHI", "DESKABT", "DESKSET")),    # (the boot disc: full)
                         (dsk4, ("DESKWEB", "A.HTM", "B.HTM", "DESKSNK", "SNAKE.APP", "GIFPIC", "PIC.GIF")),
                         (dsk2, ("DESKNOTE", "DESKFILE", "DESKOPEN", "DESKHICS", "DESKMODX", "DESKMD", "DESKCALC", "XLSX",
-                                "BOOK.XLS", "DESKTSK")),
+                                "BOOK.XLS", "DESKTSK") + DESK1),
                         (dsk3, ("DESKDOC", "DOCX", "LETTER.DOC", "DESKMAIL", "MAIL", "MKAPPS", "DESKTERM", "GR.MD"))):
         for f in files:                 # (iDSK with cwd set: it mangles long paths)
             subprocess.run(["iDSK", os.path.basename(disc), "-i", f, "-t", "2"], cwd=BUILD, check=True,
@@ -173,7 +177,7 @@ def main():
                            "cp /media/fd0/deskset /usr/bin/desksettings",
                            "chmod 755 /usr/bin/desk /usr/bin/startx", "chmod 755 /usr/bin/deskhi",
                            "chmod 755 /usr/bin/deskabout /usr/bin/desksettings",
-                           "disc2",
+                           "disc2"] + ["cp /media/fd0/desk.1 /usr/bin/desk.1; chmod 755 /usr/bin/desk.1" for _ in DESK1] + [
                            "cp /media/fd0/desktsk /usr/bin/desktasks", "chmod 755 /usr/bin/desktasks",
                            "cp /media/fd0/desknote /usr/bin/desknote",
                            "cp /media/fd0/deskfile /usr/bin/deskfiles",
@@ -1201,6 +1205,35 @@ def main():
         if label() == "Local mail: 1 message":     # (whole: a label is drawn a band at a time)
             break
     check("d twice deletes it", label() == "Local mail: 1 message", lambda: label())
+    # Mail's window the whole desktop (plan items 172, 178: the box in its title): the list, and a
+    # message read, in the grid's new place (its label at (1, 21), its rows from (1, 33))
+    press((6 + 61 - 12) * 4 + 2, 13)
+    for _ in range(80):
+        s.frames(25)
+        if line_text(1, 21, 21) == "Local mail: 1 message" and grid_text(1, 33, 13) == "  root@lincpc":
+            break
+    check("Mail on the whole desktop: its label and its list where the window is now",
+          line_text(1, 21, 21) == "Local mail: 1 message" and grid_text(1, 33, 13) == "  root@lincpc"
+          and grid_text(1 + 18, 33, 5) == "Lunch", lambda: (line_text(0, 21, 40), grid_text(1, 33, 40)))
+    s.press(0x0D)
+    for waited in range(480):
+        s.frames(25)
+        rows = [grid_text(1, 33 + 7 * r, 30) for r in range(8)]
+        if any(r.startswith("Meet at one.") for r in rows):
+            break
+    check("and a message read there", any(r.startswith("Meet at one.") for r in rows), lambda: rows)
+    s.press(27)
+    for _ in range(80):
+        s.frames(25)
+        if grid_text(1, 33, 13) == "  root@lincpc":
+            break
+    press((80 - 12) * 4 + 2, 5)         # the box again: the size it had
+    for _ in range(80):
+        s.frames(25)
+        if label() == "Local mail: 1 message" and grid_text(7, 41, 13) == "  root@lincpc":
+            break
+    check("the box again: its own size, the list in it", label() == "Local mail: 1 message"
+          and grid_text(7, 41, 13) == "  root@lincpc", lambda: (label(), grid_text(7, 41, 30)))
     s.type("q")
     s.frames(200)
 

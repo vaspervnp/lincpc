@@ -3,7 +3,7 @@
 //      deskweb [address | file]        FrogFind's first page, or that page
 //      deskweb -dump address ...       (no window) each page's lines, and whether it was cached
 //
-//      on the PC:   tools/lcc.py sdk/desk/web.cpp -o DESKWEB --pages 29
+//      on the PC:   tools/lcc.py sdk/desk/web.cpp -o DESKWEB --pages 32
 //
 // browse's way (sdk/examples/browse.cpp): FrogFind (http://frogfind.com/) searches the web and
 // its reader turns any page, https ones too, into plain HTML over HTTP, which the M4 Board can
@@ -26,13 +26,18 @@
 #include <stdlib.h>
 #include <unistd.h>
 #include <fcntl.h>
+#define DESK_SIZE                       // (EV_SIZE and ctl_place: the window's size is the user's)
 #include <desk.h>
 #include <deskimg.h>
 #ifdef __LINCPC__
 #pragma everypart status copyn addn starts find ctl_text is attr ask desk_text
 #endif
 
-enum { COLS = 56, ROWS = 17, W = COLS, UL = 200, MAXLINKS = 120, MAXFORMS = 2, NSLOT = 8 };
+// The window's size is the user's (plan item 172): the page is laid out for the grid's columns
+// (g_cols: 56 as Web comes, up to COLS, the whole desktop) and shown in its rows (g_rows, up to
+// ROWS). A page laid out for another width is fetched again: the cache keeps the width with it.
+enum { COLS = 75, ROWS = 20, C0 = 56, R0 = 17, UL = 200, MAXLINKS = 120, MAXFORMS = 2, NSLOT = 8 };
+int g_cols = C0, g_rows = R0;
 enum { LINK = 0, FIELD = 1, SUBMIT = 2, IMAGE = 3 };    // IMAGE: a picture of the page, its address
 #define FROG "http:/" "/frogfind.com/"
 
@@ -215,7 +220,7 @@ unsigned line_at(unsigned k)            // where line k starts in the text (the 
 }
 
 // ---- putting text into lines ----
-char line[W + 16];
+char line[COLS + 16];
 int llen;
 char word[80];
 int wlen;
@@ -245,7 +250,7 @@ void end_line()
 
 void put_indent()
 {
-    while (llen < indent && llen < W / 2)
+    while (llen < indent && llen < g_cols / 2)
         line[llen++] = ' ';
 }
 
@@ -268,14 +273,14 @@ void put_word()                         // the word into the line, a new line fi
 {
     if (!wlen && !nmark)
         return;
-    if (llen > indent && llen + (space ? 1 : 0) + wlen > W)
+    if (llen > indent && llen + (space ? 1 : 0) + wlen > g_cols)
         end_line();
     if (!llen)
         put_indent();
     if (space && llen > indent && wlen)
         line[llen++] = ' ';
     space = 0;
-    if (!nmark && llen + wlen <= W) {
+    if (!nmark && llen + wlen <= g_cols) {
         memcpy(line + llen, word, wlen);
         llen += wlen;
         wlen = 0;
@@ -285,7 +290,7 @@ void put_word()                         // the word into the line, a new line fi
         for (int j = 0; j < nmark; j++)
             if (mk_col[j] == i)
                 mark_now(j);
-        if (llen >= W) {
+        if (llen >= g_cols) {
             end_line();
             put_indent();
         }
@@ -718,7 +723,7 @@ void do_tag()                           // the tag in `tag` is complete
         }
     } else if (is(name, "hr")) {
         brk(1);
-        for (k = 0; k < W; k++)
+        for (k = 0; k < g_cols; k++)
             line[llen++] = '-';
         end_line();
     } else if (is(name, "a")) {
@@ -1345,7 +1350,8 @@ int show_slot(int s)                    // the page of slot s is shown: 0, or -1
         return -1;
     Head h;
     r_arr(fd, &h, sizeof h);
-    if (h.magic[0] != 'W' || h.magic[1] != '1' || h.nlinks > MAXLINKS || h.nforms > MAXFORMS) {
+    if (h.magic[0] != 'V' || h.magic[1] != g_cols || h.nlinks > MAXLINKS || h.nforms > MAXFORMS) {    // (laid
+                                        // out for another width: not this page, it is fetched again)
         close(fd);
         return -1;
     }
@@ -1407,8 +1413,8 @@ int keep(const char *u)                 // the page that came, into a slot of th
     if (fd < 0)
         return -1;
     Head h;
-    h.magic[0] = 'W';
-    h.magic[1] = '1';
+    h.magic[0] = 'V';
+    h.magic[1] = g_cols;                // (the width it was laid out for)
     h.nlines = g_nlines;
     h.tsize = g_t.size;
     h.lsize = g_l.size;
@@ -1463,7 +1469,7 @@ char g_last[ROWS];                      // the last column of each row has a let
 void put_row(int r, const char *t)
 {
     char piece[56];
-    int col = 0, last = t[COLS - 1] != ' ';
+    int col = 0, last = t[g_cols - 1] != ' ';
     while (*t) {
         int b = memrun(t, 55, 1, 127), c = b;   // (plain text as it is: memrun, not a loop of C)
         memcpy(piece, t, b);
@@ -1477,7 +1483,7 @@ void put_row(int r, const char *t)
                 piece[b++] = ch;
             c++;
         }
-        if (col >= COLS - 1 && t[0] == ' ' && !t[1] && !g_last[r])
+        if (col >= g_cols - 1 && t[0] == ' ' && !t[1] && !g_last[r])
             break;
         piece[b] = 0;
         grid_put(g_win, g_grid, r, col, piece);
@@ -1498,8 +1504,8 @@ void draw()                             // the rows that changed
     if (g_slotfd < 0)
         flush_all();
     int have = g_nlines > (unsigned)g_top ? g_nlines - g_top : 0, got = 0;
-    if (have > ROWS)
-        have = ROWS;
+    if (have > g_rows)
+        have = g_rows;
     if (have) {
         int no = (unsigned)(g_top + have) < g_nlines ? have + 1 : have;     // (the last line ends
         int k = rd(g_ro, g_bo + 2 * g_top, ob, 2 * no) >> 1;                // where the text does)
@@ -1518,20 +1524,20 @@ void draw()                             // the rows that changed
         else
             hi = m;
     }
-    for (int r = 0; r < ROWS; r++) {
+    for (int r = 0; r < g_rows; r++) {
         unsigned l = g_top + r;
         int any = 0;
-        memset(t, ' ', COLS);
-        memset(a, 0, COLS);
-        t[COLS] = 0;
+        memset(t, ' ', g_cols);
+        memset(a, 0, g_cols);
+        t[g_cols] = 0;
         if (r < have) {
             unsigned rel = at[r] - at[0];
             int n = at[r + 1] > at[r] ? at[r + 1] - at[r] : 0;
             if (rel < (unsigned)got) {
                 if (n > got - (int)rel)
                     n = got - rel;
-                if (n > COLS)
-                    n = COLS;
+                if (n > g_cols)
+                    n = g_cols;
                 const char *p = g_dtext + rel, *nl = memchr(p, '\n', n);
                 if (nl)
                     n = nl - p;
@@ -1542,9 +1548,9 @@ void draw()                             // the rows that changed
                     break;
                 if (lk_eline[k] < l)
                     continue;
-                int c0 = lk_line[k] == l ? lk_col[k] : 0, c1 = lk_eline[k] == l ? lk_ecol[k] : COLS;
-                if (c1 > COLS)
-                    c1 = COLS;
+                int c0 = lk_line[k] == l ? lk_col[k] : 0, c1 = lk_eline[k] == l ? lk_ecol[k] : g_cols;
+                if (c1 > g_cols)
+                    c1 = g_cols;
                 if (c0 < c1) {
                     memset(a + c0, k == g_sel ? GA_CODE : lk_kind[k] == LINK ? GA_STRONG | GA_LINE : GA_EM,
                            c1 - c0);
@@ -1552,20 +1558,20 @@ void draw()                             // the rows that changed
                 }
             }
         }
-        int sum = any ? (memsum(a, COLS) & 0x3FFF) | 0x4000 : 0;
-        int ts = memsum(t, COLS) & 0x7FFF;
+        int sum = any ? (memsum(a, g_cols) & 0x3FFF) | 0x4000 : 0;
+        int ts = memsum(t, g_cols) & 0x7FFF;
         if (ts != g_tsum[r] || sum != g_psum[r]) {
             g_tsum[r] = ts;
             g_psum[r] = sum;
             put_row(r, t);
             if (sum)
-                grid_style(g_win, g_grid, r, 0, a, COLS);
+                grid_style(g_win, g_grid, r, 0, a, g_cols);
         }
     }
     if ((int)g_nlines != g_dlines || g_top != g_dtop) {
         g_dlines = g_nlines;
         g_dtop = g_top;
-        scroll_set(g_win, g_bar, g_top, g_nlines, ROWS);
+        scroll_set(g_win, g_bar, g_top, g_nlines, g_rows);
     }
 }
 
@@ -1648,7 +1654,7 @@ int link_at(int row, int col)           // the link at a cell of the grid, -1 no
             break;
         if (lk_eline[k] < l)
             continue;
-        int c0 = lk_line[k] == l ? lk_col[k] : 0, c1 = lk_eline[k] == l ? lk_ecol[k] : COLS;
+        int c0 = lk_line[k] == l ? lk_col[k] : 0, c1 = lk_eline[k] == l ? lk_ecol[k] : g_cols;
         if (col >= c0 && col < c1)
             return k;
     }
@@ -1659,7 +1665,7 @@ int event_moves(struct DeskEvent *e);
 
 void tick()                             // between pieces of the page: what came, and the events
 {
-    if ((int)g_nlines > g_top && g_dlines < g_top + ROWS) {   // the window not full yet: what came
+    if ((int)g_nlines > g_top && g_dlines < g_top + g_rows) {   // the window not full yet: what came
         if ((int)g_nlines != g_tlines || nlinks != g_tlinks) {  // (only when a line or a link came:
             g_tlines = g_nlines;                                // every row read and summed again
             g_tlinks = nlinks;                                  // at every 64 bytes was most of
@@ -1667,7 +1673,7 @@ void tick()                             // between pieces of the page: what came
         }
     }
     else if ((int)g_nlines - g_dlines >= 8)     // (the bar: not at every line, each is a message
-        scroll_set(g_win, g_bar, g_top, g_dlines = g_nlines, ROWS);     // and a piece drawn again)
+        scroll_set(g_win, g_bar, g_top, g_dlines = g_nlines, g_rows);     // and a piece drawn again)
     struct DeskEvent e;
     while (!g_stopped && desk_event(&e, 0) > 0)
         if (!event_moves(&e)) {         // not a move about the page: it stops the loading
@@ -1809,11 +1815,11 @@ void push()
 
 void first_link()                       // the first link in the window, if the chosen one is not
 {
-    if (g_sel >= 0 && (int)lk_line[g_sel] >= g_top && (int)lk_line[g_sel] < g_top + ROWS)
+    if (g_sel >= 0 && (int)lk_line[g_sel] >= g_top && (int)lk_line[g_sel] < g_top + g_rows)
         return;
     g_sel = -1;
     for (int k = 0; k < nlinks; k++)
-        if ((int)lk_line[k] >= g_top && (int)lk_line[k] < g_top + ROWS) {
+        if ((int)lk_line[k] >= g_top && (int)lk_line[k] < g_top + g_rows) {
             g_sel = k;
             return;
         }
@@ -1949,7 +1955,8 @@ void ask(int mode, const char *what, const char *text)
 // load). Fetched into a file, made a picture in the desktop's four pens by gifpic (a program of
 // its own: LZW's tables are 16K, more than Web has), and shown in a window of its own, which a
 // key or its close box puts away. A picture of a page that is a file is the file. The M4 Board
-// speaks no TLS: one at an https address is asked of FrogFind, as a page is.
+// speaks no TLS: one at an https address is asked of FrogFind, as a page is. With the desktop in
+// Mode 0 the picture is in colour, sixteen pens (pic_show).
 int g_iwin;                             // the picture's window, 0: none
 
 int pic_take()                          // the answer's body into the file g: 1, or 0 and why (g_msg)
@@ -1984,13 +1991,17 @@ void not_gif()                          // (what is said here fits the status li
     copyn(g_msg, "Only GIF pictures are shown", sizeof g_msg);
 }
 
-// the GIF in `file` (0: the one fetched, the file g, which goes) in a window (args: UL bytes of room)
+// the GIF in `file` (0: the one fetched, the file g, which goes) in a window (args: UL bytes of room).
+// gifpic knows the mode of the desktop on the screen (/tmp/.deskmode): in Mode 1 its picture is in
+// the desktop's four pens, 'L' 'P', a byte a column; in Mode 0 in sixteen pens, 'L' '0', two bytes a
+// column and the colours of pens 4 to 15 after the lines' count (plan item 175); in Mode 2 in the
+// screen's two, 'L' '2', a byte a column (plan item 171).
 void pic_show(const char *file, char *args)
 {
-    char b[64];
+    char *b = g_dtext;                  // (the rows' text buffer: free here, and Web's stack is short)
     status("Drawing the picture ...");
     desk_busy(1);
-    copyn(args, "-w 224 -h 133 ", UL);
+    copyn(args, "-h 133 ", UL);
     addn(args, file ? file : nm('g'), UL);
     addn(args, " ", UL);
     addn(args, nm('p'), UL);
@@ -2002,7 +2013,8 @@ void pic_show(const char *file, char *args)
     desk_busy(0);
     unlink(nm('g'));
     int fd = open(nm('p'), O_RDONLY, 0);
-    if (fd < 0 || read(fd, b, 4) != 4 || b[0] != 'L' || b[1] != 'P') {
+    int sixteen = fd >= 0 && read(fd, b, 4) == 4 && b[0] == 'L' ? (b[1] == '0') + (b[1] == 'P') * 2 + (b[1] == '2') * 3 : 0;
+    if (!sixteen || (sixteen == 1 && read(fd, b + 4, 12) != 12)) {      // (1: sixteen pens, 2: four, 3: two)
         if (fd >= 0)
             close(fd);
         if (pid > 0)
@@ -2013,15 +2025,21 @@ void pic_show(const char *file, char *args)
         return;
     }
     int wb = b[2] & 255, h = b[3] & 255;
-    if (wb > (int)sizeof b)
-        wb = sizeof b;
+    if (wb > 80)
+        wb = 80;
+    int cols = sixteen == 1 ? wb >> 1 : wb;
     if (g_iwin)
         win_close(g_iwin);
-    g_iwin = win_new("Picture", 10, 14, (wb < 14 ? 14 : wb) + 2, h + 2);
-    int ic = ctl_image(g_iwin, 1, 1, wb, h);
+    g_iwin = win_new("Picture", 10, 14, (cols < 14 ? 14 : cols) + 2, h + 2);
+    int ic = sixteen == 1 ? ctl_image16(g_iwin, 1, 1, cols, h, b + 4)
+             : sixteen == 3 ? ctl_image2(g_iwin, 1, 1, cols, h) : ctl_image(g_iwin, 1, 1, cols, h);
     win_show(g_iwin);
-    for (int y = 0; y < h && read(fd, b, wb) == wb; y++)
-        image_put(g_iwin, ic, y, 0, b, wb);
+    b += 16;
+    for (int y = 0; y < h && read(fd, b, wb) == wb; y++) {
+        image_put(g_iwin, ic, y, 0, b, wb);     // (a message holds 56 bytes of it)
+        if (wb > 56)
+            image_put(g_iwin, ic, y, 56, b + 56, wb - 56);
+    }
     close(fd);
     unlink(nm('p'));
     copyn(g_msg, "A key closes the picture", sizeof g_msg);
@@ -2102,17 +2120,17 @@ void follow()
 
 void down()                             // the next link, or the text further on
 {
-    if (g_sel + 1 < nlinks && g_sel >= 0 && (int)lk_line[g_sel + 1] < g_top + ROWS) {
+    if (g_sel + 1 < nlinks && g_sel >= 0 && (int)lk_line[g_sel + 1] < g_top + g_rows) {
         g_sel++;
         return;
     }
-    if (g_sel < 0 && nlinks && (int)lk_line[0] >= g_top && (int)lk_line[0] < g_top + ROWS) {
+    if (g_sel < 0 && nlinks && (int)lk_line[0] >= g_top && (int)lk_line[0] < g_top + g_rows) {
         g_sel = 0;
         return;
     }
-    if (g_top + ROWS < (int)g_nlines) {
-        g_top += ROWS / 2;
-        if (g_sel + 1 < nlinks && (int)lk_line[g_sel + 1] >= g_top && (int)lk_line[g_sel + 1] < g_top + ROWS)
+    if (g_top + g_rows < (int)g_nlines) {
+        g_top += g_rows / 2;
+        if (g_sel + 1 < nlinks && (int)lk_line[g_sel + 1] >= g_top && (int)lk_line[g_sel + 1] < g_top + g_rows)
             g_sel++;
         else if (g_sel >= 0 && (int)lk_line[g_sel] < g_top)
             first_link();
@@ -2126,22 +2144,22 @@ void up()
         return;
     }
     if (g_top > 0) {
-        g_top -= ROWS / 2;
+        g_top -= g_rows / 2;
         if (g_top < 0)
             g_top = 0;
         if (g_sel > 0 && (int)lk_line[g_sel - 1] >= g_top)
             g_sel--;
-        else if (g_sel >= 0 && (int)lk_line[g_sel] >= g_top + ROWS)
+        else if (g_sel >= 0 && (int)lk_line[g_sel] >= g_top + g_rows)
             first_link();
     }
 }
 
 void page(int d)                        // a window's height on (1) or back (-1)
 {
-    if (d > 0 && g_top + ROWS < (int)g_nlines)
-        g_top += ROWS - 1;
+    if (d > 0 && g_top + g_rows < (int)g_nlines)
+        g_top += g_rows - 1;
     else if (d < 0) {
-        g_top -= ROWS - 1;
+        g_top -= g_rows - 1;
         if (g_top < 0)
             g_top = 0;
     }
@@ -2201,7 +2219,7 @@ int event_moves(struct DeskEvent *e)
 {
     if (e->kind == EV_SCROLL) {
         int d = e->key == SCROLL_UP ? -1 : e->key == SCROLL_DOWN ? 1
-                : e->key == SCROLL_PAGEUP ? -(ROWS - 1) : ROWS - 1;
+                : e->key == SCROLL_PAGEUP ? -(g_rows - 1) : g_rows - 1;
         g_top += d;
         if (g_top > (int)g_nlines - 1)
             g_top = g_nlines ? g_nlines - 1 : 0;
@@ -2287,8 +2305,44 @@ void enter(const char *text)            // RETURN in the field at the top
     }
 }
 
+// The window has another size (EV_SIZE: w columns, h lines under the title and the menus): the
+// grid, the scroll bar, the address and the status for it. Another width: the page is laid out
+// again, which is the page fetched again (its lines were made as it came, not kept as HTML),
+// or taken from the cache if it was seen at this width.
+void size(int w, int h)
+{
+    int cols = w - 5, rows = (h - 25) / 7;
+    if (cols > COLS) cols = COLS;
+    if (cols < 20) cols = 20;
+    if (rows > ROWS) rows = ROWS;
+    if (rows < 2) rows = 2;
+    int wider = cols != g_cols;
+    g_cols = cols;
+    g_rows = rows;
+    ctl_place(g_win, g_grid, 1, 14, cols, rows);
+    ctl_place(g_win, g_bar, cols + 2, 14, 2, rows * 7);
+    ctl_place(g_win, g_field, 5, 0, cols - 4, 0);
+    ctl_place(g_win, g_status, 1, 14 + rows * 7 + 2, 0, 0);
+    memset(g_last, 1, sizeof g_last);   // (the grid is empty: every row whole)
+    g_dlines = g_dtop = -1;
+    redraw_all();
+    if (wider) {
+        int top = g_top, old = g_nlines;
+        char u[UL];
+        copyn(u, url, sizeof u);
+        if (open_page(u, 0) == 0 && old)        // (about where it was: the lines are others now)
+            g_top = (long)top * g_nlines / old;
+        g_sel = -1;
+        first_link();
+    }
+}
+
 void event(struct DeskEvent *e)
 {
+    if (e->kind == EV_SIZE && e->win == g_win) {
+        size(e->ctl, e->key);
+        return;
+    }
     if (g_iwin && e->win == g_iwin) {   // the picture's window: a key or its close box puts it away
         if (e->kind == EV_KEY || e->kind == EV_CLOSE) {
             win_close(g_iwin);
@@ -2382,14 +2436,14 @@ int main(int argc, char **argv)
     // of 120 ms the pointer moved in 6 to 31 frames of 150, after 2 seconds at worst. Alone,
     // Web has the whole machine all the same.
     setnice(0, 19);
-    g_win = win_new("Web", 4, 6, COLS + 5, 14 + ROWS * 7 + 11);
+    g_win = win_new("Web", 4, 6, C0 + 5, 14 + R0 * 7 + 11);
     win_menu(g_win, "Web|Back (LEFT)|Reload (r)|FrogFind (h)|Quit");
     win_menu(g_win, "Go|Address (g)|Search (s)");
-    g_grid = ctl_sgrid(g_win, 1, 14, COLS, ROWS);
-    g_bar = ctl_scroll(g_win, COLS + 2, 14, ROWS * 7);
+    g_grid = ctl_sgrid(g_win, 1, 14, C0, R0);
+    g_bar = ctl_scroll(g_win, C0 + 2, 14, R0 * 7);
     ctl_label(g_win, 1, 2, "Go:");
-    g_field = ctl_field(g_win, 5, 0, COLS - 4, "");
-    g_status = ctl_label(g_win, 1, 14 + ROWS * 7 + 2, "");
+    g_field = ctl_field(g_win, 5, 0, C0 - 4, "");
+    g_status = ctl_label(g_win, 1, 14 + R0 * 7 + 2, "");
     win_show(g_win);
     copyn(url, argc > 1 ? argv[1] : FROG, sizeof url);  // (load takes a copy of it first)
     if (open_page(url, 0) < 0) {

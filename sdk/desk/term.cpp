@@ -16,6 +16,7 @@
 #include <unistd.h>
 #include <fcntl.h>
 #include <lincpc.h>
+#define DESK_SIZE                       // (EV_SIZE and ctl_place: the window's size is the user's)
 #include <desk.h>
 
 enum { W = 80, H = 24 };
@@ -185,29 +186,75 @@ void put(int c)                         // one byte written to the terminal
 
 int g_ocx = -1, g_ocy = -1;
 
+// The terminal is 80x24 whatever the window (a remote terminal of the kernel has that size). A
+// window the user made smaller (plan item 172) shows a part of it, g_vw columns by g_vh rows from
+// column g_vx, row g_vy, and the part follows the cursor: the prompt and what is typed stay in
+// sight, as do the last lines of what a program writes.
+int g_vw = W, g_vh = H, g_vx, g_vy;
+int g_all;                              // every row of the part goes to the desktop again
+
 void flush()                            // what changed, to the desktop
 {
-    if (g_scrolls) {
-        grid_scroll(g_win, g_grid, g_scrolls < H ? g_scrolls : H);
+    int vx = g_vx, vy = g_vy;
+    if (g_cy < vy) vy = g_cy;
+    if (g_cy >= vy + g_vh) vy = g_cy - g_vh + 1;
+    if (g_cx < g_vw)                    // (from the left whenever the cursor is in sight there; a
+        vx = 0;                         // longer line: eight columns ahead of it, not a step a key)
+    else if (g_cx < vx || g_cx >= vx + g_vw) {
+        vx = g_cx - g_vw + 9;
+        if (vx > W - g_vw) vx = W - g_vw;
+    }
+    if (vx != g_vx || vy != g_vy) {     // the part moved: all of it
+        g_vx = vx;
+        g_vy = vy;
+        g_all = 1;
+    }
+    if (g_scrolls) {                    // (the rows moved up: the grid's too, when it shows the
+        if (!g_all && g_vy + g_vh == H) // terminal's last rows and stayed there)
+            grid_scroll(g_win, g_grid, g_scrolls < g_vh ? g_scrolls : g_vh);
+        else
+            g_all = 1;
         g_scrolls = 0;
     }
     char t[57];
-    for (int y = 0; y < H; y++)
-        for (int x = g_d0[y]; x <= g_d1[y]; x += 56) {
-            int n = g_d1[y] - x + 1;
+    for (int r = 0; r < g_vh; r++) {
+        int y = g_vy + r, x0 = g_d0[y], x1 = g_d1[y];
+        if (g_all) {
+            x0 = 0;
+            x1 = W - 1;
+        }
+        if (x0 < g_vx) x0 = g_vx;
+        if (x1 > g_vx + g_vw - 1) x1 = g_vx + g_vw - 1;
+        for (int x = x0; x <= x1; x += 56) {
+            int n = x1 - x + 1;
             if (n > 56)
                 n = 56;
             memcpy(t, g_rp[y] + x, n);
             t[n] = 0;
-            grid_put(g_win, g_grid, y, x, t);
+            grid_put(g_win, g_grid, r, x - g_vx, t);
         }
-    clean();
-    int cy = g_show ? g_cy : -1;
-    if (cy != g_ocy || g_cx != g_ocx) {
-        grid_cursor(g_win, g_grid, cy, g_cx);
-        g_ocy = cy;
-        g_ocx = g_cx;
     }
+    clean();
+    int cy = g_show ? g_cy - g_vy : -1;
+    if (g_all || cy != g_ocy || g_cx - g_vx != g_ocx) {
+        grid_cursor(g_win, g_grid, cy, g_cx - g_vx);
+        g_ocy = cy;
+        g_ocx = g_cx - g_vx;
+    }
+    g_all = 0;
+}
+
+void size(int w, int h)                 // EV_SIZE: the grid as wide as the window, the rows that fit
+{
+    g_vw = w > W ? W : w;
+    g_vh = (h - 1) / 7;
+    if (g_vh > H) g_vh = H;
+    if (g_vh < 2) g_vh = 2;
+    ctl_place(g_win, g_grid, 0, 0, g_vw, g_vh);
+    if (g_vx + g_vw > W) g_vx = W - g_vw;       // (larger again: from further left, further up)
+    if (g_vy + g_vh > H) g_vy = H - g_vh;
+    g_all = 1;                          // (a grid placed is empty)
+    flush();
 }
 
 int main(int argc, char **argv)
@@ -267,6 +314,8 @@ int main(int argc, char **argv)
             break;
         if (k > 0 && e.kind == EV_CLOSE)
             break;
+        if (k > 0 && e.kind == EV_SIZE)
+            size(e.ctl, e.key);
         if (k > 0 && e.kind == EV_KEY)
             for (char *p = e.text; *p; p++)
                 ioctl(fd, TIOCSTI, *p & 255);

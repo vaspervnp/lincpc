@@ -570,6 +570,7 @@ Everything goes through `desk_sys`, system call 61 (the desktop's kernel module)
 | `int ctl_scroll(int win, int x, int y, int h)` | a scroll bar, 2 columns wide, `h` lines (24 or more): its arrows and track give `EV_SCROLL` |
 | `void scroll_set(int win, int ctl, int top, int total, int shown)` | `shown` of `total` lines are seen, from line `top`: the thumb's place and size |
 | `void ctl_text(int win, int ctl, const char *text)` | a label's or a button's new text |
+| `void ctl_place(int win, int ctl, int x, int y, int w, int h)` | (with `DESK_SIZE` defined before `desk.h`; desk 2.23) the control at `x`, `y`, and its size: a grid `w` columns by `h` rows (it is empty then: put its text again), a list `w` wide with `h` rows, a scroll bar `h` lines, a button or a field `w` wide; for a window whose size the user changed (`EV_SIZE`) |
 | `void desk_reload(void)` | the desktop reads `~/.deskrc` again |
 | `void desk_busy(int on)` | 1: the pointer is an hourglass while the program is at work; 0: done |
 | `int desk_event(struct DeskEvent *e, int ticks)` | the next event, waiting up to `ticks` 50ths of a second (−1: for ever): 1; 0 when none came in that time; −1 when the desktop is gone or ends (`EV_QUIT`) |
@@ -593,6 +594,7 @@ struct DeskEvent {
 | `EV_MENU` | item `key` of menu `ctl` chosen (0: the first item that `win_menu` gave) |
 | `EV_GRID` | a click on grid `ctl` at row `key`, column `col` |
 | `EV_SCROLL` | scroll bar `ctl` asks `key`: `SCROLL_UP`, `SCROLL_DOWN`, `SCROLL_PAGEUP`, `SCROLL_PAGEDOWN`; the program moves and says so with `scroll_set` |
+| `EV_SIZE` | (with `DESK_SIZE` defined before `desk.h`; desk 2.23) the user gave window `win` another size: `ctl` columns wide, `key` lines under its title and menus. The program lays it out with `ctl_place`; without `DESK_SIZE` it is not told, and the desktop shows what fits |
 | `EV_QUIT` | the desktop ends |
 
 The icons: `ICON_UP`, `ICON_DOWN`, `ICON_LEFT`, `ICON_RIGHT`, `ICON_CLOSE`, `ICON_FOLDER`, `ICON_FILE`, `ICON_TERMINAL`, `ICON_NOTEPAD`, `ICON_SETTINGS`, `ICON_TASKS`, `ICON_INFO`, `ICON_HELLO`, `ICON_OK`, `ICON_WARN`, `ICON_DISK`, `ICON_HOME`, `ICON_LEAVE`, `ICON_WINDOW`, `ICON_PLAY` (0 to 19).

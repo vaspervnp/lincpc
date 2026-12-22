@@ -27,8 +27,47 @@ int ctl_image(int win, int x, int y, int w, int h)
     return desk_send(7) < 0 ? -1 : id;
 }
 
-/* n bytes (56 at most) of a picture's line, from column col: four pixels each as Mode 1 has
-   them, in the desktop's pens (what gifpic writes) */
+/* a picture in the sixteen pens of Mode 0 (desk 2.21, plan item 175), w columns by h lines: two
+   bytes a column, two pixels a byte as Mode 0 has them (pen bits 0, 2, 1, 3 of the left pixel in
+   bits 7, 5, 3, 1; the right pixel's a bit lower), so a line is 2 * w bytes for image_put. Pens
+   0 to 3 are the desktop's own; `inks` are the colours (0-26) of pens 4 to 15, which the desktop
+   takes when the picture is made: those of the picture made last. Only while the desktop is in
+   Mode 0 ("mode 0" in ~/.deskrc); in Mode 1 a box stands there. gifpic writes such a picture. */
+int ctl_image16(int win, int x, int y, int w, int h, const char *inks)
+{
+    int id = ++desk_nctl[win & 15];
+    desk_msg[0] = 'C';
+    desk_msg[1] = win;
+    desk_msg[2] = id;
+    desk_msg[3] = x;
+    desk_msg[4] = y;
+    desk_msg[5] = w;
+    desk_msg[6] = h;
+    desk_msg[7] = 1;
+    memcpy(desk_msg + 8, inks, 12);
+    return desk_send(20) < 0 ? -1 : id;
+}
+
+/* a picture in the two pens of Mode 2 (desk 2.22, plan item 171), w columns by h lines: a byte a
+   column, eight pixels of pen 0 or 1 (a bit set: pen 1), as Mode 2 has them. It shows while the
+   desktop its window is on is in Mode 2; in the other modes a box stands there, as one stands in
+   Mode 2 for a picture of ctl_image. gifpic writes such a picture ('L', '2'). */
+int ctl_image2(int win, int x, int y, int w, int h)
+{
+    int id = ++desk_nctl[win & 15];
+    desk_msg[0] = 'C';
+    desk_msg[1] = win;
+    desk_msg[2] = id;
+    desk_msg[3] = x;
+    desk_msg[4] = y;
+    desk_msg[5] = w;
+    desk_msg[6] = h;
+    desk_msg[7] = 2;
+    return desk_send(8) < 0 ? -1 : id;
+}
+
+/* n bytes (56 at most) of a picture's line, from byte col of it: four pixels each as Mode 1 has
+   them, in the desktop's pens; of a picture in sixteen pens, two pixels each (what gifpic writes) */
 void image_put(int win, int ctl, int line, int col, const char *px, int n)
 {
     desk_msg[0] = 'Q';

@@ -32,10 +32,11 @@ p_scr:  db 0                            ; +22 the screen's bank byte
 p_strd: dw 160                          ; +23 the picture's line, in bytes
 p_font: dw 0                            ; +25 the 4x8 font (desk's font4)
         jp p_tmove                      ; +27 tmove(bank, from, to, n): n bytes (a word) down inside a bank
-        jp p_done                       ; +30 (free)
+        jp p_nshow                      ; +30 nshow(bank, from, at, n + 256 * step, h): a picture in Mode 0's
+                                        ;   own bytes, from its bank straight to the screen
 p_m0:   db 0                            ; +33 1: the screen is in Mode 0 (plan item 170; see p_out)
-        db 0                            ; +34 (free)
-        jp p_done                       ; +35 (free)
+p_m2:   db 0                            ; +34 1: in Mode 2 (plan item 171): a byte is eight pixels of two pens
+        jp p_ib                         ; +35 ib(at, data, mask): one byte of an icon into the band
         jp p_pens                       ; +38 pens(tab, fg, bg): the 16 bytes of a glyph's 4 pixels in them
         jp p_btext                      ; +41 btext(at, s, n + 256 * rows, line + 256 * r0, tab): ASCII
                                         ;   glyphs of the 4x8 font -> how many characters it drew
@@ -43,7 +44,7 @@ p_m0:   db 0                            ; +33 1: the screen is in Mode 0 (plan i
         jp p_icon                       ; +47 icon(at, data, mask, line): an icon's 7 rows of 2 bytes
         jp p_bshow                      ; +50 bshow(at, from, w, h, line): the band (HIGH) straight to the screen
         jp p_grows                      ; +53 grows(params): rows of a grid, plain or styled (see p_grows)
-        jp p_done                       ; +56 (free)
+        jp p_setm                       ; +56 setm(m0, m2, font): the screen's mode, for all that is drawn
         jp p_rtext                      ; +59 rtext(bank, at, sat, s, room): a row's text into the bank
                                         ;   (a styled grid's from UTF-8) -> the cells, + 256: an icon
         jp p_skip                       ; +62 skip(utf8, n): n characters on -> bytes + 256 * characters
@@ -137,6 +138,58 @@ p_sat:  ld a,(p_m0)
         add hl,de
         ret
 
+; nshow(bank, from, at, n + 256 * step, h): h lines of n bytes kept in a bank, `step` bytes apart
+; there, to the screen at `at` (a column + 256 * a line) as they are: a picture in the sixteen
+; pens of Mode 0, two pixels a byte, which no band can hold (plan item 175). The bank and the
+; screen are both seen through the window, one at a time: a line goes by way of the stack.
+p_nshow: push ix
+        ld ix,6
+        add ix,sp
+        ld hl,(p_curb)
+        ld a,(hl)
+        ld (p_old),a
+        ld l,(ix+4)
+        ld h,(ix+5)
+        call p_sat
+        ld (p_dst),hl
+        ld l,(ix+2)
+        ld h,(ix+3)
+        ld (p_src),hl
+        ld hl,-80                       ; (a line of the screen is 80 bytes)
+        add hl,sp
+        ld sp,hl
+        ld (p_w),hl                     ; the line, here
+        ld b,(ix+8)
+.line   push bc
+        ld a,(ix+0)
+        call p_bank
+        ld hl,(p_src)
+        ld de,(p_w)
+        ld c,(ix+6)
+        ld b,0
+        call p_copy
+        ld hl,(p_src)
+        ld c,(ix+7)
+        ld b,0
+        add hl,bc
+        ld (p_src),hl
+        ld a,(p_scr)
+        call p_bank
+        ld hl,(p_w)
+        ld de,(p_dst)
+        ld c,(ix+6)
+        ld b,0
+        call p_copy
+        ld hl,(p_dst)
+        call p_next
+        ld (p_dst),hl
+        pop bc
+        djnz .line
+        ld hl,80
+        add hl,sp
+        ld sp,hl
+        jp p_done
+
 ; p_wide - A = the width (ix+4) in bytes of the screen; Z: Mode 1
 p_wide: ld a,(p_m0)
         or a
@@ -184,6 +237,148 @@ p_copy: ld a,c
         jp pe,.l
         ret
 
+; ---- Mode 2 (plan item 171) ----------------------------------------------------------------------
+; A byte of the band is a column of the desktop in every mode. In Mode 2 it is eight pixels of two
+; pens where Mode 1 has four of four: the text is drawn from a font of eight pixels a cell
+; (tools/mkfont8.py: the rows are the glyphs, where font4's are masks), and what desk still says in
+; Mode 1's bytes, a fill's pen, a frame's column, an icon, is made Mode 2's here, each pixel two:
+; pens 1 and 2 are ink (what is orange in Mode 1, a title, a chosen line, is black with its text
+; white), pen 3 a grey of every other pixel, pen 0 paper; of an icon pens 1 and 3 are ink.
+; setm(m0, m2, font): the mode of the screen from now on
+p_setm: push ix
+        ld ix,6
+        add ix,sp
+        ld a,(ix+0)
+        ld (p_m0),a
+        ld l,(ix+4)
+        ld h,(ix+5)
+        ld (p_font),hl
+        ld hl,p_stab
+        ld bc,#70F0                     ; a plain cell's rows take the mask's half of pen 1 (p_lb);
+        ld a,(ix+2)                     ; p_ink knows pen 1 on pen 0 by #F0
+        ld (p_m2),a
+        or a
+        jr z,.set
+        ld hl,p_stab2
+        ld bc,#7FFF                     ; Mode 2: the glyph's seven pixels; #FF
+.set    ld (p_stp),hl
+        ld a,c
+        ld (p_plx),a
+        ld hl,p_lb+2
+        ld de,6
+        ld a,7
+.row    ld (hl),b
+        add hl,de
+        dec a
+        jr nz,.row
+        ld hl,#0101                     ; (no pens are those of the long rows: p_ink writes them anew)
+        ld (p_have),hl
+        pop ix
+        ret
+
+; p_dbl - A = four pixels (bits 3-0) -> each of them two (Mode 2's eight). Keeps all but A.
+p_dbl:  push hl
+        and 15
+        ld hl,p_dtab
+        add a,l
+        ld l,a
+        jr nc,.nc
+        inc h
+.nc     ld a,(hl)
+        pop hl
+        ret
+p_dtab: db #00,#03,#0C,#0F,#30,#33,#3C,#3F,#C0,#C3,#CC,#CF,#F0,#F3,#FC,#FF
+
+; a fill's byte in Mode 2: p_fset (A = the first line's number) keeps the byte of Mode 1's pens
+; (ix+2); p_fnext, before each line, puts that line's byte of Mode 2 there: ink for pens 1 and 2,
+; for pen 3 every other pixel, the other ones in the next line (a grey). In the other modes
+; nothing. Keeps HL.
+p_fm1:  db 0
+p_fpar: db 0
+p_fset: ld (p_fpar),a
+        ld a,(ix+2)
+        ld (p_fm1),a
+        ret
+p_fnext: ld a,(p_m2)
+        or a
+        ret z
+        ld a,(p_fm1)
+        ld e,a
+        rrca
+        rrca
+        rrca
+        rrca
+        ld d,a
+        xor e                           ; (bits 3-0: pen 1 or pen 2)
+        call p_dbl
+        ld c,a
+        ld a,d
+        and e                           ; (pen 3)
+        call p_dbl
+        ld b,a
+        ld a,(p_fpar)
+        ld d,a
+        inc a
+        ld (p_fpar),a
+        rr d
+        ld a,#AA
+        jr nc,.even
+        ld a,#55
+.even   and b
+        or c
+        ld (ix+2),a
+        ret
+
+; p_ibyte - a byte of an icon: (HL) = ((HL) & ~mask (BC)) | data (DE); in Mode 2 each pixel two,
+; ink where the icon has pen 1 or 3. Keeps BC, DE, HL.
+p_ibyte: ld a,(p_m2)
+        or a
+        jr nz,.m2
+        ld a,(bc)
+        cpl
+        and (hl)
+        ex de,hl
+        or (hl)
+        ex de,hl
+        ld (hl),a
+        ret
+.m2     push bc
+        ld a,(bc)
+        ld c,a
+        rrca
+        rrca
+        rrca
+        rrca
+        or c                            ; (a pixel of the mask: a bit in either half)
+        call p_dbl
+        cpl
+        and (hl)
+        ld c,a
+        ld a,(de)
+        rrca
+        rrca
+        rrca
+        rrca
+        call p_dbl
+        or c
+        ld (hl),a
+        pop bc
+        ret
+
+; ib(at, data, mask): one byte of an icon (desk's, for an icon that the band cuts)
+p_ib:   push ix
+        ld ix,6
+        add ix,sp
+        ld l,(ix+0)
+        ld h,(ix+1)
+        ld e,(ix+2)
+        ld d,(ix+3)
+        ld c,(ix+4)
+        ld b,(ix+5)
+        call p_ibyte
+        pop ix
+        ret
+
 ; sfill(at, byte, w, h): h lines of w bytes of the screen, from `at`, set to one byte: the desktop
 ; where no window is, without a band filled and copied there
 p_sfill: push ix
@@ -200,12 +395,15 @@ p_sfill: push ix
         ld a,(ix+2)
         and #CC
         ld (ix+2),a
-.m1     ld l,(ix+0)
+.m1     ld a,(ix+1)                     ; (the line: Mode 2's pattern)
+        call p_fset
+        ld l,(ix+0)
         ld h,(ix+1)
         call p_sat
         ld b,(ix+6)
 .line   push bc
         push hl
+        call p_fnext
         call p_fline
         pop hl
         call p_next
@@ -213,16 +411,20 @@ p_sfill: push ix
         djnz .line
         jp p_done
 
-; rfill(at, byte, w, h, line): the same in memory (the band, in HIGH), its lines `line` bytes apart:
-; desk's bfill, which called memset for every line
+; rfill(at, byte + 256 * y, w, h, line): the same in memory (the band, in HIGH), its lines `line`
+; bytes apart: desk's bfill, which called memset for every line (y: the first line's number, for
+; Mode 2's pattern)
 p_rfill: push ix
         ld ix,6
         add ix,sp
+        ld a,(ix+3)
+        call p_fset
         ld l,(ix+0)
         ld h,(ix+1)
         ld b,(ix+6)
 .line   push bc
         push hl
+        call p_fnext
         call p_fline
         pop hl
         ld c,(ix+8)
@@ -410,6 +612,10 @@ p_get:  push ix
 ; the pens of the styles, each bg, fg ^ bg: 0 plain (1 on 0), 1 strong (3 on 0), 2 em (2 on 0),
 ; 3 code (1 on 2), 4 head (0 on 3), 5 the chosen row's plain cells (1 on 2)
 p_stab: db #00,#F0, #00,#FF, #00,#0F, #0F,#FF, #FF,#FF, #0F,#FF
+; in Mode 2, ink on paper or paper on ink: plain, strong and em the one, code, head and the chosen
+; row the other
+p_stab2: db #00,#FF, #00,#FF, #00,#FF, #FF,#FF, #FF,#FF, #FF,#FF
+p_stp:  dw p_stab                       ; the mode's (p_setm)
 p_db:   db 0,0                          ; this run's: bg, fg ^ bg
 p_have: dw 0                            ; what the long rows (p_la) hold now
 p_ea:   dw 0                            ; where the long rows begin, for as many as are drawn
@@ -422,7 +628,7 @@ p_ulon: db 0                            ; 1: that row is drawn
 
 ; p_pen - A = a style (0-5, p_stab): the cells of p_run in its pens, none in inverse video
 p_pen:  add a,a
-        ld hl,p_stab
+        ld hl,(p_stp)
         add a,l
         ld l,a
         jr nc,.nc
@@ -439,7 +645,8 @@ p_ink:  ld a,e
         or a
         jr nz,.long
         ld a,d
-        cp #F0
+p_plx equ $ + 1
+        cp #F0                          ; (Mode 2: #FF, p_setm)
         jr nz,.long
         ld hl,(p_eb)                    ; pen 1 on pen 0: the rows that only take the mask's half
         jr .set
@@ -647,7 +854,17 @@ p_rhi:  ld e,a                          ; not a glyph's number: a character of t
 p_pens: push ix
         ld ix,6
         add ix,sp
-        ld l,(ix+0)
+        ld a,(p_m2)
+        or a
+        jr z,.m1
+        ld a,(ix+4)                     ; Mode 2: ink on paper, or on pens 1 and 2 paper on ink (on
+        dec a                           ; pen 3, whose fill is dots, the text has paper around it)
+        cp 2
+        sbc a,a
+        ld (p_tbg),a
+        pop ix
+        ret
+.m1     ld l,(ix+0)
         ld h,(ix+1)
         ld c,0                          ; m
 .m      ld b,0
@@ -707,17 +924,17 @@ p_btext: push ix
         ld bc,0                         ; C = cells drawn, B = the Greek letters among them
 .char   ld a,(ix+4)
         or a
-        jr z,.end
+        jp z,.end
         ld l,(ix+2)
         ld h,(ix+3)
         ld a,(hl)
         cp 32
-        jr c,.end
+        jp c,.end
         inc hl
         cp 127
         jr c,.asc
         call p_grk                      ; a Greek letter of UTF-8 (two bytes): its glyph, after ASCII's
-        jr c,.end
+        jp c,.end
         inc hl
         inc b
         add a,95 + 32
@@ -739,6 +956,26 @@ p_btext: push ix
         ld l,(ix+0)
         ld h,(ix+1)                     ; HL = the band
         ld b,(ix+5)                     ; rows
+        ld a,(p_m2)
+        or a
+        jr z,.row
+        push bc
+        ld c,(ix+6)
+        ld b,0                          ; BC = a line
+        ld a,(ix+5)
+.row2   push af                         ; Mode 2: the glyph's row a pixel to the left (a label's
+        ld a,(de)                       ; cell has its space on the right), in ink or in paper
+        inc de
+        add a,a
+p_tbg equ $ + 1
+        xor 0
+        ld (hl),a
+        add hl,bc
+        pop af
+        dec a
+        jr nz,.row2
+        pop bc
+        jr .cell
 .row    push bc
         push hl
         ld a,(de)
@@ -760,7 +997,7 @@ p_btext: push ix
         add hl,bc
         pop bc
         djnz .row
-        ld l,(ix+0)                     ; the next cell
+.cell   ld l,(ix+0)                     ; the next cell
         ld h,(ix+1)
         inc hl
         ld (ix+0),l
@@ -768,7 +1005,7 @@ p_btext: push ix
         dec (ix+4)
         pop bc
         inc c
-        jr .char
+        jp .char
 .end    ld h,b
         ld l,c
         pop ix
@@ -1049,7 +1286,26 @@ p_col:  push ix
         ld b,(ix+7)                     ; BC = a line
         ld e,(ix+4)                     ; keep
         ld d,(ix+5)                     ; set
-        ld a,(ix+2)
+        ld a,(p_m2)
+        or a
+        jr z,.go
+        ld a,e                          ; Mode 2: a pixel is kept that is in both halves, and one
+        rrca                            ; set in either is ink (pens 1 and 2), each of them two
+        rrca
+        rrca
+        rrca
+        and e
+        call p_dbl
+        ld e,a
+        ld a,d
+        rrca
+        rrca
+        rrca
+        rrca
+        xor d
+        call p_dbl
+        ld d,a
+.go     ld a,(ix+2)
         or a
         jr z,.end
 .line   push af
@@ -1077,23 +1333,11 @@ p_icon: push ix
         ld b,(ix+5)                     ; BC = the mask
         ld a,7
 .row    push af
-        ld a,(bc)
-        cpl
-        and (hl)
-        ex de,hl
-        or (hl)
-        ex de,hl
-        ld (hl),a
+        call p_ibyte
         inc hl
         inc bc
         inc de
-        ld a,(bc)
-        cpl
-        and (hl)
-        ex de,hl
-        or (hl)
-        ex de,hl
-        ld (hl),a
+        call p_ibyte
         inc bc
         inc de
         push de
@@ -1421,13 +1665,7 @@ p_icon1: push ix
         ld b,(ix+5)
         ld a,7
 .row    push af
-        ld a,(bc)
-        cpl
-        and (hl)
-        ex de,hl
-        or (hl)
-        ex de,hl
-        ld (hl),a
+        call p_ibyte
         inc bc
         inc bc
         inc de

@@ -2,7 +2,7 @@
 //
 //      deskmail [-i]                   the local mailbox (-i: the IMAP INBOX first)
 //
-//      on the PC:   tools/lcc.py sdk/desk/mailwin.cpp -o DESKMAIL --pages 30
+//      on the PC:   tools/lcc.py sdk/desk/mailwin.cpp -o DESKMAIL --pages 33
 //
 // The work is mail's (sdk/examples/mail.cpp, the package mail): this window runs it while it waits,
 // as Spreadsheet runs xlsx, so that its 80 pages are not ours: mail -T gives the list, mail -p N -w 56
@@ -15,7 +15,13 @@
 // mail / IMAP); a message (the cursor keys and SPACE move, r replies, d twice deletes, ESC or RETURN
 // back to the list); and a message being written, in Notepad's editor: its first lines To: and
 // Subject:, an empty line, the text; CTRL+X sends it, ESC gives it up (twice if it was changed).
-enum { TMAX = 3200, COLS = 56, ROWS = 16 };
+// The window's size is the user's (plan item 172): 16 rows of 56 columns as Mail comes, as many as
+// fit the window after that (COLS x ROWS: the whole desktop), for the list, a message and the editor.
+#define DESK_SIZE
+#define ED_SIZE
+#define ED_C0 56
+#define ED_R0 16
+enum { TMAX = 3200, COLS = 75, ROWS = 20 };
 #define ED_FULL "The message is full (3200 bytes)"
 #define ED_LONG "Too long"
 #define ED_UTF8                         // (the text UTF-8, a column a character: plan item 121)
@@ -294,7 +300,7 @@ void show_list()                        // the rows of the list (.f) into the te
         g_sel = g_n - 1;
     if (g_sel < 0)
         g_sel = 0;
-    g_top = g_sel - ROWS / 2 > 0 ? g_sel - ROWS / 2 : 0;
+    g_top = g_sel - ED_ROWS / 2 > 0 ? g_sel - ED_ROWS / 2 : 0;
     ed_redraw();
     grid_cursor(g_win, g_grid, -1, 0);
     char t[60];
@@ -377,15 +383,15 @@ void rows()
     if (g_mode == M_LIST) {
         if (g_sel < g_top)
             g_top = g_sel;
-        if (g_sel >= g_top + ROWS)
-            g_top = g_sel - ROWS + 1;
+        if (g_sel >= g_top + ED_ROWS)
+            g_top = g_sel - ED_ROWS + 1;
     }
     int n = lines();
     if (g_len == 0)
         n = 0;
-    if (g_mode == M_READ && g_top > n - ROWS)
-        g_top = n - ROWS > 0 ? n - ROWS : 0;
-    char t[3 * COLS + 1], a[COLS];      // (UTF-8: COLS columns in up to 2 * COLS bytes, then spaces)
+    if (g_mode == M_READ && g_top > n - ED_ROWS)
+        g_top = n - ED_ROWS > 0 ? n - ED_ROWS : 0;
+    char t[3 * COLS + 1], a[COLS];      // (UTF-8: ED_COLS columns in up to 2 * ED_COLS bytes, then spaces)
     int at = line_start(g_top), head = g_mode == M_READ;
     if (head) {                         // (the headers: until the first empty line)
         int l = 0, p = 0;
@@ -399,17 +405,17 @@ void rows()
             l++;
         }
     }
-    for (int r = 0; r < ROWS; r++) {
-        memset(a, 0, COLS);
+    for (int r = 0; r < ED_ROWS; r++) {
+        memset(a, 0, ED_COLS);
         int len = 0, b = 0, cc = 0;
         if (at < g_len) {
             char *e = strchr(g_text + at, '\n');
             int end = e ? e - g_text : g_len;
             len = end - at;
-            for (int i = 0; i < len; i++) {     // its first COLS characters
+            for (int i = 0; i < len; i++) {     // its first ED_COLS characters
                 int ch = g_text[at + i];
                 if ((ch & 0xC0) != 0x80) {
-                    if (cc == COLS || b + 3 > 2 * COLS)
+                    if (cc == ED_COLS || b + 3 > 2 * ED_COLS)
                         break;
                     cc++;
                 }
@@ -417,11 +423,11 @@ void rows()
             }
             at = e ? end + 1 : g_len;
         }
-        memset(t + b, ' ', COLS - cc);  // (the library's loops, not C's: a screen of text cost a
-        b += COLS - cc;                 // second here, plan item 136)
+        memset(t + b, ' ', ED_COLS - cc);  // (the library's loops, not C's: a screen of text cost a
+        b += ED_COLS - cc;                 // second here, plan item 136)
         t[b] = 0;
         if (g_mode == M_LIST && t[0] == 'N')
-            memset(a, GA_STRONG, COLS);
+            memset(a, GA_STRONG, ED_COLS);
         else if (g_mode == M_READ) {
             if (head && len == 0)
                 head = 0;
@@ -429,9 +435,9 @@ void rows()
                 for (int c = 0; c < 9 && t[c] != ' '; c++)
                     a[c] = GA_STRONG;
             } else if (t[0] == '>')
-                memset(a, GA_EM, len < COLS ? len : COLS);
+                memset(a, GA_EM, len < ED_COLS ? len : ED_COLS);
         }
-        int sum = memrun(a, COLS, 0, 0) < COLS ? memsum(a, COLS) | 0x4000 : 0;
+        int sum = memrun(a, ED_COLS, 0, 0) < ED_COLS ? memsum(a, ED_COLS) | 0x4000 : 0;
         int ts = memsum(t, b);
         if (ts != g_tsum[r] || g_shown[r][0] != 2 || sum != g_psum[r]) {
             g_tsum[r] = ts;
@@ -440,7 +446,7 @@ void rows()
             g_psum[r] = sum;
             ed_putrow(r, 0, t);
             if (sum)
-                grid_style(g_win, g_grid, r, 0, a, COLS);
+                grid_style(g_win, g_grid, r, 0, a, ED_COLS);
         }
     }
     int mk = g_mode == M_LIST && g_n ? g_sel - g_top : -1;
@@ -451,7 +457,7 @@ void rows()
     if (n != g_blines || g_top != g_btop) {
         g_blines = n;
         g_btop = g_top;
-        scroll_set(g_win, g_bar, g_top, n, ROWS);
+        scroll_set(g_win, g_bar, g_top, n, ED_ROWS);
     }
 }
 
@@ -620,9 +626,9 @@ void list_key(int c)
     else if (c == 'B' + 128)
         g_sel++;
     else if (c == 'D' + 128)
-        g_sel -= ROWS - 1;
+        g_sel -= ED_ROWS - 1;
     else if (c == 'C' + 128)
-        g_sel += ROWS - 1;
+        g_sel += ED_ROWS - 1;
     else if (c == 13 || c == 10)
         read_msg(g_sel);
     else if (c == 'n' || c == 'c')
@@ -654,9 +660,9 @@ void read_key(int c)
     else if (c == 'B' + 128)
         g_top++;
     else if (c == 'D' + 128)
-        g_top -= ROWS - 1;
+        g_top -= ED_ROWS - 1;
     else if (c == 'C' + 128 || c == ' ')
-        g_top += ROWS - 1;
+        g_top += ED_ROWS - 1;
     else if (c == 27 || c == 13 || c == 10 || c == 'q')
         show_list();
     else if (c == 'r')
@@ -739,13 +745,13 @@ int main(int argc, char **argv)
     itoa(getpid(), g_tmp + 7);
     strcat(g_tmp, ".x");
     g_box = argc > 1 && !strcmp(argv[1], "-i");
-    g_win = win_new("Mail", 6, 8, COLS + 5, 14 + ROWS * 7 + 11);
+    g_win = win_new("Mail", 6, 8, ED_C0 + 5, 14 + ED_R0 * 7 + 11);
     win_menu(g_win, "Mail|Local mail|IMAP INBOX|Look for new|Quit");
     win_menu(g_win, "Message|Read|New|Reply|Delete|Send (CTRL+X)");
-    g_grid = ctl_sgrid(g_win, 1, 14, COLS, ROWS);
-    g_bar = ctl_scroll(g_win, COLS + 2, 14, ROWS * 7);
+    g_grid = ctl_sgrid(g_win, 1, 14, ED_C0, ED_R0);
+    g_bar = ctl_scroll(g_win, ED_C0 + 2, 14, ED_R0 * 7);
     g_name = ctl_label(g_win, 1, 2, "");
-    g_status = ctl_label(g_win, 1, 14 + ROWS * 7 + 2, "");
+    g_status = ctl_label(g_win, 1, 14 + ED_R0 * 7 + 2, "");
     win_show(g_win);
     load_list();
     rows();
@@ -760,6 +766,14 @@ int main(int argc, char **argv)
                 give_up();
                 view();
             }
+            continue;
+        }
+        if (e.kind == EV_SIZE) {        // the user gave the window another size: the grid for it,
+            ed_place(e.ctl, e.key);     // and what it shows again (the list, the message, the text)
+            redraw_all();
+            if (g_mode == M_LIST && g_sel >= g_top + ED_ROWS)
+                g_top = g_sel - ED_ROWS + 1;
+            view();
             continue;
         }
         if (e.kind != EV_KEY && g_escw) {
@@ -784,7 +798,7 @@ int main(int argc, char **argv)
                 ed_scroll(e.key);
             else {
                 int d = e.key == SCROLL_UP ? -1 : e.key == SCROLL_DOWN ? 1
-                        : e.key == SCROLL_PAGEUP ? -(ROWS - 1) : ROWS - 1;
+                        : e.key == SCROLL_PAGEUP ? -(ED_ROWS - 1) : ED_ROWS - 1;
                 if (g_mode == M_LIST)
                     g_sel += d;
                 else

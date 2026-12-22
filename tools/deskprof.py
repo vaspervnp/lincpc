@@ -119,6 +119,9 @@ class Desk:
         quiet(["iDSK", "b.dsk", "-n"], cwd=work)
         files = {"DESKMOD": os.path.join(B, "kmod.bin"), "DESK": os.path.join(B, "DESK"),
                  "STARTX": os.path.join(B, "STARTX")}
+        two = os.path.exists(os.path.join(B, "DESK.1"))     # (desk in two files: plan item 175)
+        if two:
+            files["DESK.1"] = os.path.join(B, "DESK.1")
         if "rows" in self.apps:         # (the profiler's own program: not in a package, built now)
             quiet([sys.executable, "tools/lcc.py", "tools/deskrows.cpp", "-o", os.path.join(B, "DESKROWS"),
                    "--pages", "8"], cwd=ROOT)
@@ -144,7 +147,8 @@ class Desk:
             m = re.match(r"^([A-Z0-9]+) *\.([A-Z0-9 ]{0,3}) +\d+ *$", l)
             if m:
                 ext = m.group(2).strip()
-                on_disc.setdefault(m.group(1), (m.group(1) + ("." + ext if ext else "")).lower())
+                if ext != "1":          # (a program's second file: by its own name, below)
+                    on_disc.setdefault(m.group(1), (m.group(1) + ("." + ext if ext else "")).lower())
         for n in files:
             if n.split(".")[0] not in on_disc:
                 sys.exit("deskprof: %s did not get onto the disc:\n%s" % (n, listing))
@@ -153,7 +157,7 @@ class Desk:
         cmds = ["mkdir /usr/lib; mkdir /usr/share", "mkdir /usr/share/desk",
                 "mkdir /usr/lib/desk; mkdir /usr/share/desk/apps", 2,
                 "cp /media/fd0/%s /usr/lib/desk/kmod.bin" % on_disc["DESKMOD"],
-                "cp /media/fd0/%s /usr/bin/desk" % on_disc["DESK"],
+                "cp /media/fd0/%s /usr/bin/desk" % on_disc["DESK"]] + (["cp /media/fd0/desk.1 /usr/bin/desk.1; chmod 755 /usr/bin/desk.1"] if two else []) + [
                 "cp /media/fd0/%s /usr/bin/startx" % on_disc["STARTX"], "cp /media/fd0/%s /root/t.md" % on_disc["T"],
                 "cp /media/fd0/%s /root/g.txt" % on_disc["G"], "cp /media/fd0/%s /root/long" % on_disc["LONG"]]
         done = set()

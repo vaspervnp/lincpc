@@ -2,7 +2,7 @@
 //
 //      deskdoc [file]
 //
-//      on the PC:   tools/lcc.py sdk/desk/docedit.cpp -o DESKDOC --pages 25
+//      on the PC:   tools/lcc.py sdk/desk/docedit.cpp -o DESKDOC --pages 29
 //
 // Markdown's editor and its page (markdown.cpp), on a .docx: docx (docx.cpp) gives the document's
 // text as Markdown when it opens, and makes a document of it again when it is saved. So a heading

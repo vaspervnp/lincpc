@@ -113,7 +113,9 @@ PACKAGES = {
                  "service", "ram", lambda: prog(os.path.join(B, "hdb", "HELLENDB"), "/usr/bin/hellendb")
                  + [(os.path.join(ROOT, "tests", "hdb", "shop.sql"), "/usr/share/hellendb/shop.sql", 0o644)], []),
     # (sshd --install puts it in /etc/svctab: service sshd start)
-    "sshd": ("1.1", "An SSH server: log in with ssh or Bitvise over the network (a login takes some minutes)",
+    # (1.2: built again; 1.1's file was from before the startup code of a program in parts kept
+    # rerun()'s 46 bytes to the programs that call it: plan item 176)
+    "sshd": ("1.2", "An SSH server: log in with ssh or Bitvise over the network (a login takes some minutes)",
              "service", "ram", lambda: prog(os.path.join(B, "sshd", "SSHD"), "/usr/bin/sshd"),
              ['X "/usr/bin/sshd --install"']),
     "service": ("1.0", "Starts, stops and lists services (/etc/svctab)",
@@ -163,7 +165,18 @@ PACKAGES = {
                 ["X lang"]),
     # (desk -k loads the kernel's desktop module now, and adds itself to /etc/rc for the next boots)
     # (2.20: the screen in Mode 0, 40 columns, chosen in Settings: plan item 170)
-    "desk": ("2.20", "A graphical desktop for 1MB of RAM and more: startx, windows, a start menu, Terminal, Files, Notepad, Apps (desk)",
+    # (2.21: pictures in the sixteen pens of Mode 0, ctl_image16; desk is two files, desk and desk.1:
+    # plan item 175)
+    # (2.22: Mode 2, 80 columns in two colours with letters of eight pixels; a mode for each of the
+    # four desktops; ctl_image2: plan items 171 and 177)
+    # (2.23: a window's size is the user's: the whole desktop, a half or a quarter of it at the screen's
+    # sides and corners, any size by its edges; EV_SIZE and ctl_place; Notepad and Files lay themselves
+    # out for it: plan item 172)
+    # (2.24: Terminal shows the part of its 80x24 the cursor is in when its window is smaller; Apps and
+    # the file dialog have the rows that fit; EventKind.Size and Window.Place for C#: plan item 178.
+    # With it: deskweb 2.3, deskmail 1.12, spreadsheet 1.9, desksb 1.3, workbench 1.3, and markdown
+    # 1.14 and document 1.8 for the editor they share)
+    "desk": ("2.24", "A graphical desktop for 1MB of RAM and more: startx, windows, a start menu, Terminal, Files, Notepad, Apps (desk)",
              "", "ram", lambda: prog(os.path.join(B, "desk", "DESK"), "/usr/bin/desk")
              + prog(os.path.join(B, "desk", "STARTX"), "/usr/bin/startx")
              + prog(os.path.join(B, "desk", "DESKHI"), "/usr/bin/deskhello")
@@ -180,12 +193,12 @@ PACKAGES = {
              + [(os.path.join(ROOT, "sdk", "desk", "apps", f), "/usr/share/desk/apps/" + f, 0o644)
                 for f in sorted(os.listdir(os.path.join(ROOT, "sdk", "desk", "apps")))],
              ['X "/usr/bin/desk -k"']),
-    "markdown": ("1.12", "Markdown: .md files written on the desktop, and their page shown as it reads (deskmd)",
+    "markdown": ("1.14", "Markdown: .md files written on the desktop, and their page shown as it reads (deskmd)",
                  "desk", "ram",
                  lambda: prog(os.path.join(B, "desk", "DESKMD"), "/usr/bin/deskmd")
                  + [(os.path.join(ROOT, "sdk", "desk", "markdown.app"), "/usr/share/desk/apps/markdown", 0o644)],
                  []),
-    "spreadsheet": ("1.8", "Spreadsheet: a sheet of cells and formulas on the desktop, opened and saved as .xlsx "
+    "spreadsheet": ("1.9", "Spreadsheet: a sheet of cells and formulas on the desktop, opened and saved as .xlsx "
                     "(deskcalc); xlsx, the cells of a workbook as lines of text and back",
                     "desk", "ram",
                     lambda: prog(os.path.join(B, "desk", "DESKCALC"), "/usr/bin/deskcalc")
@@ -198,21 +211,26 @@ PACKAGES = {
                    lambda: prog(os.path.join(B, "desk", "CALCULAT"), "/usr/bin/calculator")
                    + [(os.path.join(ROOT, "sdk", "desk", "calculator.app"), "/usr/share/desk/apps/calculator", 0o644)],
                    []),
-    "document": ("1.6", "Document: documents (.docx) on the desktop, written as Markdown, shown as they read "
+    # (markdown 1.13, document 1.7: the text and the page as wide and as long as the window, plan item 172)
+    "document": ("1.8", "Document: documents (.docx) on the desktop, written as Markdown, shown as they read "
                  "(deskdoc); docx, a document as Markdown and back",
                  "desk", "ram",
                  lambda: prog(os.path.join(B, "desk", "DESKDOC"), "/usr/bin/deskdoc")
                  + prog(os.path.join(B, "desk", "DOCX"), "/usr/bin/docx")
                  + [(os.path.join(ROOT, "sdk", "desk", "docedit.app"), "/usr/share/desk/apps/document", 0o644)],
                  []),
-    "deskmail": ("1.11", "Mail: email on the desktop, local and IMAP, over mail (deskmail)",
+    "deskmail": ("1.12", "Mail: email on the desktop, local and IMAP, over mail (deskmail)",
                  "mail desk", "ram",
                  lambda: prog(os.path.join(B, "desk", "DESKMAIL"), "/usr/bin/deskmail")
                  + [(os.path.join(ROOT, "sdk", "desk", "mail.app"), "/usr/share/desk/apps/mail", 0o644)],
                  []),
     # (2.0: the pictures of a page, GIF, in a window of their own; gifpic makes them the desktop's;
     # it wants desk 2.19, whose ctl_image shows them: plan item 169)
-    "deskweb": ("2.0", "Web: a browser on the desktop for FrogFind, its pages kept for Back, GIF pictures (deskweb, gifpic)",
+    # (2.1: with the desktop in Mode 0 the pictures are in colour, sixteen pens; it wants desk 2.21,
+    # whose ctl_image16 shows them: plan item 175)
+    # (2.2: pictures in two colours on a desktop in Mode 2, and for the mode of the desktop on the
+    # screen; it wants desk 2.22: plan items 171 and 177)
+    "deskweb": ("2.3", "Web: a browser on the desktop for FrogFind, its pages kept for Back, GIF pictures in colour (deskweb, gifpic)",
                 "desk", "ram",
                 lambda: prog(os.path.join(B, "desk", "DESKWEB"), "/usr/bin/deskweb")
                 + prog(os.path.join(B, "desk", "GIFPIC"), "/usr/bin/gifpic")
@@ -231,7 +249,7 @@ PACKAGES = {
                       for f in sorted(os.listdir(os.path.join(ROOT, "sdk", "sb", "examples")))],
                    []),
     # (1.2: sbhelp, the help as a book of pages with links, an index and a search; it wants desk 2.18)
-    "desksb": ("1.2", "SuperBASIC on the desktop: an editor with words completed with TAB, Run and Check "
+    "desksb": ("1.3", "SuperBASIC on the desktop: an editor with words completed with TAB, Run and Check "
                "(desksb), and its help, a book of pages by subject with links and a search (sbhelp)",
                "superbasic desk", "ram",
                lambda: prog(os.path.join(B, "desk", "DESKSB"), "/usr/bin/desksb")
@@ -245,7 +263,7 @@ PACKAGES = {
                   lambda: prog(os.path.join(B, "desk", "DESKSNAKE"), "/usr/bin/desksnake")
                   + [(os.path.join(ROOT, "sdk", "desk", "snake.app"), "/usr/share/desk/apps/snake", 0o644)],
                   []),
-    "workbench": ("1.2", "HellenDB Workbench: the databases of HellenDB on the desktop, their tables, SQL (workbench)",
+    "workbench": ("1.3", "HellenDB Workbench: the databases of HellenDB on the desktop, their tables, SQL (workbench)",
                   "hellendb desk", "ram",
                   lambda: prog(os.path.join(B, "WORKBNCH"), "/usr/bin/workbench")
                   + [(os.path.join(ROOT, "sdk", "hellendb", "workbench.app"), "/usr/share/desk/apps/workbench", 0o644)],

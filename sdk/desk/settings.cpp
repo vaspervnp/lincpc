@@ -3,8 +3,11 @@
 //      on the PC:   tools/lcc.py sdk/desk/settings.cpp -o DESKSET --pages 10
 //
 // The four pens, which of them is the background (black, the text's, unless chosen), and the
-// screen's mode: Mode 1, 80 columns, or Mode 0, 40 columns of pixels twice as wide (plan item 170).
-// Save writes ~/.deskrc and tells the desktop, which takes them at once. (The desktop is the
+// screen's mode: Mode 1, 80 columns, Mode 0, 40 columns of pixels twice as wide (plan item 170),
+// or Mode 2, 80 columns in two colours with letters of eight pixels (plan item 171). Each of the
+// four desktops has its own mode (plan item 177): the button is for the desktop Settings was
+// started on, which /tmp/.deskmode names (the desktop writes it), and ~/.deskrc has
+// "mode a b c d". Save writes ~/.deskrc and tells the desktop, which takes them at once. (The desktop is the
 // screen's size: the "size" and "step" of a larger one, before plan item 115, are left out when it
 // writes the file.) The window is 38 columns wide: it has to fit the 40 of Mode 0, to leave it.
 #include <stdio.h>
@@ -18,7 +21,8 @@ const char *g_col[27] = {"Black", "Blue", "Bright blue", "Red", "Magenta", "Mauv
 const char *g_what[4] = {"Windows", "Text", "Active", "Titles, blue"};
 int g_pen[4] = {25, 0, 15, 2};
 int g_bg = 1;                           // the pen behind the windows: the text's (black)
-int g_mode = 1;                         // the screen's mode, 0 or 1
+int g_mode[4] = {1, 1, 1, 1};           // each desktop's screen mode: 0, 1 or 2
+int g_desk;                             // the desktop this is about, 0-3
 char g_rc[64];
 
 int num(const char *p)
@@ -28,10 +32,10 @@ int num(const char *p)
     return atoi(p);
 }
 
-void load()
+void load(const char *file)
 {
     char b[160];
-    int fd = open(g_rc, O_RDONLY, 0);
+    int fd = open(file, O_RDONLY, 0);
     int n = fd < 0 ? 0 : read(fd, b, 159);
     if (fd >= 0)
         close(fd);
@@ -42,9 +46,21 @@ void load()
             *e = 0;
         if (!memcmp(l, "background ", 11))
             g_bg = num(l + 11) & 3;
-        else if (!memcmp(l, "mode ", 5))
-            g_mode = num(l + 5) != 0;
-        else if (!memcmp(l, "pens ", 5)) {
+        else if (!memcmp(l, "desk ", 5))        // (/tmp/.deskmode's: the desktop on the screen)
+            g_desk = (num(l + 5) - 1) & 3;
+        else if (!memcmp(l, "mode ", 5)) {      // (one number: all four desktops in it)
+            char *p = l + 5;
+            int v = 1;
+            for (int k = 0; k < 4; k++) {
+                while (*p == ' ')
+                    p++;
+                if (*p >= '0' && *p <= '2')
+                    v = *p - '0';
+                g_mode[k] = v;
+                while (*p >= '0' && *p <= '9')
+                    p++;
+            }
+        } else if (!memcmp(l, "pens ", 5)) {
             char *p = l + 5;
             for (int k = 0; k < 4 && *p; k++) {
                 int v = num(p);
@@ -75,8 +91,11 @@ int save()
     }
     strcat(t, "\nbackground ");
     u_num(t, g_bg);
-    strcat(t, "\nmode ");
-    u_num(t, g_mode);
+    strcat(t, "\nmode");
+    for (int k = 0; k < 4; k++) {
+        strcat(t, " ");
+        u_num(t, g_mode[k]);
+    }
     strcat(t, "\n");
     write(fd, t, strlen(t));
     close(fd);
@@ -89,9 +108,12 @@ void bg_text(char *t)                  // the background: the colour of one of t
     strcat(t, g_col[g_pen[g_bg]]);
 }
 
-void mode_text(char *t)
+void mode_text(char *t)                 // (a button's text: 32 characters)
 {
-    strcpy(t, g_mode ? "Screen: Mode 1, 80 columns" : "Screen: Mode 0, 40 columns");
+    int m = g_mode[g_desk];
+    strcpy(t, "Desktop 1: ");
+    t[8] += g_desk;
+    strcat(t, m == 0 ? "Mode 0, 40 columns" : m == 1 ? "Mode 1, 80 columns" : "Mode 2, black/white");
 }
 
 void pen_text(char *t, int k)
@@ -109,7 +131,13 @@ int main()
     }
     u_home(g_rc);
     strcat(g_rc, "/.deskrc");
-    load();
+    load(g_rc);
+    int own[4];                         // (which desktop: /tmp/.deskmode's "mode" is that one's alone)
+    for (int k = 0; k < 4; k++)
+        own[k] = g_mode[k];
+    load("/tmp/.deskmode");
+    for (int k = 0; k < 4; k++)
+        g_mode[k] = own[k];
     // (a window holds 10 controls: each button says what it is)
     int w = win_new("Settings", 16, 16, 38, 110);
     char t[40];
@@ -137,7 +165,7 @@ int main()
             bg_text(t);
             ctl_text(w, bg, t);
         } else if (e.ctl == mode) {
-            g_mode = !g_mode;
+            g_mode[g_desk] = g_mode[g_desk] == 1 ? 0 : g_mode[g_desk] == 0 ? 2 : 1;      // 1, 0, 2
             mode_text(t);
             ctl_text(w, mode, t);
         } else if (e.ctl == ok) {

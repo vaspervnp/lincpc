@@ -47,6 +47,9 @@ def main():
     shots = sys.argv[1] if len(sys.argv) > 1 else None
     src = {"DESKMOD": "desk/kmod.bin", "DESK": "desk/DESK", "STARTX": "desk/STARTX", "DESKTERM": "desk/DESKTERM",
            "DESKSB": "desk/DESKSB", "SB": "sb/SB", "SBHELP": "desk/SBHELP", "HELP.HLP": "sb/HELP.HLP"}
+    desk1 = ("DESK.1",) if os.path.exists(os.path.join(ROOT, "build", "desk", "DESK.1")) else ()   # (desk in two
+    for f in desk1:                                                                               # files: item 175)
+        src[f] = "desk/DESK.1"
     for name, path in src.items():
         shutil.copy(os.path.join(ROOT, "build", path), os.path.join(BUILD, name))
     shutil.copy(os.path.join(ROOT, "build", "sb", "help.txt"), os.path.join(BUILD, "HELP.TXT"))
@@ -61,7 +64,8 @@ def main():
         os.remove(dsk2)
     subprocess.run(["iDSK", os.path.basename(dsk2), "-n"], cwd=BUILD, check=True, stdout=subprocess.DEVNULL,
                    stderr=subprocess.DEVNULL)
-    for disc, files in ((dsk, ("DESKMOD", "DESK", "STARTX", "DESKTERM")), (dsk2, ("DESKSB", "SB", "HELP.TXT", "T.SB", "SB.APP", "SBHELP", "HELP.HLP"))):
+    for disc, files in ((dsk, ("DESKMOD", "DESK", "STARTX", "DESKTERM")),
+                        (dsk2, ("DESKSB", "SB", "HELP.TXT", "T.SB", "SB.APP", "SBHELP", "HELP.HLP") + desk1)):
         for f in files:
             subprocess.run(["iDSK", os.path.basename(disc), "-i", f, "-t", "0" if f in ("HELP.TXT", "T.SB", "SB.APP", "HELP.HLP") else "2"],
                            cwd=BUILD, check=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
@@ -76,7 +80,7 @@ def main():
                            "cp /media/fd0/desk /usr/bin/desk", "cp /media/fd0/startx /usr/bin/startx",
                            "cp /media/fd0/deskterm /usr/bin/deskterm",
                            "chmod 755 /usr/bin/desk /usr/bin/startx /usr/bin/deskterm",
-                           "disc2",
+                           "disc2"] + ["cp /media/fd0/desk.1 /usr/bin/desk.1; chmod 755 /usr/bin/desk.1" for _ in desk1] + [
                            "cp /media/fd0/desksb /usr/bin/desksb", "cp /media/fd0/sb /usr/bin/sb",
                            "chmod 755 /usr/bin/desksb /usr/bin/sb",
                            "cp /media/fd0/sbhelp /usr/bin/sbhelp; chmod 755 /usr/bin/sbhelp",
@@ -316,6 +320,17 @@ def main():
     point(300, 30)
     check("Contents: the subjects, and the words by what they are for",
           wait(lambda: hrow(0) == "SuperBASIC help" and any(r.startswith("Getting started") for r in hrows())), hrows)
+    # the help's window the whole desktop (plan items 172, 178): 20 rows of the page, not 16
+    click((16 + 61 - 12) * 4 + 2, 45)
+    point(318, 196)
+    big = lambda r: any_text(1, 24 + 7 * r, 56)[1:].rstrip()
+    check("the help's window on the whole desktop: the page from its top, in 20 rows",
+          wait(lambda: big(0) == "SuperBASIC help" and any(big(r) for r in range(16, 20))), lambda: [big(r) for r in range(20)])
+    shot("helpbig")
+    click((80 - 12) * 4 + 2, 5)
+    point(300, 30)
+    check("the box again: its own size, the page in it", wait(lambda: hrow(0) == "SuperBASIC help"
+          and any(r.startswith("Getting started") for r in hrows())), hrows)
     s.type("wall")
     check("a text that is in no name: the list says so, and offers the text of every page",
           wait(lambda: hrow(0) == "Look for: wall" and hrow(2).startswith("No word and no page")

@@ -3446,3 +3446,242 @@ __gpa:  ds 10
 __gpb:  dw 0
 __gpk:  db 0
 endif
+
+; void gif_c27(unsigned short *r, unsigned short *g, unsigned short *b, int n, char *out, int y)
+;   n cells of line y, each with the sums of its red, green and blue as gif_acc leaves them (the
+;   high byte of a sum is that light, 0-255), become the CPC's colours, 0-26: 9 x green + 3 x red
+;   + blue, each of them 0, 1 or 2 by the threshold that goes round a square of 4 x 4 pixels
+;   (250 and more is 2: white is white). The sums are cleared, and gif_cnt[colour] counts the
+;   cells of each colour: a picture for the sixteen pens of Mode 0 (plan item 175).
+ifused _gif_c27
+_gif_c27:
+        ld hl,2
+        add hl,sp
+        ld de,__c2r
+        ld bc,12
+        ldir                            ; r, g, b, n, out, y
+        ld a,(__c2y)
+        and 3
+        add a,a
+        add a,a
+        ld (__c2row),a
+        xor a
+        ld (__c2i),a
+.cell   ld hl,(__c2n)
+        ld a,h
+        or l
+        ret z
+        dec hl
+        ld (__c2n),hl
+        ld a,(__c2i)                    ; the threshold of this cell: C
+        ld c,a
+        inc a
+        and 3
+        ld (__c2i),a
+        ld a,(__c2row)
+        add a,c
+        ld e,a
+        ld d,0
+        ld hl,__c2bay
+        add hl,de
+        ld c,(hl)
+        ld b,0                          ; B = the colour so far
+        ld hl,(__c2g)
+        call .level
+        ld (__c2g),hl
+        ld hl,(__c2r)
+        call .level
+        ld (__c2r),hl
+        ld hl,(__c2b)
+        call .level
+        ld (__c2b),hl
+        ld hl,(__c2out)
+        ld (hl),b
+        inc hl
+        ld (__c2out),hl
+        ld a,b                          ; one more of that colour
+        add a,a
+        ld e,a
+        ld d,0
+        ld hl,_gif_cnt
+        add hl,de
+        inc (hl)
+        jr nz,.cell
+        inc hl
+        inc (hl)
+        jr .cell
+; HL = a cell's sum, which is cleared -> B = 3 * B + its level through threshold C, HL the next
+.level  ld (hl),0
+        inc hl
+        ld d,(hl)
+        ld (hl),0
+        inc hl
+        ld a,b
+        add a,a
+        add a,b
+        ld b,a
+        ld a,d
+        cp 250
+        jr nc,.two
+        add a,a
+        jr nc,.low
+        inc b
+.low    add a,c
+        ret nc
+        inc b
+        ret
+.two    inc b
+        inc b
+        ret
+__c2bay: db 8,136,40,168, 200,72,232,104, 56,184,24,152, 248,120,216,88
+__c2r:  dw 0
+__c2g:  dw 0
+__c2b:  dw 0
+__c2n:  dw 0
+__c2out: dw 0
+__c2y:  dw 0
+__c2row: db 0
+__c2i:  db 0
+_gif_cnt: ds 54
+endif
+
+; void gif_m0(const char *codes, int n, char *out, const char *left)
+;   n pixels, a code each, into bytes of Mode 0, two pixels a byte: left[code] is that code's pen
+;   as the left pixel of a byte has it (bits 7, 5, 3 and 1); the right pixel is the same a bit
+;   lower. An odd pixel at the end has pen 0 beside it.
+ifused _gif_m0
+_gif_m0:
+        ld hl,2
+        add hl,sp
+        ld de,__m0c
+        ld bc,8
+        ldir                            ; codes, n, out, left
+        ld de,(__m0c)
+        ld bc,(__m0n)
+.pair   ld a,b
+        or c
+        ret z
+        ld a,(de)
+        inc de
+        dec bc
+        call .left
+        push af
+        ld a,b
+        or c
+        jr z,.odd
+        ld a,(de)
+        inc de
+        dec bc
+        call .left
+        rrca
+        ld h,a
+        pop af
+        or h
+        jr .put
+.odd    pop af
+.put    ld hl,(__m0o)
+        ld (hl),a
+        inc hl
+        ld (__m0o),hl
+        jr .pair
+.left   push de
+        ld e,a
+        ld d,0
+        ld hl,(__m0l)
+        add hl,de
+        ld a,(hl)
+        pop de
+        ret
+__m0c:  dw 0
+__m0n:  dw 0
+__m0o:  dw 0
+__m0l:  dw 0
+endif
+
+; void gif_mono(unsigned short *sums, int n, char *out, int y, int inv)
+;   n cells of line y into bytes of Mode 2 (plan item 171): two pixels a cell, four cells a byte
+;   (the last filled up with pen 0), and their sums cleared. Each of a cell's two pixels has its
+;   own threshold of the square of 4 x 4 pixels: under it ink, a bit set (pen 1), so 17 shades
+;   show. inv: 255 turns the pens round (the desktop's pen 0 is the darker of its two).
+ifused _gif_mono
+_gif_mono:
+        ld hl,2
+        add hl,sp
+        ld de,__gma
+        ld bc,10
+        ldir                            ; sums, n, out, y, inv
+        ld a,(__gma+6)
+        and 3
+        add a,a
+        add a,a
+        ld hl,__gmbay
+        add a,l
+        ld l,a
+        jr nc,.nc
+        inc h
+.nc     ld (__gmb),hl                   ; this line's four thresholds
+        ld de,(__gma+4)                 ; DE = the bytes
+        ld hl,(__gma)                   ; HL = the sums
+        ld a,(__gma+2)
+        or a
+        ret z
+        ld b,a                          ; B = the cells
+.byte   ld c,0                          ; C = the byte: four cells, the thresholds 0, 1 and 2, 3 in turn
+        ld a,4
+.cell   ld (__gmk),a
+        ld (hl),0
+        inc hl
+        ld a,(hl)
+        ld (hl),0
+        inc hl
+        cp 250
+        jr c,.dim
+        ld a,255
+.dim    push hl
+        push de
+        ld e,a                          ; E = the light
+        ld hl,(__gmb)
+        ld a,(__gmk)
+        rra                             ; (the cells 4 and 2 from here: the first two thresholds)
+        jr nc,.t
+        inc hl
+        inc hl
+.t      ld a,e
+        add a,(hl)                      ; (carry: light enough for paper)
+        ccf
+        rl c
+        inc hl
+        ld a,e
+        add a,(hl)
+        ccf
+        rl c
+        pop de
+        pop hl
+        dec b
+        jr z,.last
+        ld a,(__gmk)
+        dec a
+        jr nz,.cell
+        ld a,(__gma+8)
+        xor c
+        ld (de),a
+        inc de
+        jr .byte
+.last   ld a,(__gmk)                    ; the last byte: its cells to the left, pen 0 after them
+        dec a
+        ld b,a
+        ld a,(__gma+8)
+        xor c
+        inc b
+        dec b
+        jr z,.put
+.left   add a,a
+        add a,a
+        djnz .left
+.put    ld (de),a
+        ret
+__gmbay: db 8,136,40,168, 200,72,232,104, 56,184,24,152, 248,120,216,88
+__gma:  ds 10
+__gmb:  dw 0
+__gmk:  db 0
+endif

@@ -2,7 +2,7 @@
 //
 //      deskfiles [directory]
 //
-//      on the PC:   tools/lcc.py sdk/desk/files.cpp -o DESKFILES --pages 16
+//      on the PC:   tools/lcc.py sdk/desk/files.cpp -o DESKFILES --pages 17
 //
 // A grid lists the directory: directories first, with a /, then files with their size. A click
 // chooses a line; a second click on it (or Open, or RETURN) opens it: a directory is shown, a file
@@ -14,10 +14,14 @@
 #include <unistd.h>
 #include <fcntl.h>
 #include <lincpc.h>
+#define DESK_SIZE                       // (EV_SIZE and ctl_place: the window's size is the user's)
 #include <desk.h>
 #include "util.h"
 
-enum { NMAX = 80, COLS = 40, ROWS = 16 };
+// The window's size is the user's (plan item 172): 16 rows of 40 columns as it comes, as many as
+// fit the window after that, up to the whole desktop's (g_cols x g_rows).
+enum { NMAX = 80, COLS = 75, ROWS = 18, C0 = 40, R0 = 16 };
+int g_cols = C0, g_rows = R0;
 char g_name[NMAX][16];
 unsigned g_size[NMAX];
 char g_dir[NMAX];                       // 1: a directory
@@ -85,10 +89,10 @@ void read_dir()
 void show()
 {
     char t[COLS + 1];
-    for (int r = 0; r < ROWS; r++) {
+    for (int r = 0; r < g_rows; r++) {
         int i = g_top + r;
-        memset(t, ' ', COLS);
-        t[COLS] = 0;
+        memset(t, ' ', g_cols);
+        t[g_cols] = 0;
         if (i < g_n) {
             int n = strlen(g_name[i]);
             t[0] = icon_char(g_dir[i] ? ICON_FOLDER : ICON_FILE);
@@ -101,13 +105,17 @@ void show()
                     strcpy(num, ">64K");
                 else
                     unum(g_size[i], num);
-                memcpy(t + COLS - 1 - strlen(num), num, strlen(num));
+                memcpy(t + g_cols - 1 - strlen(num), num, strlen(num));
             }
+        }
+        if (g_cols > 56) {              // (a message holds 56 characters: a wide row in two)
+            grid_put(g_win, g_grid, r, 56, t + 56);
+            t[56] = 0;
         }
         grid_put(g_win, g_grid, r, 0, t);
     }
-    grid_mark(g_win, g_grid, g_sel >= g_top && g_sel < g_top + ROWS ? g_sel - g_top : -1);
-    scroll_set(g_win, g_bar, g_top, g_n, ROWS);
+    grid_mark(g_win, g_grid, g_sel >= g_top && g_sel < g_top + g_rows ? g_sel - g_top : -1);
+    scroll_set(g_win, g_bar, g_top, g_n, g_rows);
     ctl_text(g_win, g_where, g_path);
     char info[24];
     strcpy(info, "");
@@ -132,8 +140,8 @@ void choose(int i)
     int top = g_top;
     if (i < g_top)
         g_top = i;
-    if (i >= g_top + ROWS)
-        g_top = i - ROWS + 1;
+    if (i >= g_top + g_rows)
+        g_top = i - g_rows + 1;
     if (top != g_top)
         show();
     else
@@ -193,15 +201,15 @@ int main(int argc, char **argv)
         printf("deskfiles: no desktop runs (startx)\n");
         return 1;
     }
-    g_win = win_new("Files", 10, 4, COLS + 5, 28 + ROWS * 7 + 10);
+    g_win = win_new("Files", 10, 4, C0 + 5, 28 + R0 * 7 + 10);
     ctl_icon(g_win, 1, 2, ICON_FOLDER);
     g_where = ctl_label(g_win, 4, 2, "");
     int up = ctl_button(g_win, 1, 12, 10, "Parent");
     int home = ctl_button(g_win, 12, 12, 8, "Home");
     int open_b = ctl_button(g_win, 21, 12, 8, "Open");
-    g_grid = ctl_grid(g_win, 1, 27, COLS, ROWS);
-    g_bar = ctl_scroll(g_win, COLS + 2, 27, ROWS * 7);
-    g_info = ctl_label(g_win, 1, 28 + ROWS * 7, "");
+    g_grid = ctl_grid(g_win, 1, 27, C0, R0);
+    g_bar = ctl_scroll(g_win, C0 + 2, 27, R0 * 7);
+    g_info = ctl_label(g_win, 1, 28 + R0 * 7, "");
     if (argc > 1)
         go(argv[1]);
     else {
@@ -216,7 +224,20 @@ int main(int argc, char **argv)
     while (desk_event(&e, -1) > 0) {
         if (e.kind == EV_CLOSE)
             break;
-        if (e.kind == EV_CLICK) {
+        if (e.kind == EV_SIZE) {        // the user gave the window another size: the list for it
+            g_cols = e.ctl - 5;
+            g_rows = (e.key - 38) / 7;
+            if (g_cols > COLS) g_cols = COLS;
+            if (g_cols < 20) g_cols = 20;
+            if (g_rows > ROWS) g_rows = ROWS;
+            if (g_rows < 2) g_rows = 2;
+            ctl_place(g_win, g_grid, 1, 27, g_cols, g_rows);
+            ctl_place(g_win, g_bar, g_cols + 2, 27, 2, g_rows * 7);
+            ctl_place(g_win, g_info, 1, 28 + g_rows * 7, 0, 0);
+            if (g_top > g_n - g_rows) g_top = g_n - g_rows;
+            if (g_top < 0) g_top = 0;
+            show();
+        } else if (e.kind == EV_CLICK) {
             if (e.ctl == up)
                 parent();
             else if (e.ctl == home) {
@@ -227,8 +248,8 @@ int main(int argc, char **argv)
                 open_sel();
         } else if (e.kind == EV_SCROLL) {
             int top = g_top + (e.key == SCROLL_UP ? -1 : e.key == SCROLL_DOWN ? 1
-                               : e.key == SCROLL_PAGEUP ? -(ROWS - 1) : ROWS - 1);
-            if (top > g_n - ROWS) top = g_n - ROWS;
+                               : e.key == SCROLL_PAGEUP ? -(g_rows - 1) : g_rows - 1);
+            if (top > g_n - g_rows) top = g_n - g_rows;
             if (top < 0) top = 0;
             if (top != g_top) {
                 g_top = top;

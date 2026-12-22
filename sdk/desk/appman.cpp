@@ -24,9 +24,14 @@
 #include <unistd.h>
 #include <fcntl.h>
 #include <lincpc.h>
+#define DESK_SIZE                       // (EV_SIZE and ctl_place: the window's size is the user's)
 #include <desk.h>
 
-enum { NP = 40, COLS = 70, ROWS = 12, OUTR = 4, INFOR = 4 };
+// The window's size is the user's (plan item 172): the list has the rows that fit above the
+// package's lines, the status and cpk's output (12 as Apps comes, g_rows; 13 on the whole
+// desktop); a row is 70 columns as ever.
+enum { NP = 40, COLS = 70, ROWS = 13, R0 = 12, OUTR = 4, INFOR = 4 };
+int g_rows = R0;
 struct App {
     char name[16], ver[10], iver[10];   // iver: the version installed, "" none
     char kind;                          // its programs: 1 the terminal's, 2 the desktop's, 3 both
@@ -358,12 +363,12 @@ void show_list()
             g_view[g_nv++] = i;
     if (g_sel >= g_nv)
         g_sel = -1;
-    if (g_top > g_nv - ROWS) g_top = g_nv - ROWS;
+    if (g_top > g_nv - g_rows) g_top = g_nv - g_rows;
     if (g_top < 0) g_top = 0;
-    for (int r = 0; r < ROWS; r++)
+    for (int r = 0; r < g_rows; r++)
         show_row(r);
-    grid_mark(g_win, g_list, g_sel >= g_top && g_sel < g_top + ROWS ? g_sel - g_top : -1);
-    scroll_set(g_win, g_bar, g_top, g_nv, ROWS);
+    grid_mark(g_win, g_list, g_sel >= g_top && g_sel < g_top + g_rows ? g_sel - g_top : -1);
+    scroll_set(g_win, g_bar, g_top, g_nv, g_rows);
     show_status();
     show_info();
 }
@@ -565,14 +570,14 @@ int main()
         printf("deskapps: no desktop runs (startx)\n");
         return 1;
     }
-    g_win = win_new("Apps", 2, 4, COLS + 5, 141 + 7 * OUTR);       // (above the taskbar)
+    g_win = win_new("Apps", 2, 4, COLS + 5, 141 + 7 * OUTR);       // (above the taskbar: 85 lines and the list's)
     int refresh = ctl_button(g_win, 1, 0, 10, "Refresh");
     int install = ctl_button(g_win, 12, 0, 10, "Install");
     int remove = ctl_button(g_win, 23, 0, 10, "Remove");
     int upgrade = ctl_button(g_win, 34, 0, 14, "Upgrade all");
     g_show = ctl_button(g_win, 50, 0, 20, g_fname[0]);
-    g_list = ctl_grid(g_win, 1, 14, COLS, ROWS);
-    g_bar = ctl_scroll(g_win, COLS + 2, 14, ROWS * 7);
+    g_list = ctl_grid(g_win, 1, 14, COLS, R0);
+    g_bar = ctl_scroll(g_win, COLS + 2, 14, R0 * 7);
     g_info = ctl_grid(g_win, 1, 100, COLS, INFOR);     // its description, its programs
     g_status = ctl_label(g_win, 1, 102 + 7 * INFOR, "");
     g_out = ctl_grid(g_win, 1, 112 + 7 * INFOR, COLS, OUTR);
@@ -590,6 +595,24 @@ int main()
             pump();
         if (k <= 0)
             continue;
+        if (e.kind == EV_SIZE) {        // the user gave the window another size: the list's rows,
+            g_rows = (e.key - 85) / 7;  // and what is under it where it belongs
+            if (g_rows > ROWS) g_rows = ROWS;
+            if (g_rows < 2) g_rows = 2;
+            int yi = 16 + g_rows * 7;
+            ctl_place(g_win, g_list, 1, 14, COLS, g_rows);
+            ctl_place(g_win, g_bar, COLS + 2, 14, 2, g_rows * 7);
+            ctl_place(g_win, g_info, 1, yi, COLS, INFOR);
+            ctl_place(g_win, g_status, 1, yi + 30, 0, 0);
+            ctl_place(g_win, g_out, 1, yi + 40, COLS, OUTR);
+            g_odirty = (1 << OUTR) - 1; // (the grids are empty: all of it again)
+            out_flush();
+            grid_cursor(g_win, g_out, -1, 0);
+            if (g_sel >= g_top + g_rows)
+                g_top = g_sel - g_rows + 1;
+            show_list();
+            continue;
+        }
         if (e.kind == EV_CLICK) {
             const char *name = g_sel >= 0 ? g_app[g_view[g_sel]].name : 0;
             int marked = 0;
@@ -630,8 +653,8 @@ int main()
             }
         } else if (e.kind == EV_SCROLL) {
             int top = g_top + (e.key == SCROLL_UP ? -1 : e.key == SCROLL_DOWN ? 1
-                               : e.key == SCROLL_PAGEUP ? -(ROWS - 1) : ROWS - 1);
-            if (top > g_nv - ROWS) top = g_nv - ROWS;
+                               : e.key == SCROLL_PAGEUP ? -(g_rows - 1) : g_rows - 1);
+            if (top > g_nv - g_rows) top = g_nv - g_rows;
             if (top < 0) top = 0;
             if (top != g_top) {
                 g_top = top;
@@ -642,7 +665,7 @@ int main()
                 ioctl(g_fd, TIOCSTI, *p & 255);
         else if (e.kind == EV_KEY && e.text[0] == ' ' && g_sel >= 0) {     // SPACE: the chosen one marked
             g_app[g_view[g_sel]].mark ^= 1;
-            if (g_sel >= g_top && g_sel < g_top + ROWS)
+            if (g_sel >= g_top && g_sel < g_top + g_rows)
                 show_mark(g_sel - g_top, 0);
         }
     }

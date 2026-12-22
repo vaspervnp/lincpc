@@ -1,5 +1,8 @@
 /* deskcs.h - the C side of LinCPC.Desktop (LinCPC.Desktop.cs): what C# cannot say, an event of
-   the desktop (struct DeskEvent of desk.h) as bytes, and its text. */
+   the desktop (struct DeskEvent of desk.h) as bytes, and its text. The library names this header
+   for every routine of desk.h it uses, so that desk.h is read here, with DESK_SIZE: the event of
+   a window's size (EventKind.Size) and ctl_place (Window.Place). */
+#define DESK_SIZE
 #include <desk.h>
 
 struct DeskEvent deskcs_e;

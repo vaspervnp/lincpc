@@ -12,7 +12,7 @@ PC (g++ with the sanitizers, gif.h's loops in C) and in the headless emulator (t
 assembly, sdk/lib/libx.asm). With Pillow on the PC, its decoder must read the same pixels from these
 GIFs, and gifpic must read a GIF as Pillow writes it.
 """
-import os, random, shutil, struct, subprocess, sys, tempfile
+import math, os, random, shutil, struct, subprocess, sys, tempfile
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(ROOT, "tools"))
@@ -126,6 +126,123 @@ def expect(pix, w, h, pal, interlaced=False, transparent=None, maxw=224, maxh=14
     return bytes(out)
 
 
+def expect2(pix, w, h, pal, interlaced=False, transparent=None, maxw=224, maxh=140, inks=(25, 0, 15, 2)):
+    """what gifpic -m 2 writes for these pixels: the picture in the two pens of Mode 2 (plan item 171): the
+    cells of Mode 1's picture, each two pixels with a threshold of its own. inks: the desktop's pens."""
+    lum = [(r + 2 * g + b) >> 2 for r, g, b in pal] + [0] * (256 - len(pal))
+    if transparent is not None:
+        lum[transparent] = 255
+    s = 1
+    while s < 8 and (w // s > maxw or h // s > maxh):
+        s += 1
+    wo, ho = min(max(w // s, 1), maxw), min(max(h // s, 1), maxh)
+    share = [(l << 8) // (s if interlaced else s * s) for l in lum]
+    inv = 255 if inks[0] < inks[1] else 0
+    out = bytearray(b"L2" + bytes([(wo + 3) >> 2, ho]))
+    for y in range(ho):
+        sums = [0] * wo
+        for ry in ([y * s] if interlaced else range(y * s, y * s + s)):
+            for i in range(wo):
+                sums[i] += sum(share[pix[ry * w + i * s + j]] for j in range(s))
+        byte = k = 0
+        for i in range(wo):
+            l = (sums[i] & 0xFFFF) >> 8
+            l = 255 if l >= 250 else l
+            t = BAY[(y & 3) * 4 + (i & 1) * 2:][:2]
+            byte = (byte << 2 | (l + t[0] < 256) << 1 | (l + t[1] < 256)) & 255
+            k += 1
+            if k == 4 or i == wo - 1:
+                out.append(((byte ^ inv) << (2 * (4 - k))) & 255)
+                byte = k = 0
+    return bytes(out)
+
+
+def expect16(pix, w, h, pal, interlaced=False, transparent=None, maxw=152, maxh=140, inks=(25, 0, 15, 2)):
+    """what gifpic -m 0 writes for these pixels: the picture in the sixteen pens of Mode 0 (plan item 175).
+    inks: the colours of the desktop's pens 0 to 3."""
+    rgb = [tuple(c) for c in pal] + [(0, 0, 0)] * (256 - len(pal))
+    if transparent is not None:         # the paper: pen 0's colour (a colour: 9 green + 3 red + blue, each 0-2)
+        k = inks[0]
+        rgb[transparent] = tuple((0, 128, 255)[v] for v in (k // 3 % 3, k // 9, k % 3))
+    s = 1
+    while s < 8 and (w // (2 * s) > maxw or h // s > maxh):
+        s += 1
+    sx = 2 * s                          # (a pixel of Mode 0 is two wide: a cell is twice as many pixels across)
+    wo, ho = min(max(w // sx, 1), maxw), min(max(h // s, 1), maxh)
+    share = [[(c[k] << 8) // (sx if interlaced else sx * s) for c in rgb] for k in range(3)]
+    codes, count = [], [0] * 27
+    for y in range(ho):
+        sums = [[0] * wo for _ in range(3)]
+        for ry in ([y * s] if interlaced else range(y * s, y * s + s)):
+            for i in range(wo):
+                for j in range(sx):
+                    p = pix[ry * w + i * sx + j]
+                    for k in range(3):
+                        sums[k][i] += share[k][p]
+        row = []
+        for i in range(wo):
+            t, c = BAY[(y & 3) * 4 + (i & 3)], 0
+            for k in (1, 0, 2):         # green, red, blue
+                v = (sums[k][i] & 0xFFFF) >> 8
+                c = c * 3 + (2 if v >= 250 else ((2 * v) >> 8) + ((((2 * v) & 255) + t) >> 8))
+            row.append(c)
+            count[c] += 1
+        codes.append(row)
+    ink16 = list(inks)                  # pens 4 to 15: the colours it has most of, beyond the desktop's
+    while len(ink16) < 16:
+        best, most = -1, 0
+        for c in range(27):
+            if c not in ink16 and count[c] > most:
+                best, most = c, count[c]
+        if best < 0:
+            break
+        ink16.append(best)
+    n = len(ink16)
+    ink16 += [0] * (16 - n)
+    left = []                           # a colour without a pen: the nearest
+    for c in range(27):
+        pen, near = 0, 1000
+        for q in range(n):
+            k = ink16[q]
+            d = 4 * (c // 9 - k // 9) ** 2 + 3 * (c // 3 % 3 - k // 3 % 3) ** 2 + 2 * (c % 3 - k % 3) ** 2
+            if d < near:
+                pen, near = q, d
+        left.append((0x80 if pen & 1 else 0) | (0x08 if pen & 2 else 0) | (0x20 if pen & 4 else 0) | (0x02 if pen & 8 else 0))
+    wb = 2 * ((wo + 3) >> 2)
+    out = bytearray(b"L0" + bytes([wb, ho]) + bytes(ink16[4:]))
+    for row in codes:
+        line = bytearray(wb)
+        for i in range(0, wo, 2):
+            line[i // 2] = left[row[i]] | (left[row[i + 1]] >> 1 if i + 1 < wo else 0)
+        out += line
+    return bytes(out)
+
+
+def scene_picture():
+    """a sun over hills, 240 x 120 in six colours and their mixtures: pixels, width, height, colours
+    (tests/deskmode.py shows it in Web, in Mode 0)"""
+    pix = []
+    pal = [(40, 60, 200), (250, 230, 60), (30, 140, 40), (20, 70, 20), (255, 255, 255), (200, 80, 30)]
+    for y in range(120):
+        for x in range(240):
+            c = 0
+            if (x - 170) ** 2 + (y - 35) ** 2 < 500:
+                c = 1
+            elif y > 70 + 12 * math.sin(x / 25.0):
+                c = 2 if y < 95 + 8 * math.sin(x / 13.0) else 3
+            elif (x // 30 + y // 12) % 7 == 0 and y < 40:
+                c = 4
+            if y > 108:
+                c = 5
+            pix.append(c)
+    return pix, 240, 120, pal
+
+
+def colour(k):
+    """a colour of the CPC, 0-26, as red, green and blue"""
+    return tuple((0, 128, 255)[v] for v in (k // 3 % 3, k // 9, k % 3))
+
+
 def png(pic, path):
     """a .pic as a PNG in the desktop's colours, for a look (with Pillow)"""
     try:
@@ -133,6 +250,22 @@ def png(pic, path):
     except ImportError:
         return
     wb, h = pic[2], pic[3]
+    if pic[1:2] == b"2":                # Mode 2: eight pixels a byte, half as wide as high, two pens
+        im = Image.new("RGB", (wb * 8, h))
+        for y in range(h):
+            for x in range(wb * 8):
+                im.putpixel((x, y), (0, 0, 0) if pic[4 + y * wb + x // 8] << (x & 7) & 128 else (255, 255, 128))
+        im.resize((wb * 12, h * 3), Image.NEAREST).save(path)
+        return
+    if pic[1:2] == b"0":                # Mode 0: two pixels a byte, twice as wide as high, sixteen pens
+        inks = [colour(k) for k in (25, 0, 15, 2)] + [colour(k) for k in pic[4:16]]
+        im = Image.new("RGB", (wb * 2, h))
+        for y in range(h):
+            for x in range(wb * 2):
+                b = pic[16 + y * wb + x // 2] << (x & 1)
+                im.putpixel((x, y), inks[(b >> 7 & 1) | (b >> 3 & 1) << 1 | (b >> 5 & 1) << 2 | (b >> 1 & 1) << 3])
+        im.resize((wb * 12, h * 3), Image.NEAREST).save(path)
+        return
     inks = [(255, 255, 128), (0, 0, 0), (255, 128, 0), (0, 0, 255)]
     im = Image.new("RGB", (wb * 4, h))
     for y in range(h):
@@ -179,6 +312,34 @@ def pictures():
     add("wide", wide, 640, 400, four)                                   # (a third: 213 x 133)
     add("tall", [((y // 10) * 20) & 255 for y in range(900) for x in range(30)], 30, 900, grey)   # (the most, 8, and cut)
     add("box", photo, 320, 200, grey, args=("-w", "100", "-h", "70", "-p", "0231"))
+
+    # ---- the sixteen pens of Mode 0 (plan item 175): gifpic -m 0 ----
+    def add16(name, pix, w, h, pal, args=(), **kw):
+        ekw = {k: v for k, v in kw.items() if k in ("interlaced", "transparent")}
+        for a, b in zip(args[::2], args[1::2]):
+            ekw[{"-w": "maxw", "-h": "maxh"}[a]] = int(b)
+        out[name] = (gif(pix, w, h, pal, **kw), expect16(pix, w, h, pal, **ekw), ["-m", "0"] + list(args), (pix, w, h, pal))
+    bars = [colour(k) for k in (0, 6, 24, 18, 20, 2, 8, 26)]            # eight colours of the CPC, as they are
+    add16("bars", [x // 20 for y in range(40) for x in range(160)], 160, 40, bars)
+    rain = [(int(127.5 + 127.5 * math.sin(i / 256 * 6.283)), int(127.5 + 127.5 * math.sin(i / 256 * 6.283 + 2.094)),
+             int(127.5 + 127.5 * math.sin(i / 256 * 6.283 + 4.189))) for i in range(256)]
+    add16("rainbow", [(x * 255 // 319 + y) & 255 for y in range(200) for x in range(320)], 320, 200, rain)  # (all 27, twelve pens)
+    scene, _, _, spal = scene_picture()
+    add16("scene", scene, 240, 120, spal)
+    add16("laced16", small, 61, 45, pal, local=True, transparent=5, interlaced=True)
+    add16("tiny16", [(x + y) & 3 for y in range(3) for x in range(5)], 5, 3, four)
+    add16("cut16", scene, 240, 120, spal, args=("-w", "40", "-h", "30"))
+
+    # ---- the two pens of Mode 2 (plan item 171): gifpic -m 2 ----
+    def add2(name, pix, w, h, pal, args=(), **kw):
+        ekw = {k: v for k, v in kw.items() if k in ("interlaced", "transparent")}
+        for a, b in zip(args[::2], args[1::2]):
+            ekw[{"-w": "maxw", "-h": "maxh"}[a]] = int(b)
+        out[name] = (gif(pix, w, h, pal, **kw), expect2(pix, w, h, pal, **ekw), ["-m", "2"] + list(args), (pix, w, h, pal))
+    add2("ramp2", [(x * 255) // 223 for y in range(40) for x in range(224)], 224, 40, grey)   # (every shade)
+    add2("photo2", photo, 320, 200, grey)                               # (half as large: 160 cells, 320 pixels)
+    add2("scene2", scene, 240, 120, spal)
+    add2("laced2", small, 61, 45, pal, local=True, transparent=5, interlaced=True)       # (61 cells: a last byte of one)
     return out
 
 
@@ -196,7 +357,9 @@ def on_pc(work, pics, shots):
         open(p, "wb").write(data)
         r = subprocess.run([exe] + (args or ["-p", "1320"]) + [p, o], stdout=subprocess.PIPE, stderr=subprocess.PIPE)
         got = open(o, "rb").read() if os.path.exists(o) else None
-        check("on the PC, %s.gif (%d bytes): a picture of %d x %d" % (name, len(data), want[2] * 4, want[3]),
+        check("on the PC, %s.gif (%d bytes): a picture of %d x %d%s"
+              % (name, len(data), want[2] * {b"0": 2, b"2": 8}.get(want[1:2], 4), want[3],
+                 {b"0": " in sixteen pens", b"2": " in two pens"}.get(want[1:2], "")),
               r.returncode == 0 and got == want and not r.stderr,
               lambda: (r.returncode, r.stderr, got[:4] if got else got, len(got or b""), len(want),
                        next((i for i in range(min(len(got or b""), len(want))) if got[i] != want[i]), None)))
@@ -318,6 +481,27 @@ def on_cpc(work, pics, shots):
                   lambda: (s.text()[-300:], len(got or b""), len(want),
                            next((i for i in range(min(len(got or b""), len(want))) if got[i] != want[i]), None)))
             until(s, "rm /media/fd0/a.out /tmp/a.pic", "d" + name)
+            if name == "bars":          # the mode and the pens as ~/.deskrc has them, with no -m (/tmp/a.gif is still it)
+                pix, w, h, pal = pics["bars"][3]
+                want = expect16(pix, w, h, pal, inks=(26, 1, 6, 18))
+                ok = until(s, "echo pens 26 1 6 18 > /root/.deskrc; echo mode 0 >> /root/.deskrc", "rc")
+                ok = ok and until(s, "gifpic /tmp/a.gif /tmp/a.pic", "rcg", 30000)
+                ok = ok and until(s, "cp /tmp/a.pic /media/fd0/a.out", "rco", 6000)
+                got = get(dsk, "a.out")
+                check("in LinCPC, with mode 0 and other pens in ~/.deskrc: sixteen pens, the desktop's four those",
+                      ok and got is not None and got[:len(want)] == want,
+                      lambda: (s.text()[-300:], (got or b"")[:16], want[:16]))
+                check("its file of colours is gone", not until(s, "ls /tmp/a.pic~", "tmp"), s.text)
+                # the mode of the desktop on the screen, which desk writes, before ~/.deskrc's (plan item 177)
+                want = expect2(pix, w, h, pal, inks=(26, 1, 6, 18))
+                ok = until(s, "echo mode 2 > /tmp/.deskmode; echo desk 3 >> /tmp/.deskmode", "dm")
+                ok = ok and until(s, "gifpic /tmp/a.gif /tmp/a.pic", "dmg", 30000)
+                ok = ok and until(s, "cp /tmp/a.pic /media/fd0/a.out", "dmo", 6000)
+                got = get(dsk, "a.out")
+                check("in LinCPC, with mode 2 in /tmp/.deskmode: two pens, whatever ~/.deskrc says",
+                      ok and got is not None and got[:len(want)] == want,
+                      lambda: (s.text()[-300:], (got or b"")[:16], want[:16]))
+                until(s, "rm /root/.deskrc /tmp/.deskmode /media/fd0/a.out /tmp/a.pic", "rcd")
         if "BAD.GIF" in disc:
             ok = until(s, "gifpic /media/fd0/bad.gif /tmp/b.pic", "bad", 3000)
             check("in LinCPC, a file that is no GIF: refused, with why",

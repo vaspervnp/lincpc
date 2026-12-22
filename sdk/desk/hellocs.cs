@@ -81,6 +81,16 @@ class HelloCs
                     w.GridMark(grid, e.Key);
                     w.GridCursor(grid, e.Key, e.Column);
                     break;
+                case EventKind.Size:        // the user gave the window another size: the grid as
+                    {                       // wide as the window, the scroll bar after it
+                        int cols = e.Control - 10 > 60 ? 60 : e.Control - 10 < 10 ? 10 : e.Control - 10;
+                        w.Place(grid, 2, 12, cols, 3);
+                        w.Place(bar, cols + 4, 12, 2, 24);
+                        w.GridPut(grid, 0, 0, "Hello from C#");
+                        w.GridPut(grid, 1, 0, "Size " + e.Control + " x " + e.Key);
+                        w.GridCursor(grid, -1, 0);
+                    }
+                    break;
                 case EventKind.Menu:
                     if (e.Key == 0)
                     {

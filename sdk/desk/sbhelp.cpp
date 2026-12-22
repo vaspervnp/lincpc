@@ -29,12 +29,18 @@
 #include <string.h>
 #include <unistd.h>
 #include <fcntl.h>
+#define DESK_SIZE                       // (EV_SIZE and ctl_place: the window's size is the user's)
 #include <desk.h>
 #define U_BUF 256
 #include "util.h"
 
-enum { COLS = 56, ROWS = 16, TW = 54, NPAGE = 140, NNAME = 200, POOL = 1700, PG = 1920, NLINE = 64,
+enum { COLS = 56, ROWS = 20, TW = 54, NPAGE = 140, NNAME = 200, POOL = 1700, PG = 1920, NLINE = 64,
        NHIST = 12, QLEN = 16, SRCH = 250, FULL = 251 };
+// The window's size is the user's (plan item 172): 16 rows as the book comes (R0), as many as fit
+// the window after that (g_rows, up to ROWS); the book's lines are 54 columns, so the grid is 56
+// at most and narrower in a narrower window (g_cols), which shows the lines' beginnings.
+enum { R0 = 16 };
+int g_cols = COLS, g_rows = R0;
 const char *BOOK = "/usr/share/sb/help.hlp";
 int g_fd = -1;
 unsigned g_off[NPAGE + 1];              // where each page starts in the file; after the last, its end
@@ -248,15 +254,15 @@ int link_line(int k)                    // the line link k is in
 void draw()
 {
     char row[COLS + 2], st[COLS + 2];
-    if (g_top > g_nl - ROWS)
-        g_top = g_nl - ROWS;
+    if (g_top > g_nl - g_rows)
+        g_top = g_nl - g_rows;
     if (g_top < 0)
         g_top = 0;
-    for (int r = 0; r < ROWS; r++) {
+    for (int r = 0; r < g_rows; r++) {
         int l = g_top + r, c = 1, base = 0, in = 0, link, any = 0;
-        memset(row, ' ', COLS);
-        row[COLS] = 0;
-        memset(st, 0, COLS);
+        memset(row, ' ', g_cols);
+        row[g_cols] = 0;
+        memset(st, 0, g_cols);
         if (l < g_nl) {
             const char *p = g_pg + g_ls[l];
             link = g_lf[l];
@@ -266,11 +272,11 @@ void draw()
                 any = 1;
             }
             if (base == GA_HEAD)        // (a heading: a bar across the page)
-                memset(st, GA_HEAD, COLS);
+                memset(st, GA_HEAD, g_cols);
             else if (base == GA_CODE)
                 st[0] = GA_CODE;
             int n = strlen(p);
-            while (n > 0 && c < COLS - 1) {
+            while (n > 0 && c < g_cols - 1) {
                 if (*p == 1) {
                     in = 1;
                     any = 1;
@@ -283,8 +289,8 @@ void draw()
                     n--;
                 } else {                // the text up to the next mark, at once
                     int k = memcspn(p, n, "\001\002");
-                    if (k > COLS - 1 - c)
-                        k = COLS - 1 - c;
+                    if (k > g_cols - 1 - c)
+                        k = g_cols - 1 - c;
                     memcpy(row + c, p, k);
                     memset(st + c, in ? (link == g_sel ? GA_HEAD : GA_STRONG + GA_LINE) : base, k);
                     c += k;
@@ -295,20 +301,20 @@ void draw()
             if (base == GA_CODE)
                 st[c] = GA_CODE;
         }
-        if (!strcmp(row, g_shown[r]) && !memcmp(st, g_sst[r], COLS))
+        if (!strcmp(row, g_shown[r]) && !memcmp(st, g_sst[r], g_cols))
             continue;                   // (the grid shows it already)
         if (strcmp(row, g_shown[r])) {
             strcpy(g_shown[r], row);
-            memcpy(g_sst[r], st, COLS);
+            memcpy(g_sst[r], st, g_cols);
             grid_put(g_win, g_grid, r, 0, row);
             if (any)                    // (grid_put made the row plain)
-                grid_style(g_win, g_grid, r, 0, st, COLS);
+                grid_style(g_win, g_grid, r, 0, st, g_cols);
         } else {                        // the text stays: its styles alone (a link marked)
-            memcpy(g_sst[r], st, COLS);
-            grid_restyle(g_win, g_grid, r, 0, st, COLS);
+            memcpy(g_sst[r], st, g_cols);
+            grid_restyle(g_win, g_grid, r, 0, st, g_cols);
         }
     }
-    scroll_set(g_win, g_bar, g_top, g_nl, ROWS);
+    scroll_set(g_win, g_bar, g_top, g_nl, g_rows);
 }
 
 void title()                            // the page's heading in the window's title
@@ -434,14 +440,14 @@ void move(int by)                       // the mark to the next link (by 1) or t
 {                                       // there is none that way, the page moves a line
     int k = g_sel + by;
     if (g_sel < 0)                      // (none marked yet: the first in sight, or the last)
-        k = by > 0 ? g_lf[g_top] : (g_top + ROWS < g_nl ? g_lf[g_top + ROWS] : g_nlinks) - 1;
+        k = by > 0 ? g_lf[g_top] : (g_top + g_rows < g_nl ? g_lf[g_top + g_rows] : g_nlinks) - 1;
     if (k < 0 || k >= g_nlinks) {
         g_top += by;
         draw();
         return;
     }
     int l = link_line(k);
-    if (l < g_top - 1 || l > g_top + ROWS) {    // far off: a line that way, the mark stays
+    if (l < g_top - 1 || l > g_top + g_rows) {    // far off: a line that way, the mark stays
         g_top += by;
         draw();
         return;
@@ -449,8 +455,8 @@ void move(int by)                       // the mark to the next link (by 1) or t
     g_sel = k;
     if (l < g_top)
         g_top = l;
-    if (l >= g_top + ROWS)
-        g_top = l - ROWS + 1;
+    if (l >= g_top + g_rows)
+        g_top = l - g_rows + 1;
     draw();
 }
 
@@ -501,13 +507,13 @@ int main(int argc, char **argv)
         printf("sbhelp: the book is not there (%s)\n", BOOK);
         return 1;
     }
-    g_win = win_new("Help", 16, 40, COLS + 5, 14 + ROWS * 7 + 2);
+    g_win = win_new("Help", 16, 40, COLS + 5, 14 + R0 * 7 + 2);
     g_back = ctl_button(g_win, 1, 0, 8, "Back");
     g_home = ctl_button(g_win, 10, 0, 12, "Contents");
     g_index = ctl_button(g_win, 23, 0, 9, "Index");
     g_find = ctl_label(g_win, 34, 2, "");
-    g_grid = ctl_sgrid(g_win, 1, 14, COLS, ROWS);
-    g_bar = ctl_scroll(g_win, COLS + 2, 14, ROWS * 7);
+    g_grid = ctl_sgrid(g_win, 1, 14, COLS, R0);
+    g_bar = ctl_scroll(g_win, COLS + 2, 14, R0 * 7);
     find_label(0);
     int first = 0, i;
     for (i = 0; i < ROWS; i++)          // (the grid is empty: rows of spaces need not be sent)
@@ -537,7 +543,22 @@ int main(int argc, char **argv)
     while (!quit && desk_event(&e, -1) > 0) {
         if (e.kind == EV_CLOSE)
             quit = 1;
-        else if (e.kind == EV_CLICK) {
+        else if (e.kind == EV_SIZE) {   // the user gave the window another size: the rows that fit
+            g_cols = e.ctl - 5;
+            g_rows = (e.key - 16) / 7;
+            if (g_cols > COLS) g_cols = COLS;
+            if (g_cols < 20) g_cols = 20;
+            if (g_rows > ROWS) g_rows = ROWS;
+            if (g_rows < 2) g_rows = 2;
+            ctl_place(g_win, g_grid, 1, 14, g_cols, g_rows);
+            ctl_place(g_win, g_bar, g_cols + 2, 14, 2, g_rows * 7);
+            for (i = 0; i < ROWS; i++) {        // (the grid is empty: rows of spaces are not sent)
+                memset(g_shown[i], ' ', g_cols);
+                g_shown[i][g_cols] = 0;
+            }
+            memset(g_sst, 0, sizeof g_sst);
+            draw();
+        } else if (e.kind == EV_CLICK) {
             if (e.ctl == g_back)
                 back();
             else if (e.ctl == g_home)
@@ -545,7 +566,7 @@ int main(int argc, char **argv)
             else if (e.ctl == g_index)
                 go(g_ipage);
         } else if (e.kind == EV_SCROLL) {
-            g_top += e.key == SCROLL_UP ? -1 : e.key == SCROLL_DOWN ? 1 : e.key == SCROLL_PAGEUP ? -(ROWS - 1) : ROWS - 1;
+            g_top += e.key == SCROLL_UP ? -1 : e.key == SCROLL_DOWN ? 1 : e.key == SCROLL_PAGEUP ? -(g_rows - 1) : g_rows - 1;
             draw();
         } else if (e.kind == EV_GRID) {
             int t = g_top + e.key < g_nl ? target(g_top + e.key, e.col) : -1;
@@ -581,7 +602,7 @@ int main(int argc, char **argv)
                 else if (c == 127 || c == 8)
                     typed(0);
                 else if (c == ' ' && !g_ql) {
-                    g_top += ROWS - 1;
+                    g_top += g_rows - 1;
                     draw();
                 } else if (c > 32 && c < 127)
                     typed(c);

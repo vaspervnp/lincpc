@@ -67,6 +67,9 @@ def pictures():
     out = {}
     for name, pix, w, h, kw in (("pic", small, 96, 40, {}), ("photo", photo, 320, 200, {"interlaced": True})):
         out[name] = (giftest.gif(pix, w, h, grey, **kw), giftest.expect(pix, w, h, grey, maxw=224, maxh=133, **kw))
+    pix, w, h, pal = giftest.scene_picture()        # in colour, for Mode 0's sixteen pens (plan item 175)
+    out["scene"] = (giftest.gif(pix, w, h, pal), giftest.expect16(pix, w, h, pal, maxh=133))
+    out["scene2"] = (out["scene"][0], giftest.expect2(pix, w, h, pal, maxh=133))    # (Mode 2's two pens: plan item 171)
     return out
 
 
@@ -119,6 +122,10 @@ class Server:
                     self.send(200, b"\x89PNG\r\n\x1a\n" + bytes(64), "image/png")
                 elif self.path == "/b.html":
                     self.send(200, b"<html><body><p>Page B is here.</p></body></html>", "text/html")
+                elif self.path == "/c.html":
+                    self.send(200, b'<html><body><p><img src="scene.gif" alt="Scene"></p></body></html>', "text/html")
+                elif self.path == "/scene.gif":
+                    self.send(200, pics["scene"][0], "image/gif")
                 elif self.path == "/moved.gif":         # (where to, as a path: against the address asked)
                     self.send(302, b"moved", "text/plain", extra=(("Location", "/real/photo.gif"),))
                 elif self.path == "/real/photo.gif":
@@ -158,7 +165,8 @@ def main():
         return 1
     exe, gp = built
     log = os.path.join(work, "log")
-    env = dict(os.environ, WEB_LOG=log, WEB_KEYS=KEYS, WEB_GIFPIC=gp, BROWSE_FREE_K="500")
+    # (gifpic takes the desktop's mode from ~/.deskrc: here it is told, Mode 1 first)
+    env = dict(os.environ, WEB_LOG=log, WEB_KEYS=KEYS, WEB_GIFPIC=gp + " -m 1", BROWSE_FREE_K="500")
     r = subprocess.run([exe, "http://127.0.0.1:%d/a.html" % srv.port], cwd=work, env=env, stdout=subprocess.PIPE,
                        stderr=subprocess.PIPE, timeout=300)
     err = r.stderr.decode("utf-8", "replace")
@@ -219,6 +227,50 @@ def main():
     check("what it says of pictures fits the status line, 32 characters", ours and max(len(t) for t in ours) <= 32, ours)
     left = sorted(os.listdir(os.path.join(work, "web")))
     check("its files of the pictures are gone", not [f for f in left if f[-1] in "gp"], left)
+
+    # ---- the desktop in Mode 0: the picture in sixteen pens (plan item 175) ----
+    log = os.path.join(work, "log0")
+    env = dict(os.environ, WEB_LOG=log, WEB_KEYS="RET x", WEB_GIFPIC=gp + " -m 0", BROWSE_FREE_K="500")
+    r = subprocess.run([exe, "http://127.0.0.1:%d/c.html" % srv.port], cwd=work, env=env, stdout=subprocess.PIPE,
+                       stderr=subprocess.PIPE, timeout=300)
+    err = r.stderr.decode("utf-8", "replace")
+    made, lines = None, {}
+    for l in open(log).read().splitlines():
+        p = l.split(" ")
+        b = bytes(int(x, 16) for x in p[1:])
+        if p[0] == "C":                 # C: win, control, x, y, columns, lines, 1 for sixteen pens, pens 4-15
+            made = b
+        elif p[0] == "Q":               # Q: win, control, line, the byte of the line, bytes
+            lines[b[2]] = lines.get(b[2], b"") + bytes(b[3] - len(lines.get(b[2], b""))) + b[4:]
+    want = pics["scene"][1]
+    wb, h = want[2], want[3]
+    check("with the desktop in Mode 0 gifpic makes sixteen pens, and Web sends them: 30 columns of two bytes, "
+          "the colours of pens 4 to 15", r.returncode == 0 and not err and made is not None and made[4:7] == bytes([wb // 2, h, 1])
+          and made[7:19] == want[4:16], lambda: (r.returncode, err[:2000], made.hex() if made else None, want[:16].hex()))
+    check("every line of it, 60 bytes in two messages", (wb, h) == (60, 120)
+          and [lines.get(y) for y in range(h)] == [want[16 + y * wb:16 + (y + 1) * wb] for y in range(h)],
+          lambda: (len(lines), [(y, len(lines.get(y, b""))) for y in range(h)
+                                if lines.get(y) != want[16 + y * wb:16 + (y + 1) * wb]][:6]))
+    # ---- the desktop in Mode 2: the picture in two pens (plan item 171) ----
+    log = os.path.join(work, "log2")
+    env = dict(os.environ, WEB_LOG=log, WEB_KEYS="RET x", WEB_GIFPIC=gp + " -m 2", BROWSE_FREE_K="500")
+    r = subprocess.run([exe, "http://127.0.0.1:%d/c.html" % srv.port], cwd=work, env=env, stdout=subprocess.PIPE,
+                       stderr=subprocess.PIPE, timeout=300)
+    err = r.stderr.decode("utf-8", "replace")
+    made, lines = None, {}
+    for l in open(log).read().splitlines():
+        p = l.split(" ")
+        b = bytes(int(x, 16) for x in p[1:])
+        if p[0] == "C":
+            made = b
+        elif p[0] == "Q":
+            lines[b[2]] = lines.get(b[2], b"") + bytes(b[3] - len(lines.get(b[2], b""))) + b[4:]
+    want = pics["scene2"][1]
+    wb, h = want[2], want[3]
+    check("with the desktop in Mode 2 gifpic makes two pens, and Web sends them: 30 columns of a byte, the kind 2",
+          r.returncode == 0 and not err and made is not None and made[4:7] == bytes([wb, h, 2]) and len(made) == 7
+          and (wb, h) == (30, 60) and [lines.get(y) for y in range(h)] == [want[4 + y * wb:4 + (y + 1) * wb] for y in range(h)],
+          lambda: (r.returncode, err[:2000], made.hex() if made else None, len(lines)))
     print("webpic: %s" % ("all ok" if not bad else "%d FAILED" % bad))
     return 1 if bad else 0
 

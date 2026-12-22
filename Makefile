@@ -431,13 +431,16 @@ $(BUILD)/desk/pic.h: sdk/desk/pic.asm tools/mkblob.py
 $(BUILD)/desk/icons.h: tools/mkicons.py
 	@mkdir -p $(BUILD)/desk
 	$(PYTHON) tools/mkicons.py $@
+$(BUILD)/desk/font8.h: tools/mkfont8.py tools/mkfont4.py
+	@mkdir -p $(BUILD)/desk
+	$(PYTHON) tools/mkfont8.py $@
 $(BUILD)/desk/font4.h: tools/mkfont4.py
 	@mkdir -p $(BUILD)/desk
 	$(PYTHON) tools/mkfont4.py $@
 $(BUILD)/desk/DESK: sdk/include/lincpc.inc $(SDKSRC) sdk/desk/desk.cpp $(BUILD)/desk/pic.h $(BUILD)/desk/font4.h \
+                   $(BUILD)/desk/font8.h \
                    $(BUILD)/desk/icons.h
-	$(PYTHON) tools/lcc.py sdk/desk/desk.cpp -o $@ -I $(BUILD)/desk --pages 86
-	@$(PYTHON) -c "import os,sys; n=os.path.getsize('$@'); sys.exit('DESK is %d bytes, over 65408: a disc counts 128-byte records in 16 bits and exec refuses the program (plan item 132)' % n if n > 65408 else 0)"
+	$(PYTHON) tools/lcc.py sdk/desk/desk.cpp -o $@ -I $(BUILD)/desk --pages 86 --file-max 65408
 $(BUILD)/desk/STARTX: sdk/include/lincpc.inc $(SDKSRC) sdk/desk/startx.cpp
 	@mkdir -p $(BUILD)/desk
 	$(PYTHON) tools/lcc.py sdk/desk/startx.cpp -o $@
@@ -458,35 +461,37 @@ $(BUILD)/desk/DESKTERM: sdk/include/lincpc.inc $(SDKSRC) sdk/desk/term.cpp sdk/i
 	$(PYTHON) tools/lcc.py sdk/desk/term.cpp -o $@ --pages 14
 $(BUILD)/desk/DESKNOTE: sdk/include/lincpc.inc $(SDKSRC) sdk/desk/notepad.cpp sdk/desk/edit.h sdk/desk/filedlg.h sdk/desk/util.h sdk/include/desk.h
 	@mkdir -p $(BUILD)/desk
-	$(PYTHON) tools/lcc.py sdk/desk/notepad.cpp -o $@ --pages 26
+	$(PYTHON) tools/lcc.py sdk/desk/notepad.cpp -o $@ --pages 29
 # Markdown (plan item 95): the package markdown
 $(BUILD)/desk/DESKMD: sdk/include/lincpc.inc $(SDKSRC) sdk/desk/markdown.cpp sdk/desk/edit.h sdk/desk/filedlg.h sdk/desk/util.h sdk/include/desk.h
 	@mkdir -p $(BUILD)/desk
-	$(PYTHON) tools/lcc.py sdk/desk/markdown.cpp -o $@ --pages 26
+	$(PYTHON) tools/lcc.py sdk/desk/markdown.cpp -o $@ --pages 29
 # Spreadsheet (plan item 96): the package spreadsheet, deskcalc and xlsx
 $(BUILD)/desk/DESKCALC: sdk/include/lincpc.inc $(SDKSRC) sdk/desk/calc.cpp sdk/desk/filedlg.h sdk/include/desk.h
 	@mkdir -p $(BUILD)/desk
-	$(PYTHON) tools/lcc.py sdk/desk/calc.cpp -o $@ --pages 33
+	$(PYTHON) tools/lcc.py sdk/desk/calc.cpp -o $@ --pages 36
 $(BUILD)/desk/XLSX: sdk/include/lincpc.inc $(SDKSRC) sdk/desk/xlsx.cpp sdk/desk/ooxml.h
 	@mkdir -p $(BUILD)/desk
 	$(PYTHON) tools/lcc.py sdk/desk/xlsx.cpp -o $@ --pages 40
 # Document (plan item 97): the package document, deskdoc (Markdown's editor on a .docx) and docx
 $(BUILD)/desk/DESKDOC: sdk/include/lincpc.inc $(SDKSRC) sdk/desk/docedit.cpp sdk/desk/markdown.cpp sdk/desk/edit.h sdk/desk/filedlg.h sdk/desk/util.h sdk/include/desk.h
 	@mkdir -p $(BUILD)/desk
-	$(PYTHON) tools/lcc.py sdk/desk/docedit.cpp -o $@ --pages 26
+	$(PYTHON) tools/lcc.py sdk/desk/docedit.cpp -o $@ --pages 29
 $(BUILD)/desk/DOCX: sdk/include/lincpc.inc $(SDKSRC) sdk/desk/docx.cpp sdk/desk/ooxml.h
 	@mkdir -p $(BUILD)/desk
 	$(PYTHON) tools/lcc.py sdk/desk/docx.cpp -o $@ --pages 40
 # Mail (plan item 98): the package deskmail, a window over mail
 $(BUILD)/desk/DESKMAIL: sdk/include/lincpc.inc $(SDKSRC) sdk/desk/mailwin.cpp sdk/desk/edit.h sdk/desk/filedlg.h sdk/desk/util.h sdk/include/desk.h
 	@mkdir -p $(BUILD)/desk
-	$(PYTHON) tools/lcc.py sdk/desk/mailwin.cpp -o $@ --pages 30
+	$(PYTHON) tools/lcc.py sdk/desk/mailwin.cpp -o $@ --pages 33
 # Web (plan item 99): the package deskweb, a browser for FrogFind
 $(BUILD)/desk/DESKWEB: sdk/include/lincpc.inc $(SDKSRC) sdk/desk/web.cpp sdk/include/desk.h
 	@mkdir -p $(BUILD)/desk
-	$(PYTHON) tools/lcc.py sdk/desk/web.cpp -o $@ --pages 29
+	$(PYTHON) tools/lcc.py sdk/desk/web.cpp -o $@ --pages 32
 # gifpic (plan item 169): a GIF's picture in the desktop's four pens; Web runs it for a page's images
-# (76 pages: the 16K of LZW's tables; with Web's 29 under the 127 a program and the one it starts share)
+# (76 pages: the 16K of LZW's tables. A program's area may lie over any but that of the one that starts it,
+# and Web's 29 pages lie where the free pages were: started from a shell with the desktop running, 80 pages
+# were left beside it; so the tables a picture in colour wants more are in gifpic's image, not on its heap)
 $(BUILD)/desk/GIFPIC: sdk/include/lincpc.inc $(SDKSRC) sdk/desk/gifpic.cpp sdk/include/gif.h
 	@mkdir -p $(BUILD)/desk
 	$(PYTHON) tools/lcc.py sdk/desk/gifpic.cpp -o $@ --pages 76
@@ -496,7 +501,7 @@ $(BUILD)/desk/DESKSNAKE: sdk/include/lincpc.inc $(SDKSRC) sdk/desk/snake.cpp sdk
 	$(PYTHON) tools/lcc.py sdk/desk/snake.cpp -o $@ --pages 8
 $(BUILD)/desk/DESKFILE: sdk/include/lincpc.inc $(SDKSRC) sdk/desk/files.cpp sdk/desk/util.h sdk/include/desk.h
 	@mkdir -p $(BUILD)/desk
-	$(PYTHON) tools/lcc.py sdk/desk/files.cpp -o $@ --pages 16
+	$(PYTHON) tools/lcc.py sdk/desk/files.cpp -o $@ --pages 17
 # the Open and Save dialog of the desktop's programs (plan item 162: sdk/desk/filedlg.h starts it)
 $(BUILD)/desk/DESKOPEN: sdk/include/lincpc.inc $(SDKSRC) sdk/desk/filedlg.cpp sdk/desk/util.h sdk/include/desk.h
 	@mkdir -p $(BUILD)/desk
@@ -721,6 +726,10 @@ test-gif: $(DSK) $(BUILD)/cpcemu576/libcpcheadless.so
 test-deskmode: $(DSK) $(DESKPRG) $(BUILD)/desk/kmod.bin $(BUILD)/cpcemu1m/libcpcheadless.so
 	CPCEMU_DIR=$(BUILD)/cpcemu1m $(PYTHON) tests/deskmode.py
 
+# the sizes of windows (plan item 172): the box in the title, the sides of the screen, the edges
+test-winsize: $(DSK) $(DESKPRG) $(BUILD)/desk/kmod.bin $(BUILD)/cpcemu1m/libcpcheadless.so
+	CPCEMU_DIR=$(BUILD)/cpcemu1m $(PYTHON) tests/winsize.py
+
 # Web's pictures over the network (plan item 169): web.cpp on the PC against a server of the test
 test-webpic:
 	$(PYTHON) tests/webpic.py
@@ -759,7 +768,9 @@ test-crypto: $(DSK) $(BUILD)/cpcemu576/libcpcheadless.so
 # to be tested against OpenSSH in seconds. test-sshd: on the PC; with
 # EMU1984=<the 1985 fork's Windows build> also on LinCPC in 1984 (some 20 minutes).
 SSHDSRC := $(wildcard sdk/sshd/*) $(wildcard sdk/crypto/*.h)
-$(BUILD)/sshd/SSHD: $(SSHDSRC) sdk/lib/libc.asm
+# (on $(SDKSRC) as every program is: the rule named only sshd's own files and libc.asm, so the
+# binary stayed as it was when the compiler or the startup code changed: plan item 176)
+$(BUILD)/sshd/SSHD: sdk/include/lincpc.inc $(SDKSRC)
 	@mkdir -p $(BUILD)/sshd
 	$(PYTHON) tools/lcc.py sdk/sshd/sshd.cpp -o $@ -I sdk/crypto --pages 90
 sshd: $(BUILD)/sshd/SSHD
@@ -824,7 +835,7 @@ $(BUILD)/sb/HELP.HLP $(BUILD)/sb/help.txt: sdk/sb/help.src tools/mksbhelp.py
 	$(PYTHON) tools/mksbhelp.py sdk/sb/help.src --txt $(BUILD)/sb/help.txt --book $(BUILD)/sb/HELP.HLP --examples $(BUILD)/sb/helpex
 $(BUILD)/desk/SBHELP: sdk/include/lincpc.inc $(SDKSRC) sdk/desk/sbhelp.cpp sdk/desk/util.h sdk/include/desk.h
 	@mkdir -p $(BUILD)/desk
-	$(PYTHON) tools/lcc.py sdk/desk/sbhelp.cpp -o $@ --pages 35
+	$(PYTHON) tools/lcc.py sdk/desk/sbhelp.cpp -o $@ --pages 37
 # the calculator of the desktop, in assembler (plan item 164: sdk/desk/calculator.asm): standard,
 # scientific and programmer's; `calculator -e KEYS` does its sums on the console, for the test
 $(BUILD)/desk/CALCULAT: sdk/include/lincpc.inc $(SDKSRC) sdk/desk/calculator.asm tools/mklx.py
@@ -872,5 +883,5 @@ clean:
 	rm -f $(BUILD)/*.BIN $(BUILD)/*.sym $(BUILD)/*.cpr $(BUILD)/*.rom $(BUILD)/*.bin
 	rm -rf $(DIST)
 
-.PHONY: all dsk rom src hdb games apps sprites hellendb check test test-gif test-webpic test-deskmode test-sb test-sbdesk test-sh test-savepace test-ramusr test-cpkcache test-csspeed test-sdk test-parts test-cc test-cc-native test-fm \
+.PHONY: all dsk rom src hdb games apps sprites hellendb check test test-gif test-webpic test-deskmode test-winsize test-sb test-sbdesk test-sh test-savepace test-ramusr test-cpkcache test-csspeed test-sdk test-parts test-cc test-cc-native test-fm \
 	test-hdb test-hdb-cpc test-neofetch test-service test-cs test-snake test-code test-csc test-where test-areas test-trace test-cdb test-gfx test-snd test-romboot test-crypto test-sshd test-autosave test-kexec sshd sshd-pc test-vrouves test-editmd test-curl test-browse test-mail test-desk test-xlsx test-docx test-lang test-pccs pc-vrouves pc-comet lang desk code csc net sdk clean rvm win1984 mailbridge-setup

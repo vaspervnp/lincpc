@@ -31,7 +31,8 @@
 
 int desk_sys(int op, const void *p, int de, int bc);
 
-enum { EV_NONE, EV_CLICK, EV_CLOSE, EV_KEY, EV_QUIT, EV_ENTER, EV_SELECT, EV_MENU, EV_GRID, EV_SCROLL };
+enum { EV_NONE, EV_CLICK, EV_CLOSE, EV_KEY, EV_QUIT, EV_ENTER, EV_SELECT, EV_MENU, EV_GRID, EV_SCROLL,
+       EV_SIZE };                       /* (EV_SIZE: with DESK_SIZE defined before this is included) */
 enum { SCROLL_UP = 1, SCROLL_DOWN, SCROLL_PAGEUP, SCROLL_PAGEDOWN };   /* what EV_SCROLL asks (key) */
 
 /* the desktop's icons, 8x7 pixels (tools/mkicons.py): ctl_icon shows one; in the text of a grid
@@ -407,6 +408,28 @@ void win_close(int win)
     desk_send(2);
 }
 
+#ifdef DESK_SIZE
+/* A window whose size the user changes (desk 2.23, plan item 172): by its right edge, its bottom
+   or its corner, by letting its title go at a side of the desktop (that half of it), by the box
+   in its title (the whole desktop). A program that defines DESK_SIZE before it includes this
+   gets EV_SIZE then (ctl: the window's columns; key: the lines under its title and menus) and
+   lays its window out for that size: ctl_place puts a control at x, y and gives it another size
+   (a grid's columns and rows, a list's width and rows, a scroll bar's lines in h, a button's or
+   a field's width). A grid placed is empty: its text is put again. A program without DESK_SIZE
+   is not told: its window shows what fits of it (of a grid the cells that do). */
+void ctl_place(int win, int ctl, int x, int y, int w, int h)
+{
+    desk_msg[0] = 'p';
+    desk_msg[1] = win;
+    desk_msg[2] = ctl;
+    desk_msg[3] = x;
+    desk_msg[4] = y;
+    desk_msg[5] = w;
+    desk_msg[6] = h;
+    desk_send(7);
+}
+#endif
+
 /* the next event, waiting up to ticks fiftieths of a second (-1: for ever): 1, 0 when none came
    in that time, -1 when the desktop is gone (EV_QUIT: it is ending) */
 int desk_event(struct DeskEvent *e, int ticks)
@@ -446,7 +469,12 @@ int desk_event(struct DeskEvent *e, int ticks)
         else if (m[1] == 'Q') {
             e->kind = EV_QUIT;
             return -1;
-        } else
+        }
+#ifdef DESK_SIZE
+        else if (m[1] == 'z')           /* the user gave win another size: ctl columns wide, key */
+            e->kind = EV_SIZE;          /* lines under its title and menus */
+#endif
+        else
             continue;
         return 1;
     }

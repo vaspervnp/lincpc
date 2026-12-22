@@ -20,6 +20,14 @@
 // run from a console, `sb file.sb`.
 // The desktop starts it, and a program's pages and those of the one that starts it are 127 at
 // most: desk has 86, so this has 41 (the Makefile's --pages), and the text what fits in them.
+// The window's size is the user's (plan item 172), but the text's rows as the desktop shows them
+// are kept for 17 lines of 56 columns, and there is no page left for more: in a smaller window the
+// grid, the status and the hints are laid out for it; in a larger one they stay as they come.
+#define DESK_SIZE
+#define ED_SIZE
+#define ED_C0 56
+#define ED_R0 17
+#define ED_BELOW 28
 enum { TMAX = 6000, COLS = 56, ROWS = 17 };
 #define ED_FULL "The program is full (6000 bytes)"
 #define ED_LONG "Too long: the editor holds 6000 bytes"
@@ -105,10 +113,15 @@ void hints(const char *a, const char *b)       // the two lines under the status
         const char *t = k ? b : a;
         int n = strlen(t);
         memset(row, ' ', 56);
-        row[56] = 0;
-        memcpy(row, t, n > 56 ? 56 : n);
+        row[ED_COLS] = 0;               // (the grid is as wide as the text's)
+        memcpy(row, t, n > ED_COLS ? ED_COLS : n);
         grid_put(g_win, g_hints, k, 0, row);
     }
+}
+
+void hints0()                           // the keys, as the window first shows them
+{
+    hints("TAB completes a word  CTRL+W explains it  CTRL+A: help", "CTRL+R runs the program  CTRL+K checks it  CTRL+S saves");
 }
 
 // ---------------------------------------------------------------- the word at the cursor
@@ -339,7 +352,7 @@ int main(int argc, char **argv)
         printf("desksb: no desktop runs (startx)\n");
         return 1;
     }
-    g_win = win_new("SuperBASIC", 4, 4, COLS + 5, 14 + ROWS * 7 + 28);
+    g_win = win_new("SuperBASIC", 4, 4, ED_C0 + 5, 14 + ED_R0 * 7 + 28);
     win_menu(g_win, "File|New|Open|Save|Save as|Quit");
     win_menu(g_win, "Run|Run|Check");
     win_menu(g_win, "Help|This word|Help pages|Keys");
@@ -349,7 +362,7 @@ int main(int argc, char **argv)
     g_name = ctl_label(g_win, 7, 2, "");
     g_status = ctl_label(g_win, 1, 14 + ROWS * 7 + 2, "");
     g_hints = ctl_grid(g_win, 1, 14 + ROWS * 7 + 12, 56, 2);
-    hints("TAB completes a word  CTRL+W explains it  CTRL+A: help", "CTRL+R runs the program  CTRL+K checks it  CTRL+S saves");
+    hints0();
     if (argc > 1) {
         set_path(argv[1]);
         ed_named();
@@ -397,7 +410,12 @@ int main(int argc, char **argv)
             else if (e.key == 1)
                 help_pages();
             else
-                hints("TAB completes a word  CTRL+W explains it  CTRL+A: help", "CTRL+R runs the program  CTRL+K checks it  CTRL+S saves");
+                hints0();
+            show();
+        } else if (e.kind == EV_SIZE) {         // the user gave the window another size
+            ed_place(e.ctl, e.key);
+            ctl_place(g_win, g_hints, 1, 14 + ED_ROWS * 7 + 12, ED_COLS, 2);
+            hints0();                           // (a grid placed is empty)
             show();
         } else if (e.kind == EV_CLOSE)
             g_quit = 1;

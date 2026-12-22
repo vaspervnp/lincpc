@@ -111,6 +111,8 @@ def desktop(shots):
     import cpctest
     import cc as cctest
     src = {"DESKMOD": "desk/kmod.bin", "DESK": "desk/DESK", "STARTX": "desk/STARTX"}
+    if os.path.exists(os.path.join(ROOT, "build", "desk", "DESK.1")):   # (desk in two files: plan item 175)
+        src["DESK.1"] = "desk/DESK.1"
     for name, path in src.items():
         shutil.copy(os.path.join(ROOT, "build", path), os.path.join(BUILD, name))
     app = open(os.path.join(ROOT, "sdk", "desk", "calculator.app"), "rb").read()
@@ -118,7 +120,7 @@ def desktop(shots):
     dsk = os.path.join(BUILD, "calcd.dsk")
     shutil.copy(os.path.join(ROOT, "dist", "lincpc.dsk"), dsk)
     cpctest.disc_remove(dsk, "FM", "NEOFETCH", "SERVICE", "CPK", "MORE")
-    for f in ("DESKMOD", "DESK", "STARTX", "CALCULAT", "CALC.APP"):
+    for f in list(src) + ["CALCULAT", "CALC.APP"]:
         subprocess.run(["iDSK", "calcd.dsk", "-i", f, "-t", "0" if f == "CALC.APP" else "2"], cwd=BUILD, check=True,
                        stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
     if cpctest.disc_free(dsk)[0] < 0:
@@ -129,7 +131,8 @@ def desktop(shots):
     for i, c in enumerate(["mkdir /usr/lib; mkdir /usr/share", "mkdir /usr/share/desk",
                            "mkdir /usr/lib/desk; mkdir /usr/share/desk/apps",
                            "cp /media/fd0/deskmod /usr/lib/desk/kmod.bin",
-                           "cp /media/fd0/desk /usr/bin/desk", "cp /media/fd0/startx /usr/bin/startx",
+                           "cp /media/fd0/desk /usr/bin/desk", "cp /media/fd0/startx /usr/bin/startx"]
+                          + ["cp /media/fd0/desk.1 /usr/bin/desk.1; chmod 755 /usr/bin/desk.1" for f in src if f == "DESK.1"] + [
                            "cp /media/fd0/calculat /usr/bin/calculator",
                            "chmod 755 /usr/bin/desk /usr/bin/startx /usr/bin/calculator",
                            "cp /media/fd0/calc.app /usr/share/desk/apps/calculator"]):

@@ -36,6 +36,16 @@ enum { SW = COLS };
 #endif
 char g_shown[ROWS][COLS + 1];           // what the desktop shows (spaces after the text)
 int g_slen[ROWS];                       // how much of each is text
+// The grid is COLS x ROWS. With ED_SIZE (plan item 172: a window whose size the user changes) those
+// are the most it can be, and it is ED_COLS x ED_ROWS, which ed_size sets: ED_C0 x ED_R0 at first.
+#ifdef ED_SIZE
+int g_vc = ED_C0, g_vr = ED_R0;
+#define ED_COLS g_vc
+#define ED_ROWS g_vr
+#else
+#define ED_COLS COLS
+#define ED_ROWS ROWS
+#endif
 int g_ocl = -1, g_occ = -1;
 int g_win, g_grid, g_name, g_status, g_bar;
 int g_follow = 1;                       // the view goes where the cursor is (not after the scroll bar)
@@ -141,14 +151,14 @@ int ed_out(const char *from, int n, int fd, char *to)
     return fd >= 0 ? 0 : all;
 }
 
-// row r of the grid: t (COLS bytes of the text), as UTF-8, in messages of whole characters (55 bytes
+// row r of the grid: t (ED_COLS bytes of the text), as UTF-8, in messages of whole characters (55 bytes
 // is what one holds; a last column of a space alone is left as it is, as before)
 void ed_putrow(int r, int col, const char *t)   // (from column col on)
 {
     char piece[56];
     int first = 1;
     while (*t) {
-        if (!first && col >= COLS - 1 && t[0] == ' ' && !t[1])
+        if (!first && col >= ED_COLS - 1 && t[0] == ' ' && !t[1])
             break;
         first = 0;
         int c;                          // (a Greek letter is two bytes: grunpack)
@@ -184,7 +194,7 @@ void ed_putrow(int r, int col, const char *t)
             b += l;
             c++;
         }
-        if (col && col + c >= COLS && t[0] == ' ' && !t[1])
+        if (col && col + c >= ED_COLS && t[0] == ' ' && !t[1])
             break;
         memcpy(piece, t, b);
         piece[b] = 0;
@@ -197,25 +207,57 @@ void ed_putrow(int r, int col, const char *t)
 
 void ed_redraw()                        // every line goes to the desktop again, and the cursor
 {
-    for (int r = 0; r < ROWS; r++)
+    for (int r = 0; r < ED_ROWS; r++)
         g_shown[r][0] = 1;
     g_ocl = -2;
     g_blines = -1;
 }
+
+#ifdef ED_SIZE
+void show();
+
+// The window is w columns wide and has h lines under its title and menus (EV_SIZE): the grid, the
+// scroll bar beside it and the status under it for that, as the program made them for ED_C0 x
+// ED_R0. Every row goes to the desktop again (a grid placed is empty).
+#ifndef ED_BELOW                        // the lines under the grid: the status (SuperBASIC has its
+#define ED_BELOW 11                     // hints there too)
+#endif
+void ed_place(int w, int h)
+{
+    int cols = w - 5, rows = (h - 14 - ED_BELOW) / 7;
+    if (cols > COLS) cols = COLS;
+    if (cols < 8) cols = 8;
+    if (rows > ROWS) rows = ROWS;
+    if (rows < 2) rows = 2;
+    g_vc = cols;
+    g_vr = rows;
+    ctl_place(g_win, g_grid, 1, 14, cols, rows);
+    ctl_place(g_win, g_bar, cols + 2, 14, 2, rows * 7);
+    ctl_place(g_win, g_status, 1, 14 + rows * 7 + 2, 0, 0);
+    g_left = 0;
+    ed_redraw();
+}
+
+void ed_size(int w, int h)              // and the text in it
+{
+    ed_place(w, h);
+    show();
+}
+#endif
 
 void show()                             // the lines that changed, and the cursor
 {
     int col, line = cur_line(&col);
     if (g_follow) {
         if (line < g_top) g_top = line;
-        if (line >= g_top + ROWS) g_top = line - ROWS + 1;
+        if (line >= g_top + ED_ROWS) g_top = line - ED_ROWS + 1;
         if (col < g_left) g_left = col;
-        if (col >= g_left + COLS) g_left = col - COLS + 1;
+        if (col >= g_left + ED_COLS) g_left = col - ED_COLS + 1;
     }
     g_follow = 1;
     char t[SW + 1];
     int at = line_start(g_top);
-    for (int r = 0; r < ROWS; r++) {    // (a row the same as before costs a memcmp of its text:
+    for (int r = 0; r < ED_ROWS; r++) {    // (a row the same as before costs a memcmp of its text:
         const char *p = g_text;         // building every row and comparing all its columns
         int n = 0, k = 0;               // took most of a key's time)
         if (at < g_len || (at == g_len && r == 0)) {
@@ -224,14 +266,14 @@ void show()                             // the lines that changed, and the curso
 #ifdef ED_UTF8
             int a = ed_adv(at, end, g_left), z = a;
             p = g_text + a;
-            for (k = 0; z < end && k < COLS; k++)       // (k: its characters)
+            for (k = 0; z < end && k < ED_COLS; k++)       // (k: its characters)
                 z = ed_adv(z, end, 1);
             n = z - a;
 #else
             p = g_text + at + g_left;
             n = end - at - g_left;
-            if (n > COLS)
-                n = COLS;
+            if (n > ED_COLS)
+                n = ED_COLS;
             if (n < 0)
                 n = 0;
             k = n;
@@ -250,8 +292,8 @@ void show()                             // the lines that changed, and the curso
         if (g_slen[r] == n && (g_shown[r][0] & 255) > 2 && !memcmp(g_shown[r], p, n))
             continue;                   // (1 or 2 in its first byte: to be drawn again)
 #endif
-        memset(t, ' ', n + COLS - k);
-        t[n + COLS - k] = 0;
+        memset(t, ' ', n + ED_COLS - k);
+        t[n + ED_COLS - k] = 0;
         memcpy(t, p, n);
         int from = 0;
 #ifndef ED_UTF8
@@ -260,8 +302,8 @@ void show()                             // the lines that changed, and the curso
         // A letter typed at the end of a line is a message of one character, not two of a whole row.
         if ((g_shown[r][0] & 255) > 2) {
             int end = n > g_slen[r] ? n : g_slen[r];
-            from = memdiff(g_shown[r], t, COLS);
-            if (from < end && end <= COLS) {
+            from = memdiff(g_shown[r], t, ED_COLS);
+            if (from < end && end <= ED_COLS) {
                 strcpy(g_shown[r], t);
                 t[end] = 0;
             } else
@@ -277,7 +319,7 @@ void show()                             // the lines that changed, and the curso
         grid_put(g_win, g_grid, r, from, t + from);
 #endif
     }
-    int cl = line - g_top >= 0 && line - g_top < ROWS ? line - g_top : -1;
+    int cl = line - g_top >= 0 && line - g_top < ED_ROWS ? line - g_top : -1;
     if (cl != g_ocl || col - g_left != g_occ) {
         g_ocl = cl;
         g_occ = col - g_left;
@@ -287,7 +329,7 @@ void show()                             // the lines that changed, and the curso
     if (n != g_blines || g_top != g_btop) {     // the scroll bar
         g_blines = n;
         g_btop = g_top;
-        scroll_set(g_win, g_bar, g_top, n, ROWS);
+        scroll_set(g_win, g_bar, g_top, n, ED_ROWS);
     }
 }
 
@@ -608,8 +650,8 @@ void ed_click(int row, int col)         // a click in the grid: the cursor goes 
 int ed_scroll(int how)                  // the scroll bar: the view moves, the cursor stays (1)
 {
     int n = lines(), top = g_top;
-    top += how == SCROLL_UP ? -1 : how == SCROLL_DOWN ? 1 : how == SCROLL_PAGEUP ? -(ROWS - 1) : ROWS - 1;
-    if (top > n - ROWS) top = n - ROWS;
+    top += how == SCROLL_UP ? -1 : how == SCROLL_DOWN ? 1 : how == SCROLL_PAGEUP ? -(ED_ROWS - 1) : ED_ROWS - 1;
+    if (top > n - ED_ROWS) top = n - ED_ROWS;
     if (top < 0) top = 0;
     if (top == g_top)
         return 0;

@@ -33,11 +33,12 @@ def build():
     if not os.path.exists(os.path.join(ROOT, "build", "desk", "kmod.bin")):
         subprocess.run([py, "tools/mklgmod.py", "desk"], cwd=ROOT, check=True, stdout=subprocess.DEVNULL)
     for args in (["tools/mkblob.py", "sdk/desk/pic.asm", "build/workbench/pic.h", "pic", "gaps"],
-                 ["tools/mkfont4.py", "build/workbench/font4.h"], ["tools/mkicons.py", "build/workbench/icons.h"]):
+                 ["tools/mkfont4.py", "build/workbench/font4.h"], ["tools/mkfont8.py", "build/workbench/font8.h"],
+                 ["tools/mkicons.py", "build/workbench/icons.h"]):
         subprocess.run([py] + args, cwd=ROOT, check=True, stdout=subprocess.DEVNULL)
     for src, out, pages in (("sdk/desk/desk.cpp", "DESK", "86"), ("sdk/desk/startx.cpp", "STARTX", "4")):
         subprocess.run([py, "tools/lcc.py", src, "-o", os.path.join(BUILD, out), "-I", "build/workbench",
-                        "--pages", pages], cwd=ROOT, check=True, stdout=subprocess.DEVNULL)
+                        "--pages", pages, "--file-max", "65408"], cwd=ROOT, check=True, stdout=subprocess.DEVNULL)
     subprocess.run([py, "tools/lcs.py", "sdk/hellendb/workbench.cs", "-o", os.path.join(BUILD, "WORKBNCH"),
                     "--pages", "32"], cwd=ROOT, check=True, stdout=subprocess.DEVNULL)
 
@@ -59,7 +60,7 @@ def main():
     if os.path.exists(wbd):
         os.remove(wbd)
     subprocess.run(["iDSK", wbd, "-n"], check=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-    for disc, names in ((wbd, ("DESK", "WORKBNCH", "WORKBNCH.1", "DESKMOD", "STARTX")),):   # (the boot disc has
+    for disc, names in ((wbd, ("DESK", "DESK.1", "WORKBNCH", "WORKBNCH.1", "DESKMOD", "STARTX")),):   # (the boot disc has
                                                                                     # no room for desk)
         for f in names:
             if os.path.exists(os.path.join(D, f)):
@@ -87,7 +88,8 @@ def main():
                            "cp /media/fd0/desk /usr/bin/desk", "chmod 755 /usr/bin/desk",
                            "cp /media/fd0/deskmod /usr/lib/desk/kmod.bin",
                            "cp /media/fd0/startx /usr/bin/startx", "chmod 755 /usr/bin/startx"]
-                          + (["cp /media/fd0/workbnch.1 /usr/bin/workbench.1"] if two else [])):
+                          + (["cp /media/fd0/workbnch.1 /usr/bin/workbench.1"] if two else [])
+                          + (["cp /media/fd0/desk.1 /usr/bin/desk.1; chmod 755 /usr/bin/desk.1"] if os.path.exists(os.path.join(D, "DESK.1")) else [])):
         ok = until(s, c, "w%d" % i) and ok
     check("the desktop and the Workbench installed", ok, s.text)
     check("hellendb from its disc with cpk", cctest.cpk(s, "hellendb", disc=hdb, back=dsk), s.text)
@@ -277,6 +279,18 @@ def main():
     ok = wait_status("1054")
     shot("error")
     check("a wrong one: hellendb's error on the status line", ok and "1054" in status(), status)
+    # its window the whole desktop (plan item 178: EventKind.Size, Window.Place in C#): 20 rows of
+    # the answer, the status line under them
+    press((80 - 12) * 4 + 2, 5)
+    point(300, 196)
+    for _ in range(80):
+        s.frames(25)
+        if "1054" in line_text(20, Y + 20 + 140, 40):
+            break
+    check("the whole desktop: the status line under 20 rows of the answer",
+          "1054" in line_text(20, Y + 20 + 140, 40) and "1054" not in status(),
+          lambda: (line_text(20, Y + 160, 40), status()))
+    shot("big")
     press(4 * 4, Y - 5)                 # Database, Quit
     s.frames(60)
     press(5 * 4, Y - 1 + 2 + 10 + 4)

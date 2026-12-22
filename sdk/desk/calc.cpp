@@ -3,7 +3,7 @@
 //
 //      deskcalc [file.xlsx]
 //
-//      on the PC:   tools/lcc.py sdk/desk/calc.cpp -o DESKCALC --pages 28
+//      on the PC:   tools/lcc.py sdk/desk/calc.cpp -o DESKCALC --pages 36
 //
 // The sheet has columns A to Z and rows 1 to 250, NC cells at most, their text together up to
 // POOL bytes. A cell holds what was typed into it: a number (12.5, -3, 1E6), a formula (=B2*C2,
@@ -27,14 +27,20 @@
 #include <unistd.h>
 #include <fcntl.h>
 #include <math.h>
+#define DESK_SIZE                       // (EV_SIZE and ctl_place: the window's size is the user's)
 #include <desk.h>
 #include "filedlg.h"
 #ifdef __LINCPC__
 #pragma everypart status ctl_text ctl_label win_menu win_new desk_text desk_ctl
 #endif
 
-enum { NCOL = 26, NROW = 250, NC = 200, POOL = 2000, CW = 9, VCOL = 7, HW = 3,
-       COLS = HW + CW * VCOL, ROWS = 18, VROW = ROWS - 2, LMAX = 120 };
+// The window's size is the user's (plan item 172): 7 columns of the sheet and 16 rows as it comes
+// (VC0, R0), as many as fit the window after that: g_vcol columns (g_cols of the grid), g_vrow rows
+// under the two lines at the top (g_rows of the grid), up to VCOL and VROW, the whole desktop.
+enum { NCOL = 26, NROW = 250, NC = 200, POOL = 2000, CW = 9, VCOL = 8, HW = 3,
+       COLS = HW + CW * VCOL, ROWS = 20, VROW = ROWS - 2, LMAX = 120,
+       VC0 = 7, C0 = HW + CW * VC0, R0 = 18 };
+int g_vcol = VC0, g_cols = C0, g_rows = R0, g_vrow = R0 - 2;
 enum { K_TEXT = 1, K_NUM, K_FORM };
 enum { S_DONE = 4, S_BUSY = 8 };        // g_st: the kind, and a formula's state; its error << 4
 enum { E_DIV = 1, E_VALUE, E_REF, E_NAME, E_NUM, E_CYCLE };
@@ -708,71 +714,71 @@ void put_row(int r, char *t, char *a)   // a row of the grid, if it changed
 {
     // (the library's memcmp: loops of C over the 18 rows took a second at every key, plan item 148)
     char *was = g_shown[r];
-    int same = g_known[r] && !memcmp(t, was, COLS);
-    if (same && !memcmp(a, was + COLS, COLS))
+    int same = g_known[r] && !memcmp(t, was, g_cols);
+    if (same && !memcmp(a, was + g_cols, g_cols))
         return;
     g_known[r] = 1;
-    memcpy(was, t, COLS);
-    memcpy(was + COLS, a, COLS);
+    memcpy(was, t, g_cols);
+    memcpy(was + g_cols, a, g_cols);
     if (same) {                         // the text as it was: its styles alone, one message of three
-        grid_restyle(g_win, g_grid, r, 0, a, COLS);
+        grid_restyle(g_win, g_grid, r, 0, a, g_cols);
         return;
     }
-    t[COLS] = 0;
+    t[g_cols] = 0;
     char piece[56];                     // (a message takes 55 bytes: whole characters, UTF-8)
-    if (memrun(t, COLS, 0, 127) == COLS)    // ASCII alone: the pieces as they are
-        for (int col = 0; col < COLS; col += 55) {
-            int n = COLS - col < 55 ? COLS - col : 55;
+    if (memrun(t, g_cols, 0, 127) == g_cols)    // ASCII alone: the pieces as they are
+        for (int col = 0; col < g_cols; col += 55) {
+            int n = g_cols - col < 55 ? g_cols - col : 55;
             memcpy(piece, t + col, n);
             piece[n] = 0;
             grid_put(g_win, g_grid, r, col, piece);
         }
     else
-        for (int col = 0; col < COLS;) {
+        for (int col = 0; col < g_cols;) {
             int b = 0, c = 0;
-            while (col + c < COLS && b + ((t[col + c] & 0x80) && g_greek ? 2 : 1) <= 55)
+            while (col + c < g_cols && b + ((t[col + c] & 0x80) && g_greek ? 2 : 1) <= 55)
                 b += greek_out(t + col + c++, 1, piece + b);
             piece[b] = 0;
             grid_put(g_win, g_grid, r, col, piece);
             col += c;
         }
-    if (memrun(a, COLS, 0, 0) < COLS)
-        grid_style(g_win, g_grid, r, 0, a, COLS);
+    if (memrun(a, g_cols, 0, 0) < g_cols)
+        grid_style(g_win, g_grid, r, 0, a, g_cols);
 }
 
 void show()
 {
     if (g_row < g_top)
         g_top = g_row;
-    if (g_row >= g_top + VROW)
-        g_top = g_row - VROW + 1;
+    if (g_row >= g_top + g_vrow)
+        g_top = g_row - g_vrow + 1;
     if (g_col < g_left)
         g_left = g_col;
-    if (g_col >= g_left + VCOL)
-        g_left = g_col - VCOL + 1;
+    if (g_col >= g_left + g_vcol)
+        g_left = g_col - g_vcol + 1;
     // The sheet a few rows further down: the desktop moves the grid's rows up, and the sums go with
     // them, so that only the two lines at the top, the rows that came in and the cell chosen's are
     // sent (all 18 rows were, and drawn: over a second a key)
     int up = g_top - g_stop;
-    if (g_stop >= 0 && g_left == g_sleft && up > 0 && up < VROW) {
+    if (g_stop >= 0 && g_left == g_sleft && up > 0 && up < g_vrow) {
         grid_scroll(g_win, g_grid, up);
-        for (int r = 0; r < ROWS; r++) {
-            g_known[r] = r + up < ROWS ? g_known[r + up] : 0;
+        for (int r = 0; r < g_rows; r++) {
+            g_known[r] = r + up < g_rows ? g_known[r + up] : 0;
             if (g_known[r])
-                memcpy(g_shown[r], g_shown[r + up], 2 * COLS);
+                memcpy(g_shown[r], g_shown[r + up], 2 * g_cols);
         }
     }
     char t[COLS + 1], a[COLS], v[LMAX + 1];
     // the top line: the cell's name and what it holds (or what is being typed)
-    memset(t, ' ', COLS);
-    memset(a, 0, COLS);
+    memset(t, ' ', g_cols);
+    memset(a, 0, g_cols);
     cell_name(g_row, g_col, v);
     int n = strlen(v);
     memcpy(t, v, n);
     memset(a, GA_STRONG, n);
     int i = cell(g_row, g_col);
     const char *s = g_edit ? g_eb : i >= 0 ? input(i) : "";
-    int len = strlen(s), from = 0, room = COLS - HW - 2;
+    int len = strlen(s), from = 0, room = g_cols - HW - 2;
     if (g_edit && g_ep >= room)
         from = g_ep - room + 1;
     for (int k = 0; k < room && from + k < len; k++)
@@ -784,9 +790,9 @@ void show()
         grid_cursor(g_win, g_grid, cur < 0 ? -1 : 0, cur);
     }
     // the columns' letters
-    memset(t, ' ', COLS);
-    memset(a, GA_HEAD, COLS);
-    for (int c = 0; c < VCOL; c++) {
+    memset(t, ' ', g_cols);
+    memset(a, GA_HEAD, g_cols);
+    for (int c = 0; c < g_vcol; c++) {
         t[HW + c * CW + 4] = 'A' + g_left + c;
         if (g_left + c == g_col)
             memset(a + HW + c * CW, GA_STRONG | GA_LINE, CW - 1);
@@ -795,12 +801,12 @@ void show()
     // the rows: all of them when a cell changed or the sheet moved, else the two that the cell
     // chosen left and came to (building all 18 to find that 16 are as they were was 150 ms a key)
     int all = g_all || g_top != g_stop || g_left != g_sleft;
-    for (int r = 0; r < VROW; r++) {
+    for (int r = 0; r < g_vrow; r++) {
         int row = g_top + r;
         if (!all && row != g_row && row != g_srow)
             continue;
-        memset(t, ' ', COLS);
-        memset(a, 0, COLS);
+        memset(t, ' ', g_cols);
+        memset(a, 0, g_cols);
         digits(row + 1, v);
         n = strlen(v);
         memcpy(t + HW - 1 - n, v, n);
@@ -808,7 +814,7 @@ void show()
         a[HW - 1] = GA_HEAD;
         int at;
         find(row << 5 | g_left, &at);
-        for (; at < g_nc && g_key[at] >> 5 == row && (g_key[at] & 31) < g_left + VCOL; at++) {
+        for (; at < g_nc && g_key[at] >> 5 == row && (g_key[at] & 31) < g_left + g_vcol; at++) {
             int c = (g_key[at] & 31) - g_left, x = HW + c * CW;
             int right = shown(at, v, CW - 1);
             n = strlen(v);
@@ -823,19 +829,19 @@ void show()
                     memset(a + x, GA_EM, CW - 1);
             } else {                    // text: on into the empty cells after it
                 int room2 = CW - 1, k = c + 1;
-                int next = at + 1 < g_nc && g_key[at + 1] >> 5 == row ? (g_key[at + 1] & 31) - g_left : VCOL;
-                while (k < VCOL && k < next) {
+                int next = at + 1 < g_nc && g_key[at + 1] >> 5 == row ? (g_key[at + 1] & 31) - g_left : g_vcol;
+                while (k < g_vcol && k < next) {
                     room2 += CW;
                     k++;
                 }
-                if (k == VCOL)
-                    room2 = COLS - x;
+                if (k == g_vcol)
+                    room2 = g_cols - x;
                 if (n > room2)
                     n = room2;
                 memcpy(t + x, v, n);
             }
         }
-        if (row == g_row && g_col >= g_left && g_col < g_left + VCOL)
+        if (row == g_row && g_col >= g_left && g_col < g_left + g_vcol)
             memset(a + HW + (g_col - g_left) * CW, GA_CODE, CW - 1);
         put_row(r + 2, t, a);
     }
@@ -845,14 +851,14 @@ void show()
     g_sleft = g_left;
     if (g_top != g_btop) {
         g_btop = g_top;
-        scroll_set(g_win, g_bar, g_top, NROW, VROW);
+        scroll_set(g_win, g_bar, g_top, NROW, g_vrow);
     }
 }
 
 void redraw()
 {
     g_all = 1;
-    for (int r = 0; r < ROWS; r++)
+    for (int r = 0; r < g_rows; r++)
         g_known[r] = 0;
 }
 
@@ -1379,14 +1385,14 @@ int main(int argc, char **argv)
         digits(getpid(), g_tmp[i] + 9);
         strcat(g_tmp[i], i ? ".e" : ".c");
     }
-    g_win = win_new("Spreadsheet", 4, 8, COLS + 5, 14 + ROWS * 7 + 11);
+    g_win = win_new("Spreadsheet", 4, 8, C0 + 5, 14 + R0 * 7 + 11);
     win_menu(g_win, "File|New|Open|Save|Save as|Quit");
     win_menu(g_win, "Cell|Copy (CTRL+C)|Paste (CTRL+V)|Clear (DEL)");
-    g_grid = ctl_sgrid(g_win, 1, 14, COLS, ROWS);
-    g_bar = ctl_scroll(g_win, COLS + 2, 14 + 14, VROW * 7);
+    g_grid = ctl_sgrid(g_win, 1, 14, C0, R0);
+    g_bar = ctl_scroll(g_win, C0 + 2, 14 + 14, (R0 - 2) * 7);
     ctl_label(g_win, 1, 2, "File:");
     g_name = ctl_label(g_win, 7, 2, "");
-    g_status = ctl_label(g_win, 1, 14 + ROWS * 7 + 2, "");
+    g_status = ctl_label(g_win, 1, 14 + R0 * 7 + 2, "");
     win_show(g_win);
     win_keys(g_win, 0);
     redraw();
@@ -1413,7 +1419,7 @@ int main(int argc, char **argv)
                 commit();
                 int c = e.col < HW ? 0 : (e.col - HW) / CW;
                 g_row = g_top + e.key - 2;
-                g_col = g_left + (c < VCOL ? c : VCOL - 1);
+                g_col = g_left + (c < g_vcol ? c : g_vcol - 1);
                 move(0, 0);
             } else if (e.col >= HW) {   // a column's letter
                 commit();
@@ -1427,11 +1433,11 @@ int main(int argc, char **argv)
             else if (e.key == SCROLL_DOWN)
                 t++;
             else if (e.key == SCROLL_PAGEUP)
-                t -= VROW;
+                t -= g_vrow;
             else
-                t += VROW;
-            if (t > NROW - VROW)
-                t = NROW - VROW;
+                t += g_vrow;
+            if (t > NROW - g_vrow)
+                t = NROW - g_vrow;
             if (t < 0)
                 t = 0;
             g_row += t - g_top;         // the cell chosen goes with the view
@@ -1439,7 +1445,21 @@ int main(int argc, char **argv)
             move(0, 0);
         } else if (e.kind == EV_MENU)
             menu(e.ctl == 1 ? 1 : 0, e.key);
-        else if (e.kind == EV_CLOSE)
+        else if (e.kind == EV_SIZE) {   // the user gave the window another size: whole columns of
+            g_vcol = (e.ctl - 5 - HW) / CW;             // the sheet, and the rows that fit
+            g_rows = (e.key - 25) / 7;
+            if (g_vcol > VCOL) g_vcol = VCOL;
+            if (g_vcol < 1) g_vcol = 1;
+            if (g_rows > ROWS) g_rows = ROWS;
+            if (g_rows < 4) g_rows = 4;
+            g_cols = HW + CW * g_vcol;
+            g_vrow = g_rows - 2;
+            ctl_place(g_win, g_grid, 1, 14, g_cols, g_rows);
+            ctl_place(g_win, g_bar, g_cols + 2, 14 + 14, 2, g_vrow * 7);
+            ctl_place(g_win, g_status, 1, 14 + g_rows * 7 + 2, 0, 0);
+            g_stop = -1;                // (no rows of the grid to move: all of it again)
+            redraw();
+        } else if (e.kind == EV_CLOSE)
             g_quit = 1;
         show();
     }

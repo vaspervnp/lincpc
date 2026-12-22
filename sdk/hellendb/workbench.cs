@@ -117,7 +117,8 @@ static class Hdb
 
 class Workbench
 {
-    const int SqlCols = 58, ResCols = 58, ResRows = 16, Max = 200;
+    const int SqlCols = 58, ResCols = 58, Max = 200;
+    static int resRows = 16;            // the answer's rows shown: as many as the window holds (EventKind.Size)
     static Window w;
     static int dbList, tableList, sqlGrid, resGrid, bar, statusLine, left, right;
     static string sql = "";
@@ -204,7 +205,7 @@ class Workbench
 
     static void ShowAnswer()
     {
-        for (int r = 0; r < ResRows; r++)
+        for (int r = 0; r < resRows; r++)
         {
             int k = r == 0 ? 0 : top + r;
             string line = k < answer.Count && (r == 0 || k > 0) ? answer[k] : "";
@@ -212,7 +213,7 @@ class Workbench
             w.GridPut(resGrid, r, 0, part.Substring(0, 56));
             w.GridPut(resGrid, r, 56, part.Substring(56));
         }
-        w.SetScroll(bar, top, Math.Max(answer.Count - 1, 0), ResRows - 1);
+        w.SetScroll(bar, top, Math.Max(answer.Count - 1, 0), resRows - 1);
     }
 
     static void Run(string statement)
@@ -284,7 +285,7 @@ class Workbench
                 top--;
                 ShowAnswer();
             }
-            else if (c == 'B' && top + ResRows - 1 < answer.Count - 1)
+            else if (c == 'B' && top + resRows - 1 < answer.Count - 1)
             {
                 top++;
                 ShowAnswer();
@@ -335,8 +336,8 @@ class Workbench
         w.Label(1, 60, "Tables");
         tableList = w.List(1, 69, 18, 7);
         sqlGrid = w.Grid(20, 1, SqlCols, 2);
-        resGrid = w.Grid(20, 18, ResCols, ResRows);
-        bar = w.ScrollBar(78, 18, ResRows * 7);
+        resGrid = w.Grid(20, 18, ResCols, resRows);
+        bar = w.ScrollBar(78, 18, resRows * 7);
         statusLine = w.Label(20, 132, "");
         left = w.IconAt(72, 132, Icon.Left);
         right = w.IconAt(75, 132, Icon.Right);
@@ -368,6 +369,19 @@ class Workbench
                 case EventKind.Close:
                     done = true;
                     break;
+                case EventKind.Size:        // the user gave the window another size: the answer's
+                    {                       // rows that fit, and what is under them where it belongs
+                        resRows = Math.Max(2, Math.Min(20, (e.Key - 30) / 7));
+                        int under = 20 + resRows * 7;
+                        w.Place(resGrid, 20, 18, ResCols, resRows);
+                        w.Place(bar, 78, 18, 2, resRows * 7);
+                        w.Place(statusLine, 20, under, 0, 0);
+                        w.Place(left, 72, under, 0, 0);
+                        w.Place(right, 75, under, 0, 0);
+                        top = Math.Max(0, Math.Min(top, answer.Count - resRows));
+                        ShowAnswer();
+                    }
+                    break;
                 case EventKind.Key:
                     foreach (char c in e.Text)
                         Key(c);
@@ -392,10 +406,10 @@ class Workbench
                     }
                     break;
                 case EventKind.Scroll:
-                    int page = ResRows - 2;
+                    int page = resRows - 2;
                     top += e.Key == Scrolling.Up ? -1 : e.Key == Scrolling.Down ? 1
                            : e.Key == Scrolling.PageUp ? -page : page;
-                    top = Math.Max(0, Math.Min(top, answer.Count - ResRows));
+                    top = Math.Max(0, Math.Min(top, answer.Count - resRows));
                     ShowAnswer();
                     break;
                 case EventKind.Click:

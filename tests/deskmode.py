@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Test the desktop in the screen's other modes (plan item 170: Mode 0, 40 columns).
+"""Test the desktop in the screen's other modes (plan items 170, 175: Mode 0, 40 columns, colour).
 
     python3 tests/deskmode.py [SHOTS]     (or: make test-deskmode; the 1MB emulator)
 
@@ -9,7 +9,9 @@ its clock in the new width; Settings itself, drawn again; every byte of the scre
 same picture in Mode 1 (a byte of Mode 1 is two of Mode 0: the first two pixels, the last two);
 the pointer and a click (the start menu, a program started from it); a window wider than the
 desktop, moved by its title to show its other end; the way back to Mode 1; and a desktop that
-starts in Mode 0, as ~/.deskrc says. SHOTS: a prefix for pictures of the screen.
+starts in Mode 0, as ~/.deskrc says. In Mode 0 a picture is in colour (plan item 175): Web shows
+a page's GIF in the sixteen pens, and the screen has every byte of it, the colours of its pens,
+a window in front of it, the picture moved and put away. SHOTS: a prefix for pictures of the screen.
 """
 import os, re, shutil, subprocess, sys
 
@@ -36,12 +38,21 @@ def main():
     shots = sys.argv[1] if len(sys.argv) > 1 else None
     os.makedirs(BUILD, exist_ok=True)
     src = {"DESKMOD": "desk/kmod.bin", "DESK": "desk/DESK", "STARTX": "desk/STARTX", "DESKSET": "desk/DESKSET",
-           "DESKHI": "desk/DESKHI", "DESKNOTE": "desk/DESKNOTE"}
+           "DESKHI": "desk/DESKHI", "DESKNOTE": "desk/DESKNOTE", "DESKWEB": "desk/DESKWEB", "GIFPIC": "desk/GIFPIC"}
+    desk1 = ("DESK.1",) if os.path.exists(os.path.join(ROOT, "build", "desk", "DESK.1")) else ()   # (desk in two
+    for f in desk1:                                                                               # files: item 175)
+        src[f] = "desk/DESK.1"
     for name, path in src.items():
         shutil.copy(os.path.join(ROOT, "build", path), os.path.join(BUILD, name))
     for name, app in (("SET.APP", "settings"), ("HI.APP", "hello")):
         b = open(os.path.join(ROOT, "sdk", "desk", "apps", app), "rb").read()
         open(os.path.join(BUILD, name), "wb").write(b + b"\x1a" * (-len(b) % 128))
+    import gif as giftest               # a page with a picture in colour for Web (plan item 175)
+    spix, sw, sh, spal = giftest.scene_picture()
+    open(os.path.join(BUILD, "SCENE.GIF"), "wb").write(giftest.gif(spix, sw, sh, spal))
+    scene16 = giftest.expect16(spix, sw, sh, spal, maxh=133)        # what gifpic makes of it for Mode 0
+    page = b'<html><body><h1>Colour</h1><p><img src="scene.gif" alt="Scene"></p></body></html>\n'
+    open(os.path.join(BUILD, "P.HTM"), "wb").write(page + b"\x1a" * (-len(page) % 128))
     note = "The quick brown fox jumps over the lazy dog, twice. END\n".encode()    # 55 columns: past the 40
     open(os.path.join(BUILD, "FOX.TXT"), "wb").write(note + b"\x1a" * (-len(note) % 128))
     dsk, dsk2 = os.path.join(BUILD, "dm.dsk"), os.path.join(BUILD, "dm2.dsk")
@@ -51,9 +62,10 @@ def main():
         os.remove(dsk2)
     subprocess.run(["iDSK", "dm2.dsk", "-n"], cwd=BUILD, check=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
     for disc, files in (("dm.dsk", ("DESKMOD", "DESK", "STARTX")),          # (the boot disc has room for desk)
-                        ("dm2.dsk", ("DESKSET", "DESKHI", "DESKNOTE", "SET.APP", "HI.APP", "FOX.TXT"))):
+                        ("dm2.dsk", ("DESKSET", "DESKHI", "DESKNOTE", "SET.APP", "HI.APP", "FOX.TXT", "DESKWEB", "GIFPIC",
+                                     "P.HTM", "SCENE.GIF") + desk1)):
         for f in files:
-            subprocess.run(["iDSK", disc, "-i", f, "-t", "0" if "." in f else "2"], cwd=BUILD, check=True,
+            subprocess.run(["iDSK", disc, "-i", f, "-t", "0" if f.endswith((".APP", ".TXT")) else "2"], cwd=BUILD, check=True,
                            stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
     if cpctest.disc_free(dsk)[0] < 0 or cpctest.disc_free(dsk2)[0] < 0:
         sys.exit("FAIL: a test disc is full")
@@ -64,11 +76,14 @@ def main():
                            "mkdir /usr/lib/desk; mkdir /usr/share/desk/apps",
                            "cp /media/fd0/deskmod /usr/lib/desk/kmod.bin",
                            "cp /media/fd0/desk /usr/bin/desk", "cp /media/fd0/startx /usr/bin/startx",
-                           "disc2",                 # (a line of the shell holds 98 characters)
+                           "disc2"] + ["cp /media/fd0/desk.1 /usr/bin/desk.1; chmod 755 /usr/bin/desk.1" for _ in desk1] + [
                            "cp /media/fd0/deskset /usr/bin/desksettings", "cp /media/fd0/deskhi /usr/bin/deskhello",
                            "cp /media/fd0/desknote /usr/bin/desknotepad", "cp /media/fd0/fox.txt /root/fox.txt",
                            "chmod 755 /usr/bin/desk /usr/bin/startx /usr/bin/desksettings",
                            "chmod 755 /usr/bin/desknotepad /usr/bin/deskhello",
+                           "cp /media/fd0/deskweb /usr/bin/deskweb", "cp /media/fd0/gifpic /usr/bin/gifpic",
+                           "chmod 755 /usr/bin/deskweb /usr/bin/gifpic", "mkdir /root/web",
+                           "cp /media/fd0/p.htm /root/web/p.html", "cp /media/fd0/scene.gif /root/web/scene.gif",
                            "cp /media/fd0/set.app /usr/share/desk/apps/settings",
                            "cp /media/fd0/hi.app /usr/share/desk/apps/hello"]):
         if c == "disc2":
@@ -97,8 +112,26 @@ def main():
         font.setdefault(tuple(nums[c * 8 + r] & 7 for r in range(1, 8)), chr(32 + c))
         font8.setdefault(tuple(nums[c * 8 + r] & 7 for r in range(8)), chr(32 + c))
 
+    # Mode 2's font (tools/mkfont8.py): a row is the glyph's seven pixels, bits 6-0
+    nums = [int(v) for v in re.findall(r"\d+", open(os.path.join(ROOT, "build", "desk", "font8.h")).read().split("{", 1)[1])]
+    wfont, wfont8 = {}, {}
+    for c in range(95):
+        wfont.setdefault(tuple(nums[c * 8 + r] for r in range(1, 8)), chr(32 + c))
+        wfont8.setdefault(tuple(nums[c * 8 + r] for r in range(8)), chr(32 + c))
+
     def at(x, y):
         return (y >> 3) * 80 + (y & 7) * 0x800 + x
+
+    def read2(col, y, n, rows, table, inv, label):  # Mode 2: a cell is a byte; a label's glyph a pixel to the left
+        ram = s.screen_ram()
+        out = ""
+        for c in range(n):
+            key = []
+            for r in range(rows):
+                b = ram[at(col + c, y + r)] ^ (255 if inv else 0)
+                key.append(b >> 1 if label else b & 127)
+            out += table.get(tuple(key), "?")
+        return out
 
     def cell(ram, col, y):              # the pens of a column's four pixels, in the screen's mode
         if s.cpc.mode == 1:
@@ -120,10 +153,14 @@ def main():
             out += table.get(tuple(key), "?")
         return out
 
-    def line_text(col, y, n, pen=1):    # a label, a title, a button: the font's 8 rows from y
+    def line_text(col, y, n, pen=1, inv=None):  # a label, a title, a button: the font's 8 rows from y
+        if s.cpc.mode == 2:             # (inv: paper on ink, what is on pens 1 and 2 in the other modes)
+            return read2(col, y, n, 8, wfont8, pen == 0 if inv is None else inv, True)
         return read(col, y, n, 0, 8, font8, pen)
 
-    def grid_text(col, y, n, pen=1):    # a grid's row: the font's rows 1-7, a pixel to the right
+    def grid_text(col, y, n, pen=1, inv=False):     # a grid's row: the font's rows 1-7, a pixel to the right
+        if s.cpc.mode == 2:
+            return read2(col, y, n, 7, wfont, inv, False)
         return read(col, y, n, 1, 7, font, pen)
 
     def shot(name):
@@ -224,14 +261,14 @@ def main():
     s.frames(50)
     button = lambda col: line_text(col + 1, 104, 32).strip()    # the screen's button, inside its frame
     check("Settings: its window is 38 columns, the screen's mode among its buttons",
-          wait(lambda: line_text(18, 17, 8) == "Settings") and button(18) == "Screen: Mode 1, 80 columns",
+          wait(lambda: line_text(18, 17, 8) == "Settings") and button(18) == "Desktop 1: Mode 1, 80 columns",
           lambda: (line_text(18, 17, 20), line_text(18, 104, 34)))
     shot("mode1")
 
     # ---- to Mode 0 ----
     click(30, 106)
     point(300, 150)
-    check("a click on it: the other mode", wait(lambda: button(18) == "Screen: Mode 0, 40 columns"),
+    check("a click on it: the other mode", wait(lambda: button(18) == "Desktop 1: Mode 0, 40 columns"),
           lambda: line_text(18, 104, 34))
     click(46, 122)                      # Save
     wait(lambda: s.cpc.mode == 0)
@@ -251,20 +288,53 @@ def main():
           lambda: (line_text(0, 191, 40), line_text(25, 191, 8, 0)))
     # the windows start at the left: Settings at (0, 16)
     check("Settings drawn again, at the left: its title, its buttons, what it says",
-          line_text(2, 17, 8) == "Settings" and button(2) == "Screen: Mode 0, 40 columns"
+          line_text(2, 17, 8) == "Settings" and button(2) == "Desktop 1: Mode 0, 40 columns"
           and line_text(2, 120, 5) == "Saved",
           lambda: (line_text(2, 17, 20), line_text(2, 104, 34), line_text(2, 120, 20)))
     check("its button on the taskbar, 7 columns", line_text(11, 191, 5, 0) == "Setti", lambda: line_text(9, 191, 16, 0))
     m0 = bytes(ram)
 
-    # ---- and back: the same picture, a byte of Mode 1 for two of Mode 0 ----
+    # ---- Mode 2 (plan item 171): 80 columns in two pens, letters of eight pixels ----
     click(14, 106)
     point(300, 150)
-    wait(lambda: button(2) == "Screen: Mode 1, 80 columns")
+    check("a click more: Mode 2", wait(lambda: button(2) == "Desktop 1: Mode 2, black/white"),
+          lambda: line_text(2, 104, 34))
+    click(30, 122)
+    wait(lambda: s.cpc.mode == 2)
+    s.frames(300)
+    point(300, 150)
+    s.frames(100)
+    ram = s.screen_ram()
+    shot("mode2")
+    check("Save: the screen is in Mode 2; the taskbar in its letters, the start button paper on ink, the clock ink on paper",
+          s.cpc.mode == 2 and line_text(1, 191, 6, inv=True) == "LinCPC" and line_text(74, 191, 5)[2] == ":"
+          and line_text(65, 191, 1, inv=True) == "1" and line_text(67, 191, 1) == "2",
+          lambda: (s.cpc.mode, line_text(0, 191, 12, inv=True), line_text(62, 191, 18), line_text(62, 191, 18, inv=True)))
+    check("Settings in it, at the left: its title paper on ink, its buttons, what it says",
+          line_text(2, 17, 8, inv=True) == "Settings" and button(2) == "Desktop 1: Mode 2, black/white"
+          and line_text(2, 120, 5) == "Saved" and line_text(3, 42, 32).strip() == "Windows: Pastel yel.",
+          lambda: (line_text(0, 17, 20, inv=True), line_text(0, 104, 36), line_text(0, 120, 20), line_text(0, 42, 36)))
+    check("its button on the taskbar: the window in front, paper on ink", line_text(11, 191, 8, inv=True) == "Settings",
+          lambda: (line_text(9, 191, 16, inv=True), line_text(9, 191, 16)))
+    # the window's frame is a column of two pixels of ink; its inside paper; the desktop beside it a
+    # grey, every other pixel and the other ones on the next line (its colour is no paper: in ink
+    # the windows' titles would be lost in it); the pointer is on the desktop
+    grey = lambda y: 0x55 if y & 1 else 0xAA
+    check("a frame of two pixels, paper inside it, the desktop a grey, the pointer drawn",
+          all(ram[at(0, y)] == 0xC0 and ram[at(20, y)] == 0 and ram[at(37, y)] == 0x03 for y in (30, 61, 88))
+          and all(ram[at(x, y)] == grey(y) for y in (0, 30, 61, 88, 187) for x in (40, 55, 79))
+          and any(ram[at(75 + i, 150 + r)] != grey(150 + r) for i in range(3) for r in range(10)),
+          lambda: ([hex(ram[at(x, 61)]) for x in (0, 1, 20, 36, 37, 38, 40)], [hex(ram[at(75 + i, 152)]) for i in range(3)]))
+    m2 = bytes(ram)
+
+    # ---- and Mode 1: the same picture, a byte of Mode 1 for two of Mode 0 ----
+    click(14, 106)
+    point(300, 150)
+    wait(lambda: button(2) == "Desktop 1: Mode 1, 80 columns")
     click(30, 122)
     wait(lambda: s.cpc.mode == 1)
     s.frames(300)
-    check("Mode 1 again, by the same two clicks", s.cpc.mode == 1 and line_text(74, 191, 5)[2] == ":"
+    check("Mode 1 again, by a click more", s.cpc.mode == 1 and line_text(74, 191, 5)[2] == ":"
           and line_text(2, 17, 8) == "Settings", lambda: (s.cpc.mode, line_text(0, 17, 30)))
     point(300, 150)
     s.frames(100)
@@ -280,11 +350,18 @@ def main():
                 wrong.append((c, y, hex(b), hex(m0[at(2 * c, y)]), hex(m0[at(2 * c + 1, y)])))
     check("Mode 0 was that picture, pixel for pixel twice as wide (100 lines of 40 columns)", not wrong
           and len(set(m1[at(c, y)] for y in range(100) for c in range(40))) > 8, lambda: wrong[:8])
+    # and Mode 2 the same windows: where Mode 1 has paper (pen 0) all through a byte Mode 2 has paper or text,
+    # and a byte all of pen 1 (the desktop, a frame's line) is all ink
+    wrong = [(c, y, hex(m2[at(c, y)])) for y in range(17, 100) for c in range(38)
+             if m1[at(c, y)] == 0xF0 and m2[at(c, y)] != 0xFF]
+    lines = sum(1 for y in range(17, 100) for c in range(38) if m1[at(c, y)] == 0xF0)
+    check("Mode 2 was that window too: its %d bytes of the text's pen in Mode 1 are ink" % lines, not wrong and lines > 300,
+          lambda: wrong[:8])
 
     # ---- Mode 0 again: the pointer, the start menu, programs ----
     click(14, 106)
     point(300, 150)
-    wait(lambda: button(2) == "Screen: Mode 0, 40 columns")
+    wait(lambda: button(2) == "Desktop 1: Mode 0, 40 columns")
     click(30, 122)
     wait(lambda: s.cpc.mode == 0)
     s.frames(300)
@@ -350,22 +427,194 @@ def main():
     click(12, 194)                      # Settings' button on the taskbar: it comes to the front
     point(300, 180)
     check("a click on a window's button, 7 columns wide: that window in front",
-          wait(lambda: line_text(2, 17, 8) == "Settings" and button(2) == "Screen: Mode 0, 40 columns"),
+          wait(lambda: line_text(2, 17, 8) == "Settings" and button(2) == "Desktop 1: Mode 0, 40 columns"),
           lambda: (line_text(0, 17, 40), line_text(0, 104, 40)))
+    # each desktop has its own mode (plan item 177): the second is in Mode 1 as it ever was
     click(28, 194)                      # the second desktop, and the first again
+    wait(lambda: s.cpc.mode == 1)
+    s.frames(200)
     point(300, 180)
     ram = s.screen_ram()
-    check("a click on the second desktop: nothing on it", all(ram[at(x, y)] == 0xC0 for y in range(0, 170, 3) for x in range(80)),
-          lambda: line_text(0, 17, 40))
-    click(26, 194)
+    check("a click on the second desktop: the screen in Mode 1, which is that one's, and nothing on it",
+          s.cpc.mode == 1 and all(ram[at(x, y)] == 0xF0 for y in range(0, 170, 3) for x in range(80))
+          and line_text(74, 191, 5)[2] == ":" and line_text(67, 191, 1, 0) == "2",
+          lambda: (s.cpc.mode, line_text(60, 191, 20), line_text(60, 191, 20, 0)))
+    click(66, 194)                      # (the desktops' numbers are at the taskbar's other end here)
+    wait(lambda: s.cpc.mode == 0)
+    s.frames(200)
     point(300, 180)
-    check("and on the first: the windows again", wait(lambda: line_text(2, 17, 8) == "Settings"), lambda: line_text(0, 17, 40))
+    check("and on the first: Mode 0 and the windows again", s.cpc.mode == 0 and wait(lambda: line_text(2, 17, 8) == "Settings"),
+          lambda: (s.cpc.mode, line_text(0, 17, 40)))
+
+    # ---- colour: a picture in the sixteen pens of Mode 0 (plan item 175) ----
+    # Web shows the page's GIF: gifpic makes it sixteen pens (the desktop is in Mode 0: ~/.deskrc), Web
+    # sends it as it is, and the desktop puts it on the screen itself. The picture is 120 pixels of
+    # Mode 0 by 120 lines: 30 columns, its window 32, asked for at (10, 14) and moved to (8, 14) to fit;
+    # the picture at column 9, line 25: bytes 18 to 77 of the screen's lines.
+    from_tty2("deskweb /root/web/p.html &")
+    wait(lambda: grid_text(1, 39, 6) == "Colour")
+    s.frames(150)
+    point(300, 180)
+    check("Web in Mode 0: its page, the image a link", grid_text(1, 39, 6) == "Colour" and "Scene" in grid_text(1, 53, 12, 2)
+          + grid_text(1, 53, 12, 1), lambda: [grid_text(0, 39 + 7 * r, 40) for r in range(4)])
+    s.press(0x0D)
+    wb, ph = scene16[2], scene16[3]
+    want = [scene16[16 + y * wb:16 + (y + 1) * wb] for y in range(ph)]
+
+    def pic(x=18, y=25):
+        ram = s.screen_ram()
+        return [bytes(ram[at(x + i, y + r)] for i in range(wb)) for r in range(ph)]
+    for waited in range(200):
+        s.frames(25)
+        if pic() == want:
+            break
+    print("      (the picture was there %.1f s after RETURN)" % ((waited + 1) * 0.5))
+    shot("colour")
+    got = pic()
+    check("RETURN: the picture in sixteen pens, every byte of the screen as tests/gif.py works it out",
+          got == want and (wb, ph) == (60, 120) and line_text(10, 15, 7) == "Picture",
+          lambda: (wb, ph, line_text(8, 15, 12), [(y, got[y].hex()[:40], want[y].hex()[:40]) for y in range(ph) if got[y] != want[y]][:4]))
+    check("pens past the desktop's four are on the screen", sum(1 for l in got for b in l if b & 0x33) > 1000,
+          lambda: sum(1 for l in got for b in l if b & 0x33))
+
+    def pen(b, right):                  # the pen of a pixel of a Mode 0 byte
+        if right:
+            b <<= 1
+        return (b >> 7 & 1) | (b >> 3 & 1) << 1 | (b >> 5 & 1) << 2 | (b >> 1 & 1) << 3
+    try:                                # the colours themselves, as the emulator draws them
+        img = s.cpc.image(full_framebuffer=True).convert("RGB")
+        level = lambda v: 0 if v < 64 else 1 if v < 192 else 2
+        seen = lambda x, y: (lambda c: 9 * level(c[1]) + 3 * level(c[0]) + level(c[2]))(img.getpixel((x, y)))
+        W, H = img.size
+        rows = [y for y in range(H) if sum(1 for x in range(0, W, 2) if seen(x, y) == 15) > 30]
+        y199 = max(rows)                # the start button, orange: 9 columns of the screen's last ten lines
+        xs = [x for x in range(W) if seen(x, y199) == 15]
+        x0, wide = xs[0], (xs[-1] + 1 - xs[0]) / 36.0
+        inks = [25, 0, 15, 2] + list(scene16[4:16])
+        bad_ink = []
+        for (px, py) in [(x, y) for y in range(2, ph, 9) for x in range(1, 120, 7)]:
+            b = want[py][px // 2]
+            c = seen(int(x0 + (36 + px + 0.5) * wide), y199 - 199 + 25 + py)
+            if c != inks[pen(b, px & 1)]:
+                bad_ink.append((px, py, c, inks[pen(b, px & 1)]))
+        check("the colours on the screen are the picture's: pens 4 to 15 have its inks (%s)"
+              % " ".join(str(k) for k in scene16[4:16]), not bad_ink and len(set(scene16[4:16])) > 5, lambda: bad_ink[:8])
+    except ImportError:
+        print("      (no Pillow here: the colours the emulator draws are not looked at)")
+    # Hello lies at (6, 30), 34 columns by 74 lines: in front, it covers lines 30 to 103 of the picture
+    click(20, 194)                      # Hello's button on the taskbar
+    point(300, 180)
+    s.frames(100)
+    got = pic()
+    shot("covered")
+    check("a window in front of it: its own pixels there, in the four pens, and the picture above and below",
+          all(not (b & 0x33) for y in range(30 - 25, 104 - 25) for b in got[y])
+          and got[:30 - 25] == want[:30 - 25] and got[104 - 25:] == want[104 - 25:] and line_text(8, 31, 5) == "Hello",
+          lambda: (line_text(6, 31, 12), [y for y in range(ph) if got[y] != want[y]][:6],
+                   [y for y in range(5, 79) if any(b & 0x33 for b in got[y])][:6]))
+    click(12, 18)                       # the picture's title: in front again
+    point(300, 180)
+    check("in front again: all of it", wait(lambda: pic() == want), lambda: [y for y in range(ph) if pic()[y] != want[y]][:6])
+    drag(12, 18, 10, 40)                # moved by its title: two columns left, 22 lines down
+    point(300, 180)
+    check("moved on the screen with its window", wait(lambda: pic(14, 47) == want),
+          lambda: [y for y in range(ph) if pic(14, 47)[y] != want[y]][:6])
+    s.type("x")
+    s.frames(150)
+    ram = s.screen_ram()
+    check("a key puts it away: no pen past the four is left on the screen", not any(b & 0x33 for b in ram)
+          and grid_text(1, 39, 4) == "Colo" and line_text(8, 31, 5) == "Hello",     # (Hello is in front now, from column 6)
+          lambda: (sum(1 for b in ram if b & 0x33), grid_text(0, 39, 40), line_text(6, 31, 12)))
+
+    # ---- the second desktop in Mode 2, the first still in Mode 0; a picture in two pens ----
+    from_tty2("kill %1; kill %2")       # (Settings and Notepad go: the shell holds four jobs)
+    point(300, 180)
+    s.frames(100)
+    first = bytes(s.screen_ram())
+    click(28, 194)
+    wait(lambda: s.cpc.mode == 1)
+    s.frames(200)
+    from_tty2("desksettings &")         # Settings, started here: it is this desktop's
+    point(300, 150)
+    check("Settings started on the second desktop names it and its mode",
+          wait(lambda: line_text(18, 17, 8) == "Settings") and button(18) == "Desktop 2: Mode 1, 80 columns",
+          lambda: (line_text(16, 17, 20), line_text(18, 104, 34)))
+    click(30, 106)
+    click(30, 106)
+    point(300, 150)
+    check("two clicks: Mode 2", wait(lambda: button(18) == "Desktop 2: Mode 2, black/white"), lambda: line_text(18, 104, 34))
+    click(46, 122)
+    wait(lambda: s.cpc.mode == 2)
+    s.frames(300)
+    point(300, 150)
+    s.frames(100)
+    check("Save: this desktop in Mode 2, its number paper on ink on the taskbar",
+          s.cpc.mode == 2 and line_text(2, 17, 8, inv=True) == "Settings" and line_text(2, 120, 5) == "Saved"
+          and line_text(67, 191, 1, inv=True) == "2" and line_text(65, 191, 1) == "1",
+          lambda: (s.cpc.mode, line_text(0, 17, 20, inv=True), line_text(0, 120, 20), line_text(62, 191, 12)))
+    s.fkey(2)
+    s.frames(150)
+    ok = until(s, "cat /tmp/.deskmode; grep mode /root/.deskrc", "dm")
+    rows = [r.rstrip() for r in s.screen()]
+    check("/tmp/.deskmode names the desktop on the screen and its mode; ~/.deskrc has a mode for each",
+          ok and "mode 2" in rows and "desk 2" in rows and "mode 0 2 1 1" in rows, s.text)
+    s.line("deskweb /root/web/p.html &")
+    s.frames(200)
+    s.fkey(1)
+    s.frames(200)
+    point(300, 180)
+    # (its window is where it asks to be, four columns in: on a desktop of 80 columns it fits)
+    check("Web in Mode 2: its page in the letters of eight pixels", wait(lambda: grid_text(5, 39, 6) == "Colour"),
+          lambda: [grid_text(0, 39 + 7 * r, 40) for r in range(3)])
+    s.press(0x0D)                       # the picture: gifpic makes it of this desktop's mode, two pens
+    mono = giftest.expect2(spix, sw, sh, spal, maxh=133)
+    wb2, ph2 = mono[2], mono[3]         # 120 cells of two pixels by 60 lines: 30 columns, at column 11, line 25
+    want2 = [mono[4 + y * wb2:4 + (y + 1) * wb2] for y in range(ph2)]
+
+    def pic2():
+        ram = s.screen_ram()
+        return [bytes(ram[at(11 + i, 25 + r)] for i in range(wb2)) for r in range(ph2)]
+    for waited in range(200):
+        s.frames(25)
+        if pic2() == want2:
+            break
+    shot("mono")
+    got = pic2()
+    check("RETURN: the picture in two pens, every byte of the screen as tests/gif.py works it out",
+          got == want2 and (wb2, ph2) == (30, 60) and line_text(12, 15, 7, inv=True) == "Picture",
+          lambda: (wb2, ph2, line_text(10, 15, 12, inv=True),
+                   [(y, got[y].hex()[:40], want2[y].hex()[:40]) for y in range(ph2) if got[y] != want2[y]][:4]))
+    click(66, 194)                      # the first desktop: Mode 0, and all as it was left
+    wait(lambda: s.cpc.mode == 0)
+    s.frames(200)
+    point(300, 180)
+    s.frames(50)
+    ram = s.screen_ram()
+    bad_at = [(x, y) for y in range(189) for x in range(80) if ram[at(x, y)] != first[at(x, y)]]
+    check("the first desktop again: Mode 0, every byte above the taskbar as it was left", s.cpc.mode == 0 and not bad_at,
+          lambda: (s.cpc.mode, len(bad_at), bad_at[:6]))
+    click(28, 194)                      # and the second: Mode 2, its picture
+    wait(lambda: s.cpc.mode == 2)
+    s.frames(200)
+    point(300, 180)
+    check("the second again: Mode 2, and its picture", s.cpc.mode == 2 and wait(lambda: pic2() == want2),
+          lambda: (s.cpc.mode, [y for y in range(ph2) if pic2()[y] != want2[y]][:6]))
+    click(66, 194)
+    wait(lambda: s.cpc.mode == 0)
+    s.frames(200)
+    # desk's stack: between its data and the deepest the stack came, memory nothing has written to
+    for k in range(24):
+        e = s.cpc.read_ram(sym["PROCTAB"] + 64 * k, 64)
+        if e[0] and e[52:57] == b"desk\0":
+            mem = s.cpc.read_ram(0x8000 + e[12] * 256, e[13] * 256)[-1600:]
+            room = max([len(z) for z in re.findall(b"\0+", bytes(mem))] or [0])
+            check("desk's stack has room: %d bytes of its memory were never written" % room, room >= 300, room)
 
     # ---- a desktop that starts in Mode 0 ----
     from_tty2("grep mode /root/.deskrc")
     s.fkey(2)
     s.frames(150)
-    check("~/.deskrc says mode 0", any(r.startswith("mode 0") for r in s.screen()), s.text)
+    check("~/.deskrc says mode 0 for the first desktop", any(r.startswith("mode 0 2 1 1") for r in s.screen()), s.text)
     s.line("kill %1; kill %2; kill %3")
     s.frames(100)
     s.fkey(1)

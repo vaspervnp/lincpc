@@ -42,8 +42,11 @@ namespace LinCPC.Desktop
         Select,     // line Key of list Control chosen
         Menu,       // item Key of menu Control (0: the first the window was given)
         Grid,       // a click on grid Control: row Key, column Column
-        Scroll      // scroll bar Control asks Key: Scrolling.Up, Down, PageUp, PageDown (the program
+        Scroll,     // scroll bar Control asks Key: Scrolling.Up, Down, PageUp, PageDown (the program
                     // moves, and says so with SetScroll)
+        Size        // the user gave Window another size (desk 2.23): Control columns wide, Key lines
+                    // under its title and its menus. The program may lay it out with Window.Place;
+                    // one that does nothing keeps what it made, and the desktop shows what fits
     }
 
     // what EventKind.Scroll asks
@@ -68,9 +71,9 @@ namespace LinCPC.Desktop
 
     public static class Desk
     {
-        [DllImport("desk.h")] static extern short desk_join(short pages);
-        [DllImport("desk.h")] static extern void desk_close();
-        [DllImport("desk.h")] static extern void desk_reload();
+        [DllImport("deskcs.h")] static extern short desk_join(short pages);
+        [DllImport("deskcs.h")] static extern void desk_close();
+        [DllImport("deskcs.h")] static extern void desk_reload();
         [DllImport("deskcs.h")] static extern short deskcs_event(byte[] b, short ticks);
         [DllImport("deskcs.h")] static extern string deskcs_text();
 
@@ -111,26 +114,27 @@ namespace LinCPC.Desktop
 
     public class Window
     {
-        [DllImport("desk.h")] static extern short win_new(string title, short x, short y, short w, short h);
-        [DllImport("desk.h")] static extern void win_show(short win);
-        [DllImport("desk.h")] static extern void win_close(short win);
-        [DllImport("desk.h")] static extern void win_menu(short win, string menu);
-        [DllImport("desk.h")] static extern void win_keys(short win, short ctl);
-        [DllImport("desk.h")] static extern short ctl_label(short win, short x, short y, string text);
-        [DllImport("desk.h")] static extern short ctl_button(short win, short x, short y, short w, string text);
-        [DllImport("desk.h")] static extern short ctl_field(short win, short x, short y, short w, string text);
-        [DllImport("desk.h")] static extern short ctl_list(short win, short x, short y, short w, short rows);
-        [DllImport("desk.h")] static extern short ctl_grid(short win, short x, short y, short cols, short rows);
-        [DllImport("desk.h")] static extern void ctl_text(short win, short ctl, string text);
-        [DllImport("desk.h")] static extern void list_add(short win, short ctl, string text);
-        [DllImport("desk.h")] static extern void list_clear(short win, short ctl);
-        [DllImport("desk.h")] static extern void grid_put(short win, short ctl, short row, short col, string text);
-        [DllImport("desk.h")] static extern void grid_cursor(short win, short ctl, short row, short col);
-        [DllImport("desk.h")] static extern void grid_mark(short win, short ctl, short row);
-        [DllImport("desk.h")] static extern void grid_scroll(short win, short ctl, short n);
-        [DllImport("desk.h")] static extern short ctl_icon(short win, short x, short y, short icon);
-        [DllImport("desk.h")] static extern short ctl_scroll(short win, short x, short y, short h);
-        [DllImport("desk.h")] static extern void scroll_set(short win, short ctl, short top, short total, short shown);
+        [DllImport("deskcs.h")] static extern short win_new(string title, short x, short y, short w, short h);
+        [DllImport("deskcs.h")] static extern void win_show(short win);
+        [DllImport("deskcs.h")] static extern void win_close(short win);
+        [DllImport("deskcs.h")] static extern void win_menu(short win, string menu);
+        [DllImport("deskcs.h")] static extern void win_keys(short win, short ctl);
+        [DllImport("deskcs.h")] static extern short ctl_label(short win, short x, short y, string text);
+        [DllImport("deskcs.h")] static extern short ctl_button(short win, short x, short y, short w, string text);
+        [DllImport("deskcs.h")] static extern short ctl_field(short win, short x, short y, short w, string text);
+        [DllImport("deskcs.h")] static extern short ctl_list(short win, short x, short y, short w, short rows);
+        [DllImport("deskcs.h")] static extern short ctl_grid(short win, short x, short y, short cols, short rows);
+        [DllImport("deskcs.h")] static extern void ctl_text(short win, short ctl, string text);
+        [DllImport("deskcs.h")] static extern void list_add(short win, short ctl, string text);
+        [DllImport("deskcs.h")] static extern void list_clear(short win, short ctl);
+        [DllImport("deskcs.h")] static extern void grid_put(short win, short ctl, short row, short col, string text);
+        [DllImport("deskcs.h")] static extern void grid_cursor(short win, short ctl, short row, short col);
+        [DllImport("deskcs.h")] static extern void grid_mark(short win, short ctl, short row);
+        [DllImport("deskcs.h")] static extern void grid_scroll(short win, short ctl, short n);
+        [DllImport("deskcs.h")] static extern short ctl_icon(short win, short x, short y, short icon);
+        [DllImport("deskcs.h")] static extern short ctl_scroll(short win, short x, short y, short h);
+        [DllImport("deskcs.h")] static extern void scroll_set(short win, short ctl, short top, short total, short shown);
+        [DllImport("deskcs.h")] static extern void ctl_place(short win, short ctl, short x, short y, short w, short h);
 
         short id;
 
@@ -196,5 +200,11 @@ namespace LinCPC.Desktop
 
         // `shown` of `total` lines are seen, from line `top`: where the thumb is, and how long
         public void SetScroll(int control, int top, int total, int shown) { scroll_set(id, (short)control, (short)top, (short)total, (short)shown); }
+
+        // A control at another place and of another size, for a window whose size the user changed
+        // (EventKind.Size): a grid of `width` columns by `height` rows (it is empty then: its text
+        // is put again), a list `width` wide with `height` rows, a scroll bar `height` lines high,
+        // a button or a field `width` wide; a label or an icon only moves.
+        public void Place(int control, int x, int y, int width, int height) { ctl_place(id, (short)control, (short)x, (short)y, (short)width, (short)height); }
     }
 }

@@ -37,12 +37,13 @@ def build():
     if not os.path.exists(os.path.join(ROOT, "build", "desk", "kmod.bin")):
         subprocess.run([py, "tools/mklgmod.py", "desk"], cwd=ROOT, check=True, stdout=subprocess.DEVNULL)
     for args in (["tools/mkblob.py", "sdk/desk/pic.asm", "build/apps/pic.h", "pic", "gaps"],
-                 ["tools/mkfont4.py", "build/apps/font4.h"], ["tools/mkicons.py", "build/apps/icons.h"]):
+                 ["tools/mkfont4.py", "build/apps/font4.h"], ["tools/mkfont8.py", "build/apps/font8.h"],
+                 ["tools/mkicons.py", "build/apps/icons.h"]):
         subprocess.run([py] + args, cwd=ROOT, check=True, stdout=subprocess.DEVNULL)
     for src, out, pages in (("sdk/desk/desk.cpp", "DESK", "86"), ("sdk/desk/startx.cpp", "STARTX", "4"),
                             ("sdk/desk/appman.cpp", "DESKAPPS", "25")):
         subprocess.run([py, "tools/lcc.py", src, "-o", os.path.join(BUILD, out), "-I", "build/apps",
-                        "--pages", pages], cwd=ROOT, check=True, stdout=subprocess.DEVNULL)
+                        "--pages", pages, "--file-max", "65408"], cwd=ROOT, check=True, stdout=subprocess.DEVNULL)
 
 
 shots = sys.argv[1] if len(sys.argv) > 1 else None
@@ -88,7 +89,8 @@ def main():
         os.remove(dsk2)
     subprocess.run(["iDSK", "apps2.dsk", "-n"], cwd=BUILD, check=True, stdout=subprocess.DEVNULL,
                    stderr=subprocess.DEVNULL)
-    for disc, fs in ((dsk, files), (dsk2, [os.path.join(D, f) for f in ("DESKMOD", "DESK", "STARTX", "DESKAPPS")])):
+    desk1 = ["DESK.1"] if os.path.exists(os.path.join(D, "DESK.1")) else []     # (desk in two files: plan item 175)
+    for disc, fs in ((dsk, files), (dsk2, [os.path.join(D, f) for f in ["DESKMOD", "DESK", "STARTX", "DESKAPPS"] + desk1])):
         for f in fs:
             subprocess.run(["iDSK", disc, "-i", f, "-t", "2"], check=True, stdout=subprocess.DEVNULL,
                            stderr=subprocess.DEVNULL)
@@ -104,7 +106,8 @@ def main():
                            "mkdir /usr/lib/desk; mkdir /usr/share/desk/apps", "mkdir /etc/cpk",
                            "cp /media/fd0/cpk /usr/bin/cpk", "disc2",
                            "cp /media/fd0/deskmod /usr/lib/desk/kmod.bin",
-                           "cp /media/fd0/desk /usr/bin/desk", "cp /media/fd0/startx /usr/bin/startx",
+                           "cp /media/fd0/desk /usr/bin/desk", "cp /media/fd0/startx /usr/bin/startx"]
+                          + ["cp /media/fd0/desk.1 /usr/bin/desk.1; chmod 755 /usr/bin/desk.1" for _ in desk1] + [
                            "cp /media/fd0/deskapps /usr/bin/deskapps", "disc1",
                            "chmod 755 /usr/bin/desk /usr/bin/startx", "chmod 755 /usr/bin/deskapps /usr/bin/cpk",
                            "echo /media/fd0/ > /etc/cpk/sources",
@@ -372,6 +375,28 @@ def main():
     picon = [ram[at(LX + x, TOP + 114 + r)] for r in range(7) for x in (0, 1)]
     check("its programs under it: tdesk, with the icon of the desktop", "tdesk" in progs
           and picon == idata[18 * 14:19 * 14], lambda: progs)
+    # Apps' window the whole desktop (plan items 172, 178): 13 rows of the list, and the package's
+    # lines, the status and cpk's output under them (the window at (0, 0): the list from line 24)
+    first = rows()[0]
+    press((2 + 75 - 12) * 4 + 2, 9)
+    point(300, 196)
+    for _ in range(80):
+        s.frames(25)
+        if "tdesk" in grid_text(1, 10 + 16 + 91 + 14, 70):
+            break
+    desc = grid_text(1, 10 + 16 + 91, 70) + grid_text(1, 10 + 16 + 91 + 7, 70)
+    check("Apps on the whole desktop: the list from its top, the package's lines under 13 rows of it",
+          grid_text(1, 24, 70) == first and ("has an entry in the start" in desc)
+          and "tdesk" in grid_text(1, 10 + 16 + 91 + 14, 70), lambda: (grid_text(1, 24, 70), desc))
+    shot("big")
+    press((80 - 12) * 4 + 2, 5)
+    point(300, 196)
+    for _ in range(80):
+        s.frames(25)
+        if "tdesk" in grid_text(LX, TOP + 114, 70) and rows()[0] == first:
+            break
+    check("the box again: its own size, the list and the package's lines in it",
+          "tdesk" in grid_text(LX, TOP + 114, 70) and rows()[0] == first, lambda: (rows(), grid_text(LX, TOP + 114, 70)))
     press(8, 195)                       # the start menu has its entry now: Apps, TDesk, Leave
     s.frames(100)
     shot("menu")

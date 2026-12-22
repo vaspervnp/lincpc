@@ -3,7 +3,7 @@
 //
 //      deskmd [file]
 //
-//      on the PC:   tools/lcc.py sdk/desk/markdown.cpp -o DESKMD --pages 25
+//      on the PC:   tools/lcc.py sdk/desk/markdown.cpp -o DESKMD --pages 29
 //
 // The editor is Notepad's (edit.h), up to TMAX (2600) bytes: what the
 // desktop and Files leave of the 127 pages that processes share (a program that does not fit there
@@ -19,19 +19,25 @@
 // cursor keys and the scroll bar move the page, RETURN or CTRL+P go back to the text, at the line
 // the page was at.
 #ifdef ED_DOCX
-enum { TMAX = 2400, COLS = 56, ROWS = 17 };     // (Document: docedit.cpp)
+enum { TMAX = 2400, COLS = 75, ROWS = 20 };     // (Document: docedit.cpp)
 #define ED_FULL "The document is full (2400 bytes)"
 #define ED_LONG "Too long: Document holds 2400 bytes of text"
 #define ED_TITLE "Document"
 #define ED_EXT "docx"
 #else
-enum { TMAX = 2600, COLS = 56, ROWS = 17 };
+enum { TMAX = 2600, COLS = 75, ROWS = 20 };
 #define ED_FULL "The file is full (2600 bytes)"
 #define ED_LONG "Too long: Markdown holds 2600 bytes"
 #define ED_TITLE "Markdown"
 #define ED_EXT "md"
 #endif
 #define ED_GREEK                        // (Greek letters a byte each: edit.h, plan item 116)
+// The window's size is the user's (plan item 172): 56 columns of 17 lines as it comes, as many as
+// fit the window after that (ED_COLS x ED_ROWS: the whole desktop), and the page wraps at its width.
+#define DESK_SIZE
+#define ED_SIZE
+#define ED_C0 56
+#define ED_R0 17
 #include "edit.h"
 #ifdef __LINCPC__
 #pragma everypart status ctl_text ctl_label win_menu win_new printf puts_a desk_text desk_ctl
@@ -239,7 +245,7 @@ int lay(int at, int code)
         }
     }
     if (rule(t, m)) {
-        for (int i = 0; i < COLS; i++)
+        for (int i = 0; i < ED_COLS; i++)
             put('-', GA_EM);
         return 1;
     }
@@ -278,9 +284,9 @@ int lay(int at, int code)
 // the row of g_out from `at`: where it ends (*end), where the next starts
 int wrap(int at, int *end)
 {
-    int w = at == 0 ? COLS : COLS - g_ind;
+    int w = at == 0 ? ED_COLS : ED_COLS - g_ind;
     if (w < 8)
-        w = COLS;
+        w = ED_COLS;
     if (g_on - at <= w) {
         *end = g_on;
         return g_on;
@@ -323,8 +329,8 @@ void layout()                           // where each line of the text goes on t
 
 void pv_show()                          // the rows of the page that changed
 {
-    if (g_ptop > g_nrows - ROWS)
-        g_ptop = g_nrows - ROWS;
+    if (g_ptop > g_nrows - ED_ROWS)
+        g_ptop = g_nrows - ED_ROWS;
     if (g_ptop < 0)
         g_ptop = 0;
     int li = 0;
@@ -332,7 +338,7 @@ void pv_show()                          // the rows of the page that changed
         li++;
     int r = 0, skip = g_ptop - (g_lrow[li] & ~CODE), lat = line_start(li);
     char t[COLS + 1], a[COLS];
-    while (r < ROWS) {
+    while (r < ED_ROWS) {
         int at = 0, e = 0, next = 0, more = 0;
         int here = lat;                 // (the line after it)
         if (li < g_nl) {
@@ -351,29 +357,29 @@ void pv_show()                          // the rows of the page that changed
             }
         }
         for (;;) {
-            memset(t, ' ', COLS);
-            memset(a, more ? g_fill : 0, COLS);
-            t[COLS] = 0;
+            memset(t, ' ', ED_COLS);
+            memset(a, more ? g_fill : 0, ED_COLS);
+            t[ED_COLS] = 0;
             if (more) {
                 int c = at > 0 ? g_ind : 0;
                 if (c && g_fill)
                     memset(a, g_fill, c);
-                int k = e - at < COLS - c ? e - at : COLS - c;     // (memcpy, and the library's
+                int k = e - at < ED_COLS - c ? e - at : ED_COLS - c;     // (memcpy, and the library's
                 if (k > 0) {                    // sum below: the two loops of C here were a third
                     memcpy(t + c, g_out + at, k);       // of a page's time, plan item 131)
                     memcpy(a + c, g_oa + at, k);
                 }
             }
-            int sum = memrun(a, COLS, 0, 0) < COLS ? memsum(a, COLS) | 0x4000 : 0;      // (0: none)
+            int sum = memrun(a, ED_COLS, 0, 0) < ED_COLS ? memsum(a, ED_COLS) | 0x4000 : 0;      // (0: none)
             if (strcmp(t, g_shown[r]) || sum != g_psum[r]) {
                 strcpy(g_shown[r], t);
                 g_psum[r] = sum;
                 ed_putrow(r, 0, t);
                 if (sum)                // (grid_put made the row plain)
-                    grid_style(g_win, g_grid, r, 0, a, COLS);
+                    grid_style(g_win, g_grid, r, 0, a, ED_COLS);
             }
             r++;
-            if (!more || next >= g_on || r >= ROWS)
+            if (!more || next >= g_on || r >= ED_ROWS)
                 break;
             at = next;
             next = wrap(at, &e);
@@ -384,7 +390,7 @@ void pv_show()                          // the rows of the page that changed
     if (g_nrows != g_blines || g_ptop != g_btop) {
         g_blines = g_nrows;
         g_btop = g_ptop;
-        scroll_set(g_win, g_bar, g_ptop, g_nrows, ROWS);
+        scroll_set(g_win, g_bar, g_ptop, g_nrows, ED_ROWS);
     }
 }
 
@@ -407,12 +413,28 @@ void pv_on(int on)                      // the page, or the text again
     int li = 0;                         // the text, at the line the page was at
     while (li + 1 < g_nl && (g_lrow[li + 1] & ~CODE) <= g_ptop)
         li++;
-    if (li < line || li >= line + ROWS) {
+    if (li < line || li >= line + ED_ROWS) {
         g_cur = line_start(li);
         g_top = li;
     }
     status(g_changed ? "Changed: CTRL+S or File, Save" : "");
     show();
+}
+
+// The page in a window of another width: laid out for it, from the line of the text that was
+// at its top
+void pv_size()
+{
+    int li = 0;
+    while (li + 1 < g_nl && (g_lrow[li + 1] & ~CODE) <= g_ptop)
+        li++;
+    memset(g_psum, 0, sizeof(g_psum));
+    desk_busy(1);
+    layout();
+    g_ptop = li < g_nl ? g_lrow[li] & ~CODE : g_nrows;
+    grid_cursor(g_win, g_grid, -1, 0);
+    pv_show();
+    desk_busy(0);
 }
 
 void pv_key(int c)
@@ -428,9 +450,9 @@ void pv_key(int c)
         else if (c == 'B')
             g_ptop++;
         else if (c == 'D')
-            g_ptop -= ROWS - 1;
+            g_ptop -= ED_ROWS - 1;
         else if (c == 'C')
-            g_ptop += ROWS - 1;
+            g_ptop += ED_ROWS - 1;
         return;
     }
     if (c == 27)
@@ -438,7 +460,7 @@ void pv_key(int c)
     else if (c == 13 || c == 10 || c == 16)
         pv_on(0);
     else if (c == ' ')
-        g_ptop += ROWS - 1;
+        g_ptop += ED_ROWS - 1;
 }
 
 int main(int argc, char **argv)
@@ -452,14 +474,14 @@ int main(int argc, char **argv)
     itoa(getpid(), g_md + 8);
     strcat(g_md, ".md");
 #endif
-    g_win = win_new(ED_TITLE, 6, 8, COLS + 5, 14 + ROWS * 7 + 11);
+    g_win = win_new(ED_TITLE, 6, 8, ED_C0 + 5, 14 + ED_R0 * 7 + 11);
     win_menu(g_win, "File|New|Open|Save|Save as|Quit");
     win_menu(g_win, "View|Text|Page (CTRL+P)");
-    g_grid = ctl_sgrid(g_win, 1, 14, COLS, ROWS);
-    g_bar = ctl_scroll(g_win, COLS + 2, 14, ROWS * 7);
+    g_grid = ctl_sgrid(g_win, 1, 14, ED_C0, ED_R0);
+    g_bar = ctl_scroll(g_win, ED_C0 + 2, 14, ED_R0 * 7);
     ctl_label(g_win, 1, 2, "File:");
     g_name = ctl_label(g_win, 7, 2, "");
-    g_status = ctl_label(g_win, 1, 14 + ROWS * 7 + 2, "");
+    g_status = ctl_label(g_win, 1, 14 + ED_R0 * 7 + 2, "");
     if (argc > 1) {
         set_path(argv[1]);
         ed_named();
@@ -501,7 +523,7 @@ int main(int argc, char **argv)
         } else if (e.kind == EV_SCROLL) {
             if (g_pv) {
                 g_ptop += e.key == SCROLL_UP ? -1 : e.key == SCROLL_DOWN ? 1
-                          : e.key == SCROLL_PAGEUP ? -(ROWS - 1) : ROWS - 1;
+                          : e.key == SCROLL_PAGEUP ? -(ED_ROWS - 1) : ED_ROWS - 1;
                 pv_show();
             } else if (ed_scroll(e.key))
                 show();
@@ -520,6 +542,12 @@ int main(int argc, char **argv)
                 else
                     show();
             }
+        } else if (e.kind == EV_SIZE) {         // the user gave the window another size
+            ed_place(e.ctl, e.key);
+            if (g_pv)
+                pv_size();
+            else
+                show();
         } else if (e.kind == EV_CLOSE)
             g_quit = 1;
     }

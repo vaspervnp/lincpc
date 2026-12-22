@@ -1252,6 +1252,7 @@ Desk.Close();
 | `void GridScroll(int control, int n)` | up by `n` rows, blank ones below |
 | `void GridClear(int control)` | |
 | `void SetScroll(int control, int top, int total, int shown)` | `shown` of `total` lines seen from `top`: the thumb |
+| `void Place(int control, int x, int y, int width, int height)` | (desk 2.23) the control at another place and of another size, for a window whose size the user changed (`EventKind.Size`): a grid `width` columns by `height` rows (empty then: its text is put again), a list `width` wide with `height` rows, a scroll bar `height` lines, a button or a field `width` wide; a label or an icon only moves |
 
 | `Event` | |
 |---|---|
@@ -1261,7 +1262,7 @@ Desk.Close();
 | `int Column` | of a `Grid` event |
 | `string Text` | of `Key` (all that was typed) and `Enter` (the field's text); `""` |
 
-`EventKind`: `None`, `Click`, `Close` (the window's x: the program decides), `Key`, `Quit` (the desktop ends: the program should end), `Enter`, `Select`, `Menu`, `Grid`, `Scroll`. `Scrolling`: the constants `Up` (1), `Down` (2), `PageUp` (3), `PageDown` (4), what `EventKind.Scroll` asks in `Key`; the program moves and says so with `SetScroll`.
+`EventKind`: `None`, `Click`, `Close` (the window's x: the program decides), `Key`, `Quit` (the desktop ends: the program should end), `Enter`, `Select`, `Menu`, `Grid`, `Scroll`, `Size` (desk 2.23: the user gave the window another size, `Control` columns wide and `Key` lines under its title and menus; the program may lay it out with `Place`, and one that does nothing keeps what it made). `Scrolling`: the constants `Up` (1), `Down` (2), `PageUp` (3), `PageDown` (4), what `EventKind.Scroll` asks in `Key`; the program moves and says so with `SetScroll`.
 
 `Icon`: `Up`, `Down`, `Left`, `Right`, `Close`, `Folder`, `File`, `Terminal`, `Notepad`, `Settings`, `Tasks`, `Info`, `Hello`, `Ok`, `Warn`, `Disk`, `Home`, `Leave`, `Window`, `Play` (8 x 7 pixels, `tools/mkicons.py`).
 

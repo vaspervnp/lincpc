@@ -17,10 +17,14 @@
 #include <unistd.h>
 #include <fcntl.h>
 #include <lincpc.h>
+#define DESK_SIZE                       // (EV_SIZE and ctl_place: the window's size is the user's)
 #include <desk.h>
 #include "util.h"
 
-enum { NMAX = 80, COLS = 40, ROWS = 10, FLEN = 24, ELEN = 6 };
+// The window's size is the user's (plan item 172): the list has the rows that fit above the
+// name, the kind and the buttons (10 as the dialog comes, g_rows; up to ROWS).
+enum { NMAX = 80, COLS = 40, ROWS = 16, R0 = 10, FLEN = 24, ELEN = 6 };
+int g_rows = R0;
 char g_name[NMAX][16];
 char g_dir[NMAX];                       // 1: a directory
 int g_n, g_top, g_sel = -1;
@@ -111,7 +115,7 @@ void say(const char *m)
 void show()
 {
     char t[COLS + 1];
-    for (int r = 0; r < ROWS; r++) {
+    for (int r = 0; r < g_rows; r++) {
         int i = g_top + r;
         memset(t, ' ', COLS);
         t[COLS] = 0;
@@ -124,8 +128,8 @@ void show()
         }
         grid_put(g_win, g_grid, r, 0, t);
     }
-    grid_mark(g_win, g_grid, g_sel >= g_top && g_sel < g_top + ROWS ? g_sel - g_top : -1);
-    scroll_set(g_win, g_bar, g_top, g_n, ROWS);
+    grid_mark(g_win, g_grid, g_sel >= g_top && g_sel < g_top + g_rows ? g_sel - g_top : -1);
+    scroll_set(g_win, g_bar, g_top, g_n, g_rows);
     ctl_text(g_win, g_where, g_path);
 }
 
@@ -147,8 +151,8 @@ void choose(int i)
     int top = g_top;
     if (i < g_top)
         g_top = i;
-    if (i >= g_top + ROWS)
-        g_top = i - ROWS + 1;
+    if (i >= g_top + g_rows)
+        g_top = i - g_rows + 1;
     if (top != g_top)
         show();
     else
@@ -291,8 +295,8 @@ int main(int argc, char **argv)
     g_where = ctl_label(g_win, 1, 2, "");
     int up = ctl_button(g_win, 1, 12, 10, "Parent");
     int home = ctl_button(g_win, 12, 12, 8, "Home");
-    g_grid = ctl_grid(g_win, 1, 27, COLS, ROWS);
-    g_bar = ctl_scroll(g_win, COLS + 2, 27, ROWS * 7);
+    g_grid = ctl_grid(g_win, 1, 27, COLS, R0);
+    g_bar = ctl_scroll(g_win, COLS + 2, 27, R0 * 7);
     g_lname = ctl_label(g_win, 1, 100, "");
     g_ltype = ctl_label(g_win, 1, 112, "");
     int ok = ctl_button(g_win, 22, 110, 9, g_save ? "Save" : "Open");
@@ -325,6 +329,25 @@ int main(int argc, char **argv)
     while (!out && desk_event(&e, -1) > 0) {
         if (e.kind == EV_CLOSE)
             break;
+        if (e.kind == EV_SIZE) {        // the user gave the window another size: the list's rows,
+            g_rows = (e.key - 66) / 7;  // and what is under it where it belongs
+            if (g_rows > ROWS) g_rows = ROWS;
+            if (g_rows < 2) g_rows = 2;
+            int y = 30 + g_rows * 7;
+            ctl_place(g_win, g_grid, 1, 27, COLS, g_rows);
+            ctl_place(g_win, g_bar, COLS + 2, 27, 2, g_rows * 7);
+            ctl_place(g_win, g_lname, 1, y, 0, 0);
+            ctl_place(g_win, g_ltype, 1, y + 12, 0, 0);
+            ctl_place(g_win, ok, 22, y + 10, 9, 0);
+            ctl_place(g_win, no, 32, y + 10, 10, 0);
+            ctl_place(g_win, g_status, 1, y + 26, 0, 0);
+            if (g_sel >= g_top + g_rows)
+                g_top = g_sel - g_rows + 1;
+            if (g_top > g_n - g_rows) g_top = g_n - g_rows;
+            if (g_top < 0) g_top = 0;
+            show();
+            continue;
+        }
         if (e.kind == EV_CLICK) {
             if (e.ctl == up)
                 parent();
@@ -337,8 +360,8 @@ int main(int argc, char **argv)
                 break;
         } else if (e.kind == EV_SCROLL) {
             int top = g_top + (e.key == SCROLL_UP ? -1 : e.key == SCROLL_DOWN ? 1
-                               : e.key == SCROLL_PAGEUP ? -(ROWS - 1) : ROWS - 1);
-            if (top > g_n - ROWS) top = g_n - ROWS;
+                               : e.key == SCROLL_PAGEUP ? -(g_rows - 1) : g_rows - 1);
+            if (top > g_n - g_rows) top = g_n - g_rows;
             if (top < 0) top = 0;
             if (top != g_top) {
                 g_top = top;
