@@ -571,6 +571,7 @@ int main()
         return 1;
     }
     g_win = win_new("Apps", 2, 4, COLS + 5, 141 + 7 * OUTR);       // (above the taskbar: 85 lines and the list's)
+    win_adapt(g_win);                  // (it lays its window out for its size: plan item 174)
     int refresh = ctl_button(g_win, 1, 0, 10, "Refresh");
     int install = ctl_button(g_win, 12, 0, 10, "Install");
     int remove = ctl_button(g_win, 23, 0, 10, "Remove");

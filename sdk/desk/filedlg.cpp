@@ -292,6 +292,7 @@ int main(int argc, char **argv)
         strcpy(g_ext, argv[2]);
     g_res = argv[3];
     g_win = win_new(g_save ? "Save as" : "Open", 14, 12, COLS + 5, 136);
+    win_adapt(g_win);                  // (it lays its window out for its size: plan item 174)
     g_where = ctl_label(g_win, 1, 2, "");
     int up = ctl_button(g_win, 1, 12, 10, "Parent");
     int home = ctl_button(g_win, 12, 12, 8, "Home");

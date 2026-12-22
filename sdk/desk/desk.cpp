@@ -332,7 +332,10 @@ struct Win {
                                         // told, 2 the program placed its controls, 3 and sends what
                                         // is in them (plan item 179)
     char deaf;                          // its program did not answer a size: drawn at once
-    char pad[2];                        // (512 bytes: g_win[i] is a shift, not a call of __mul)
+    char adapt;                         // its program lays it out for its size and said so (win_adapt,
+                                        // plan item 174): it fits a desktop of 40 columns
+    char fw;                            // the width it had before it was made a desktop's (0: it was not)
+                                        // (512 bytes: g_win[i] is a shift, not a call of __mul)
 };
 Win g_win[NW];
 int g_ws;                               // the desktop on the screen, 0-3 (four of the screen's size: a
@@ -1686,7 +1689,7 @@ void focus2(int i, int shown)
             if (old != i)
                 paint(i, w->x, w->y, w->w, TH);
             redraw(w->x, w->y, w->w, w->h);
-        } else
+        } else if (!w->zw)              // (one that waits for its program to lay it out: then)
             redraw_win(i);
     }
     taskbar();
@@ -1802,18 +1805,9 @@ void busy_set(int pid, int on)
 // a program and its arguments, started: the hourglass until its window is there. (The start
 // menu's, and what a program asks for with desk_run: started by the desktop, it does not lie
 // over the desktop's memory as a program's own child would, plan item 165.)
-void run(char *cmd)
-{
-    char *sp = strchr(cmd, ' ');
-    if (sp)
-        *sp++ = 0;
-    int pid = spawn(cmd, sp ? sp : "");
-    if (pid > 0) {
-        g_lpid = pid;
-        g_ltime = jiffies();
-        wait_set();
-    }
-}
+void run(char *cmd);                    // (with main: this part of the program is full)
+
+void fit_mode(int i);
 
 void message(char *m, int n)
 {
@@ -1832,21 +1826,24 @@ void message(char *m, int n)
         char old[4];
         memcpy(old, g_wm, 4);
         read_rc();
-        for (int d = 0; d < 4; d++)     // a desktop in another mode: its windows start at the left,
-            if (old[d] != g_wm[d])      // where one wider than the desktop begins, and are drawn
-                for (int j = 0; j < NW; j++)    // anew (a picture is of the mode it was drawn in)
-                    if (g_win[j].ws == d) {
-                        g_win[j].x = 0;
-                        g_win[j].stale = 1;
-                    }
-        if (old[g_ws] != g_wm[g_ws]) {  // the one on the screen: nothing more is drawn in the old
+        int here = old[g_ws] != g_wm[g_ws];
+        if (here) {                     // the one on the screen: nothing more is drawn in the old
             menu_close();               // mode, and the main loop opens the screen in the new, as
             ptr_hide();                 // when the user comes back from another console
             g_shown = 0;
             g_remode = 1;
             mode_now();
-            return;
         }
+        for (int d = 0; d < 4; d++)     // a desktop in another mode: its windows start at the left,
+            if (old[d] != g_wm[d])      // where one wider than the desktop begins, and are drawn
+                for (int j = 0; j < NW; j++)    // anew (a picture is of the mode it was drawn in);
+                    if (g_win[j].ws == d) {     // one whose program lays it out takes the desktop's
+                        g_win[j].x = 0;         // width, or the one it had (fit_mode)
+                        g_win[j].stale = 1;
+                        fit_mode(j);
+                    }
+        if (here)
+            return;
         gfx_inks(g_inks);
         if (bg != g_bg)                 // another background: the desktop's picture again (the
                                         // windows' own hold none of it)
@@ -1899,6 +1896,10 @@ void message(char *m, int n)
         g_zlast = jiffies();
         if (w->zw == 2 && k != 'p')
             w->zw = 3;
+    }
+    if (k == 'a') {                     // win_adapt: its program lays it out for the size it is given
+        w->adapt = 1;
+        return;
     }
     if (k == 'M') {                     // a menu: "Title|item|item..."
         if (w->nmenu == 4)
@@ -2160,7 +2161,15 @@ void message(char *m, int n)
         if (w->state == W_AWAY || w->min)       // (on another desktop, or minimized: it stays so)
             return;
         w->ws = g_ws;
+        int ow = w->w;
+        fit_mode(i);                    // (wider than this desktop: its width, and its program told)
         w->state = W_SHOWN;
+        if (w->w != ow) {               // drawn when the program has laid it out (the main loop)
+            w->zw = 1;
+            w->dirty = 0x8000;
+            g_dirty = 1;
+            g_zt = g_zlast = jiffies();
+        }
         if (pid == g_lpid) {            // the program started from the menu is there
             g_lpid = 0;
             wait_set();
@@ -2603,6 +2612,11 @@ void win_size(int i, int x, int y, int ww, int hh)
     cut_check(w);
     w->pb = 0;                          // (a picture of the new size)
     w->stale = 1;
+    if (w->state != W_SHOWN) {          // (not on the screen: fit_mode, for one that is on another
+        w->zt = 1;                      // desktop or is not shown yet)
+        size_tell();
+        return;
+    }
     // What it leaves: the strips of where it was that it is not over now (all of where it was, the
     // window in it, was drawn before the window itself: plan item 179).
     if (x >= ox + ow || x + ww <= ox || y >= oy + oh || y + hh <= oy)
@@ -2624,7 +2638,7 @@ void win_size(int i, int x, int y, int ww, int hh)
     // its program (the main loop: a fifth of a second for the controls, then until the program is
     // quiet) and is drawn once. One whose program did not answer the last time is drawn now.
     w->zt = 1;
-    if (w->pid && !w->deaf && w->state == W_SHOWN) {
+    if (w->pid && (w->adapt || !w->deaf)) {
         w->zw = 1;
         w->dirty = 0x8000;
         g_dirty = 1;
@@ -2632,6 +2646,28 @@ void win_size(int i, int x, int y, int ww, int hh)
     } else
         redraw_win(i);
     size_tell();
+}
+
+// A window wider than its desktop (one in Mode 0 has 40 columns) takes the desktop's width, if its
+// program lays it out for its size (win_adapt: it is told, as when the user gives it a size), and
+// the width it had when it comes to a desktop with room for that (plan item 174). The window of a
+// program that does not is left as it is: its title moves it from end to end.
+void fit_mode(int i)
+{
+    Win *w = &g_win[i];
+    int dw = g_wm[w->ws] ? VW : VW / 2, ww = w->w, f = w->fw & 255;
+    if (!w->adapt || w->state == W_FREE)
+        return;
+    if (ww > dw) {
+        if (!f)
+            w->fw = ww;
+        ww = dw;
+    } else if (f && f <= dw && ww == VW / 2 && !w->big) {
+        ww = f;
+        w->fw = 0;
+    } else
+        return;
+    win_size(i, ww > dw ? 0 : w->x, w->y, ww, w->h);
 }
 
 void win_big(int i, int x, int y, int ww, int hh)   // at a side or full size: as it was is kept
@@ -2739,17 +2775,18 @@ void ws_move(int i)                     // window i to the next desktop (the box
 {
     Win *w = &g_win[i];
     menu_close();
-    int mode = g_wm[w->ws];
+    int mode = g_wm[w->ws], ox = w->x, ow = w->w;
     w->ws = (w->ws + 1) & 3;
     w->state = W_AWAY;
     if (mode != g_wm[w->ws]) {          // a desktop of another mode: its picture is not that one's,
         w->stale = 1;                   // and it may not fit where it was
         if (w->x + w->w > (g_wm[w->ws] ? VW : VW / 2))
             w->x = 0;
+        fit_mode(i);                    // (or it takes that desktop's width)
     }
     if (g_focus == i)
         g_focus = -1;
-    redraw(w->x, w->y, w->w, w->h);
+    redraw(ox, w->y, ow, w->h);         // (where it was: it was drawn where the window had been put)
     focus_top();
 }
 
@@ -3226,6 +3263,28 @@ int win_banks(int nb)                   // banks for the windows' pictures that 
     return n > NWB ? NWB : n < 0 ? 0 : n;
 }
 
+// A program started: from the start menu, or for another program (desk_run). "!command" is
+// started with no console: a program has the desktop's as its input and output otherwise, and a
+// shell that runs a command there sets the line's modes for it (the desktop's own keys then wait
+// for RETURN: plan item 183). No hourglass for such a one: it shows no window.
+void run(char *cmd)
+{
+    int quiet = *cmd == '!';
+    char fds[4];
+    cmd += quiet;
+    char *sp = strchr(cmd, ' ');
+    if (sp)
+        *sp++ = 0;
+    fds[0] = fds[1] = fds[2] = 255;
+    fds[3] = 0;
+    int pid = quiet ? spawnfd(cmd, sp ? sp : "", fds) : spawn(cmd, sp ? sp : "");
+    if (pid > 0 && !quiet) {
+        g_lpid = pid;
+        g_ltime = jiffies();
+        wait_set();
+    }
+}
+
 int main(int argc, char **argv)
 {
     for (int i = 1; i < argc; i++)      // (-s, the screen's size, is what there is now)
@@ -3327,17 +3386,18 @@ int main(int argc, char **argv)
                 if (w->dirty) {
                     // Its size changed (win_size) and its program lays it out: not drawn before
                     // the controls are placed, a fifth of a second at most (then its program does
-                    // not do that: drawn at once from now on), nor while its rows still come: until
+                    // not do that: drawn at once from now on, unless it said it does: win_adapt),
+                    // nor while its rows still come: until
                     // three jiffies pass without a message of it (eight before the first row: a
                     // page laid out for the width takes a while), a second at most.
-                    if (w->zw) {
-                        long now = jiffies();
-                        int q = w->zw == 2 ? 8 : 3;
-                        if (w->zw == 1 ? now - g_zt < 10 : now - g_zlast < q && now - g_zt < 50) {
+                    if (w->zw) {                // (1: ten jiffies without a word of its program;
+                        long now = jiffies();   // one that is still sending what it began with
+                        int q = w->zw == 1 ? 10 : w->zw == 2 ? 8 : 3;   // has not read its size yet)
+                        if (now - g_zlast < q && now - g_zt < 50) {
                             g_dirty = 1;
                             continue;
                         }
-                        if (w->zw == 1)
+                        if (w->zw == 1 && !w->adapt)
                             w->deaf = 1;
                         w->zw = 0;
                     }
@@ -3420,6 +3480,17 @@ int main(int argc, char **argv)
         if (now - tclock >= 50) {       // the clock, once a second
             tclock = now;
             wait_check();
+            // What this program started and has ended is taken off the system's table: an ended
+            // program keeps its line there until the one that started it asks, and nothing here
+            // asked (plan item 183: twenty programs started from the menu, and no more would
+            // start). One that showed no window (a shell with a script: desk_run) ends the wait
+            // for it here, too. (Here, not in wait_check: that part of the program is full.)
+            int zp;
+            while ((zp = waitpid(0, WNOHANG)) > 0)
+                if (zp == g_lpid) {
+                    g_lpid = 0;
+                    wait_set();
+                }
             int mm = g_clock[4];
             clock_text();
             if (mm != g_clock[4])

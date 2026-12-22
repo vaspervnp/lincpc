@@ -250,52 +250,91 @@ int saved()                             // the program is in its file: 1
     return g_path[0] && !g_changed;
 }
 
-void run_prog()
+// sb is started by the desktop (desk_run), not from here. This program and the desktop are 41 and
+// 86 pages, all 127 there are, and what a program starts may not lie over it: a shell started
+// from here got the first pages of the desktop's, and sb's 96 then had no room beside the shell
+// ("sb does not start", in an editor that the start menu started: found by the user, 2026-12-22;
+// an editor started from a Terminal lay elsewhere, and so did the test's). What the desktop
+// starts lies over this program, at the bottom, and sb over the rest. What is to be run goes
+// in a file: a message to the desktop holds some sixty characters, a file's name alone as many.
+// (A check's shell is started with no console, "!": desk.h, desk_run.)
+char g_scr[20];                         // /tmp/sbsN, N this process; a check's answer /tmp/sboN
+
+int sb_script(const char *how, int out) // "/usr/bin/sb <how> <the file>" [> the answer]: 0, or -1
 {
-    char args[100];
-    if (!saved())
-        return;
-    strcpy(args, "/usr/bin/sb -w ");
-    strcat(args, g_path);
-    if (spawn("/usr/bin/deskterm", args) < 0)
-        status("The Terminal does not start (/usr/bin/deskterm)");
-    else
-        status("Runs in a Terminal window");
+    char cmd[112];
+    strcpy(g_scr, "/tmp/sbs");
+    u_num(g_scr, getpid());
+    strcpy(cmd, "/usr/bin/sb ");
+    strcat(cmd, how);
+    strcat(cmd, g_path);
+    if (out) {                          // (a line after it: a sb that did not start leaves that one)
+        g_scr[7] = 'o';
+        strcat(cmd, " > ");
+        strcat(cmd, g_scr);
+        strcat(cmd, "\necho >> ");
+        strcat(cmd, g_scr);
+        unlink(g_scr);
+        g_scr[7] = 's';
+    }
+    strcat(cmd, "\n");
+    int fd = open(g_scr, O_WRONLY | O_CREAT | O_TRUNC, 0600), n = strlen(cmd);
+    if (fd < 0)
+        return -1;
+    n = write(fd, cmd, n) == n ? 0 : -1;
+    close(fd);
+    return n;
 }
 
-// sb -c, through the shell: sb's memory and this program's are more than a program and the one
-// it starts can have between them (127 pages), and the shell is small
-void check_prog()
+// Terminal runs it (deskterm @file: the line of the file), with no shell between: sb's memory
+// must not lie over the program that starts it, and Terminal's is one piece at the bottom
+void run_prog()
 {
-    char tmp[24], args[100];
+    char cmd[40];
+    struct stat st;
     if (!saved())
         return;
-    strcpy(tmp, "/tmp/sbc");
-    u_num(tmp, getpid());
-    int fd = open(tmp, O_WRONLY | O_CREAT | O_TRUNC, 0600);
-    char fds[4];
-    fds[0] = 255;
-    fds[1] = fd < 0 ? 255 : fd;
-    fds[2] = 255;
-    fds[3] = 0;
-    strcpy(args, "-c \"/usr/bin/sb -c ");
-    strcat(args, g_path);
-    strcat(args, "\"");
-    desk_busy(1);
-    int pid = spawnfd("/bin/sh", args, fds), st = 1, n = 0;
-    if (fd >= 0)
-        close(fd);
-    if (pid > 0)
-        while (wait(&st) != pid)
-            ;
-    desk_busy(0);
-    fd = open(tmp, O_RDONLY, 0);
-    if (fd >= 0) {
-        n = read(fd, u_buf, 200);
-        close(fd);
+    if (stat("/usr/bin/deskterm", &st) < 0 || sb_script("-w ", 0) < 0) {
+        status("The Terminal does not start (/usr/bin/deskterm)");
+        return;
     }
-    unlink(tmp);
-    if (pid <= 0 || n <= 0) {
+    strcpy(cmd, "/usr/bin/deskterm @");
+    strcat(cmd, g_scr);
+    desk_run(cmd);
+    status("Runs in a Terminal window");
+}
+
+// sb -c, through a shell (above), its answer in a file: the first line of it
+void check_prog()
+{
+    char cmd[32];
+    if (!saved())
+        return;
+    int n = 0, fd;
+    if (!sb_script("-c ", 1)) {
+        strcpy(cmd, "!/bin/sh ");       // (!: with no console, or the shell would set its modes)
+        strcat(cmd, g_scr);
+        desk_busy(1);
+        desk_run(cmd);
+        g_scr[7] = 'o';
+        for (int t = 0; t < 300 && n <= 0; t++) {      // (half a minute at most)
+            msleep(100);
+            fd = open(g_scr, O_RDONLY, 0);
+            if (fd >= 0) {
+                n = read(fd, u_buf, 200);
+                close(fd);
+                if (n > 0 && !memchr(u_buf, '\n', n))  // (not all of its line yet)
+                    n = 0;
+            }
+        }
+        desk_busy(0);
+        unlink(g_scr);
+        g_scr[7] = 's';
+        unlink(g_scr);
+    }
+    if (n > 0 && u_buf[0] == '\n')      // (the shell's line alone: sb did not start)
+        n = 0;
+    if (n <= 0) {
         status("sb does not start (/usr/bin/sb)");
         return;
     }
@@ -353,6 +392,7 @@ int main(int argc, char **argv)
         return 1;
     }
     g_win = win_new("SuperBASIC", 4, 4, ED_C0 + 5, 14 + ED_R0 * 7 + 28);
+    win_adapt(g_win);                  // (it lays its window out for its size: plan item 174)
     win_menu(g_win, "File|New|Open|Save|Save as|Quit");
     win_menu(g_win, "Run|Run|Check");
     win_menu(g_win, "Help|This word|Help pages|Keys");

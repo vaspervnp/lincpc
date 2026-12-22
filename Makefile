@@ -458,7 +458,7 @@ $(BUILD)/desk/DESKTSK: sdk/include/lincpc.inc $(SDKSRC) sdk/desk/tasks.cpp sdk/d
 	$(PYTHON) tools/lcc.py sdk/desk/tasks.cpp -o $@ --pages 10
 $(BUILD)/desk/DESKTERM: sdk/include/lincpc.inc $(SDKSRC) sdk/desk/term.cpp sdk/include/desk.h
 	@mkdir -p $(BUILD)/desk
-	$(PYTHON) tools/lcc.py sdk/desk/term.cpp -o $@ --pages 14
+	$(PYTHON) tools/lcc.py sdk/desk/term.cpp -o $@ --pages 16
 $(BUILD)/desk/DESKNOTE: sdk/include/lincpc.inc $(SDKSRC) sdk/desk/notepad.cpp sdk/desk/edit.h sdk/desk/filedlg.h sdk/desk/util.h sdk/include/desk.h
 	@mkdir -p $(BUILD)/desk
 	$(PYTHON) tools/lcc.py sdk/desk/notepad.cpp -o $@ --pages 29
@@ -723,7 +723,7 @@ test-gif: $(DSK) $(BUILD)/cpcemu576/libcpcheadless.so
 	CPCEMU_DIR=$(BUILD)/cpcemu576 $(PYTHON) tests/gif.py
 
 # the desktop in Mode 0 (plan item 170): Settings chooses it; the same picture in 40 columns
-test-deskmode: $(DSK) $(DESKPRG) $(BUILD)/desk/kmod.bin $(BUILD)/cpcemu1m/libcpcheadless.so
+test-deskmode: $(DSK) $(DESKPRG) $(BUILD)/desk/DESKSNAKE $(BUILD)/desk/kmod.bin $(BUILD)/cpcemu1m/libcpcheadless.so
 	CPCEMU_DIR=$(BUILD)/cpcemu1m $(PYTHON) tests/deskmode.py
 
 # the sizes of windows (plan item 172): the box in the title, the sides of the screen, the edges

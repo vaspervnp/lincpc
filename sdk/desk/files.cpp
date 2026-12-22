@@ -202,6 +202,7 @@ int main(int argc, char **argv)
         return 1;
     }
     g_win = win_new("Files", 10, 4, C0 + 5, 28 + R0 * 7 + 10);
+    win_adapt(g_win);                  // (it lays its window out for its size: plan item 174)
     ctl_icon(g_win, 1, 2, ICON_FOLDER);
     g_where = ctl_label(g_win, 4, 2, "");
     int up = ctl_button(g_win, 1, 12, 10, "Parent");

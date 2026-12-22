@@ -115,6 +115,7 @@ namespace LinCPC.Desktop
     public class Window
     {
         [DllImport("deskcs.h")] static extern short win_new(string title, short x, short y, short w, short h);
+        [DllImport("deskcs.h")] static extern void win_adapt(short win);
         [DllImport("deskcs.h")] static extern void win_show(short win);
         [DllImport("deskcs.h")] static extern void win_close(short win);
         [DllImport("deskcs.h")] static extern void win_menu(short win, string menu);
@@ -206,5 +207,9 @@ namespace LinCPC.Desktop
         // is put again), a list `width` wide with `height` rows, a scroll bar `height` lines high,
         // a button or a field `width` wide; a label or an icon only moves.
         public void Place(int control, int x, int y, int width, int height) { ctl_place(id, (short)control, (short)x, (short)y, (short)width, (short)height); }
+        // This program lays the window out for the size it is given (EventKind.Size, Place): said
+        // once, after the window is made. The desktop then gives it a desktop's width where that
+        // is less than its own (40 columns in Mode 0), and draws it once it is laid out.
+        public void Adapt() { win_adapt(id); }
     }
 }

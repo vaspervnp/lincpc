@@ -746,6 +746,7 @@ int main(int argc, char **argv)
     strcat(g_tmp, ".x");
     g_box = argc > 1 && !strcmp(argv[1], "-i");
     g_win = win_new("Mail", 6, 8, ED_C0 + 5, 14 + ED_R0 * 7 + 11);
+    win_adapt(g_win);                  // (it lays its window out for its size: plan item 174)
     win_menu(g_win, "Mail|Local mail|IMAP INBOX|Look for new|Quit");
     win_menu(g_win, "Message|Read|New|Reply|Delete|Send (CTRL+X)");
     g_grid = ctl_sgrid(g_win, 1, 14, ED_C0, ED_R0);

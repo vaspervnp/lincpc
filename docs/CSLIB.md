@@ -1253,6 +1253,7 @@ Desk.Close();
 | `void GridClear(int control)` | |
 | `void SetScroll(int control, int top, int total, int shown)` | `shown` of `total` lines seen from `top`: the thumb |
 | `void Place(int control, int x, int y, int width, int height)` | (desk 2.23) the control at another place and of another size, for a window whose size the user changed (`EventKind.Size`): a grid `width` columns by `height` rows (empty then: its text is put again), a list `width` wide with `height` rows, a scroll bar `height` lines, a button or a field `width` wide; a label or an icon only moves |
+| `void Adapt()` | (desk 2.27) says that the program lays this window out for its size (`EventKind.Size`, `Place`): the desktop then makes it as wide as a desktop of fewer columns (Mode 0: 40), and as wide as it was on one with room |
 
 | `Event` | |
 |---|---|

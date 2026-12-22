@@ -11,7 +11,9 @@ In the 1MB emulator (build/cpcemu1m: tools/cpcemu576.sh 1m), as root:
     a click on a button reaches the program, which changes its label; OK closes it;
   - pushing the pointer against the right edge scrolls nothing (no larger desktop); four desktops,
     a window minimized and sent to the next one;
-  - Terminal: a shell in a grid, `echo` in it, `exit` closes it;
+  - Terminal: a shell in a grid, `echo` in it, `exit` closes it; its window closed by its box: the
+    shell is hung up with it, and the next Terminal runs the line that is typed (plan item 183);
+    what the desktop started and has ended is off the system's table;
   - Notepad: typing in its grid, its File menu, Save under a name typed into the desktop's dialog
     (deskopen, plan item 162: Open, the type changed, Save as, Cancel), the name in its title, Quit;
   - Files: the home directory in a grid, the file Notepad saved; a second click on it opens it
@@ -54,7 +56,7 @@ def build():
     for src, out, pages in (("sdk/desk/desk.cpp", "DESK", "86"), ("sdk/desk/startx.cpp", "STARTX", "4"),
                             ("sdk/desk/hello.cpp", "DESKHI", "8"), ("sdk/desk/about.cpp", "DESKABT", "10"),
                             ("sdk/desk/settings.cpp", "DESKSET", "10"), ("sdk/desk/tasks.cpp", "DESKTSK", "10"),
-                            ("sdk/desk/term.cpp", "DESKTERM", "14"), ("sdk/desk/notepad.cpp", "DESKNOTE", "29"),
+                            ("sdk/desk/term.cpp", "DESKTERM", "16"), ("sdk/desk/notepad.cpp", "DESKNOTE", "29"),
                             ("sdk/desk/files.cpp", "DESKFILE", "17"), ("sdk/desk/filedlg.cpp", "DESKOPEN", "16"), ("sdk/desk/markdown.cpp", "DESKMD", "29"),
                             ("sdk/desk/calc.cpp", "DESKCALC", "36"), ("sdk/desk/xlsx.cpp", "XLSX", "40"),
                             ("sdk/desk/docedit.cpp", "DESKDOC", "29"), ("sdk/desk/docx.cpp", "DOCX", "40"),
@@ -686,6 +688,56 @@ def main():
     s.frames(300)
     ram = s.screen_ram()
     check("exit: the shell ends and the window goes", ram[at(40, 5)] == 0xF0, lambda: hex(ram[at(40, 5)]))
+    # A Terminal's window closed by its box: its shell is hung up with it. (Plan item 183: the shell
+    # lived on, reading a terminal that the next Terminal's window was given again, and the two
+    # shells shared the keys typed there: "sh: sll: command not found" for ls.) And what the
+    # desktop started and has ended is off the system's table: nothing asked for those before.
+    def table():
+        out = []
+        for k in range(24):
+            e = s.cpc.read_ram(sym["PROCTAB"] + 64 * k, 64)
+            if e[0]:
+                out.append((e[52:60].split(b"\0")[0].decode("latin1"), e[0]))
+        return out
+
+    def settled(shells):                # no Terminal, the shells there were, nothing that has ended
+        for _ in range(60):
+            names = [n for n, st in table()]
+            if "deskterm" not in names and names.count("sh") == shells and 5 not in [st for n, st in table()]:
+                return True
+            s.frames(25)
+        return False
+
+    shells = [n for n, st in table()].count("sh")
+    check("what the desktop started and has ended is off the system's table", settled(shells), table)
+    item(6)
+    for _ in range(40):
+        s.frames(25)
+        if "#" in grid_text(0, 10, 40):
+            break
+    opened = "#" in grid_text(0, 10, 40) and [n for n, st in table()].count("sh") == shells + 1
+    press((80 - 3) * 4 + 1, 4)          # its close box
+    check("Terminal's window closed by its box: its shell is hung up with it", opened and settled(shells),
+          lambda: (opened, table()))
+    item(6)                             # the next one has the terminal to itself: what is typed is what runs
+    for _ in range(40):
+        s.frames(25)
+        if "#" in grid_text(0, 10, 40):
+            break
+    for ch in "echo one two three":     # (a key at a time, as a person types)
+        s.type(ch)
+        s.frames(6)
+    s.press(0x0D)
+    for _ in range(40):
+        s.frames(25)
+        if "one two three" in grid_text(0, 17, 40):
+            break
+    check("the next Terminal: the line typed is the line run", grid_text(0, 10, 60).rstrip().endswith("# echo one two three")
+          and grid_text(0, 17, 40).rstrip() == "one two three", lambda: (grid_text(0, 10, 60), grid_text(0, 17, 40)))
+    s.type("exit")
+    s.press(0x0D)
+    s.frames(300)
+    check("exit: nothing of it is left", settled(shells), table)
     # Notepad: at (6, 8); the menu bar under the title, the field, the grid at line 8 + 19 + 14
     item(3)
     s.frames(300)

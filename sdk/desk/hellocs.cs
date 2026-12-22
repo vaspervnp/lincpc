@@ -18,6 +18,7 @@ class HelloCs
             return;
         }
         var w = new Window("Hello C#", 30, 40, 40, 90);
+        w.Adapt();                      // (it lays its window out for its size: EventKind.Size, below)
         w.Menu("Demo|Fill the list|Empty it|Scroll|Clear|Settings again|Quit");
         w.Label(2, 2, "C# on the desktop");
         int grid = w.Grid(2, 12, 30, 3);

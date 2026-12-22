@@ -1386,6 +1386,7 @@ int main(int argc, char **argv)
         strcat(g_tmp[i], i ? ".e" : ".c");
     }
     g_win = win_new("Spreadsheet", 4, 8, C0 + 5, 14 + R0 * 7 + 11);
+    win_adapt(g_win);                  // (it lays its window out for its size: plan item 174)
     win_menu(g_win, "File|New|Open|Save|Save as|Quit");
     win_menu(g_win, "Cell|Copy (CTRL+C)|Paste (CTRL+V)|Clear (DEL)");
     g_grid = ctl_sgrid(g_win, 1, 14, C0, R0);

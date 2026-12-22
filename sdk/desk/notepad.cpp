@@ -29,6 +29,7 @@ int main(int argc, char **argv)
         return 1;
     }
     g_win = win_new("Notepad", 6, 8, ED_C0 + 5, 14 + ED_R0 * 7 + 11);
+    win_adapt(g_win);                  // (it lays its window out for its size: plan item 174)
     win_menu(g_win, "File|New|Open|Save|Save as|Quit");
     g_grid = ctl_sgrid(g_win, 1, 14, ED_C0, ED_R0);
     g_bar = ctl_scroll(g_win, ED_C0 + 2, 14, ED_R0 * 7);

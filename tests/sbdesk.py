@@ -3,9 +3,10 @@
 
     python3 tests/sbdesk.py [SHOTS]     (or: make test-sbdesk)
 
-The desktop is started on the first console and the editor from the second one (a program joins the
-desktop from anywhere), with a program that has a mistake in it. What the window shows is read back
-glyph by glyph, as tests/desk.py does:
+The desktop is started on the first console and the editor from its start menu, as a person starts
+it, with a program that has a mistake in it. (Started from the second console the editor's memory
+lay elsewhere, and the test passed where a person's Check said "sb does not start": plan item 183.)
+What the window shows is read back glyph by glyph, as tests/desk.py does:
   - the program's lines in the grid;
   - CTRL+K: sb -c finds the mistake, the status says it, the cursor goes to its line;
   - TAB: several words fit (they are shown), then one (it is completed); a name of the program's;
@@ -13,9 +14,12 @@ glyph by glyph, as tests/desk.py does:
   - CTRL+A: the help's book (sbhelp, plan item 165), started by the desktop at that word's page:
     a search by name as letters are typed, RETURN and a click follow a link, left goes back, a
     search through the text of every page, ESC closes it;
-  - CTRL+K again: in order; CTRL+R: the program runs in a Terminal window, which stays until a key.
-  - the start menu starts it too, with the mouse (the desktop and the program it starts have 127
-    pages between them at most: with 54 pages desksb did not open, plan item 161).
+  - CTRL+K with the help's window open and the editor in front (plan item 183), and again after:
+    in order; CTRL+R: the program runs in a Terminal window, which stays until a key; nothing of a
+    check or a run is left in the system's table; the Terminal's window closed by its box while sb
+    waits: sb is hung up with it;
+  - the start menu starts a second editor (the desktop and the program it starts have 127 pages
+    between them at most: with 54 pages desksb did not open, plan item 161).
 
 It wants the 1MB emulator: CPCEMU_DIR=build/cpcemu1m. SHOTS: a prefix for pictures of the screen.
 """
@@ -53,7 +57,11 @@ def main():
     for name, path in src.items():
         shutil.copy(os.path.join(ROOT, "build", path), os.path.join(BUILD, name))
     shutil.copy(os.path.join(ROOT, "build", "sb", "help.txt"), os.path.join(BUILD, "HELP.TXT"))
+    # (the menu's entry with the test's program: the editor is started as a person starts it, by
+    # the desktop, and lies where it lies then: plan item 183)
     app = open(os.path.join(ROOT, "sdk", "desk", "sbedit.app"), "rb").read()
+    assert b"/usr/bin/desksb\n" in app
+    app = app.replace(b"/usr/bin/desksb\n", b"/usr/bin/desksb /root/t.sb\n")
     open(os.path.join(BUILD, "SB.APP"), "wb").write(app + b"\x1a" * (-len(app) % 128))
     open(os.path.join(BUILD, "T.SB"), "wb").write(PROG.encode() + b"\x1a" * (-len(PROG) % 128))
     dsk = os.path.join(BUILD, "sbdesk.dsk")
@@ -107,21 +115,6 @@ def main():
             break
     s.frames(150)
     check("startx: Mode 1", s.cpc.mode == 1, s.text)
-    s.fkey(2)                           # the second console: the editor is started from there
-    s.frames(150)
-    s.line("root")
-    s.frames(40)
-    s.line("lincpc")
-    s.wait_for("root@lincpc")
-    s.line("desksb t.sb &")
-    s.frames(200)
-    s.fkey(1)
-    for _ in range(60):
-        s.frames(25)
-        if s.cpc.mode == 1:
-            break
-    s.frames(300)
-
     def at(x, y):
         return (y >> 3) * 80 + (y & 7) * 0x800 + x
 
@@ -178,39 +171,6 @@ def main():
             s.frames(25)
         return test()
 
-    shot("editor")
-    # (the cursor's cell is inverse and reads as ?: the first of the text)
-    check("desksb t.sb: the program is in its grid", wait(lambda: row(0)[1:] == "or i = 1 to 3")
-          and row(1) == "  prnt i" and row(2) == "next", lambda: [row(r) for r in range(4)] + [status()])
-    check("and the keys are named under it", hint(1).startswith("TAB completes a word") and hint(2).endswith("CTRL+S saves"),
-          lambda: (hint(1), hint(2)))
-    s.ctrl("k")
-    check("CTRL+K: sb -c finds the mistake, and the status says where",
-          wait(lambda: status() == "A mistake" and hint(1) == "Syntax error in line 2"), lambda: (status(), hint(1)))
-    check("the cursor is on that line", row(0) == "for i = 1 to 3" and row(1)[1:] == " prnt i",
-          lambda: [row(r) for r in range(3)])
-    for _ in range(4):                  # after "pr": "nt" out (a key at a time, as a person types:
-        s.press(K_RIGHT)                # the desktop takes one event's keys while it draws the last)
-        s.frames(25)
-    for _ in range(2):
-        s.press(K_CLR)
-        s.frames(25)
-    s.press(9)                          # TAB: preshift, print, proc
-    check("TAB with several words that fit: they are shown", wait(lambda: hint(1) == "preshift  print  proc")
-          and row(1).rstrip() in ("  pr i", "  pr?i"), lambda: (hint(1), row(1)))
-    s.type("i")
-    s.press(9)
-    check("TAB with one: the word is completed", wait(lambda: row(1)[:7] == "  print"), lambda: (row(1), hint(1)))
-    s.ctrl("w")
-    check("CTRL+W: how the word at the cursor is written, and what it does",
-          wait(lambda: hint(1) == "print [item] [; item] ... [;]" and hint(2).startswith("Prints numbers and strings")),
-          lambda: (hint(1), hint(2)))
-    s.press(K_DOWN)                     # a line of its own, with a name; then the name completed
-    s.press(K_DOWN)
-    s.frames(20)
-    s.type("total = 7\nprint to")
-    s.press(9)
-    check("TAB: a name the program has", wait(lambda: row(4)[:11] == "print total"), lambda: [row(r) for r in range(5)])
     # the mouse, as tests/desk.py moves it
     sym, syms = s.sym, {}
     for l in open(os.path.join(ROOT, "build", "desk", "DESK.map")):
@@ -265,6 +225,60 @@ def main():
         mouse(0, 0, 0)
         s.frames(40)
 
+
+    def procs():                        # the system's table: (name, state) of each process
+        out = []
+        for k in range(24):
+            e = s.cpc.read_ram(sym["PROCTAB"] + 64 * k, 64)
+            if e[0]:
+                out.append((e[52:60].split(b"\0")[0].decode("latin1"), e[0]))
+        return out
+
+    def left(*names):                   # none of these programs is in the table, running or ended
+        for _ in range(40):
+            if not [n for n, st in procs() if n in names]:
+                return True
+            s.frames(25)
+        return False
+
+    # the start menu, with the mouse: its two lines are SuperBASIC and Leave
+    s.frames(150)
+    click(8, 195)
+    click(12, 189 - 24 + 2 + 4)
+    point(300, 30)                      # (the pointer where no check reads)
+    shot("editor")
+    # (the cursor's cell is inverse and reads as ?: the first of the text)
+    check("desksb t.sb: the program is in its grid", wait(lambda: row(0)[1:] == "or i = 1 to 3")
+          and row(1) == "  prnt i" and row(2) == "next", lambda: [row(r) for r in range(4)] + [status()])
+    check("and the keys are named under it", wait(lambda: hint(1).startswith("TAB completes a word")
+          and hint(2).endswith("CTRL+S saves")), lambda: (hint(1), hint(2)))
+    s.ctrl("k")
+    check("CTRL+K: sb -c finds the mistake, and the status says where",
+          wait(lambda: status() == "A mistake" and hint(1) == "Syntax error in line 2"), lambda: (status(), hint(1)))
+    check("the cursor is on that line", row(0) == "for i = 1 to 3" and row(1)[1:] == " prnt i",
+          lambda: [row(r) for r in range(3)])
+    for _ in range(4):                  # after "pr": "nt" out (a key at a time, as a person types:
+        s.press(K_RIGHT)                # the desktop takes one event's keys while it draws the last)
+        s.frames(25)
+    for _ in range(2):
+        s.press(K_CLR)
+        s.frames(25)
+    s.press(9)                          # TAB: preshift, print, proc
+    check("TAB with several words that fit: they are shown", wait(lambda: hint(1) == "preshift  print  proc")
+          and row(1).rstrip() in ("  pr i", "  pr?i"), lambda: (hint(1), row(1)))
+    s.type("i")
+    s.press(9)
+    check("TAB with one: the word is completed", wait(lambda: row(1)[:7] == "  print"), lambda: (row(1), hint(1)))
+    s.ctrl("w")
+    check("CTRL+W: how the word at the cursor is written, and what it does",
+          wait(lambda: hint(1) == "print [item] [; item] ... [;]" and hint(2).startswith("Prints numbers and strings")),
+          lambda: (hint(1), hint(2)))
+    s.press(K_DOWN)                     # a line of its own, with a name; then the name completed
+    s.press(K_DOWN)
+    s.frames(20)
+    s.type("total = 7\nprint to")
+    s.press(9)
+    check("TAB: a name the program has", wait(lambda: row(4)[:11] == "print total"), lambda: [row(r) for r in range(5)])
     # the help's book: sbhelp at (16, 40), its grid a column in at line 40 + 10 + 14; a heading, a
     # link and the way a word is written have colours of their own (any_text reads those too)
     HX, HY = 17, 64
@@ -345,8 +359,24 @@ def main():
     check("RETURN on it: the pages whose text has it", wait(lambda: hrow(0) == "In the text of every page: wall"
           and found() == ["mapget", "Pictures and sprites", "pixels"]), hrows)
     shot("text")
+    # The help's window open and the editor in front, as a person has it: Check still starts sb.
+    # (The user, 2026-12-22: "sb does not start (/usr/bin/sb)". The editor and the desktop are
+    # all the memory there is, and what the editor started had to lie beside the editor.)
+    click(8 * 4 + 2, 8)                 # the editor's title: its window in front
+    point(300, 196)
+    s.ctrl("k")
+    check("the help's window open, the editor in front: CTRL+K checks the program",
+          wait(lambda: status() == "Checked" and hint(1).startswith("t.sb: in order, 5 lines"), 120),
+          lambda: (status(), hint(1), hint(2)))
+    shot("both")
+    names = lambda: [n for n, st in procs()]
+    check("and nothing of the check is left in the system's table: the login's shell alone, no sb",
+          wait(lambda: names().count("sh") == 1 and "sb" not in names()), procs)
+    click(70 * 4 + 2, 100)              # the help's window again (what the editor's leaves of it)
+    point(300, 30)
     s.press(27)
-    check("ESC closes the help: the editor again", wait(lambda: row(0) == "for i = 1 to 3"), lambda: [row(r) for r in range(3)])
+    check("ESC closes the help: the editor again", wait(lambda: row(0) == "for i = 1 to 3") and left("sbhelp"),
+          lambda: ([row(r) for r in range(3)], procs()))
     s.ctrl("k")
     check("CTRL+K: in order now (saved first)", wait(lambda: status() == "Checked"
           and hint(1).startswith("t.sb: in order, 5 lines")), lambda: (status(), hint(1)))
@@ -360,12 +390,20 @@ def main():
     s.press(32)
     check("a key: the window closes, the editor is there again", wait(lambda: row(0) == "for i = 1 to 3"
           and status() == "Runs in a Terminal window"), lambda: (row(0), status()))
-    # the start menu, with the mouse: its two lines are SuperBASIC and Leave
-    click(8, 195)
+    check("and nothing of the run is left in the system's table: no Terminal, no sb", left("deskterm", "sb"), procs)
+    s.ctrl("r")                         # once more, and the window closed by its box while sb waits
+    ran = wait(lambda: any("press a key" in trow(r) for r in range(8)), 120) and "sb" in [n for n, st in procs()]
+    click((80 - 3) * 4 + 2, 4)
+    point(300, 30)
+    check("CTRL+R again, the Terminal's window closed by its box: sb is hung up with it",
+          ran and wait(lambda: row(0) == "for i = 1 to 3") and left("deskterm", "sb"), lambda: (ran, row(0), procs()))
+    click(8, 195)                       # the start menu again: a second editor
     click(12, 189 - 24 + 2 + 4)
-    check("the start menu starts it: a second window, empty, over the first",
-          wait(lambda: row(0) in ("", "?") and row(1) == "" and hint(1).startswith("TAB completes a word")),
-          lambda: ([row(r) for r in range(3)], hint(1), where()))
+    point(300, 30)
+    check("the start menu starts a second one: two editors in the system's table, the program in the new one's window",
+          wait(lambda: [n for n, st in procs()].count("desksb") == 2 and row(0)[1:] == "or i = 1 to 3"
+               and status()[1:] == "pened" and hint(1).startswith("TAB completes a word")),   # (O reads as 0)
+          lambda: ([row(r) for r in range(3)], status(), hint(1), procs()))
     shot("menu")
     print("sbdesk: %s" % ("all ok" if not bad else "%d FAILED" % bad))
     return 1 if bad else 0

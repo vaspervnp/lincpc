@@ -273,13 +273,38 @@ int main(int argc, char **argv)
     strcpy(dev, "/dev/pts0");
     dev[8] = '0' + pts;
     int fd = open(dev, O_RDWR, 0);
-    char prog[48], args[64];
+    char prog[48], args[100];
     strcpy(prog, "/bin/sh");
     args[0] = 0;
-    if (argc > 1 && strlen(argv[1]) < 48) {
+    if (argc > 1 && argv[1][0] == '@') {
+        // deskterm @file: the program and its arguments are the file's first line (a message to
+        // the desktop, which starts this for another program, holds some sixty characters; a
+        // file's name alone can be longer). The file is removed.
+        int f = open(argv[1] + 1, O_RDONLY, 0), n = 0;
+        if (f >= 0) {
+            n = read(f, args, 99);
+            close(f);
+            unlink(argv[1] + 1);
+        }
+        args[n > 0 ? n : 0] = 0;
+        char *e = strchr(args, '\n');
+        if (e)
+            *e = 0;
+        e = strchr(args, ' ');
+        if (e)
+            *e++ = 0;
+        if (args[0] && strlen(args) < 48) {
+            strcpy(prog, args);
+            if (e)
+                memmove(args, e, strlen(e) + 1);
+            else
+                args[0] = 0;
+        } else
+            args[0] = 0;
+    } else if (argc > 1 && strlen(argv[1]) < 48) {
         strcpy(prog, argv[1]);
         for (int i = 2; i < argc; i++)
-            if (strlen(args) + strlen(argv[i]) < 62) {
+            if (strlen(args) + strlen(argv[i]) < 98) {
                 if (args[0])
                     strcat(args, " ");
                 strcat(args, argv[i]);
@@ -288,7 +313,22 @@ int main(int argc, char **argv)
     char fds[4];
     fds[0] = fds[1] = fds[2] = fd;
     fds[3] = 1;                         // a process group of its own
+    // The program is of this window's terminal, and so is what it starts: a process has its
+    // parent's terminal, and this program's is the desktop's console. Closing the window hangs
+    // up the terminal's processes (ptyclose), and those were none: the shell lived on, reading
+    // a terminal that the next Terminal window was given again, and the two shells shared its
+    // keys ("sh: sll: command not found" for ls: found by the user, 2026-12-22). So this program
+    // is of that terminal while it starts the other, and of its own again after.
+    int mine = ioctl(0, TIOCGTTY, 0), its = fd < 0 ? -1 : ioctl(fd, TIOCGTTY, 0);
+    if (its >= 0)
+        vtctl(5, its);
     int pid = fd < 0 ? -1 : spawnfd(prog, args, fds);
+    if (its >= 0) {
+        if (mine >= 0)
+            vtctl(5, mine);
+        else
+            vtctl(4, 0);
+    }
     if (pid < 0) {
         printf("deskterm: %s does not start\n", prog);
         ptyclose(pts);
@@ -300,6 +340,7 @@ int main(int argc, char **argv)
         g_rp[y] = g_scr[y];
     clean();
     g_win = win_new("Terminal", 0, 0, W, H * 7 + 1);
+    win_adapt(g_win);                  // (it lays its window out for its size: plan item 174)
     g_grid = ctl_grid(g_win, 0, 0, W, H);
     win_show(g_win);
     struct DeskEvent e;

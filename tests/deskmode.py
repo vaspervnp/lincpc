@@ -38,7 +38,8 @@ def main():
     shots = sys.argv[1] if len(sys.argv) > 1 else None
     os.makedirs(BUILD, exist_ok=True)
     src = {"DESKMOD": "desk/kmod.bin", "DESK": "desk/DESK", "STARTX": "desk/STARTX", "DESKSET": "desk/DESKSET",
-           "DESKHI": "desk/DESKHI", "DESKNOTE": "desk/DESKNOTE", "DESKWEB": "desk/DESKWEB", "GIFPIC": "desk/GIFPIC"}
+           "DESKHI": "desk/DESKHI", "DESKNOTE": "desk/DESKNOTE", "DESKWEB": "desk/DESKWEB", "GIFPIC": "desk/GIFPIC",
+           "DESKSNK": "desk/DESKSNAKE"}
     desk1 = ("DESK.1",) if os.path.exists(os.path.join(ROOT, "build", "desk", "DESK.1")) else ()   # (desk in two
     for f in desk1:                                                                               # files: item 175)
         src[f] = "desk/DESK.1"
@@ -62,7 +63,7 @@ def main():
         os.remove(dsk2)
     subprocess.run(["iDSK", "dm2.dsk", "-n"], cwd=BUILD, check=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
     for disc, files in (("dm.dsk", ("DESKMOD", "DESK", "STARTX")),          # (the boot disc has room for desk)
-                        ("dm2.dsk", ("DESKSET", "DESKHI", "DESKNOTE", "SET.APP", "HI.APP", "FOX.TXT", "DESKWEB", "GIFPIC",
+                        ("dm2.dsk", ("DESKSET", "DESKHI", "DESKNOTE", "DESKSNK", "SET.APP", "HI.APP", "FOX.TXT", "DESKWEB", "GIFPIC",
                                      "P.HTM", "SCENE.GIF") + desk1)):
         for f in files:
             subprocess.run(["iDSK", disc, "-i", f, "-t", "0" if f.endswith((".APP", ".TXT")) else "2"], cwd=BUILD, check=True,
@@ -81,6 +82,7 @@ def main():
                            "cp /media/fd0/desknote /usr/bin/desknotepad", "cp /media/fd0/fox.txt /root/fox.txt",
                            "chmod 755 /usr/bin/desk /usr/bin/startx /usr/bin/desksettings",
                            "chmod 755 /usr/bin/desknotepad /usr/bin/deskhello",
+                           "cp /media/fd0/desksnk /usr/bin/desksnake; chmod 755 /usr/bin/desksnake",
                            "cp /media/fd0/deskweb /usr/bin/deskweb", "cp /media/fd0/gifpic /usr/bin/gifpic",
                            "chmod 755 /usr/bin/deskweb /usr/bin/gifpic", "mkdir /root/web",
                            "cp /media/fd0/p.htm /root/web/p.html", "cp /media/fd0/scene.gif /root/web/scene.gif",
@@ -385,16 +387,18 @@ def main():
     check("two buttons on the taskbar, of 7 columns", line_text(11, 191, 5) == "Setti" and line_text(19, 191, 5, 0) == "Hello",
           lambda: (line_text(9, 191, 16), line_text(9, 191, 16, 0)))
 
-    # ---- a window wider than the desktop: Notepad, 61 columns ----
+    # ---- a program that lays its window out for its size: Notepad, 61 columns on a desktop of 80 ----
+    # It is given this desktop's 40 (plan item 174: win_adapt, the desktop's fit_mode) and puts its
+    # grid and its scroll bar in them. At the left, (0, 8), with a menu bar: its grid at column 1,
+    # line 8 + 33 (as tests/desk.py reads it).
     from_tty2("desknotepad fox.txt &")
-    # at the left, (0, 8), with a menu bar: its grid at column 1, line 8 + 33 (as tests/desk.py reads it)
     line = note.decode().rstrip()
     point(300, 180)
 
     def note_row(col, n):
         return grid_text(col, 41, n)
-    check("Notepad, 61 columns, begins at the left: 39 columns of its first line (its cursor on the first)",
-          wait(lambda: note_row(2, 38) == line[1:39]) and line_text(2, 9, 7) == "Notepad",
+    check("Notepad is as wide as the desktop, 40 columns: 34 of its first line (its cursor on the first), its scroll bar there",
+          wait(lambda: note_row(2, 34) == line[1:35] and note_row(37, 3).strip() != "") and line_text(2, 9, 7) == "Notepad",
           lambda: (line_text(0, 9, 40), note_row(0, 40)))
     shot("note0")
     check("no button for it on the taskbar: two fit", line_text(11, 191, 5) == "Setti" and line_text(19, 191, 5) == "Hello",
@@ -404,26 +408,45 @@ def main():
     rows = [line_text(1, y, 12) for y in range(27, 60)]
     check("its menu drops inside the desktop", any("Save" in r for r in rows), lambda: rows[:12])
     shot("menu0n")
-    click(30, 100)                      # (a click in the window: the menu goes)
-    drag(30, 12, 9, 12)                 # its title, 21 columns to the left: its other end
-    point(300, 180)
-    check("moved by its title to the left, as far as its right edge: the end of the line",
-          wait(lambda: note_row(0, 35) == line[20:55]), lambda: (note_row(0, 40), line_text(0, 9, 40)))
-    shot("note0b")
-    drag(8, 12, 39, 12)                 # 31 columns to the right: no further than its left edge
-    point(300, 180)
-    check("and to the right again, no further than its left edge", wait(lambda: note_row(2, 38) == line[1:39]),
-          lambda: note_row(0, 40))
-    drag(30, 12, 18, 12)                # twelve columns to the left
-    point(300, 180)
-    check("a part of it shown, from its twelfth column", wait(lambda: note_row(0, 40) == line[11:51]),
-          lambda: note_row(0, 40))
-    s.type("q")                         # a key, where its cursor is (the click that closed the menu put it
-    s.frames(100)                       # after the text), and the window whole again from the left
-    drag(8, 12, 39, 12)
+    click(30, 100)                      # (a click in the window: the menu goes, the cursor after the text)
+    s.type("q")
     point(300, 180)
     both = lambda: grid_text(1, 41, 39) + "|" + grid_text(1, 48, 39)
-    check("what is typed goes to it, drawn while a part of it was off the screen", wait(lambda: "q" in both()), both)
+    check("what is typed goes to it", wait(lambda: "q" in both()), both)
+
+    # ---- a window wider than the desktop: Snake, 54 columns and of one size ----
+    # Asked for at (12, 20) and moved to the left; a menu bar, its line of scores a column in at
+    # line 20 + 22, its field's rows from line 52. Its banner is inverse video: read as ?.
+    from_tty2("desksnake &")
+    point(300, 180)
+    score = "Score 0   Best 0   Speed 1"
+    # (" Press a key to start ", 22 cells; when the game is over " Game over. Again? (Y/N) ", 25)
+    banner = lambda: max(len(m) for r in range(7, 13) for m in re.findall(r"\?*", grid_text(0, 52 + 7 * r, 40)))
+    check("Snake begins at the left: its scores, the banner across its field",
+          wait(lambda: line_text(1, 42, 26) == score and banner() == 22) and line_text(2, 21, 5) == "Snake",
+          lambda: (line_text(0, 21, 40), line_text(0, 42, 40), [grid_text(0, 52 + 7 * r, 40) for r in range(7, 13)]))
+    shot("snake0")
+    drag(30, 24, 9, 24)                 # its title, 21 columns to the left: its other end
+    point(300, 180)
+    check("moved by its title to the left, as far as its right edge: the end of its line of scores",
+          wait(lambda: line_text(0, 42, 13) == score[13:26]), lambda: line_text(0, 42, 40))
+    shot("snake0b")
+    drag(8, 24, 39, 24)                 # 31 columns to the right: no further than its left edge
+    point(300, 180)
+    check("and to the right again, no further than its left edge", wait(lambda: line_text(1, 42, 26) == score),
+          lambda: line_text(0, 42, 40))
+    drag(30, 24, 18, 24)                # twelve columns to the left
+    point(300, 180)
+    check("a part of it shown, from its twelfth column", wait(lambda: line_text(0, 42, 15) == score[11:26]),
+          lambda: line_text(0, 42, 40))
+    s.type("x")                         # a key: the game begins, and the window whole again from the left
+    drag(8, 24, 39, 24)                 # (by then the snake may have met the wall: the other banner)
+    point(300, 180)
+    check("a key goes to it, drawn while a part of it was off the screen: the banner of the start is gone",
+          wait(lambda: banner() != 22, 30), lambda: [grid_text(0, 52 + 7 * r, 40) for r in range(7, 13)])
+    s.type("q")                         # Quit: the window goes (Notepad's title is there again)
+    check("Q ends it", wait(lambda: line_text(2, 21, 5) != "Snake" and line_text(2, 9, 7) == "Notepad"),
+          lambda: (line_text(0, 9, 40), line_text(0, 21, 40)))
     click(12, 194)                      # Settings' button on the taskbar: it comes to the front
     point(300, 180)
     check("a click on a window's button, 7 columns wide: that window in front",

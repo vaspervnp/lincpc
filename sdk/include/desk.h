@@ -368,7 +368,11 @@ void desk_busy(int on)
 
 /* the desktop starts a program: "/usr/bin/sbhelp for" (61 characters; desk 2.18). A window that
    goes with this program's own is better started so than with spawn: a program's child may be
-   given the desktop's memory to lie over, and then the two exchange it at every turn */
+   given the desktop's memory to lie over, and then the two exchange it at every turn. And a
+   large program (sb: 96 pages) has room only so: a program's child may not lie over the
+   program, the desktop's may lie over all but the desktop.
+   "!command" (desk 2.27): with no console as its input and output. For a shell: one that runs a
+   command sets the modes of its input's line, and that line would be the desktop's own */
 void desk_run(const char *cmd)
 {
     desk_msg[0] = 'O';
@@ -427,6 +431,18 @@ void ctl_place(int win, int ctl, int x, int y, int w, int h)
     desk_msg[5] = w;
     desk_msg[6] = h;
     desk_send(7);
+}
+
+/* The program lays this window out for the size it is given (EV_SIZE, ctl_place), and says so
+   once, after win_new (desk 2.27, plan item 174). The desktop then gives the window a desktop's
+   width where that is less than the window's own (a desktop in Mode 0 has 40 columns), and the
+   width it had when there is room for it again; and it draws the window once it is laid out. A
+   window whose program does not say so keeps its size on every desktop. */
+void win_adapt(int win)
+{
+    desk_msg[0] = 'a';
+    desk_msg[1] = win;
+    desk_send(2);
 }
 #endif
 

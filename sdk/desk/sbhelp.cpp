@@ -508,6 +508,7 @@ int main(int argc, char **argv)
         return 1;
     }
     g_win = win_new("Help", 16, 40, COLS + 5, 14 + R0 * 7 + 2);
+    win_adapt(g_win);                  // (it lays its window out for its size: plan item 174)
     g_back = ctl_button(g_win, 1, 0, 8, "Back");
     g_home = ctl_button(g_win, 10, 0, 12, "Contents");
     g_index = ctl_button(g_win, 23, 0, 9, "Index");
