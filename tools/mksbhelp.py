@@ -47,6 +47,10 @@ import argparse, os, re, sys, textwrap
 W = 54                                  # columns of a page (a grid of 56, a column free each side)
 MAXPAGE, MAXLINES = 1900, 60            # what sbhelp holds of one
 NAMEW = 14                              # a name in a list, with the space after it
+# How a line may be folded again by sbhelp in a window narrower than W (plan item 174): a byte in
+# front of a line that goes on from the one before it (a paragraph, the text beside a name), and
+# of a row of names in four columns or in two
+GOES_ON, NAMES4, NAMES2 = "\x06", "\x07", "\x08"
 
 
 def die(msg):
@@ -200,7 +204,7 @@ class Book:
                 cur = cur + " " + t if cur else t
         if cur:
             out.append(cur)
-        return out
+        return out[:1] + [GOES_ON + l for l in out[1:]]
 
     def listing(self, items):           # name, then what it is, folded beside it
         out = []
@@ -209,7 +213,7 @@ class Book:
             pad = max(NAMEW - len(text), 2)
             rows = textwrap.wrap(summary, W - len(text) - pad) or [""]
             out.append(name + " " * pad + rows[0])
-            out += [" " * (len(text) + pad) + r for r in rows[1:]]
+            out += [GOES_ON + " " * (len(text) + pad) + r for r in rows[1:]]
         return out
 
     def render(self, p):
@@ -222,14 +226,16 @@ class Book:
             L += self.fold(self.marks(p.summary, p.id))
         elif p.kind == "index":
             L.append("")
-            rows = (len(p.list) + 3) // 4
-            for r in range(rows):
+            rows = (len(p.list) + 3) // 4       # (across, then down: a narrower window has
+            for r in range(rows):               # two names a row, in the same order)
                 row = ""
                 for c in range(4):
-                    k = c * rows + r
+                    k = r * 4 + c
                     if k < len(p.list):
+                        if len(p.list[k]) >= W // 4:
+                            die("%s is too long a name for the index: %d columns at most" % (p.list[k], W // 4 - 1))
                         row += self.link(p.list[k]) + " " * (W // 4 - len(p.list[k]))
-                L.append(row.rstrip())
+                L.append(NAMES4 + row.rstrip())
             L.append("")
             others = [q for q in self.index if q is not p]
             L.append("   ".join([self.link(q.id, q.title) for q in others] + [self.link("contents", "Contents")]))
@@ -254,12 +260,13 @@ class Book:
                     L += self.listing([(q.id, q.title, q.summary) for q in self.pages if q.kind == "topic" and q.no])
                 elif b[1] == "categories":      # their titles, in two columns
                     cats = [q for q in self.pages if q.kind == "cat"]
-                    half = (len(cats) + 1) // 2
-                    for r in range(half):
+                    for r in range(0, len(cats), 2):    # (across, then down, as the index)
+                        if len(cats[r].title) >= W // 2:
+                            die("%s is too long a title for two columns" % cats[r].title)
                         row = self.link(cats[r].id, cats[r].title) + " " * (W // 2 - len(cats[r].title))
-                        if r + half < len(cats):
-                            row += self.link(cats[r + half].id, cats[r + half].title)
-                        L.append(row.rstrip())
+                        if r + 1 < len(cats):
+                            row += self.link(cats[r + 1].id, cats[r + 1].title)
+                        L.append(NAMES2 + row.rstrip())
                 elif b[1] == "index":
                     L.append("   ".join(self.link(q.id, q.title) for q in self.index))
                 else:
@@ -283,9 +290,10 @@ class Book:
 
     def check(self, p, L):              # (every page is looked at before the first complaint ends it)
         for l in L:
-            if self.width(l.lstrip("\x03\x04\x05")) > W:
+            if self.width(l.lstrip("\x03\x04\x05\x06\x07\x08")) > W:
                 self.wrong.append("a line of %d columns in %s (from line %d of the source): %s"
-                                  % (self.width(l.lstrip("\x03\x04\x05")), p.id, p.line, re.sub("\x01..|[\x02-\x05]", "", l)))
+                                  % (self.width(l.lstrip("\x03\x04\x05\x06\x07\x08")), p.id, p.line,
+                                     re.sub("\x01..|[\x02-\x08]", "", l)))
         size = sum(len(l.encode("latin-1")) + 1 for l in L)
         if size > MAXPAGE or len(L) > MAXLINES:
             self.wrong.append("the page %s is %d bytes in %d lines: %d and %d at most" % (p.id, size, len(L), MAXPAGE, MAXLINES))
@@ -337,6 +345,9 @@ class Book:
             at += len(b)
         if at > 64000:
             die("the book is %d bytes: 64000 at most" % at)
+        # (what sbhelp holds of a book: NPAGE, NNAME and POOL of sdk/desk/sbhelp.cpp)
+        if np > 140 or nn > 200 or len(pool) > 1700:
+            die("the book has %d pages and %d names in %d bytes: sbhelp holds 140, 200 and 1700" % (np, nn, len(pool)))
         tables = (b"".join(word(v) for v in starts + [at]) + b"".join(word(a) for a, n in about)
                   + bytes(n for a, n in about) + b"".join(word(v) for v in nat) + bytes(p.no for n, p in names) + pool)
         open(path, "wb").write(head + tables + b"".join(bodies))
@@ -362,7 +373,10 @@ def main():
     if a.txt:
         with open(a.txt, "w") as f:    # (in the order of the alphabet: desksb's TAB lists them so)
             for w, p in sorted(((w, p) for p in pages for w in p.words), key=lambda x: x[0].lower()):
-                f.write("%s\t%s\t%s\n" % (w, p.syntax.split(" // ")[0], p.summary))
+                # (a word's own way among several, "repeat // until condition": the one that starts with it)
+                ways = p.syntax.split(" // ")
+                mine = [v for v in ways if re.match(r"(\w+ = )?%s(\W|$)" % re.escape(w), v)]
+                f.write("%s\t%s\t%s\n" % (w, (mine or ways)[0], p.summary))
     if a.book:
         size, np, nn = book.write(a.book)
         print("%s: %d bytes, %d pages, %d names" % (a.book, size, np, nn))

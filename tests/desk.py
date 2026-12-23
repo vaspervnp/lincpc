@@ -554,7 +554,7 @@ def main():
     s.frames(60)
     press((16 + 2 + 5) * 4, 16 + 10 + 64 + 5)       # Background: from black to the next pen, orange
     s.frames(60)
-    press((16 + 26 + 3) * 4, 16 + 10 + 92 + 5)     # Save
+    press((16 + 26 + 3) * 4, 16 + 10 + 104 + 5)    # Save
     s.frames(400)
     shot("saved")
     ram = s.screen_ram()
@@ -563,7 +563,7 @@ def main():
     for _ in range(3):                  # and back to black
         press((16 + 2 + 5) * 4, 16 + 10 + 64 + 5)
         s.frames(60)
-    press((16 + 26 + 3) * 4, 16 + 10 + 92 + 5)     # Save
+    press((16 + 26 + 3) * 4, 16 + 10 + 104 + 5)    # Save
     s.frames(400)
     ram = s.screen_ram()
     check("and back to black", ram[at(70, 150)] == 0xF0, lambda: hex(ram[at(70, 150)]))
@@ -1352,9 +1352,11 @@ def main():
     check("LEFT: back to A, at once from the cache, its link chosen again", web_rows(1)[0].startswith("Welcome")
           and waited < 80 and grid_text(5 + 23, 39 + 14, 7) == "Go to B",   # (3.4 to 7.4 s: as desk and
           lambda: (waited, web_rows(), line_text(5, 160, 40)))      # Web's children take turns over pages
-    # A picture of the page (plan item 169): [A picture] in the text is a link; RETURN has gifpic make
-    # the GIF the desktop's and shows it in a window of its own, at (10, 14): its bytes at column 11,
-    # line 25; a key puts it away. (The dot beside it, 1 x 1, has no place in the text.)
+    # A picture of the page (plan items 169 and 182): [A picture] in the text is a link; RETURN has
+    # gifpic make the GIF the desktop's and shows it in the page, under the line of its link: the
+    # page moves up for its 15 rows (100 lines), the link's line still in the window. It scrolls
+    # with the page and is cut where the page's window ends; RETURN on the link again puts it away.
+    # (The dot beside it, 1 x 1, has no place in the text.)
     s.press(cpctest.K_DOWN)
     for _ in range(40):
         s.frames(25)
@@ -1365,35 +1367,86 @@ def main():
           lambda: (web_rows(8), line_text(5, 160, 40)))
     s.press(0x0D)
     wb, ph = PICTURE[2], PICTURE[3]
-
-    def shown():
-        ram = s.screen_ram()
-        return [bytes(ram[at(11 + i, 25 + y)] for i in range(wb)) for y in range(ph)]
     want = [PICTURE[4 + y * wb:4 + (y + 1) * wb] for y in range(ph)]
+
+    def link_row():                     # the row of the grid the picture's link is in, -1 none
+        for r in range(17):
+            if grid_text(5, 39 + 7 * r, 12) == "[A picture] ":
+                return r
+        return -1
+
+    def shown(y0, first=0, n=None):     # the screen from line y0: lines first.. of the picture
+        ram = s.screen_ram()
+        return [bytes(ram[at(5 + i, y0 + y)] for i in range(wb)) for y in range((ph - first) if n is None else n)]
     for waited in range(240):
         s.frames(25)
-        if shown() == want:
+        if link_row() >= 0 and shown(39 + 7 * (link_row() + 1)) == want:
             break
     print("      (the picture was there %.1f s after RETURN)" % ((waited + 1) * 0.5))
     for _ in range(40):                 # (and Web back at its keys: the status line says how it goes away)
         s.frames(10)
-        if line_text(5, 160, 24) == "A key closes the picture":
+        if line_text(5, 160, 31) == "RETURN again closes the picture":
             break
     shot("picture")
-    check("the status line says how the picture goes away", line_text(5, 160, 24) == "A key closes the picture",
+    check("the status line says how the picture goes away", line_text(5, 160, 31) == "RETURN again closes the picture",
           lambda: line_text(5, 160, 40))
-    got = shown()
-    check("RETURN: the picture in a window of its own, every pixel of it",
-          got == want and line_text(12, 15, 7) == "Picture",
-          lambda: (line_text(12, 15, 10), line_text(5, 160, 40),
+    lr = link_row()
+    got = shown(39 + 7 * (lr + 1))
+    check("RETURN: the picture in the page, under the line of its link, every pixel of it; the page moved up for it "
+          "(the link's line is the window's second)",
+          got == want and lr == 1 and (wb, ph) == (40, 100) and line_text(12, 15, 7) != "Picture",
+          lambda: (lr, wb, ph, line_text(12, 15, 10), web_rows(4),
                    [(y, got[y].hex(), want[y].hex()) for y in range(ph) if got[y] != want[y]][:4]))
-    s.type("x")
+    # UP: the link before, half a window up: the page's first line is the window's, the picture's
+    # rows are the 9th to the 17th, the window's last: 63 of its lines show, and nothing of it is
+    # drawn past them (the status line under the page is whole)
+    s.press(cpctest.K_UP)
+    for _ in range(60):
+        s.frames(10)
+        if web_rows(1)[0].startswith("Welcome") and shown(39 + 56, 0, 63) == want[:63]:
+            break
+    shot("picture_cut")
+    under = [bytes(s.screen_ram()[at(5 + i, 39 + 119 + y)] for i in range(wb)) for y in range(2)]
+    check("UP: the page scrolls back and the picture with it, cut at the window's end: 63 of its lines, the rest not drawn",
+          web_rows(1)[0].startswith("Welcome") and shown(39 + 56, 0, 63) == want[:63]
+          and all(b == 0x00 for l in under for b in l) and line_text(5, 160, 4) != "    ",
+          lambda: (web_rows(2), [y for y in range(63) if shown(39 + 56, 0, 63)[y] != want[y]][:6],
+                   [l.hex() for l in under], line_text(5, 160, 40)))
+    # the scroll bar's lower arrow, ten times: a line each. The link's line leaves the window, then
+    # the picture's first rows: after ten its first 14 lines are above the window, the rest from the
+    # window's first line on.
+    for _ in range(10):
+        press((4 + 58) * 4 + 4, 39 + 119 - 4)
+        s.frames(40)
+    for _ in range(60):
+        s.frames(10)
+        if shown(39, 14) == want[14:]:
+            break
+    shot("picture_top")
+    check("scrolled on by the bar: its first two rows are above the window, its lines from the fifteenth on at the "
+          "window's top, the field above the page untouched",
+          shown(39, 14) == want[14:] and line_text(5, 27, 3) == "Go:" and not web_rows(1)[0].startswith("Welcome"),
+          lambda: (web_rows(3), [y for y in range(ph - 14) if shown(39, 14)[y] != want[14 + y]][:6], line_text(5, 27, 10)))
+    # (no link is chosen there: UP twice is the page's top, DOWN twice its second link, the picture's)
+    for k in (cpctest.K_UP, cpctest.K_UP, cpctest.K_DOWN, cpctest.K_DOWN):
+        s.press(k)
+        s.frames(120)
     for _ in range(40):
         s.frames(25)
-        if web_rows(1)[0].startswith("Welcome"):
+        if line_text(5, 160, 17) == "/root/web/pic.gif":
             break
-    check("a key puts it away: the page again", web_rows(1)[0].startswith("Welcome") and line_text(12, 15, 7) != "Picture",
-          lambda: (web_rows(), line_text(12, 15, 10)))
+    chosen = line_text(5, 160, 17)
+    s.press(0x0D)
+    for _ in range(60):
+        s.frames(25)
+        if web_rows(1)[0].startswith("Welcome") and line_text(5, 160, 23) == "The picture is put away":
+            break
+    ram = s.screen_ram()
+    check("RETURN on its link again puts it away: the page as it was, its lines only, and it says so",
+          chosen == "/root/web/pic.gif" and web_rows(1)[0].startswith("Welcome") and link_row() == 7
+          and line_text(5, 160, 23) == "The picture is put away"
+          and all(ram[at(5 + i, 39 + 56 + y)] == 0x00 for i in range(wb) for y in range(63)),
+          lambda: (chosen, web_rows(9), line_text(5, 160, 40)))
     s.type("q")
     s.frames(200)
 

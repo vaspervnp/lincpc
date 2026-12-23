@@ -752,8 +752,10 @@ def main():
           lambda: (win("SuperBASIC"), grid_text(5, 168, 56)))
     drag(64, 183, 48, 120)              # its corner: 45 columns by 117 lines
     away()
-    check("smaller, by its corner: 40 columns by 8 lines of text, the hints under them, as wide",
-          wait(lambda: win("SuperBASIC") == (4, 4, 45, 117, 0, 0)) and wait(lambda: grid_text(5, 4 + 19 + 14 + 56 + 12, 40) == hint[:40])
+    # (under 55 columns the hints are the shorter ones, which are whole there: plan item 174)
+    check("smaller, by its corner: 40 columns by 8 lines of text, the hints under them, the short ones",
+          wait(lambda: win("SuperBASIC") == (4, 4, 45, 117, 0, 0))
+          and wait(lambda: grid_text(5, 4 + 19 + 14 + 56 + 12, 40).rstrip() == "TAB completes  ^W explains  ^A help")
           and paper(52, 60) and paper(30, 150), lambda: (win("SuperBASIC"), grid_text(5, 105, 44), grid_text(5, 98, 44)))
     s.type("print 1")
     check("typed into it", wait(lambda: grid_text(6, 4 + 33, 6) == "rint 1"), lambda: grid_text(5, 37, 40))

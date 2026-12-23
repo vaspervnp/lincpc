@@ -109,9 +109,18 @@ void h_close()
 void hints(const char *a, const char *b)       // the two lines under the status (a label holds
 {                                               // 32 characters: these are a grid's rows, of 56)
     char row[60];
+    int n = strlen(a), cut = n;
+    if (!*b && n > ED_COLS) {           // one line, longer than the window is wide (a desktop of 40
+        for (cut = ED_COLS; cut > 0 && a[cut] != ' '; cut--)        // columns, plan item 174): its
+            ;                           // last words on the second line
+        if (cut)
+            b = a + cut + 1;
+        else
+            cut = n;
+    }
     for (int k = 0; k < 2; k++) {
         const char *t = k ? b : a;
-        int n = strlen(t);
+        n = k ? strlen(t) : cut;
         memset(row, ' ', 56);
         row[ED_COLS] = 0;               // (the grid is as wide as the text's)
         memcpy(row, t, n > ED_COLS ? ED_COLS : n);
@@ -119,9 +128,12 @@ void hints(const char *a, const char *b)       // the two lines under the status
     }
 }
 
-void hints0()                           // the keys, as the window first shows them
-{
-    hints("TAB completes a word  CTRL+W explains it  CTRL+A: help", "CTRL+R runs the program  CTRL+K checks it  CTRL+S saves");
+void hints0()                           // the keys, as the window first shows them (^: CTRL, where
+{                                       // the window is narrow)
+    if (ED_COLS < 55)
+        hints("TAB completes  ^W explains  ^A help", "^R runs  ^K checks  ^S saves");
+    else
+        hints("TAB completes a word  CTRL+W explains it  CTRL+A: help", "CTRL+R runs the program  CTRL+K checks it  CTRL+S saves");
 }
 
 // ---------------------------------------------------------------- the word at the cursor

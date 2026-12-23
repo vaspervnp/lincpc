@@ -24,7 +24,7 @@
 // The window's size is the user's (plan item 172): the list has the rows that fit above the
 // name, the kind and the buttons (10 as the dialog comes, g_rows; up to ROWS).
 enum { NMAX = 80, COLS = 40, ROWS = 16, R0 = 10, FLEN = 24, ELEN = 6 };
-int g_rows = R0;
+int g_rows = R0, g_cols = COLS;         // (g_cols: fewer in a narrower window, a desktop of 40 columns)
 char g_name[NMAX][16];
 char g_dir[NMAX];                       // 1: a directory
 int g_n, g_top, g_sel = -1;
@@ -118,7 +118,6 @@ void show()
     for (int r = 0; r < g_rows; r++) {
         int i = g_top + r;
         memset(t, ' ', COLS);
-        t[COLS] = 0;
         if (i < g_n) {
             int n = strlen(g_name[i]);
             t[0] = icon_char(g_dir[i] ? ICON_FOLDER : ICON_FILE);
@@ -126,6 +125,7 @@ void show()
             if (g_dir[i])
                 t[3 + n] = '/';
         }
+        t[g_cols] = 0;                  // (as wide as the grid is)
         grid_put(g_win, g_grid, r, 0, t);
     }
     grid_mark(g_win, g_grid, g_sel >= g_top && g_sel < g_top + g_rows ? g_sel - g_top : -1);
@@ -335,12 +335,15 @@ int main(int argc, char **argv)
             if (g_rows > ROWS) g_rows = ROWS;
             if (g_rows < 2) g_rows = 2;
             int y = 30 + g_rows * 7;
-            ctl_place(g_win, g_grid, 1, 27, COLS, g_rows);
-            ctl_place(g_win, g_bar, COLS + 2, 27, 2, g_rows * 7);
+            g_cols = e.ctl - 5;         // (and its columns: plan item 174)
+            if (g_cols > COLS) g_cols = COLS;
+            if (g_cols < 24) g_cols = 24;
+            ctl_place(g_win, g_grid, 1, 27, g_cols, g_rows);
+            ctl_place(g_win, g_bar, g_cols + 2, 27, 2, g_rows * 7);
             ctl_place(g_win, g_lname, 1, y, 0, 0);
             ctl_place(g_win, g_ltype, 1, y + 12, 0, 0);
-            ctl_place(g_win, ok, 22, y + 10, 9, 0);
-            ctl_place(g_win, no, 32, y + 10, 10, 0);
+            ctl_place(g_win, ok, g_cols - 18, y + 10, 9, 0);
+            ctl_place(g_win, no, g_cols - 8, y + 10, 10, 0);
             ctl_place(g_win, g_status, 1, y + 26, 0, 0);
             if (g_sel >= g_top + g_rows)
                 g_top = g_sel - g_rows + 1;

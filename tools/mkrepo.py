@@ -55,7 +55,8 @@ def vrouves():
 
 def srcs():
     files = sorted(f for f in os.listdir(os.path.join(ROOT, "sdk", "examples")) if f.endswith((".cpp", ".c"))
-                   and f not in ("editmd.cpp", "curl.cpp", "browse.cpp", "mail.cpp"))   # (on the apps and net discs)
+                   and f not in ("editmd.cpp", "curl.cpp", "browse.cpp", "mail.cpp", "irc.cpp"))   # (on the apps and net discs,
+                                                                                                  #  or in the repository alone)
     out = [(os.path.join(ROOT, "sdk", "examples", f), "/usr/src/" + f, 0o644) for f in files]
     cc = sorted(f for f in os.listdir(os.path.join(ROOT, "tests", "cc")) if f.endswith(".c"))
     out += [(os.path.join(ROOT, "tests", "cc", f), "/usr/src/" + f, 0o644) for f in cc]
@@ -137,6 +138,14 @@ PACKAGES = {
     # (the X line in quotes: cpk runs it as sh -c LINE, and sh -c takes one word)
     "mail": ("1.4", "Email: between the users of this system, and a real mailbox over IMAP and SMTP (with mailbridge)",
              "", "ram", lambda: prog(os.path.join(B, "MAIL"), "/usr/bin/mail"), ['X "/usr/bin/mail --setup"']),
+    # (plan item 181; its entry in the start menu runs it in a Terminal window: the desktop is not needed)
+    "irc": ("1.0", "IRC: chat on a server's channels, a line at a time; in a console, over telnet or in a Terminal window",
+            "", "ram", lambda: prog(os.path.join(B, "IRC"), "/usr/bin/irc")
+            + [(os.path.join(ROOT, "sdk", "examples", "irc.app"), "/usr/share/desk/apps/irc", 0o644)], []),
+    # (plan item 184)
+    "joe": ("1.0", "joe: Joe's Own Editor, its keys as on Linux (CTRL+K H shows them), files of up to 64K",
+            "", "ram", lambda: prog(os.path.join(B, "joe", "JOE"), "/usr/bin/joe")
+            + [(os.path.join(ROOT, "sdk", "joe", "joe.app"), "/usr/share/desk/apps/joe", 0o644)], []),
     "hello": ("1.0", "The smallest program of the SDK",
               "", "", lambda: prog(os.path.join(B, "HELLO"), "/usr/bin/hello"), []),
     "snake": ("1.1", "The snake game, in C++",
@@ -184,9 +193,14 @@ PACKAGES = {
     # With it: desksb 1.4, whose Run and Check go through the desktop; and markdown 1.15, document
     # 1.9, spreadsheet 1.10, deskmail 1.13 and deskweb 2.4, which say that they lay their window out
     # for its size: win_adapt)
-    "desk": ("2.27", "A graphical desktop for 1MB of RAM and more: startx, windows, a start menu, Terminal, Files, Notepad, Apps (desk)",
+    # (2.28: About, the file dialog and Apps fitted to their desktop's mode (item 174); a tune as the
+    # desktop starts, chosen in Settings (180); a picture shown from a line on and re-made in its
+    # control, for Web's pictures in the page (182: image_view, image_again); the desktop at boot:
+    # desklogin and Settings' button for it (185))
+    "desk": ("2.28", "A graphical desktop for 1MB of RAM and more: startx, windows, a start menu, Terminal, Files, Notepad, Apps (desk)",
              "", "ram", lambda: prog(os.path.join(B, "desk", "DESK"), "/usr/bin/desk")
              + prog(os.path.join(B, "desk", "STARTX"), "/usr/bin/startx")
+             + prog(os.path.join(B, "desk", "DESKLOGIN"), "/usr/bin/desklogin")
              + prog(os.path.join(B, "desk", "DESKHI"), "/usr/bin/deskhello")
              + prog(os.path.join(B, "desk", "DESKABT"), "/usr/bin/deskabout")
              + prog(os.path.join(B, "desk", "DESKSET"), "/usr/bin/desksettings")
@@ -238,7 +252,9 @@ PACKAGES = {
     # whose ctl_image16 shows them: plan item 175)
     # (2.2: pictures in two colours on a desktop in Mode 2, and for the mode of the desktop on the
     # screen; it wants desk 2.22: plan items 171 and 177)
-    "deskweb": ("2.4", "Web: a browser on the desktop for FrogFind, its pages kept for Back, GIF pictures in colour (deskweb, gifpic)",
+    # (2.5: a picture is shown in the page, under its link, and scrolls with it; it wants desk 2.28:
+    # plan item 182)
+    "deskweb": ("2.5", "Web: a browser on the desktop for FrogFind, its pages kept for Back, GIF pictures in colour (deskweb, gifpic)",
                 "desk", "ram",
                 lambda: prog(os.path.join(B, "desk", "DESKWEB"), "/usr/bin/deskweb")
                 + prog(os.path.join(B, "desk", "GIFPIC"), "/usr/bin/gifpic")
@@ -246,9 +262,10 @@ PACKAGES = {
                 []),
     # SuperBASIC (plan items 155-157, docs/SUPERBASIC.md)
     # (1.1: the map editor in sbsprite; sb's statements of a loop in assembly, three times as fast;
-    #  1.2: help.txt made of sdk/sb/help.src, as desksb's book is)
-    "superbasic": ("1.2", "SuperBASIC, a BASIC for games: sb runs a program (text, or a screen of its own with "
-                   "pictures, sprites, tiles and sound), sbsprite draws its sprites in Mode 0, 1 or 2",
+    #  1.2: help.txt made of sdk/sb/help.src, as desksb's book is;
+    #  1.3: windows on the desktop from a program, plan item 186: window, wlabel, wbutton ... event)
+    "superbasic": ("1.3", "SuperBASIC, a BASIC for games: sb runs a program (text, a screen of its own with pictures, "
+                   "sprites, tiles and sound, or windows on the desktop), sbsprite draws its sprites in Mode 0, 1 or 2",
                    "", "ram",
                    lambda: prog(os.path.join(B, "sb", "SB"), "/usr/bin/sb")
                    + prog(os.path.join(B, "sb", "SBSPRITE"), "/usr/bin/sbsprite")
@@ -257,14 +274,17 @@ PACKAGES = {
                       for f in sorted(os.listdir(os.path.join(ROOT, "sdk", "sb", "examples")))],
                    []),
     # (1.2: sbhelp, the help as a book of pages with links, an index and a search; it wants desk 2.18)
-    "desksb": ("1.4", "SuperBASIC on the desktop: an editor with words completed with TAB, Run and Check "
+    # (1.5: the help folds to its window, the short hints; the desktop's words in the help, and a
+    #  program of them in the start menu: Guess the number, under Games)
+    "desksb": ("1.5", "SuperBASIC on the desktop: an editor with words completed with TAB, Run and Check "
                "(desksb), and its help, a book of pages by subject with links and a search (sbhelp)",
                "superbasic desk", "ram",
                lambda: prog(os.path.join(B, "desk", "DESKSB"), "/usr/bin/desksb")
                + prog(os.path.join(B, "desk", "SBHELP"), "/usr/bin/sbhelp")
                + [(os.path.join(B, "sb", "HELP.HLP"), "/usr/share/sb/help.hlp", 0o644)]
                + [(os.path.join(ROOT, "sdk", "desk", "sbedit.app"), "/usr/share/desk/apps/superbasic", 0o644)]
-               + [(os.path.join(ROOT, "sdk", "desk", "sbhelp.app"), "/usr/share/desk/apps/sbhelp", 0o644)],
+               + [(os.path.join(ROOT, "sdk", "desk", "sbhelp.app"), "/usr/share/desk/apps/sbhelp", 0o644)]
+               + [(os.path.join(ROOT, "sdk", "desk", "sbguess.app"), "/usr/share/desk/apps/sbguess", 0o644)],
                []),
     "desksnake": ("1.1", "Snake on the desktop: the game in a window of its own (desksnake)",
                   "desk", "ram",

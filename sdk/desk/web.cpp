@@ -1328,8 +1328,75 @@ void copy_file(int to, const char *from, unsigned n)
 void w_arr(int fd, const void *p, int n) { write(fd, (const char *)p, n); }
 void r_arr(int fd, void *p, int n) { read(fd, (char *)p, n); }
 
+// ---- pictures in the page (plan item 182) ----
+// A GIF of the page shows in the page itself, under the line of its link: rows of the grid are
+// left empty for it there, and a picture of the desktop (deskimg.h) stands over them, moved and
+// cut as the page scrolls (image_view). The desktop keeps two pictures at once, so two can be
+// open: a third takes the place of the one opened first. The rows are lines of the page that its
+// file does not have: g_nlines and the links' lines count them, so all that moves about the page
+// goes on as it was, and draw, which reads the lines' text, takes them out again (pic_fline).
+int g_top, g_sel = -1;                  // the first line shown, the chosen link
+int g_dlines = -1, g_dtop = -1;         // what the scroll bar was told
+enum { NPIC = 2 };
+int p_on[NPIC];                         // open: 2 + the link it is of (1: of none: an address typed)
+unsigned p_at[NPIC];                    // its first row: a line of the page
+char p_ctl[NPIC];                       // its control (0: not made yet)
+char p_rows[NPIC], p_h[NPIC];           // its rows, its lines
+char p_y[NPIC], p_f[NPIC], p_n[NPIC];   // what the desktop was told last: where, from which line, how many
+char p_old;                             // the one opened first of two
+
+void pic_shift(unsigned l, int d)       // the page's lines from l on are d lines further down
+{
+    for (int i = 0; i < nlinks; i++) {
+        if (lk_line[i] >= l)
+            lk_line[i] += d;
+        if (lk_eline[i] >= l)
+            lk_eline[i] += d;
+    }
+    for (int k = 0; k < NPIC; k++)
+        if (p_on[k] && p_at[k] >= l)
+            p_at[k] += d;
+    g_nlines += d;
+}
+
+void pic_hide(int k)
+{
+    p_on[k] = 0;
+    if (p_n[k])                         // (not told twice)
+        image_view(g_win, p_ctl[k], 1, 14, 0, 0);
+    p_n[k] = 0;
+    p_y[k] = 14;
+    p_f[k] = 0;
+}
+
+void pic_close(int k)                   // picture k is put away: its rows leave the page
+{
+    if (!p_on[k])
+        return;
+    unsigned l = p_at[k];
+    int rows = p_rows[k] & 255;
+    pic_hide(k);
+    pic_shift(l + rows, -rows);
+    if ((unsigned)g_top >= l + rows)
+        g_top -= rows;
+    else if ((unsigned)g_top > l)
+        g_top = l;
+    if (g_top + g_rows > (int)g_nlines) // (the page's end is not left above the window's)
+        g_top = (int)g_nlines > g_rows ? g_nlines - g_rows : 0;
+    g_dlines = -1;                      // (the bar: the page is shorter)
+}
+
+void pics_close()                       // both, before the page is left (the history keeps the
+{                                       // line it was at) or laid out again
+    for (int k = 0; k < NPIC; k++)
+        pic_close(k);
+}
+
 void close_page()                       // what is shown is given up
 {
+    for (int k = 0; k < NPIC; k++)      // (its pictures with it: the links and lines are others next)
+        if (p_on[k])
+            pic_hide(k);
     if (g_slotfd >= 0)
         close(g_slotfd);
     g_slotfd = -1;
@@ -1442,9 +1509,7 @@ int keep(const char *u)                 // the page that came, into a slot of th
 }
 
 // ---- drawing ----
-int g_top, g_sel = -1;                  // the first line shown, the chosen link
 int g_tsum[ROWS], g_psum[ROWS];         // what each row shows, summed: its text, its styles
-int g_dlines = -1, g_dtop = -1;         // what the scroll bar was told
 int g_tlines = -1, g_tlinks = -1;       // what tick() drew last
 
 void redraw_all()
@@ -1493,6 +1558,46 @@ void put_row(int r, const char *t)
     g_last[r] = last;
 }
 
+// (with draw, which calls them for every row: a call into another part of the program is 0.2 ms)
+int pic_fline(unsigned v)               // line v of the page in the page's file; -1: a picture's row
+{
+    int f = v;
+    for (int k = 0; k < NPIC; k++)
+        if (p_on[k] && v >= p_at[k]) {
+            if (v < p_at[k] + (p_rows[k] & 255))
+                return -1;
+            f -= p_rows[k] & 255;
+        }
+    return f;
+}
+
+void pic_place()                        // each one where its rows are in the window, cut where the
+{                                       // window ends: the desktop is told when that changed
+    for (int k = 0; k < NPIC; k++) {
+        if (!p_on[k])
+            continue;
+        int r = (int)p_at[k] - g_top, first = 0;
+        if (r < 0) {
+            first = -r * 7;
+            r = 0;
+        }
+        int lines = (p_h[k] & 255) - first, room = (g_rows - r) * 7;
+        if (lines > room)
+            lines = room;
+        if (lines < 0)
+            lines = 0;
+        int y = lines ? 14 + r * 7 : 14;
+        if (!lines)
+            first = 0;
+        if (y != (p_y[k] & 255) || first != (p_f[k] & 255) || lines != (p_n[k] & 255)) {
+            p_y[k] = y;
+            p_f[k] = first;
+            p_n[k] = lines;
+            image_view(g_win, p_ctl[k], 1, y, first, lines);
+        }
+    }
+}
+
 // The rows of the window come with two reads, the places of its lines and their text (three
 // seeks and reads a row before: a hundred system calls a time), and what was a loop of C over
 // a row's columns is the library's: memchr, memcpy, memset, memsum (plan item 127: each time
@@ -1503,12 +1608,26 @@ void draw()                             // the rows that changed
     unsigned at[ROWS + 1];
     if (g_slotfd < 0)
         flush_all();
-    int have = g_nlines > (unsigned)g_top ? g_nlines - g_top : 0, got = 0;
-    if (have > g_rows)
-        have = g_rows;
+    // the file's lines in the window: `have` of them from f0 on (a picture's rows are none of the
+    // file's: pic_fline), of the fnl it has
+    int have = 0, got = 0, f0 = g_top, fnl = g_nlines, pics = p_on[0] | p_on[1];
+    if (!pics) {                        // (no picture: the lines of the window, as ever)
+        have = g_nlines > (unsigned)g_top ? g_nlines - g_top : 0;
+        if (have > g_rows)
+            have = g_rows;
+    } else {
+        for (int k = 0; k < NPIC; k++)
+            if (p_on[k])
+                fnl -= p_rows[k] & 255;
+        for (int r = 0; r < g_rows && (unsigned)(g_top + r) < g_nlines; r++) {
+            int f = pic_fline(g_top + r);
+            if (f >= 0 && !have++)
+                f0 = f;
+        }
+    }
     if (have) {
-        int no = (unsigned)(g_top + have) < g_nlines ? have + 1 : have;     // (the last line ends
-        int k = rd(g_ro, g_bo + 2 * g_top, ob, 2 * no) >> 1;                // where the text does)
+        int no = f0 + have < fnl ? have + 1 : have;                         // (the last line ends
+        int k = rd(g_ro, g_bo + 2 * f0, ob, 2 * no) >> 1;                   // where the text does)
         for (int i = 0; i <= have; i++)
             at[i] = i < k ? (ob[2 * i] & 255) | (ob[2 * i + 1] & 255) << 8 : g_tsize;
         unsigned n = at[have] > at[0] ? at[have] - at[0] : 0;
@@ -1530,9 +1649,10 @@ void draw()                             // the rows that changed
         memset(t, ' ', g_cols);
         memset(a, 0, g_cols);
         t[g_cols] = 0;
-        if (r < have) {
-            unsigned rel = at[r] - at[0];
-            int n = at[r + 1] > at[r] ? at[r + 1] - at[r] : 0;
+        int f = !pics ? r : l < g_nlines ? pic_fline(l) - f0 : -1;      // (its line among those read)
+        if (f >= 0 && f < have) {
+            unsigned rel = at[f] - at[0];
+            int n = at[f + 1] > at[f] ? at[f + 1] - at[f] : 0;
             if (rel < (unsigned)got) {
                 if (n > got - (int)rel)
                     n = got - rel;
@@ -1573,6 +1693,8 @@ void draw()                             // the rows that changed
         g_dtop = g_top;
         scroll_set(g_win, g_bar, g_top, g_nlines, g_rows);
     }
+    if (pics)
+        pic_place();
 }
 
 void show_status()                      // the link chosen's address, or the page's title
@@ -1742,8 +1864,8 @@ int load(const char *u0)
         }
         break;
     }
-    if (g_gif) {                        // no page: a picture, which a window of its own shows; the
-        if (g_gif > 1) {                // page stays as it is
+    if (g_gif) {                        // no page: a picture, which the page that is there shows
+        if (g_gif > 1) {                // (it stays as it is)
             close(sock);
             sock = -1;
             not_gif();
@@ -1796,6 +1918,7 @@ int g_nhist;
 
 void push()
 {
+    pics_close();
     if (!url[0])
         return;
     char r[UL + 4];
@@ -1953,11 +2076,11 @@ void ask(int mode, const char *what, const char *text)
 // ---- a picture (plan item 169) ----
 // An image of the page, or a link to a GIF (its address ends in .gif, or its server says image/gif:
 // load). Fetched into a file, made a picture in the desktop's four pens by gifpic (a program of
-// its own: LZW's tables are 16K, more than Web has), and shown in a window of its own, which a
-// key or its close box puts away. A picture of a page that is a file is the file. The M4 Board
-// speaks no TLS: one at an https address is asked of FrogFind, as a page is. With the desktop in
-// Mode 0 the picture is in colour, sixteen pens (pic_show).
-int g_iwin;                             // the picture's window, 0: none
+// its own: LZW's tables are 16K, more than Web has), and shown in the page, under the line of its
+// link (plan item 182: pic_place and the rest, above); RETURN on the link again puts it away. A
+// picture of a page that is a file is the file. The M4 Board speaks no TLS: one at an https
+// address is asked of FrogFind, as a page is. With the desktop in Mode 0 the picture is in
+// colour, sixteen pens (pic_show).
 
 int pic_take()                          // the answer's body into the file g: 1, or 0 and why (g_msg)
 {
@@ -1991,7 +2114,7 @@ void not_gif()                          // (what is said here fits the status li
     copyn(g_msg, "Only GIF pictures are shown", sizeof g_msg);
 }
 
-// the GIF in `file` (0: the one fetched, the file g, which goes) in a window (args: UL bytes of room).
+// the GIF in `file` (0: the one fetched, the file g, which goes) in the page (args: UL bytes of room).
 // gifpic knows the mode of the desktop on the screen (/tmp/.deskmode): in Mode 1 its picture is in
 // the desktop's four pens, 'L' 'P', a byte a column; in Mode 0 in sixteen pens, 'L' '0', two bytes a
 // column and the colours of pens 4 to 15 after the lines' count (plan item 175); in Mode 2 in the
@@ -2028,21 +2151,48 @@ void pic_show(const char *file, char *args)
     if (wb > 80)
         wb = 80;
     int cols = sixteen == 1 ? wb >> 1 : wb;
-    if (g_iwin)
-        win_close(g_iwin);
-    g_iwin = win_new("Picture", 10, 14, (cols < 14 ? 14 : cols) + 2, h + 2);
-    int ic = sixteen == 1 ? ctl_image16(g_iwin, 1, 1, cols, h, b + 4)
-             : sixteen == 3 ? ctl_image2(g_iwin, 1, 1, cols, h) : ctl_image(g_iwin, 1, 1, cols, h);
-    win_show(g_iwin);
+    if (cols > g_cols)                  // (what is wider than the page is cut off)
+        cols = g_cols;
+    int nb = sixteen == 1 ? cols << 1 : cols, rows = (h + 6) / 7;
+    // its place: the one that is free, or the one of the picture opened first, which goes; its
+    // rows: under the last line of its link (of the first line shown, when it is of no link)
+    int k = !p_on[0] ? 0 : !p_on[1] ? 1 : p_old;
+    pic_close(k);
+    p_old = !k;
+    unsigned l = (g_sel >= 0 ? lk_eline[g_sel] : (unsigned)g_top) + 1;
+    if (l > g_nlines)
+        l = g_nlines;
+    pic_shift(l, rows);
+    p_at[k] = l;
+    p_rows[k] = rows;
+    p_h[k] = h;
+    p_on[k] = g_sel + 2;
+    if (p_ctl[k])                       // (its control is made once: a window holds ten)
+        image_again(g_win, p_ctl[k], sixteen == 1 ? 1 : sixteen == 3 ? 2 : 0, 1, 14, cols, h, b + 4);
+    else
+        p_ctl[k] = sixteen == 1 ? ctl_image16(g_win, 1, 14, cols, h, b + 4)
+                   : sixteen == 3 ? ctl_image2(g_win, 1, 14, cols, h) : ctl_image(g_win, 1, 14, cols, h);
+    p_y[k] = 14;                        // (as the desktop has it now: all its lines, at the top)
+    p_f[k] = 0;
+    p_n[k] = 255;
+    if ((int)l + rows > g_top + g_rows) {       // the page moves up for it, its link still in the window
+        g_top = l + rows - g_rows;
+        if (g_top > (int)l - 1)
+            g_top = l - 1;
+        if (g_top < 0)
+            g_top = 0;
+    }
+    draw();                             // its rows empty and the picture over them: its lines as they come
+    int ic = p_ctl[k];
     b += 16;
     for (int y = 0; y < h && read(fd, b, wb) == wb; y++) {
-        image_put(g_iwin, ic, y, 0, b, wb);     // (a message holds 56 bytes of it)
-        if (wb > 56)
-            image_put(g_iwin, ic, y, 56, b + 56, wb - 56);
+        image_put(g_win, ic, y, 0, b, nb > 56 ? 56 : nb);       // (a message holds 56 bytes of it)
+        if (nb > 56)
+            image_put(g_win, ic, y, 56, b + 56, nb - 56);
     }
     close(fd);
     unlink(nm('p'));
-    copyn(g_msg, "A key closes the picture", sizeof g_msg);
+    copyn(g_msg, "RETURN again closes the picture", sizeof g_msg);
 }
 
 void picture(char *u, char *loc)        // the picture at u (loc: room for an address, UL bytes)
@@ -2105,6 +2255,12 @@ void follow()
         submit(g_sel, 0);
         return;
     }
+    for (int k = 0; k < NPIC; k++)      // its picture is open: put away
+        if (p_on[k] == g_sel + 2) {
+            pic_close(k);
+            copyn(g_msg, "The picture is put away", sizeof g_msg);
+            return;
+        }
     resolve_url(h, u);
     if (lk_kind[g_sel] == IMAGE || gif_name(u)) {
         picture(u, h);
@@ -2269,6 +2425,7 @@ void key(int c)                         // a key, not while a page loads
     else if (c == 'h')
         go(FROG);
     else if (c == 'r') {
+        pics_close();
         int top = g_top, sel = g_sel;
         char u[UL];
         copyn(u, url, sizeof u);
@@ -2317,6 +2474,8 @@ void size(int w, int h)
     if (rows > ROWS) rows = ROWS;
     if (rows < 2) rows = 2;
     int wider = cols != g_cols;
+    if (wider)                          // (the page is laid out again: without its pictures)
+        pics_close();
     g_cols = cols;
     g_rows = rows;
     ctl_place(g_win, g_grid, 1, 14, cols, rows);
@@ -2324,6 +2483,7 @@ void size(int w, int h)
     ctl_place(g_win, g_field, 5, 0, cols - 4, 0);
     ctl_place(g_win, g_status, 1, 14 + rows * 7 + 2, 0, 0);
     memset(g_last, 1, sizeof g_last);   // (the grid is empty: every row whole)
+    memset(p_n, 255, sizeof p_n);       // (and a picture is told its place again)
     g_dlines = g_dtop = -1;
     redraw_all();
     if (wider) {
@@ -2341,13 +2501,6 @@ void event(struct DeskEvent *e)
 {
     if (e->kind == EV_SIZE && e->win == g_win) {
         size(e->ctl, e->key);
-        return;
-    }
-    if (g_iwin && e->win == g_iwin) {   // the picture's window: a key or its close box puts it away
-        if (e->kind == EV_KEY || e->kind == EV_CLOSE) {
-            win_close(g_iwin);
-            g_iwin = 0;
-        }
         return;
     }
     if (e->kind == EV_KEY) {
@@ -2472,8 +2625,6 @@ int main(int argc, char **argv)
     unlink(nm('o'));
     unlink(nm('l'));
     unlink(nm('h'));
-    if (g_iwin)
-        win_close(g_iwin);
     win_close(g_win);
     desk_close();
     return 0;

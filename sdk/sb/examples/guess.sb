@@ -1,0 +1,28 @@
+rem guess.sb - a program for the desktop (startx): guess the number.
+rem Run it from the SuperBASIC editor, or: sb guess.sb   in a Terminal window.
+randomize time
+secret = rnd(100) + 1
+tries = 0
+w = window("Guess the number", 20, 40, 32, 62)
+wlabel(w, 2, 4, "A number from 1 to 100:")
+f = wfield(w, 2, 16, 8, "")
+again = wbutton(w, 14, 16, 12, "New game")
+msg = wlabel(w, 2, 34, "Type it and press RETURN")
+count = wlabel(w, 2, 48, "")
+repeat
+  e = event(-1)
+  if e = EV_ENTER and evctl = f then
+    n = val(evtext$)
+    tries = tries + 1
+    if n < secret then wtext w, msg, str$(n) + " is too small"
+    if n > secret then wtext w, msg, str$(n) + " is too large"
+    if n = secret then wtext w, msg, "Yes, it is " + str$(n) + "!"
+    wtext w, count, "Tries: " + str$(tries)
+  endif
+  if e = EV_CLICK and evctl = again then
+    secret = rnd(100) + 1
+    tries = 0
+    wtext w, msg, "A new number: try"
+    wtext w, count, ""
+  endif
+until e = EV_CLOSE

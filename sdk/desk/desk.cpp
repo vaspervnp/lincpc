@@ -361,6 +361,7 @@ char *item(Ctl *c, int i)
 // of the windows' own pictures, beside them: NI at once, each in bank g_ib - 1 (0: free) at g_iat,
 // g_isz bytes; one stays while its window is open (a window's own picture gives way to it).
 enum { NI = 2 };
+int img_lines(Ctl *c, int all);
 char g_ib[NI];
 int g_iat[NI], g_isz[NI];
 // A picture in the sixteen pens of Mode 0 (ctl_image16, plan item 175; the control's n is 1) is kept
@@ -764,10 +765,12 @@ void draw_ctl(Win *w, int k)
     } else if (c->kind == C_IMAGE) {    // a picture: the lines of it that have come, from the bank
         // (a box: no memory for it, or not a picture of this mode: four pens are Mode 1's and Mode
         // 0's, sixteen Mode 0's, two Mode 2's)
-        if (c->lb == NI || (c->n == 2 ? !g_m2 : c->n ? !g_m0 : g_m2))
-            bframe(x, y, c->w, c->down & 255);
-        else if (c->n != 1)             // (sixteen pens: not in the band, show16)
-            bcopy(g_wb[g_ib[c->lb] - 1], g_iat[c->lb], x, y, c->w, c->top & 255);
+        int box = c->lb == NI || (c->n == 2 ? !g_m2 : c->n ? !g_m0 : g_m2);
+        int vis = img_lines(c, box);    // (0: none of its lines show, image_view)
+        if (vis && box)
+            bframe(x, y, c->w, vis);
+        else if (vis && c->n != 1)      // (sixteen pens: not in the band, show16)
+            bcopy(g_wb[g_ib[c->lb] - 1], g_iat[c->lb] + (c->text[2] & 255) * c->sel, x, y, c->w, vis);
     } else if (c->kind == C_FIELD) {
         bfill(x, y, c->w, 12, P0);
         bframe(x, y, c->w, 12);
@@ -851,8 +854,10 @@ void draw_win(int i)
     for (int k = 0; k < w->nctl; k++) {     // a band that lies in a grid (rows of it that changed):
         Ctl *c = &w->ctl[k];                // the grid alone, which draws every cell (the window
         int cx = w->x + c->x, cy = ctop(w) + c->y;      // under it was filled and framed first)
+        // (not while a picture is kept: one may stand in the grid, over its rows, as a page's
+        // picture does in Web: plan item 182. Then every control in the band is drawn, as below.)
         if (c->kind == C_GRID && !w->cut && cx <= bx && cy <= by && cx + c->w >= bx + bw
-            && cy + c->down * 7 >= by + bh) {
+            && cy + c->down * 7 >= by + bh && !(g_ib[0] | g_ib[1])) {
             draw_ctl(w, k);
             return;
         }
@@ -1185,7 +1190,7 @@ void show16()
         Ctl *c = &w->ctl[g_ic[k] & 15];
         if (!g_ib[k] || c->n != 1 || !g_m0 || w->state != W_SHOWN || w->cut && !ctl_whole(w, c))
             continue;
-        int x = w->x + c->x, y = ctop(w) + c->y, ex = x + c->w, ey = y + (c->top & 255);
+        int x = w->x + c->x, y = ctop(w) + c->y, ex = x + c->w, ey = y + img_lines(c, 0);
         int ax = x > bx ? x : bx, ay = y > by ? y : by;
         if (ex > bx + bw) ex = bx + bw;
         if (ey > by + bh) ey = by + bh;
@@ -1202,7 +1207,7 @@ void show16()
         }
         if (over)
             continue;
-        desk_call(g_pic + 30, g_wb[g_ib[k] - 1], g_iat[k] + (ay - y) * c->sel + ((ax - x) << 1),
+        desk_call(g_pic + 30, g_wb[g_ib[k] - 1], g_iat[k] + (ay - y + (c->text[2] & 255)) * c->sel + ((ax - x) << 1),
                   ax + (ay << 8), ((ex - ax) << 1) | c->sel << 8, ey - ay);
         for (z = z0; z < g_nz; z++) {   // what is in front of it: from the band again
             Win *o = &g_win[g_z[z]];
@@ -1574,11 +1579,20 @@ int tell(int pid, int kind, int a, int b, int v, const char *text)       // -1 a
     return pid ? desk_sys(6, m, 0, (n << 8) | pid) : 0;
 }
 
+// The lines of a picture that show (image_view, plan item 182: a picture inside a page that
+// scrolls): from its line text[2] on, text[3] of them at most; of the lines that have come or,
+// with `all`, of those it has.
+int img_lines(Ctl *c, int all)
+{
+    int n = ((all ? c->down : c->top) & 255) - (c->text[2] & 255), m = c->text[3] & 255;
+    return n < 0 ? 0 : n > m ? m : n;
+}
+
 int ctl_h(Ctl *c)                       // a control's height in lines
 {
     return c->kind == C_LIST ? c->down * 9 + 2 : c->kind == C_GRID ? c->down * 7
-           : c->kind == C_SCROLL || c->kind == C_IMAGE ? c->down & 255 : c->kind == C_ICON ? 7
-           : c->kind == C_LABEL ? 8 : 12;
+           : c->kind == C_IMAGE ? img_lines(c, 1) : c->kind == C_SCROLL ? c->down & 255
+           : c->kind == C_ICON ? 7 : c->kind == C_LABEL ? 8 : 12;
 }
 
 void redraw_ctl(int i, int k)
@@ -1611,13 +1625,19 @@ void redraw_ctl(int i, int k)
         return;
     }
     int y0 = 0, hh = ctl_h(c);
-    if (c->kind == C_IMAGE) {           // a picture: the lines that came
+    if (c->kind == C_IMAGE) {           // a picture: the lines that came, of those that show
+        int f = c->text[2] & 255, y1 = c->text[1] & 255, last = f + img_lines(c, 1) - 1;
         y0 = c->text[0] & 255;
-        hh = (c->text[1] & 255) - y0 + 1;
         c->text[0] = 255;
         c->text[1] = 0;
+        if (y0 < f)
+            y0 = f;
+        if (y1 > last)
+            y1 = last;
+        hh = y1 - y0 + 1;
         if (hh < 1)
             return;
+        y0 -= f;
     }
     if (w->state != W_SHOWN)            // (on another desktop or minimized: its picture is behind
         w->stale = 1;                   // from now, and good until now: plan item 147)
@@ -1808,6 +1828,7 @@ void busy_set(int pid, int on)
 void run(char *cmd);                    // (with main: this part of the program is full)
 
 void fit_mode(int i);
+void img_msg(int i, char *m, int n);    // (with main too)
 
 void message(char *m, int n)
 {
@@ -1916,14 +1937,18 @@ void message(char *m, int n)
             redraw_win(i);
         return;
     }
+    if (k == 'C' || k == 'v') {         // a picture made, or where one shows
+        img_msg(i, m, n);
+        return;
+    }
     if (k != 'R' && k != 'E' && k != 'Q'
-        && (k == 'L' || k == 'B' || k == 'F' || k == 'I' || k == 'G' || k == 'N' || k == 'Y' || k == 'C')) {
+        && (k == 'L' || k == 'B' || k == 'F' || k == 'I' || k == 'G' || k == 'N' || k == 'Y')) {
         if (w->nctl == NC)
             return;
         Ctl *c = &w->ctl[w->nctl];
         memset(c, 0, sizeof(Ctl));
         c->kind = k == 'L' ? C_LABEL : k == 'B' ? C_BUTTON : k == 'F' ? C_FIELD
-                  : k == 'G' ? C_GRID : k == 'N' ? C_ICON : k == 'Y' ? C_SCROLL : k == 'C' ? C_IMAGE : C_LIST;
+                  : k == 'G' ? C_GRID : k == 'N' ? C_ICON : k == 'Y' ? C_SCROLL : C_LIST;
         c->id = m[3];
         c->x = m[4];
         c->y = m[5];
@@ -1941,31 +1966,6 @@ void message(char *m, int n)
         } else if (k == 'N') {          // an icon: its number
             c->n = c->w;
             c->w = 2;
-        } else if (k == 'C') {          // a picture of w columns by h lines (ctl_image): a store for it;
-            int h = m[7] & 255;         // its lines are shown as they come (top: how many have)
-            int kind = n > 8 ? m[8] : 0;        // (ctl_image16: 1, and the colours of pens 4 to 15 after
-            c->sel = c->w;              // it; ctl_image2: 2, Mode 2's own bytes); the bytes of a line:
-            if (kind == 1)              // two a column in sixteen pens
-                c->sel += c->w;
-            if (c->w < 1 || c->w > VW || h < 1 || h > 200 || h > 16128 / c->sel)
-                return;
-            c->down = h;
-            c->lb = img_get(c->sel * h);
-            c->text[0] = 255;
-            if (c->lb == NI) {          // (none: the box, at once)
-                c->text[0] = 0;
-                c->text[1] = h - 1;
-            } else {
-                g_iw[c->lb] = i;        // (whose the store is: show16)
-                g_ic[c->lb] = w->nctl;
-                c->n = kind;
-                if (kind == 1) {        // sixteen pens: the colours of pens 4 to 15 are this picture's
-                    g_n16++;
-                    for (int p = 0; p < 12; p++)
-                        g_inks[4 + p] = (m[9 + p] & 255) > 26 ? 0 : m[9 + p];
-                    gfx_inks(g_inks);
-                }
-            }
         } else if (k == 'Y') {          // a scroll bar: its height in lines
             c->down = c->w < 24 ? 24 : c->w;
             c->w = 2;
@@ -3267,6 +3267,83 @@ int win_banks(int nb)                   // banks for the windows' pictures that 
 // started with no console: a program has the desktop's as its input and output otherwise, and a
 // shell that runs a command there sets the line's modes for it (the desktop's own keys then wait
 // for RETURN: plan item 183). No hourglass for such a one: it shows no window.
+// A picture's messages (deskimg.h). 'C': a picture of w columns by h lines, in a control of its
+// own (ctl_image: a store for it; its lines are shown as they come, top: how many have) or, when
+// the control named is a picture already, in that one again (image_again: the store it had goes;
+// a program that shows one picture after another in the same window has ten controls). Its kind:
+// 0 four pens, 1 sixteen (ctl_image16: two bytes a column, and the colours of pens 4 to 15 after
+// it), 2 Mode 2's own bytes (ctl_image2). 'v' (image_view, plan item 182): where it stands now and
+// which of its lines show, text[2] the first and text[3] how many at most (0: none); what it
+// covered and what it covers are drawn again.
+void img_msg(int i, char *m, int n)
+{
+    Win *w = &g_win[i];
+    int j;
+    for (j = 0; j < w->nctl && w->ctl[j].id != m[3]; j++)
+        ;
+    Ctl *c = &w->ctl[j];
+    int fresh = j == w->nctl;
+    if (fresh ? m[1] == 'v' || j == NC : c->kind != C_IMAGE)
+        return;
+    int ox = c->x, oy = c->y, ow = c->w, oh = fresh ? 0 : img_lines(c, 1);
+    if (m[1] == 'C') {
+        int h = m[7] & 255, kind = n > 8 ? m[8] : 0;
+        if (!fresh && c->lb < NI) {     // the picture it had
+            g_ib[c->lb] = 0;
+            g_n16 -= c->n == 1;
+        }
+        memset(c, 0, sizeof(Ctl));
+        c->kind = C_IMAGE;
+        c->id = m[3];
+        c->w = m[6];
+        c->lb = NI;
+        c->sel = c->w;                  // the bytes of a line: two a column in sixteen pens
+        if (kind == 1)
+            c->sel += c->w;
+        c->text[3] = 255;               // (all its lines show)
+        if (c->w < 1 || c->w > VW || h < 1 || h > 200 || h > 16128 / c->sel) {
+            if (fresh)
+                return;
+            c->w = 1;                   // (the control stays, with nothing in it)
+        } else {
+            c->down = h;
+            c->lb = img_get(c->sel * h);
+            c->text[0] = 255;
+            if (c->lb == NI) {          // (none: the box, at once)
+                c->text[0] = 0;
+                c->text[1] = h - 1;
+            } else {
+                g_iw[c->lb] = i;        // (whose the store is: show16)
+                g_ic[c->lb] = j;
+                c->n = kind;
+                if (kind == 1) {        // sixteen pens: the colours of pens 4 to 15 are this picture's
+                    g_n16++;
+                    for (int p = 0; p < 12; p++)
+                        g_inks[4 + p] = (m[9 + p] & 255) > 26 ? 0 : m[9 + p];
+                    gfx_inks(g_inks);
+                }
+            }
+        }
+        if (fresh)
+            w->nctl++;
+    } else {
+        c->text[2] = m[6];
+        c->text[3] = m[7];
+    }
+    c->x = m[4];
+    c->y = m[5];
+    if (w->state != W_SHOWN) {          // (on another desktop or minimized: its picture is behind)
+        w->stale = 1;
+        return;
+    }
+    if (oh)
+        redraw_in(i, w->x + ox, ctop(w) + oy, ow, oh);
+    if (m[1] == 'C')
+        redraw_ctl(i, j);
+    else if (img_lines(c, 1))
+        redraw_in(i, w->x + c->x, ctop(w) + c->y, c->w, img_lines(c, 1));
+}
+
 void run(char *cmd)
 {
     int quiet = *cmd == '!';
@@ -3288,8 +3365,17 @@ void run(char *cmd)
 int main(int argc, char **argv)
 {
     for (int i = 1; i < argc; i++)      // (-s, the screen's size, is what there is now)
-        if (!strcmp(argv[i], "-k"))
-            return load(i + 1 < argc && !strcmp(argv[i + 1], "-f"));
+        if (!strcmp(argv[i], "-k")) {
+            int st = load(i + 1 < argc && !strcmp(argv[i + 1], "-f"));
+            // /etc/rc runs this at boot. With "Desktop at boot" on (Settings: /etc/deskboot) the
+            // first console's login is the desktop's from here on: desklogin (plan item 185).
+            int fd = st ? -1 : open("/etc/deskboot", O_RDONLY, 0);
+            if (fd >= 0) {
+                close(fd);
+                run((char *)"!/usr/bin/desklogin");
+            }
+            return st;
+        }
     read_rc();
     if (desk_sys(4, 0, 0, 4 << 8) < 0) {
         printf("desk: no desktop module (desk -k as root, with 1MB of RAM)\n");

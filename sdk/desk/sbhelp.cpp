@@ -34,11 +34,12 @@
 #define U_BUF 256
 #include "util.h"
 
-enum { COLS = 56, ROWS = 20, TW = 54, NPAGE = 140, NNAME = 200, POOL = 1700, PG = 1920, NLINE = 64,
+enum { COLS = 56, ROWS = 20, TW = 54, NPAGE = 140, NNAME = 200, POOL = 1700, PG = 1920, NLINE = 128,
        NHIST = 12, QLEN = 16, SRCH = 250, FULL = 251 };
 // The window's size is the user's (plan item 172): 16 rows as the book comes (R0), as many as fit
 // the window after that (g_rows, up to ROWS); the book's lines are 54 columns, so the grid is 56
-// at most and narrower in a narrower window (g_cols), which shows the lines' beginnings.
+// at most and narrower in a narrower window (g_cols), where a page is folded again for the
+// columns there are (refold, plan item 174: a desktop of 40 columns, half a screen).
 enum { R0 = 16 };
 int g_cols = COLS, g_rows = R0;
 const char *BOOK = "/usr/share/sb/help.hlp";
@@ -99,8 +100,107 @@ int book_open()
 }
 
 // ---------------------------------------------------------------- a page in memory
+// A page folded again for a window narrower than the book (plan item 174). tools/mksbhelp.py marks
+// what can be folded another way: a 6 in front of a line that goes on from the one before it (a
+// paragraph, the text beside a name: its spaces in front are dropped), a 7 or an 8 in front of a
+// row of names in columns of 13 or 27. A heading, the way a word is written and a program's line
+// stay as they are. In place, and the page gets no longer: a line more is a space less, and the
+// names of a row are 4 or 2 (or 1), so that a row of the book ends where a row here does.
+int refold(int len)
+{
+    int w = g_cols - 2;
+    char *r = g_pg, *e = g_pg + len, *o = g_pg, row[100];
+    while (r < e) {
+        char *nl = memchr(r, '\n', e - r);
+        int n = nl ? nl - r : e - r;
+        if (*r == 7 || *r == 8) {       // rows of names: each name is a link, 1 p p text 2
+            int cw = *r == 7 ? 13 : 27, per = w / cw, k = 0, vis = 0;
+            if (per == 3) per = 2;
+            if (per < 1) per = 1;
+            while (r < e && (*r == 7 || *r == 8)) {
+                nl = memchr(r, '\n', e - r);
+                n = nl ? nl - r : e - r;
+                int m = n - 1 > 99 ? 99 : n - 1;
+                memcpy(row, r + 1, m);  // (the row aside: what is written must not pass what is read)
+                row[m] = 0;
+                r += n + 1;
+                for (char *p = row; (p = strchr(p, 1)) != 0;) {
+                    char *q = strchr(p, 2);
+                    if (!q)
+                        break;
+                    if (k && k % per == 0)
+                        *o++ = '\n';
+                    else if (k) {
+                        int pad = cw - vis > 1 ? cw - vis : 1;
+                        memset(o, ' ', pad);
+                        o += pad;
+                    }
+                    vis = q - p - 3;
+                    memcpy(o, p, q + 1 - p);
+                    o += q + 1 - p;
+                    p = q + 1;
+                    k++;
+                }
+            }
+            *o++ = '\n';
+            continue;
+        }
+        char *s = o;                    // a line, and the lines that go on from it: one line of them
+        int hard = *r == 3 || *r == 4 || *r == 5;
+        if (*r == 6) {                  // (one that goes on from nothing)
+            r++;
+            n--;
+        }
+        memmove(o, r, n);
+        o += n;
+        r += n + 1;
+        while (r < e && *r == 6) {
+            nl = memchr(r, '\n', e - r);
+            n = nl ? nl - r : e - r;
+            char *x = r + 1;
+            int m = n - 1;
+            while (m && *x == ' ') {
+                x++;
+                m--;
+            }
+            *o++ = ' ';
+            memmove(o, x, m);
+            o += m;
+            r += n + 1;
+        }
+        if (!hard) {                    // folded at w columns, where a space is; a link is one word
+            int col = 0, in = 0;
+            char *sp = 0;
+            for (char *p = s; p < o; p++) {
+                if (*p == 1) {
+                    in = 1;
+                    p += 2;
+                    continue;
+                }
+                if (*p == 2) {
+                    in = 0;
+                    continue;
+                }
+                if (*p == ' ' && !in && col)
+                    sp = p;
+                if (++col > w && sp) {  // (from that space again: it was outside a link)
+                    *sp = '\n';
+                    col = 0;
+                    in = 0;
+                    p = sp;
+                    sp = 0;
+                }
+            }
+        }
+        *o++ = '\n';
+    }
+    return o - g_pg;
+}
+
 void lines(int len)                     // g_pg holds len bytes of lines: where each starts
 {
+    if (g_cols < COLS)
+        len = refold(len);
     char *p = g_pg, *e = g_pg + len;
     int links = 0;
     g_nl = 0;
@@ -212,7 +312,12 @@ void results(int full)
         *p++ = 2;
         memset(p, ' ', pad);
         p += pad;
-        about(pg, sum, TW - n - pad > 44 ? 44 : TW - n - pad);
+        int room = g_cols - 2 - n - pad;        // (in a narrow window: what fits beside the name)
+        if (room > 44)
+            room = 44;
+        sum[0] = 0;
+        if (room >= 12)
+            about(pg, sum, room);
         p = put(p, sum);
         *p++ = '\n';
     }
@@ -233,14 +338,29 @@ void results(int full)
 }
 
 // ---------------------------------------------------------------- the window
+int g_fx = 34;                          // the column of that label: 27 in a narrow window
+
 void find_label(const char *note)       // what is typed, a _ where the next letter goes; or a note
-{
+{                                       // (in a narrow window: the end of it that fits)
     char t[34];
+    const char *q = note ? note : g_q;
+    int room = g_cols + 4 - g_fx - 6 - !note, n = strlen(q);
     strcpy(t, "Find: ");
-    strcat(t, note ? note : g_q);
+    strcat(t, n > room && room > 0 ? q + n - room : q);
     if (!note)
         strcat(t, "_");
     ctl_text(g_win, g_find, t);
+}
+
+void place_top()                        // the buttons and that label, for the window's width
+{
+    int narrow = g_cols < 50;
+    g_fx = narrow ? 27 : 34;
+    ctl_place(g_win, g_back, 1, 0, narrow ? 6 : 8, 1);
+    ctl_place(g_win, g_home, narrow ? 8 : 10, 0, narrow ? 10 : 12, 1);
+    ctl_place(g_win, g_index, narrow ? 19 : 23, 0, narrow ? 7 : 9, 1);
+    ctl_place(g_win, g_find, g_fx, 2, 1, 1);
+    find_label(0);
 }
 
 int link_line(int k)                    // the line link k is in
@@ -266,6 +386,8 @@ void draw()
         if (l < g_nl) {
             const char *p = g_pg + g_ls[l];
             link = g_lf[l];
+            if (*p >= 6 && *p <= 8)     // (how the line may be folded: refold)
+                p++;
             if (*p == 3 || *p == 4 || *p == 5) {
                 base = *p == 3 ? GA_HEAD : *p == 4 ? GA_CODE : GA_EM;
                 p++;
@@ -410,7 +532,7 @@ int target(int line, int col)           // the page of the link at that column o
 {
     const char *p = g_pg + g_ls[line];
     int c = 1, in = -1;
-    if (*p == 3 || *p == 4 || *p == 5)
+    if (*p >= 3 && *p <= 8)
         p++;
     for (; *p; p++) {
         if (*p == 1) {
@@ -545,6 +667,7 @@ int main(int argc, char **argv)
         if (e.kind == EV_CLOSE)
             quit = 1;
         else if (e.kind == EV_SIZE) {   // the user gave the window another size: the rows that fit
+            int was = g_cols;
             g_cols = e.ctl - 5;
             g_rows = (e.key - 16) / 7;
             if (g_cols > COLS) g_cols = COLS;
@@ -558,7 +681,11 @@ int main(int argc, char **argv)
                 g_shown[i][g_cols] = 0;
             }
             memset(g_sst, 0, sizeof g_sst);
-            draw();
+            if (g_cols != was) {        // other columns: the page folded for them, from its top
+                place_top();
+                show(g_cur, 0, -1);
+            } else
+                draw();
         } else if (e.kind == EV_CLICK) {
             if (e.ctl == g_back)
                 back();

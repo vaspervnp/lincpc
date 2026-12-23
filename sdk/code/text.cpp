@@ -345,7 +345,8 @@ int Text::room()
 
 // ---- reading a file ----
 // The file `in` becomes the base file and the table. On the way a carriage
-// return goes, a tab becomes blanks up to the next column that 4 divides, a
+// return goes, a tab becomes blanks up to the next column that 4 divides
+// (not in a program that defines TEXT_TABS before it takes this file in), a
 // zero byte becomes a blank, a line of more than 255 characters is broken,
 // and a last line without an end gets one. A piece of the file that has no
 // such bytes is moved with memcpy: looking at every byte takes a Z80 seconds.
@@ -374,7 +375,11 @@ int Text::build(int in)
             ip = 0;
             iend = got;
             ib[got] = 0;
+#ifdef TEXT_TABS                        // (a program that keeps a file's tabs as they are: joe)
+            clean = strlen(ib) == got && !strchr(ib, '\r');
+#else
             clean = strlen(ib) == got && !strchr(ib, '\t') && !strchr(ib, '\r');
+#endif
         }
         if (clean && ip < iend) {
             len = iend - ip;
@@ -388,6 +393,7 @@ int Text::build(int in)
             c = ib[ip++];
             if (c == '\r')
                 continue;
+#ifndef TEXT_TABS
             if (c == '\t') {
                 col = 0;
                 for (k = bn; k > 0 && bb[k - 1] != '\n'; k--)
@@ -398,6 +404,7 @@ int Text::build(int in)
                 } while (col & 3);
                 continue;
             }
+#endif
             bb[bn++] = c ? c : ' ';
         }
         if (bn < FILL && !(eof && ip == iend))

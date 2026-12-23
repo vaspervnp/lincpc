@@ -66,14 +66,17 @@ def main():
     open(os.path.join(BUILD, "T.SB"), "wb").write(PROG.encode() + b"\x1a" * (-len(PROG) % 128))
     dsk = os.path.join(BUILD, "sbdesk.dsk")
     dsk2 = os.path.join(BUILD, "sbdesk2.dsk")
+    dsk3 = os.path.join(BUILD, "sbdesk3.dsk")       # (the help and its book: the second disc is full)
     shutil.copy(os.path.join(ROOT, "dist", "lincpc.dsk"), dsk)
     cpctest.disc_remove(dsk, "FM", "NEOFETCH", "SERVICE", "CPK", "MORE")
-    if os.path.exists(dsk2):
-        os.remove(dsk2)
-    subprocess.run(["iDSK", os.path.basename(dsk2), "-n"], cwd=BUILD, check=True, stdout=subprocess.DEVNULL,
-                   stderr=subprocess.DEVNULL)
+    for d in (dsk2, dsk3):
+        if os.path.exists(d):
+            os.remove(d)
+        subprocess.run(["iDSK", os.path.basename(d), "-n"], cwd=BUILD, check=True, stdout=subprocess.DEVNULL,
+                       stderr=subprocess.DEVNULL)
     for disc, files in ((dsk, ("DESKMOD", "DESK", "STARTX", "DESKTERM")),
-                        (dsk2, ("DESKSB", "SB", "HELP.TXT", "T.SB", "SB.APP", "SBHELP", "HELP.HLP") + desk1)):
+                        (dsk2, ("DESKSB", "SB", "HELP.TXT", "T.SB", "SB.APP") + desk1),
+                        (dsk3, ("SBHELP", "HELP.HLP"))):
         for f in files:
             subprocess.run(["iDSK", os.path.basename(disc), "-i", f, "-t", "0" if f in ("HELP.TXT", "T.SB", "SB.APP", "HELP.HLP") else "2"],
                            cwd=BUILD, check=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
@@ -81,7 +84,7 @@ def main():
             sys.exit("FAIL: the test disc %s is full" % disc)
     s = cctest.login(dsk)
     until = cctest.until
-    ok = True
+    failed = []
     for i, c in enumerate(["mkdir /usr/lib; mkdir /usr/share", "mkdir /usr/share/desk; mkdir /usr/share/sb",
                            "mkdir /usr/lib/desk; mkdir /usr/share/desk/apps",
                            "cp /media/fd0/deskmod /usr/lib/desk/kmod.bin",
@@ -91,16 +94,18 @@ def main():
                            "disc2"] + ["cp /media/fd0/desk.1 /usr/bin/desk.1; chmod 755 /usr/bin/desk.1" for _ in desk1] + [
                            "cp /media/fd0/desksb /usr/bin/desksb", "cp /media/fd0/sb /usr/bin/sb",
                            "chmod 755 /usr/bin/desksb /usr/bin/sb",
-                           "cp /media/fd0/sbhelp /usr/bin/sbhelp; chmod 755 /usr/bin/sbhelp",
-                           "cp /media/fd0/help.hlp /usr/share/sb/help.hlp",
                            "cp /media/fd0/help.txt /usr/share/sb/help.txt", "cp /media/fd0/t.sb /root/t.sb",
-                           "cp /media/fd0/sb.app /usr/share/desk/apps/superbasic"]):
-        if c == "disc2":
-            cctest.swap(s, dsk2)
+                           "cp /media/fd0/sb.app /usr/share/desk/apps/superbasic",
+                           "disc3",
+                           "cp /media/fd0/sbhelp /usr/bin/sbhelp; chmod 755 /usr/bin/sbhelp",
+                           "cp /media/fd0/help.hlp /usr/share/sb/help.hlp"]):
+        if c in ("disc2", "disc3"):
+            cctest.swap(s, dsk2 if c == "disc2" else dsk3)
             continue
-        r = until(s, c, "i%d" % i)
-        ok = ok and (r or i < 3)
-    check("installed: the desktop, Terminal, desksb, sb, its help and the help's book", ok, s.text)
+        r = until(s, c, "i%d" % i, 6000)        # (the book is 57K from a disc: a minute)
+        if not r and i >= 3:
+            failed.append(c)
+    check("installed: the desktop, Terminal, desksb, sb, its help and the help's book", not failed, lambda: (failed, s.text()))
     mk = open(os.path.join(ROOT, "Makefile")).read()
     pages = {m.group(1): int(m.group(2)) for m in re.finditer(r"lcc\.py sdk/desk/(\w+)\.cpp .*--pages (\d+)", mk)}
     helper = {"gifpic": "web"}          # (started by another program, not by the desktop: with that one's pages)
@@ -334,6 +339,7 @@ def main():
     point(300, 30)
     check("Contents: the subjects, and the words by what they are for",
           wait(lambda: hrow(0) == "SuperBASIC help" and any(r.startswith("Getting started") for r in hrows())), hrows)
+    wide = hrows()                      # (its first paragraph as the book has it, in 54 columns)
     # the help's window the whole desktop (plan items 172, 178): 20 rows of the page, not 16
     click((16 + 61 - 12) * 4 + 2, 45)
     point(318, 196)
@@ -374,6 +380,39 @@ def main():
           wait(lambda: names().count("sh") == 1 and "sb" not in names()), procs)
     click(70 * 4 + 2, 100)              # the help's window again (what the editor's leaves of it)
     point(300, 30)
+    # The help's window let go at the left side of the screen: half of it, 40 columns, as a desktop
+    # in Mode 0 gives it (plan item 174). The page is folded again for the columns there are: the
+    # same words, in more and shorter lines; the buttons are closer, Contents at column 8.
+    def held():
+        return s.cpc.read_ram(data[0] + syms["g_mb"], 1)[0] & 1
+
+    point((16 + 10) * 4, 44)            # its title
+    mouse(0, 0, 1)
+    for _ in range(25):                 # (the button down, and desk knows: an event at the end of one
+        s.frames(2)                     # of its turns wakes nothing: again)
+        if held():
+            break
+        s.cpc.write_ram(sym["MOUSE_EVT"], b"\x01")
+    point(1, 90)
+    mouse(0, 0, 0)
+    s.frames(150)
+    click((8 + 3) * 4, 10 + 5)          # Contents
+    point(300, 196)
+    nrow = lambda r: any_text(1, 24 + 7 * r, 35)[1:].rstrip()
+
+    def para(rows):                     # the first paragraph of the page: its lines, from the third row
+        out = []
+        for r in rows[2:]:
+            if not r:
+                break
+            out.append(r)
+        return out
+    narrow = lambda: [nrow(r) for r in range(20)]
+    check("the help's window as the left half of the screen: its page folded again for 33 columns, the same words",
+          wait(lambda: nrow(0) == "SuperBASIC help" and " ".join(para(narrow())) == " ".join(para(wide))
+               and len(para(narrow())) > len(para(wide)) and max(len(r) for r in narrow()) <= 33),
+          lambda: (para(wide), narrow()[:10]))
+    shot("half")
     s.press(27)
     check("ESC closes the help: the editor again", wait(lambda: row(0) == "for i = 1 to 3") and left("sbhelp"),
           lambda: ([row(r) for r in range(3)], procs()))

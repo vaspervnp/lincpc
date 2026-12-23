@@ -268,6 +268,26 @@ cpc@lincpc:/home/cpc$ curl -s -f http://172.19.25.156:8080/nothere; echo $?
 - What it does not have: a progress meter (it writes nothing of its own unless something goes wrong, as with `-s -S`), cookies, HTTPS, IPv6, `-F` (multipart forms), `-C`, `-x`.
 - A line of LinCPC's shell holds 100 characters: for long addresses, put them in a variable (`U=http://172.19.25.156:8080; curl $U/hello.txt`).
 
+**irc.** `irc` is an IRC client: the package `irc`, on the network (`cpk install irc`; it needs a RAM expansion). It talks to a server's plain port, 6667 unless `-p` names another (there is no TLS on the CPC: a network that offers only port 6697 is out of reach).
+
+```
+cpc@lincpc:/home/cpc$ irc -n amstrad irc.libera.chat #cpc
+Connecting to irc.libera.chat ...
+09:05 -- Connected to irc.libera.chat
+09:05 -- You are in #cpc
+09:05 -- Topic of #cpc: Amstrad CPC talk
+09:05 -- In #cpc: amstrad @ann bob
+09:05 <ann> hello there
+[#cpc] hi all_
+```
+
+- `irc [-n nick] [-p port] [-v] [-w] [server [#channel]]`. Started with nothing it asks for the server, the nick and the channel, a line each (RETURN keeps what is in the brackets): that is how its entry in the desktop's start menu, **IRC** under Internet, starts it, in a Terminal window (with `-w`: at its end it waits for a key, so that what it said last can be read before the window closes).
+- It is a line at a time, as the terminal is: what comes is written and the screen scrolls, with the time in front; the line being typed stays at the bottom, after the channel or the person it goes to in brackets, and is put back under each line that comes. So it is the same on a console, over telnet or ssh and in a Terminal window, and long lines fold by their words at the terminal's width (40 columns too).
+- A line typed goes to the channel in the prompt. Commands start with `/`: `/join #channel [key]`, `/part [text]`, `/msg nick text`, `/query nick` (what is typed goes to that person from then on), `/me text`, `/nick name`, `/names`, `/topic [text]`, `/whois nick`, `/raw line` (a line of the protocol as it is), `/quit [text]`, `/help`. A line that has to start with a `/` is typed with two. DEL takes a character back, CTRL+U the whole line; a line holds 400 characters.
+- What it shows: `<nick> text` in the channel typed to, `<nick:#other> text` from another one it is in, `*nick* text` said to it alone, `-nick- text` for a notice, `* nick text` for `/me`, and lines that start with `--` for the rest (who came and left, the topic, the server's refusals). The server's welcome and message of the day are passed over; `-v` shows them.
+- The server's text is not trusted: colours, bold and every control character (ESC among them) are dropped before a line is shown. A nick that is taken gets a `_` more. It answers a server's PING by itself, and a `VERSION` question with its name.
+- It ends with `/quit`, or when the server closes the connection (status 0); 1 when there is no network, no such host or no answer on the port.
+
 **browse, a web browser.** `browse` reads the web through [FrogFind](http://frogfind.com/), which searches with DuckDuckGo and turns any page, `https://` ones too, into simple HTML over plain HTTP: the package `browse`, on the network and on the net disc (`cpk install browse`; it needs a RAM expansion).
 
 ```
@@ -752,6 +772,36 @@ The two programs compared (a 33-line file on a 6128 with a RAM expansion, in the
 The page is drawn a row at a time: a row is made in memory, 80 bytes by 8 lines, and goes to the screen whole. Blank cells cost nothing, and a glyph is made over in a style the first time a cell of that style needs it. Both programs work this way; the C# one lays out only the rows it shows.
 
 `tests/editmd.py` (`make test-editmd`) installs both programs with `cpk` from the apps disc and tests them with the keys: typing, the selection, find, the menu, saving, the page in Mode 2 and in a window.
+
+## 23. joe, Joe's Own Editor
+
+`joe` is the editor of that name on Linux, made again for LinCPC: the package `joe` (`cpk install joe`; it needs a RAM expansion). Its keys are joe's, which are WordStar's: `^K` (CTRL+K) and a letter for files, blocks and searching, single CTRL keys to move and delete. **`^K H`** shows them at the top of the screen.
+
+```
+cpc@lincpc:/home/cpc$ joe notes.txt          a file (one that is not there yet: New file)
+cpc@lincpc:/home/cpc$ joe +120 big.c         at line 120
+cpc@lincpc:/home/cpc$ joe                    a text with no name yet: ^K D asks for one
+```
+
+The top line, in inverse, says `I` or `O` (insert or overtype), `W` (word wrap), `A` (autoindent), the file's name, `(Modified)`, the cursor's `Row` and `Col`, the time, and `Ctrl-K H for help`. Questions and messages are on the last line; `^C` gives a question up.
+
+| | |
+|---|---|
+| Moving | the cursor keys, or `^B` `^F` `^P` `^N`; `^Z` `^X` a word left and right; `^A` `^E` the line's start and end; `^U` `^V` a screen up and down; `^K U` `^K V` the top and the end of the file; `^K L` a line by its number; `^G` the bracket that matches the one under the cursor |
+| Deleting | DEL and `^D` (the key CLR too) a character; `^Y` the line; `^W` the word to the right, `^O` the word to the left; `^J` to the line's end |
+| Undo | `^_` takes the last command back (characters typed one after the other are one command), `^^` makes it again; `^K -` and `^K =` do the same, for a keyboard where `^_` is three keys (on the CPC it is CTRL+SHIFT+0) |
+| Blocks | `^K B` marks the start and `^K K` the end: the block shows in inverse. `^K C` copies it to the cursor, `^K M` moves it, `^K Y` deletes it, `^K W` writes it to a file, `^K .` and `^K ,` move its lines a column in and out |
+| Find | `^K F` asks for the text, then for options: `i` ignores the letters' case, `b` goes backwards, `r` replaces (it asks for the new text, and at each place `y`, `n`, or `r` for all the rest), `k` stays inside the block. `^L` finds the next one |
+| Files | `^K D` saves (it asks for the name: RETURN keeps it), `^K X` saves and ends, `^C` ends without saving (it asks first if the text was changed), `^K E` edits another file, `^K R` puts a file in at the cursor |
+| The rest | `^T` the options: overtype, word wrap, autoindent, the right margin; `^K J` fills the paragraph the cursor is in up to the margin, `^K A` centers the line; `^K SPACE` says where the cursor is and how large the text is; `^R` draws the screen again |
+
+- Word wrap is on for a text and off, with autoindent on, for a program's source (a name that ends in `.c`, `.cpp`, `.h`, `.cs`, `.sb`, `.asm`, `.sh` ...): a line typed past the right margin (76) goes on in the next one, cut at a blank.
+- A TAB stays a TAB in the file, and shows as blanks up to the next column that 8 divides. Greek is typed and shown as on the console (UTF-8).
+- A file may be larger than the program's memory: up to 64K, 255 characters in a line (longer lines are broken when it is read, and it says so). The text is `code`'s ([CODE.md](CODE.md)): blocks of it are in memory three at a time, the rest in `/tmp`.
+- Undo keeps its changes in a file of `/tmp`, up to 60K of them; a new file starts with none.
+- What it has not of Linux's joe: several files or windows at once, macros, the shell, regular expressions in a search, syntax colours.
+- On the desktop it is **Joe** under Accessories, in a Terminal window; over telnet or ssh it is the same.
+- LinCPC's terminal writes some 4000 characters a second and cannot insert a line: a typed character draws the rest of its line, a new line the screen from there down; going down past the last row moves the text up a line, going up past the first jumps half a screen.
 
 ## Running in Retro Virtual Machine
 

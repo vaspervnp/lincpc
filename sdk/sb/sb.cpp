@@ -49,7 +49,7 @@ enum { POOL = 60000, NSYM = 400, NLAB = 300, NAMES = 6000 };
 #pragma everypart tnext tmp rdw peekw pokew need num inum inum_of str getw putw at_end is_digit fail alloc
 #define W16
 #define w16 int
-enum { POOL = 13300, NSYM = 160, NLAB = 100, NAMES = 1500 };
+enum { POOL = 12840, NSYM = 160, NLAB = 100, NAMES = 1500 };  // (13300 before the desktop's words, item 186)
 #endif
 
 // ---------------------------------------------------------------- tokens
@@ -63,9 +63,13 @@ enum { K_FIRST = 128,
     K_PAUSE, K_EVERY, K_AFTER, K_POKE, K_DPOKE, K_CALL, K_INLINE, K_BYTES, K_WORDS, K_INCBIN,
     K_BANK, K_LOAD, K_SAVE, K_RANDOMIZE, K_CONST, K_BYTE, K_DIM, K_LOCAL, K_PROC, K_ENDPROC,
     K_PIXELS, K_PIXELSM,
+    K_SETTEXT, K_ADDITEM, K_CLEARLIST, K_GRIDPUT, K_CLOSEWIN, K_MENU,   // (the desktop: sbdesk.h. Its words
+                                        // start with w, but window and event: label, list, grid, menu are names
+                                        // that programs have for their own things)
     F_LEN, F_ASC, F_CHR, F_STR, F_HEX, F_VAL, F_LEFT, F_RIGHT, F_MID, F_ABS, F_SGN, F_MIN, F_MAX,
     F_INT, F_RND, F_SIN, F_COS, F_TIME, F_INKEY, F_PEEK, F_DPEEK, F_KEY, F_JOY, F_COLLIDE, F_MAPGET,
     F_POINT,
+    F_WINDOW, F_LABEL, F_BUTTON, F_FIELD, F_LIST, F_GRID, F_EVENT, F_EVWIN, F_EVCTL, F_EVKEY, F_EVCOL, F_EVTEXT,
     O_MOD, O_AND, O_OR, O_XOR, O_NOT, K_LAST };
 const char *g_kw[K_LAST - K_FIRST] = {
     "let", "goto", "gosub", "return", "end", "on", "if", "then", "else", "elseif", "endif",
@@ -76,16 +80,20 @@ const char *g_kw[K_LAST - K_FIRST] = {
     "pause", "every", "after", "poke", "dpoke", "call", "inline", "bytes", "words", "incbin",
     "bank", "load", "save", "randomize", "const", "byte", "dim", "local", "proc", "endproc",
     "pixels", "pixelsm",
+    "wtext", "wadd", "wclear", "wput", "wclose", "wmenu",
     "len", "asc", "chr$", "str$", "hex$", "val", "left$", "right$", "mid$", "abs", "sgn", "min", "max",
     "int", "rnd", "sin", "cos", "time", "inkey$", "peek", "dpeek", "key", "joy", "collide", "mapget",
     "point",
+    "window", "wlabel", "wbutton", "wfield", "wlist", "wgrid", "event", "evwin", "evctl", "evkey", "evcol", "evtext$",
     "mod", "and", "or", "xor", "not" };
+
+const char *g_evn[7] = { "click", "close", "key", "enter", "select", "menu", "grid" };
 
 // ---------------------------------------------------------------- errors
 enum { E_SYNTAX = 1, E_CHAR, E_LONG, E_NAME, E_LABEL, E_LABEL2, E_TYPE, E_BIG, E_CONST, E_TWICE,
        E_NOARR, E_SUBS, E_ARGS, E_NOBLOCK, E_OPEN, E_EXIT, E_NEST, E_ASSIGN, E_DIV0C, E_STEP0,
        E_NOFILE, E_LARGE, E_NAMES, E_STRX, E_NOTYET, E_ROW, E_EXPR, E_PROC, E_READ,
-       R_SUBS = 50, R_DIV0, R_DATA, R_STACK, R_STOP, R_FILE, R_ADDR };
+       R_SUBS = 50, R_DIV0, R_DATA, R_STACK, R_STOP, R_FILE, R_ADDR, R_NODESK, R_NOROOM };
 const char *g_cmsg[30] = { "", "Syntax error", "Bad character", "Line too long", "Name too long",
     "Unknown label", "Label defined twice", "Type mismatch", "Number too large", "Not a constant",
     "Defined twice", "Not an array", "Wrong number of subscripts", "Wrong number of arguments",
@@ -93,8 +101,9 @@ const char *g_cmsg[30] = { "", "Syntax error", "Bad character", "Line too long",
     "Cannot assign", "Division by zero", "Step is zero", "File not found", "Program too large",
     "Too many names", "String expression too complex", "Not in this version yet", "Bad picture row",
     "Expression too complex", "Procedure in the wrong place", "Cannot read the file" };
-const char *g_rmsg[7] = { "Subscript out of range", "Division by zero", "Out of data", "Stack full",
-    "Stopped", "Cannot read or write the file", "Address outside the program's memory" };
+const char *g_rmsg[9] = { "Subscript out of range", "Division by zero", "Out of data", "Stack full",
+    "Stopped", "Cannot read or write the file", "Address outside the program's memory",
+    "No desktop here (startx)", "The desktop has no room for it" };
 
 jmp_buf g_jmp;
 int g_err, g_errline, g_depth;
@@ -355,6 +364,18 @@ void tokenise(const char *s)
             for (k = 0; k < K_LAST - K_FIRST; k++)
                 if (!strcmp(name, g_kw[k]))
                     break;
+            if (k == K_LAST - K_FIRST && !local && !memcmp(name, "ev_", 3)) {
+                // the desktop's events by name (sbdesk.h): numbers, and none of the program's symbols
+                for (k = 0; k < 7 && strcmp(name + 3, g_evn[k]); k++)
+                    ;
+                if (k < 7) {
+                    emit(T_INT);
+                    emit(k + (k > 2) + 1);      // click 1, close 2, key 3, enter 5, select 6, menu 7, grid 8
+                    emit(0);
+                    continue;
+                }
+                k = K_LAST - K_FIRST;
+            }
             if (k < K_LAST - K_FIRST && !local) {
                 k += K_FIRST;
                 if (k == K_REM)
@@ -577,6 +598,10 @@ void rare(int c);
 void gosub(unsigned pos);
 void jump(unsigned pos);
 int gfunc(int c, int a, int b);
+int dfunc(int c);                       // (the desktop's words: sbdesk.h, at the end)
+int dtext(char *t);
+void dstmt(int c);
+void dclose();
 
 void primary()
 {
@@ -838,8 +863,16 @@ void primary()
         need(')');
         vi = gfunc(c, a, n);
         break;
+    case F_EVTEXT:
+        t = tmp();
+        vn = dtext(t);
+        vs = t;
+        vt = TY_STR;
+        return;
     default:
-        fail(E_SYNTAX);
+        if (c < F_WINDOW || c > F_EVCOL)
+            fail(E_SYNTAX);
+        vi = dfunc(c);                  // (it reads what is in its brackets itself)
     }
     vt = TY_INT;
 }
@@ -1850,7 +1883,10 @@ void run(int until)                     // to the program's end, or until the st
         case K_CALL: case K_INLINE: case K_BANK:
             fail(E_NOTYET);
         default:
-            fail(E_SYNTAX);
+            if ((c < K_SETTEXT || c > K_MENU) && (c < F_WINDOW || c > F_EVENT))
+                fail(E_SYNTAX);
+            flush();                    // the desktop's statements, and its functions as statements
+            dstmt(c);
         }
     }
 }
@@ -2415,11 +2451,13 @@ int srcline(int l)                      // its number in its file
 }
 
 #include "sbgfx.h"
+#include "sbdesk.h"
 
 int g_wait;                             // sb -w: the window it runs in closes with it, so it waits
 
 void ended()
 {
+    dclose();
 #ifndef PC
     char c;
     if (!g_wait)

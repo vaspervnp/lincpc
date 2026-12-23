@@ -97,16 +97,25 @@ def main():
     until(s, "rm /root/.deskrc", "rc")  # (none: the desktop as it comes)
     check("desk -k loads the module", until(s, "desk -k", "k2"), s.text)
 
+    regs = s.cpc.psg_regs               # the AY's registers: channel A's tone and volume
+    tone = lambda: (lambda r: (r[0] | (r[1] & 15) << 8) if r[8] & 15 else 0)(regs())
+    heard = set()                       # channel A's tones while the desktop started
+
     def startx(mode):
         s.line("startx", settle=0)
-        for _ in range(80):
-            s.frames(25)
-            if s.cpc.mode == mode:
+        heard.clear()
+        for _ in range(80 * 25):
+            s.frames(1)
+            heard.add(tone())
+            if s.cpc.mode == mode and _ % 25 == 24:
                 break
-        s.frames(250)
+        for _ in range(250):
+            s.frames(1)
+            heard.add(tone())
 
     startx(1)
     check("startx: Mode 1", s.cpc.mode == 1, s.text)
+    check("no sound as it starts: ~/.deskrc names none", heard == {0}, lambda: sorted(heard))
 
     nums = [int(v) for v in re.findall(r"\d+", open(os.path.join(ROOT, "build", "desk", "font4.h")).read().split("{", 1)[1])]
     font, font8 = {}, {}
@@ -267,12 +276,42 @@ def main():
           lambda: (line_text(18, 17, 20), line_text(18, 104, 34)))
     shot("mode1")
 
+    # ---- the sound of the desktop's start (plan item 180) ----
+    # Its button is under the mode's: a click is the next tune, heard at once. Chime is C5, E5, G5
+    # and a long C6 on channel A: periods 119, 95, 80 and 60.
+    sound = lambda col: line_text(col + 1, 116, 32).strip()
+    was = sound(18)
+    point(col_x(30), 118)
+    mouse(0, 0, 1)
+    s.frames(10)
+    mouse(0, 0, 0)
+    played = set()
+    for _ in range(110):
+        s.frames(1)
+        played.add(tone())
+    point(300, 170)                     # (the pointer off the button's text)
+    s.frames(20)
+    check("Settings has a button for it, which says none; a click: Chime, and it is heard",
+          was == "Sound at start: none" and sound(18) == "Sound at start: Chime" and {119, 95, 80, 60} <= played,
+          lambda: (was, sound(18), sorted(played)))
+    s.frames(60)
+    check("and silence after it", tone() == 0, tone)
+
+    # ---- the desktop's login at boot (plan item 185): the first button; root's, saved with the rest ----
+    boot = lambda col: line_text(col + 1, 29, 32).strip()
+    was = boot(18)
+    click(30, 31)
+    point(300, 170)
+    s.frames(20)
+    check("Settings has a button for the login at boot, which says off; a click: on",
+          was == "Desktop at boot: off" and wait(lambda: boot(18) == "Desktop at boot: on"), lambda: (was, boot(18)))
+
     # ---- to Mode 0 ----
     click(30, 106)
     point(300, 150)
     check("a click on it: the other mode", wait(lambda: button(18) == "Desktop 1: Mode 0, 40 columns"),
           lambda: line_text(18, 104, 34))
-    click(46, 122)                      # Save
+    click(46, 134)                      # Save
     wait(lambda: s.cpc.mode == 0)
     s.frames(300)
     check("Save: the screen is in Mode 0", s.cpc.mode == 0, lambda: s.cpc.mode)
@@ -283,7 +322,7 @@ def main():
     check("no pen past the four on it", not any(b & 0x33 for b in ram),
           lambda: [(i, hex(b)) for i, b in enumerate(ram) if b & 0x33][:8])
     check("the pointer is drawn, in Mode 0's pixels", any(ram[at(75 + i, 150 + r)] != 0xC0 for i in range(4) for r in range(10))
-          and all(ram[at(70 + i, 140 + r)] == 0xC0 for i in range(4) for r in range(8)),
+          and all(ram[at(70 + i, 160 + r)] == 0xC0 for i in range(4) for r in range(8)),
           lambda: [ram[at(75 + i, 150 + r)] for r in range(10) for i in range(4)])
     check("the taskbar across 40 columns: the start button, the desktops, the clock", line_text(1, 191, 6, 1) == "LinCPC"
           and line_text(34, 191, 5)[2] == ":" and line_text(25, 191, 8, 0)[0] == "1",
@@ -291,8 +330,8 @@ def main():
     # the windows start at the left: Settings at (0, 16)
     check("Settings drawn again, at the left: its title, its buttons, what it says",
           line_text(2, 17, 8) == "Settings" and button(2) == "Desktop 1: Mode 0, 40 columns"
-          and line_text(2, 120, 5) == "Saved",
-          lambda: (line_text(2, 17, 20), line_text(2, 104, 34), line_text(2, 120, 20)))
+          and line_text(2, 132, 5) == "Saved",
+          lambda: (line_text(2, 17, 20), line_text(2, 104, 34), line_text(2, 132, 20)))
     check("its button on the taskbar, 7 columns", line_text(11, 191, 5, 0) == "Setti", lambda: line_text(9, 191, 16, 0))
     m0 = bytes(ram)
 
@@ -301,7 +340,7 @@ def main():
     point(300, 150)
     check("a click more: Mode 2", wait(lambda: button(2) == "Desktop 1: Mode 2, black/white"),
           lambda: line_text(2, 104, 34))
-    click(30, 122)
+    click(30, 134)
     wait(lambda: s.cpc.mode == 2)
     s.frames(300)
     point(300, 150)
@@ -314,8 +353,8 @@ def main():
           lambda: (s.cpc.mode, line_text(0, 191, 12, inv=True), line_text(62, 191, 18), line_text(62, 191, 18, inv=True)))
     check("Settings in it, at the left: its title paper on ink, its buttons, what it says",
           line_text(2, 17, 8, inv=True) == "Settings" and button(2) == "Desktop 1: Mode 2, black/white"
-          and line_text(2, 120, 5) == "Saved" and line_text(3, 42, 32).strip() == "Windows: Pastel yel.",
-          lambda: (line_text(0, 17, 20, inv=True), line_text(0, 104, 36), line_text(0, 120, 20), line_text(0, 42, 36)))
+          and line_text(2, 132, 5) == "Saved" and line_text(3, 42, 32).strip() == "Windows: Pastel yel.",
+          lambda: (line_text(0, 17, 20, inv=True), line_text(0, 104, 36), line_text(0, 132, 20), line_text(0, 42, 36)))
     check("its button on the taskbar: the window in front, paper on ink", line_text(11, 191, 8, inv=True) == "Settings",
           lambda: (line_text(9, 191, 16, inv=True), line_text(9, 191, 16)))
     # the window's frame is a column of two pixels of ink; its inside paper; the desktop beside it a
@@ -323,7 +362,7 @@ def main():
     # the windows' titles would be lost in it); the pointer is on the desktop
     grey = lambda y: 0x55 if y & 1 else 0xAA
     check("a frame of two pixels, paper inside it, the desktop a grey, the pointer drawn",
-          all(ram[at(0, y)] == 0xC0 and ram[at(20, y)] == 0 and ram[at(37, y)] == 0x03 for y in (30, 61, 88))
+          all(ram[at(0, y)] == 0xC0 and ram[at(20, y)] == 0 and ram[at(37, y)] == 0x03 for y in (61, 88, 127))
           and all(ram[at(x, y)] == grey(y) for y in (0, 30, 61, 88, 187) for x in (40, 55, 79))
           and any(ram[at(75 + i, 150 + r)] != grey(150 + r) for i in range(3) for r in range(10)),
           lambda: ([hex(ram[at(x, 61)]) for x in (0, 1, 20, 36, 37, 38, 40)], [hex(ram[at(75 + i, 152)]) for i in range(3)]))
@@ -333,7 +372,7 @@ def main():
     click(14, 106)
     point(300, 150)
     wait(lambda: button(2) == "Desktop 1: Mode 1, 80 columns")
-    click(30, 122)
+    click(30, 134)
     wait(lambda: s.cpc.mode == 1)
     s.frames(300)
     check("Mode 1 again, by a click more", s.cpc.mode == 1 and line_text(74, 191, 5)[2] == ":"
@@ -364,7 +403,7 @@ def main():
     click(14, 106)
     point(300, 150)
     wait(lambda: button(2) == "Desktop 1: Mode 0, 40 columns")
-    click(30, 122)
+    click(30, 134)
     wait(lambda: s.cpc.mode == 0)
     s.frames(300)
     click(3, 194)                       # the start button
@@ -472,8 +511,10 @@ def main():
     # ---- colour: a picture in the sixteen pens of Mode 0 (plan item 175) ----
     # Web shows the page's GIF: gifpic makes it sixteen pens (the desktop is in Mode 0: ~/.deskrc), Web
     # sends it as it is, and the desktop puts it on the screen itself. The picture is 120 pixels of
-    # Mode 0 by 120 lines: 30 columns, its window 32, asked for at (10, 14) and moved to (8, 14) to fit;
-    # the picture at column 9, line 25: bytes 18 to 77 of the screen's lines.
+    # Mode 0 by 120 lines, 30 columns, and stands in the page (plan item 182), under the line of its
+    # link: 18 rows of the page's 17 in the window, so the page moves up until the link's line is the
+    # first, and the picture is the 16 rows under it: 112 of its lines, from line 46 of the screen,
+    # at column 1: bytes 2 to 61 of the screen's lines. The rest shows when the page scrolls.
     from_tty2("deskweb /root/web/p.html &")
     wait(lambda: grid_text(1, 39, 6) == "Colour")
     s.frames(150)
@@ -484,9 +525,13 @@ def main():
     wb, ph = scene16[2], scene16[3]
     want = [scene16[16 + y * wb:16 + (y + 1) * wb] for y in range(ph)]
 
-    def pic(x=18, y=25):
+    full = want
+    want = full[:112]                   # (what the window has room for)
+    ph = 112
+
+    def pic(x=2, y=46, n=112):
         ram = s.screen_ram()
-        return [bytes(ram[at(x + i, y + r)] for i in range(wb)) for r in range(ph)]
+        return [bytes(ram[at(x + i, y + r)] for i in range(wb)) for r in range(n)]
     for waited in range(200):
         s.frames(25)
         if pic() == want:
@@ -494,9 +539,13 @@ def main():
     print("      (the picture was there %.1f s after RETURN)" % ((waited + 1) * 0.5))
     shot("colour")
     got = pic()
-    check("RETURN: the picture in sixteen pens, every byte of the screen as tests/gif.py works it out",
-          got == want and (wb, ph) == (60, 120) and line_text(10, 15, 7) == "Picture",
-          lambda: (wb, ph, line_text(8, 15, 12), [(y, got[y].hex()[:40], want[y].hex()[:40]) for y in range(ph) if got[y] != want[y]][:4]))
+    under = [bytes(s.screen_ram()[at(2 + i, 158 + r)] for i in range(wb)) for r in range(2)]
+    check("RETURN: the picture in sixteen pens in the page, under its link's line, which is the window's first now; "
+          "every byte of its 112 lines that fit as tests/gif.py works it out, none drawn past the page's window",
+          got == want and (wb, len(full)) == (60, 120) and "Scene" in grid_text(1, 39, 12, 2) + grid_text(1, 39, 12, 1)
+          and not any(b & 0x33 for l in under for b in l),
+          lambda: (wb, len(full), grid_text(0, 39, 40), [l.hex()[:40] for l in under],
+                   [(y, got[y].hex()[:40], want[y].hex()[:40]) for y in range(ph) if got[y] != want[y]][:4]))
     check("pens past the desktop's four are on the screen", sum(1 for l in got for b in l if b & 0x33) > 1000,
           lambda: sum(1 for l in got for b in l if b & 0x33))
 
@@ -520,37 +569,51 @@ def main():
         bad_ink = []
         for (px, py) in [(x, y) for y in range(2, ph, 9) for x in range(1, 120, 7)]:
             b = want[py][px // 2]
-            c = seen(int(x0 + (36 + px + 0.5) * wide), y199 - 199 + 25 + py)
+            c = seen(int(x0 + (4 + px + 0.5) * wide), y199 - 199 + 46 + py)
             if c != inks[pen(b, px & 1)]:
                 bad_ink.append((px, py, c, inks[pen(b, px & 1)]))
         check("the colours on the screen are the picture's: pens 4 to 15 have its inks (%s)"
               % " ".join(str(k) for k in scene16[4:16]), not bad_ink and len(set(scene16[4:16])) > 5, lambda: bad_ink[:8])
     except ImportError:
         print("      (no Pillow here: the colours the emulator draws are not looked at)")
-    # Hello lies at (6, 30), 34 columns by 74 lines: in front, it covers lines 30 to 103 of the picture
+    # Hello lies at (6, 30), 34 columns by 74 lines: in front, it covers the picture's first 58
+    # lines (46 to 103 of the screen) from its sixth column on (byte 10 of its 60)
     click(20, 194)                      # Hello's button on the taskbar
     point(300, 180)
     s.frames(100)
     got = pic()
     shot("covered")
-    check("a window in front of it: its own pixels there, in the four pens, and the picture above and below",
-          all(not (b & 0x33) for y in range(30 - 25, 104 - 25) for b in got[y])
-          and got[:30 - 25] == want[:30 - 25] and got[104 - 25:] == want[104 - 25:] and line_text(8, 31, 5) == "Hello",
-          lambda: (line_text(6, 31, 12), [y for y in range(ph) if got[y] != want[y]][:6],
-                   [y for y in range(5, 79) if any(b & 0x33 for b in got[y])][:6]))
-    click(12, 18)                       # the picture's title: in front again
+    check("a window in front of it: its own pixels there, in the four pens, and the picture beside and below",
+          all(not (b & 0x33) for y in range(104 - 46) for b in got[y][10:])
+          and all(got[y][:10] == want[y][:10] for y in range(104 - 46)) and got[104 - 46:] == want[104 - 46:]
+          and line_text(8, 31, 5) == "Hello",
+          lambda: (line_text(6, 31, 12), [y for y in range(58, ph) if got[y] != want[y]][:6],
+                   [y for y in range(58) if any(b & 0x33 for b in got[y][10:])][:6]))
+    # (Web's window is at line 6: its title, its menu bar under it, the page's first row at 39)
+    click(12, 9)                        # Web's title: in front again
     point(300, 180)
     check("in front again: all of it", wait(lambda: pic() == want), lambda: [y for y in range(ph) if pic()[y] != want[y]][:6])
-    drag(12, 18, 10, 40)                # moved by its title: two columns left, 22 lines down
+    drag(12, 9, 12, 5)                  # Web moved by its title: four lines up
     point(300, 180)
-    check("moved on the screen with its window", wait(lambda: pic(14, 47) == want),
-          lambda: [y for y in range(ph) if pic(14, 47)[y] != want[y]][:6])
-    s.type("x")
+    check("moved on the screen with its window", wait(lambda: pic(2, 42) == want),
+          lambda: [y for y in range(ph) if pic(2, 42)[y] != want[y]][:6])
+    # DOWN: no link further on, the text half a window on (8 lines): the picture's first seven rows
+    # are above the window, and its lines from the 50th on, the last among them, are at the window's top
+    s.press(cpctest.K_DOWN)
+    check("DOWN: the page scrolls on and the picture with it: its lines from the 50th to the last, at the window's top",
+          wait(lambda: pic(2, 35, 71) == full[49:]), lambda: [y for y in range(71) if pic(2, 35, 71)[y] != full[49 + y]][:6])
+    shot("colour_end")
+    s.press(cpctest.K_UP)               # back: the link's line the window's first, and with DOWN it is chosen again
+    wait(lambda: pic(2, 42) == want)
+    s.frames(60)
+    s.press(cpctest.K_DOWN)
     s.frames(150)
+    s.press(0x0D)
+    s.frames(250)
     ram = s.screen_ram()
-    check("a key puts it away: no pen past the four is left on the screen", not any(b & 0x33 for b in ram)
-          and grid_text(1, 39, 4) == "Colo" and line_text(8, 31, 5) == "Hello",     # (Hello is in front now, from column 6)
-          lambda: (sum(1 for b in ram if b & 0x33), grid_text(0, 39, 40), line_text(6, 31, 12)))
+    check("RETURN on its link again puts it away: no pen past the four is left on the screen", not any(b & 0x33 for b in ram)
+          and grid_text(1, 35, 4) == "Colo",
+          lambda: (sum(1 for b in ram if b & 0x33), [grid_text(0, 35 + 7 * r, 40) for r in range(4)]))
 
     # ---- the second desktop in Mode 2, the first still in Mode 0; a picture in two pens ----
     from_tty2("kill %1; kill %2")       # (Settings and Notepad go: the shell holds four jobs)
@@ -569,21 +632,22 @@ def main():
     click(30, 106)
     point(300, 150)
     check("two clicks: Mode 2", wait(lambda: button(18) == "Desktop 2: Mode 2, black/white"), lambda: line_text(18, 104, 34))
-    click(46, 122)
+    click(46, 134)
     wait(lambda: s.cpc.mode == 2)
     s.frames(300)
     point(300, 150)
     s.frames(100)
     check("Save: this desktop in Mode 2, its number paper on ink on the taskbar",
-          s.cpc.mode == 2 and line_text(2, 17, 8, inv=True) == "Settings" and line_text(2, 120, 5) == "Saved"
+          s.cpc.mode == 2 and line_text(2, 17, 8, inv=True) == "Settings" and line_text(2, 132, 5) == "Saved"
           and line_text(67, 191, 1, inv=True) == "2" and line_text(65, 191, 1) == "1",
-          lambda: (s.cpc.mode, line_text(0, 17, 20, inv=True), line_text(0, 120, 20), line_text(62, 191, 12)))
+          lambda: (s.cpc.mode, line_text(0, 17, 20, inv=True), line_text(0, 132, 20), line_text(62, 191, 12)))
     s.fkey(2)
     s.frames(150)
-    ok = until(s, "cat /tmp/.deskmode; grep mode /root/.deskrc", "dm")
+    ok = until(s, "cat /tmp/.deskmode; grep mode /root/.deskrc; ls /etc/deskboot", "dm")
     rows = [r.rstrip() for r in s.screen()]
     check("/tmp/.deskmode names the desktop on the screen and its mode; ~/.deskrc has a mode for each",
           ok and "mode 2" in rows and "desk 2" in rows and "mode 0 2 1 1" in rows, s.text)
+    check("and Save, as root, made /etc/deskboot: the desktop's login at the next boot", "/etc/deskboot" in rows, s.text)
     s.line("deskweb /root/web/p.html &")
     s.frames(200)
     s.fkey(1)
@@ -594,12 +658,13 @@ def main():
           lambda: [grid_text(0, 39 + 7 * r, 40) for r in range(3)])
     s.press(0x0D)                       # the picture: gifpic makes it of this desktop's mode, two pens
     mono = giftest.expect2(spix, sw, sh, spal, maxh=133)
-    wb2, ph2 = mono[2], mono[3]         # 120 cells of two pixels by 60 lines: 30 columns, at column 11, line 25
+    wb2, ph2 = mono[2], mono[3]         # 120 cells of two pixels by 60 lines: 30 columns, in the page under
+                                        # its link's line, the third: at column 5, line 60
     want2 = [mono[4 + y * wb2:4 + (y + 1) * wb2] for y in range(ph2)]
 
     def pic2():
         ram = s.screen_ram()
-        return [bytes(ram[at(11 + i, 25 + r)] for i in range(wb2)) for r in range(ph2)]
+        return [bytes(ram[at(5 + i, 60 + r)] for i in range(wb2)) for r in range(ph2)]
     for waited in range(200):
         s.frames(25)
         if pic2() == want2:
@@ -607,8 +672,8 @@ def main():
     shot("mono")
     got = pic2()
     check("RETURN: the picture in two pens, every byte of the screen as tests/gif.py works it out",
-          got == want2 and (wb2, ph2) == (30, 60) and line_text(12, 15, 7, inv=True) == "Picture",
-          lambda: (wb2, ph2, line_text(10, 15, 12, inv=True),
+          got == want2 and (wb2, ph2) == (30, 60) and grid_text(5, 39, 6) == "Colour",
+          lambda: (wb2, ph2, [grid_text(0, 39 + 7 * r, 40) for r in range(4)],
                    [(y, got[y].hex()[:40], want2[y].hex()[:40]) for y in range(ph2) if got[y] != want2[y]][:4]))
     click(66, 194)                      # the first desktop: Mode 0, and all as it was left
     wait(lambda: s.cpc.mode == 0)
@@ -658,6 +723,10 @@ def main():
     data.clear()
     check("startx: Mode 0 at once, the taskbar across 40 columns", s.cpc.mode == 0 and line_text(1, 191, 6) == "LinCPC"
           and line_text(34, 191, 5)[2] == ":", lambda: (s.cpc.mode, line_text(0, 191, 40)))
+    check("and it plays the tune that was saved with the mode, Chime, as it starts", {119, 95, 80, 60} <= heard,
+          lambda: sorted(heard))
+    s.frames(100)
+    check("silence after it: the sound is given back", tone() == 0, tone)
     ram = s.screen_ram()
     check("the desktop black, the pointer on it", sum(1 for y in range(189) for x in range(80) if ram[at(x, y)] == 0xC0) > 14000,
           lambda: sum(1 for y in range(189) for x in range(80) if ram[at(x, y)] == 0xC0))

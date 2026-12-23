@@ -8,8 +8,10 @@ This is the rest of the way, the part that fetches: sdk/desk/web.cpp built for t
 sanitizers (tests/web/pc.h: the PC's sockets, gifpic as a program of the PC, and in the desktop's
 place a desk_sys that writes down every message and gives the keys of a script), against a server
 of this test. What is checked: an image is a link in the text; RETURN fetches it, has gifpic make
-it the desktop's, and sends it to a window of its own line by line, the bytes worked out from the
-pixels by tests/gif.py; a picture that has moved, one sent in chunks, one at an https address, one
+it the desktop's, and sends it line by line, the bytes worked out from the
+pixels by tests/gif.py, into the page itself, under the line of its link (plan item 182: the rows
+under it left empty, the page's lines after them; a second one, a third in the first's place;
+RETURN again puts one away); a picture that has moved, one sent in chunks, one at an https address, one
 inside a link, a link to a GIF (by its name, by what its server calls it); and what is said of
 one that is not there, is no GIF, or is too large. FrogFind is this test's server too: nothing
 is asked of the network outside this machine.
@@ -183,14 +185,24 @@ def main():
           "dot is not there", any(t.startswith("[First] and [image] and [Secure] [Gone] [Png] [Big] Log") for t in rows)
           and any(t.startswith("[img] end.") for t in rows) and not any("Dot" in t for t in rows), lambda: rows[:24])
 
-    shown = []                          # the pictures: (bytes a line, lines, {line: bytes})
+    # The pictures are in the page (plan item 182): each is made in Web's own window, in one of two
+    # controls (the desktop keeps two pictures), and a 'v' says where it stands and which lines show.
+    shown = []                          # the pictures: [bytes a line, lines, {line: bytes}, control, its 'v's]
+    web = [b[0] for k, b in msgs if k == "G"][0]        # (the window of the page's grid)
+    wins = [b for k, b in msgs if k == "W"]
+    at = {}                             # where each row's text stands now: {row: text}
+    first_rows = None                   # the rows as they were when the first picture's lines came
     for k, b in msgs:
-        if k == "W" and text(b[6:]) == "Picture":
-            shown.append([0, 0, {}])
-        elif k == "C" and shown:        # C: win, control, x, y, bytes a line, lines
-            shown[-1][0], shown[-1][1] = b[4], b[5]
+        if k == "C":                    # C: win, control, x, y, bytes a line, lines
+            shown.append([b[4], b[5], {}, b[1], [], b[0]])
         elif k == "Q" and shown:        # Q: win, control, line, column, bytes
             shown[-1][2][b[2]] = b[4:]
+            if len(shown) == 1 and first_rows is None:
+                first_rows = dict(at)
+        elif k == "v" and shown:        # v: win, control, x, y, first line, lines
+            [s for s in shown if s[3] == b[1]][-1][4].append(tuple(b[2:6]))
+        elif k == "R" and b[3] == 0:    # R: win, grid, row, column, text
+            at[b[2]] = text(b[4:])
 
     def same(i, name):
         want = pics[name][1]
@@ -198,8 +210,25 @@ def main():
         return (i < len(shown) and shown[i][0] == wb and shown[i][1] == h
                 and [shown[i][2].get(y) for y in range(h)] == [want[4 + y * wb:4 + (y + 1) * wb] for y in range(h)])
 
-    brief = lambda: [(s[0], s[1], len(s[2])) for s in shown]
-    check("six pictures were shown, each in a window of its own", len(shown) == 6, brief)
+    brief = lambda: [(s[0], s[1], len(s[2]), s[3], s[4]) for s in shown]
+    # (the fifth, a link by its name, takes the older one's place; the sixth comes as a page would,
+    # and a page that is left has its pictures put away: the first control again)
+    check("six pictures were shown, in the page: Web's own window, no other, two controls in turn",
+          len(shown) == 6 and all(s[5] == web for s in shown) and len(wins) == 1
+          and [s[3] for s in shown] == [shown[0][3], shown[1][3]] * 2 + [shown[0][3]] * 2 and shown[0][3] != shown[1][3], brief)
+    # the first one: under the line of its link, the lines after it six rows down (40 lines: 6 rows)
+    r1 = [r for r, x in sorted((first_rows or {}).items()) if x.startswith("[First] and")]
+    check("the first stands under its link's line: placed there, all its 40 lines, the rows under it empty and "
+          "the page's next line after them",
+          len(r1) == 1 and shown[0][4][:1] == [(1, 14 + 7 * (r1[0] + 1), 0, 40)]
+          and all(not first_rows.get(r1[0] + 1 + k, "").strip() for k in range(6))
+          and first_rows.get(r1[0] + 7, "").startswith("[img] end."),
+          lambda: (r1, shown[0][4] if shown else None, sorted((first_rows or {}).items())[:14]))
+    check("the second is under the same line: the page moves up a line for its 15 rows (100 lines), all of them in "
+          "the window; the first, under it now and past the window's end, shows no line",
+          len(shown) > 1 and shown[1][4][:1] == [(1, 14 + 7 * r1[0], 0, 100)] and shown[0][4][1:2] == [(1, 14, 0, 0)], brief)
+    check("the third takes the place of the first, which is put away first: none of its lines show",
+          len(shown) > 2 and shown[0][4][-1][3] == 0, brief)
     check("RETURN on [First]: fetched, and every line of it sent as tests/gif.py works it out", same(0, "pic"), brief)
     check("one that has moved, sent in chunks, interlaced, twice the window's size: the same, at half",
           same(1, "photo"), brief)
@@ -222,11 +251,35 @@ def main():
           any(t.startswith("Page B is here.") for t in rows), lambda: rows[-12:])
     check("while it works the status line says what it does, and then how the picture goes away",
           "Loading the picture ..." in said and "Drawing the picture ..." in said
-          and said.count("A key closes the picture") == 6, said)
+          and said.count("RETURN again closes the picture") == 6, said)
     ours = [t for t in said if "icture" in t]
     check("what it says of pictures fits the status line, 32 characters", ours and max(len(t) for t in ours) <= 32, ours)
     left = sorted(os.listdir(os.path.join(work, "web")))
     check("its files of the pictures are gone", not [f for f in left if f[-1] in "gp"], left)
+
+    # ---- RETURN on its link again puts a picture away ----
+    log = os.path.join(work, "logr")
+    env = dict(os.environ, WEB_LOG=log, WEB_KEYS="RET RET", WEB_GIFPIC=gp + " -m 1", BROWSE_FREE_K="500")
+    r = subprocess.run([exe, "http://127.0.0.1:%d/a.html" % srv.port], cwd=work, env=env, stdout=subprocess.PIPE,
+                       stderr=subprocess.PIPE, timeout=300)
+    err = r.stderr.decode("utf-8", "replace")
+    at, views, said2, made = {}, [], [], 0
+    for l in open(log).read().splitlines():
+        p = l.split(" ")
+        b = bytes(int(x, 16) for x in p[1:])
+        if p[0] == "R" and b[3] == 0:
+            at[b[2]] = text(b[4:])
+        elif p[0] == "v":
+            views.append(tuple(b[2:6]))
+        elif p[0] == "T":
+            said2.append(text(b[2:]))
+        elif p[0] == "C":
+            made += 1
+    r1 = [r for r, x in sorted(at.items()) if x.startswith("[First] and")]
+    check("RETURN on its link again: the picture is put away, the page's lines are where they were, and it says so",
+          r.returncode == 0 and not err and made == 1 and len(views) == 2 and views[-1] == (1, 14, 0, 0) and len(r1) == 1
+          and at.get(r1[0] + 1, "").startswith("[img] end.") and not at.get(r1[0] + 7, "").strip()
+          and "The picture is put away" in said2, lambda: (r.returncode, err[:2000], made, views, sorted(at.items())[:12], said2[-4:]))
 
     # ---- the desktop in Mode 0: the picture in sixteen pens (plan item 175) ----
     log = os.path.join(work, "log0")

@@ -3,6 +3,11 @@
 //      startx                  runs the desktop (/usr/bin/desk) and waits for it to end
 //      startx -f               with less than 1MB of RAM too (for tests)
 //
+// As the desktop starts, the tune the user chose in Settings is heard (plan item 180): Settings
+// itself plays it, started here as "desksettings -s". (It has the tunes and reads ~/.deskrc; in
+// this program they were two pages more, and those are pages that a large program started from a
+// console's shell then lacks: Web's helper for pictures.)
+//
 //      on the PC:   tools/lcc.py sdk/desk/startx.cpp -o STARTX
 #include <stdio.h>
 #include <string.h>
@@ -29,6 +34,7 @@ int main(int argc, char **argv)
         printf("startx: cannot start /usr/bin/desk\n");
         return 1;
     }
+    spawn("/usr/bin/desksettings", "-s");       // (the tune, while the desktop loads; it ends by itself)
     int st = 0;
     while (wait(&st) != pid)
         ;

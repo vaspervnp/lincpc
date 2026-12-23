@@ -85,6 +85,60 @@ _memsum:                                ;   a sum of n bytes that depends on the
         dec bc
         jr .loop
 endif
+; Becoming a user (root's: the desktop's login at boot, plan item 185, does what login does).
+; Here and not in libc.asm: cc's library is the whole of that, in every program it makes.
+ifused _setuid                          ; int setuid(int uid)   this process is that user from now on
+_setuid:
+        pop de
+        pop hl
+        push hl
+        push de
+        SYS NR_SETUID
+        jr __xr0
+endif
+ifused _setgid                          ; int setgid(int gid)
+_setgid:
+        pop de
+        pop hl
+        push hl
+        push de
+        SYS NR_SETGID
+        jr __xr0
+endif
+ifused _setgroups                       ; int setgroups(const int *four)   its other groups: four numbers, -1 none
+_setgroups:
+        pop de
+        pop hl
+        push hl
+        push de
+        SYS NR_SETGROUPS
+        jr __xr0
+endif
+ifused _ttylogin                        ; int ttylogin(int fd, int uid, int on)   the terminal's session is that
+_ttylogin:                              ;   user's from now on (on: 1), or over (0)
+        ld hl,2
+        add hl,sp
+        ld a,(hl)                       ; the descriptor
+        inc hl
+        inc hl
+        ld e,(hl)
+        inc hl
+        ld d,(hl)
+        inc hl
+        ld c,(hl)
+        ex de,hl                        ; HL = uid, C = on
+        ld b,TIOCSLOGIN
+        SYS NR_IOCTL
+        jr __xr0
+endif
+ifused __xr0                            ; 0, or -1 with errno
+__xr0:  ld hl,0
+        ret nc
+        ld l,a
+        ld (_errno),hl
+        ld hl,-1
+        ret
+endif
 ifused _savepace                        ; int savepace(int work, int idle)
 _savepace:                              ;   the save of the whole image (LINCPC.SAV) works `work`
         pop hl                          ;   jiffies, 1-255, then sleeps `idle`, 0-255 (0: no pauses);

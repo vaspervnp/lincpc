@@ -31,7 +31,8 @@
 // package's lines, the status and cpk's output (12 as Apps comes, g_rows; 13 on the whole
 // desktop); a row is 70 columns as ever.
 enum { NP = 40, COLS = 70, ROWS = 13, R0 = 12, OUTR = 4, INFOR = 4 };
-int g_rows = R0;
+int g_rows = R0, g_cols = COLS;         // (g_cols: fewer in a narrower window, a desktop of 40
+                                        // columns, plan item 174: every grid is that wide then)
 struct App {
     char name[16], ver[10], iver[10];   // iver: the version installed, "" none
     char kind;                          // its programs: 1 the terminal's, 2 the desktop's, 3 both
@@ -215,7 +216,7 @@ void read_lists()
 // the whole description of a package, and its programs, from its block of the INDEX that has it
 // (read_lists noted where): progs gets them as the info grid's last two rows show them (2 * COLS
 // characters, blank where there is none), each with the icon of its kind; a name does not go over
-// two rows
+// two rows (of g_cols characters each: progs holds two of them)
 void full_desc(App *a, char *to, int n, char *progs)
 {
     char l[112], path[80];
@@ -235,9 +236,9 @@ void full_desc(App *a, char *to, int n, char *progs)
             else if (l[0] == 'B' && l[1] == ' ') {
                 char *e = strchr(l + 2, ' ');
                 int w = e ? e - (l + 2) : strlen(l + 2);
-                if (k < COLS && k % COLS + w + 3 > COLS)
-                    k = COLS;               // (the second row)
-                if (k % COLS + w + 3 > COLS || k >= 2 * COLS)
+                if (k < g_cols && k % g_cols + w + 3 > g_cols)
+                    k = g_cols;             // (the second row)
+                if (k % g_cols + w + 3 > g_cols || k >= 2 * g_cols)
                     continue;               // (no room: more than two rows have)
                 progs[k] = icon_char(is_desk(l) ? ICON_WINDOW : ICON_TERMINAL);
                 memcpy(progs + k + 3, l + 2, w);    // (the icon is two cells wide)
@@ -260,13 +261,19 @@ void put_text(char *t, int at, const char *s, int n)    // s into t from at, n a
         t[at + i] = s[i];
 }
 
-void put_row(int grid, int r, char *t)  // a row of COLS: two messages (56 characters a message)
-{
-    char c = t[56];
-    t[56] = 0;
-    grid_put(g_win, grid, r, 0, t);
-    t[56] = c;
-    grid_put(g_win, grid, r, 56, t + 56);
+void put_row(int grid, int r, char *t)  // a row of g_cols: two messages when it is more than 56
+{                                       // characters (what a message holds)
+    char c = t[g_cols];
+    t[g_cols] = 0;
+    if (g_cols > 56) {
+        char d = t[56];
+        t[56] = 0;
+        grid_put(g_win, grid, r, 0, t);
+        t[56] = d;
+        grid_put(g_win, grid, r, 56, t + 56);
+    } else
+        grid_put(g_win, grid, r, 0, t);
+    t[g_cols] = c;
 }
 
 void show_info()                        // the chosen package: its whole description, its programs
@@ -281,19 +288,16 @@ void show_info()                        // the chosen package: its whole descrip
         full_desc(a, d, 104, pr);
         if (!d[0])
             strcpy(d, a->desc);
-        put_text(t, 0, d, COLS);
+        put_text(t, 0, d, g_cols);
         put_row(g_info, 0, t);
         memset(t, ' ', COLS);
-        if ((int)strlen(d) > COLS)
-            put_text(t, 0, d + COLS, COLS);
+        if ((int)strlen(d) > g_cols)
+            put_text(t, 0, d + g_cols, g_cols);
     } else
         put_row(g_info, 0, t);
     put_row(g_info, 1, t);
-    char c = pr[COLS];                  // (the programs: two rows)
-    pr[COLS] = 0;
-    put_row(g_info, 2, pr);
-    pr[COLS] = c;
-    put_row(g_info, 3, pr + COLS);
+    put_row(g_info, 2, pr);             // (the programs: two rows)
+    put_row(g_info, 3, pr + g_cols);
 }
 
 void show_row(int r)                    // row r of the list, as its package is now
@@ -392,7 +396,7 @@ void out_put(int c)
     else if (c == 8) {
         if (g_ox)
             g_ox--;
-    } else if (c == 10 || (c >= 32 && c < 127 && g_ox >= COLS)) {
+    } else if (c == 10 || (c >= 32 && c < 127 && g_ox >= g_cols)) {
         memmove(g_cell[0], g_cell[1], (OUTR - 1) * COLS);
         memset(g_cell[OUTR - 1], ' ', COLS);
         grid_scroll(g_win, g_out, 1);
@@ -411,8 +415,8 @@ void out_flush()
     char t[57];
     for (int r = 0; r < OUTR; r++)
         if (g_odirty & 1 << r)
-            for (int x = 0; x < COLS; x += 56) {
-                int n = COLS - x < 56 ? COLS - x : 56;
+            for (int x = 0; x < g_cols; x += 56) {
+                int n = g_cols - x < 56 ? g_cols - x : 56;
                 memcpy(t, g_cell[r] + x, n);
                 t[n] = 0;
                 grid_put(g_win, g_out, r, x, t);
@@ -597,15 +601,26 @@ int main()
         if (k <= 0)
             continue;
         if (e.kind == EV_SIZE) {        // the user gave the window another size: the list's rows,
-            g_rows = (e.key - 85) / 7;  // and what is under it where it belongs
+            // and what is under it where it belongs; its columns, and in a narrow window (a
+            // desktop of 40 columns: plan item 174) the buttons in two rows
+            g_cols = e.ctl - 5;
+            if (g_cols > COLS) g_cols = COLS;
+            if (g_cols < 30) g_cols = 30;
+            int narrow = g_cols < 66, y0 = narrow ? 26 : 14;
+            g_rows = (e.key - 71 - y0) / 7;
             if (g_rows > ROWS) g_rows = ROWS;
             if (g_rows < 2) g_rows = 2;
-            int yi = 16 + g_rows * 7;
-            ctl_place(g_win, g_list, 1, 14, COLS, g_rows);
-            ctl_place(g_win, g_bar, COLS + 2, 14, 2, g_rows * 7);
-            ctl_place(g_win, g_info, 1, yi, COLS, INFOR);
+            int yi = y0 + 2 + g_rows * 7;
+            ctl_place(g_win, refresh, 1, 0, narrow ? 9 : 10, 0);
+            ctl_place(g_win, install, narrow ? 11 : 12, 0, narrow ? 9 : 10, 0);
+            ctl_place(g_win, remove, narrow ? 21 : 23, 0, narrow ? 8 : 10, 0);
+            ctl_place(g_win, upgrade, narrow ? 1 : 34, narrow ? 12 : 0, 14, 0);
+            ctl_place(g_win, g_show, narrow ? 16 : 50, narrow ? 12 : 0, narrow ? 18 : 20, 0);
+            ctl_place(g_win, g_list, 1, y0, g_cols, g_rows);
+            ctl_place(g_win, g_bar, g_cols + 2, y0, 2, g_rows * 7);
+            ctl_place(g_win, g_info, 1, yi, g_cols, INFOR);
             ctl_place(g_win, g_status, 1, yi + 30, 0, 0);
-            ctl_place(g_win, g_out, 1, yi + 40, COLS, OUTR);
+            ctl_place(g_win, g_out, 1, yi + 40, g_cols, OUTR);
             g_odirty = (1 << OUTR) - 1; // (the grids are empty: all of it again)
             out_flush();
             grid_cursor(g_win, g_out, -1, 0);

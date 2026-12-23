@@ -254,9 +254,32 @@ A message names the line: Syntax error in line 12. Check (CTRL+K in the editor, 
 ! Division by zero
 ! Out of data           {read} past the last {data}
 ! Stack full            gosub or procedures 48 deep
-! Program too large     tokens and data are over 13,300
+! Program too large     tokens and data are over 12,840
 !                       bytes: sb -c says what is free
 ! Not in this version yet call, inline, bank
+
+=== t-desk | Programs for the desktop | Windows, their controls and their events
+
+A program can open windows on the desktop and put things in them: {window} makes one, {wlabel}, {wbutton}, {wfield}, {wlist} and {wgrid} put controls in it. Each gives a number, and the program keeps the ones it will ask about.
+
+Then it waits: {event} says what the user did, and evwin, evctl, evkey and evtext$ where and what. The events have names: EV_CLICK a button, EV_CLOSE the window's close box, EV_ENTER RETURN in a field, EV_SELECT a line of a list, EV_MENU an item of a menu (wmenu), EV_GRID a click in a grid, EV_KEY a key.
+
+> w = window("Greeting", 20, 40, 30, 46)
+> wlabel(w, 2, 4, "Your name:")
+> f = wfield(w, 13, 2, 15, "")
+> ok = wbutton(w, 2, 18, 8, "Greet")
+> msg = wlabel(w, 2, 34, "")
+> repeat
+>   e = event(-1)
+>   if e = EV_ENTER then n$ = evtext$
+>   if e = EV_CLICK and evctl = ok then
+>     wtext w, msg, "Hello, " + n$
+>   endif
+> until e = EV_CLOSE
+
+Across, places and widths count letters of the desktop (four pixels each, 80 to the screen); down, lines of the screen (a row of text is 8 high, a button 12). A window is shown when the program first asks for an event, whole.
+
+Run it from the editor, or with sb in a Terminal window: print still writes there. The desktop must be running: elsewhere the program stops with No desktop here.
 
 === t-differ | Not as on the CPC | What differs from SuperBasic CPC
 
@@ -264,11 +287,11 @@ The language is that of SuperBasic CPC. What is different here:
 
 An address is a place in the program's own memory ({Memory and files|t-memory}), not in the CPC's: there is no screen memory and no firmware. call, inline and bank say Not in this version yet.
 
-{point} is new. {flip} does nothing: there is one screen. {scroll} moves the picture itself and what comes in is the paper colour. {ink} and {border} take one colour: a second one, for flashing, is left out.
+{point} is new, and so are the words for {the desktop|t-desk}. {flip} does nothing: there is one screen. {scroll} moves the picture itself and what comes in is the paper colour. {ink} and {border} take one colour: a second one, for flashing, is left out.
 
 In a tune the notes, rests, volume, noise and tempo are played; arpeggio, vibrato and the chip's own envelope are left out.
 
-The limits: 13,300 bytes for the program's tokens and all its data, 160 names, 100 labels, 48 calls deep, 8 timers, 16 sprites.
+The limits: 12,840 bytes for the program's tokens and all its data, 160 names, 100 labels, 48 calls deep, 8 timers, 16 sprites.
 
 === t-editor | The editor | desksb: its keys and menus
 
@@ -1177,3 +1200,64 @@ What a comparison that holds gives.
 -- false | false
 0.
 @ true not
+
+== c-desk | The desktop | Windows, their controls and what the user does
+
+-- window wclose wmenu | w = window(title$, x, y, width, height) // wclose w // wmenu w, text$
+Opens a window: its number. Closes one. A menu for it.
+
+x and width count letters, y and height lines, of the window's inside. It is shown at the next {event}, with what was put in it. A program has 15 windows at most, and they close when it ends. See {Programs for the desktop|t-desk}.
+
+wmenu w, "File|Open|Save": the first name is the menu's, the others its items. An item chosen is EV_MENU: evctl is the menu and evkey the item, both from 0. Four menus at most, before the window is shown.
+@ event wlabel wlist wgrid
+
+-- wlabel wbutton wfield wtext | n = wlabel(w, x, y, text$) // n = wbutton(w, x, y, width, text$) // n = wfield(w, x, y, width, text$) // wtext w, n, text$
+A text, a button, a line to type in: its number.
+
+Each is a control of window w, which holds 10. As a statement, wlabel(w, 2, 4, "Name:"), the number is not kept. A click on a button is EV_CLICK, and evctl is the button. RETURN in a field is EV_ENTER, and evtext$ is what was typed (32 letters). wtext w, n, text$ gives label or button n another text; with n = 0, the window its title.
+
+> w = window("Count", 30, 50, 20, 30)
+> b = wbutton(w, 2, 4, 10, "0")
+> repeat
+>   e = event(-1)
+>   if e = EV_CLICK then
+>     n = n + 1 : wtext w, b, str$(n)
+>   endif
+> until e = EV_CLOSE
+@ event window
+
+-- wlist wadd wclear | n = wlist(w, x, y, width, rows) // wadd w, n, text$ // wclear w, n
+Lines to choose from: its number. A line more; none.
+
+A click on a line is EV_SELECT, and evkey is the line, from 0.
+
+> w = window("Fruit", 20, 40, 24, 50)
+> l = wlist(w, 2, 4, 18, 4)
+> wadd w, l, "Apple" : wadd w, l, "Pear"
+> repeat
+>   e = event(-1)
+>   if e = EV_SELECT then print "line "; evkey
+> until e = EV_CLOSE
+@ event window
+
+-- wgrid wput | n = wgrid(w, x, y, columns, rows) // wput w, n, row, column, text$
+Cells of text, a letter each: its number. Writes in it.
+
+A click is EV_GRID: evkey is the row and evcol the column, from 0.
+
+> w = window("Board", 20, 40, 14, 34)
+> g = wgrid(w, 2, 4, 9, 3)
+> for r = 0 to 2
+>   wput w, g, r, 0, ". . . . ."
+> next
+> repeat
+>   e = event(-1)
+>   if e = EV_GRID then wput w, g, evkey, evcol, "X"
+> until e = EV_CLOSE
+@ event window
+
+-- event evwin evctl evkey evcol evtext$ | e = event(t) // evwin // evctl // evkey // evcol // evtext$
+What the user did, waiting up to t fiftieths (-1: ever).
+
+0 when nothing happened in that time; else EV_CLICK, EV_CLOSE, EV_KEY, EV_ENTER, EV_SELECT, EV_MENU or EV_GRID. evwin then says the window, evctl the control, evkey and evcol a key, a line or a cell, evtext$ a text. EV_CLOSE with evwin 0: the desktop is ending. With a time, event(5), the program does other things between events.
+@ window wlabel wlist wgrid

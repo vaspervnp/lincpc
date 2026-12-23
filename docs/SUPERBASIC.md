@@ -35,6 +35,41 @@ root@lincpc:~# cp /usr/share/sb/examples/ball.sb . ; sb ball.sb
 
 **The screen of its own.** `mode 0`, `mode 1` or `mode 2` takes the whole screen in that mode, as a game does ([GAMES.md](GAMES.md)): 160×200 in 16 pens, 320×200 in 4, 640×200 in 2. From then on `print` draws on it in the system's font, 20, 40 or 80 columns, and it scrolls at the bottom. A program that draws without having said `mode` gets Mode 1, as on the CPC. When the program ends the picture stays until a key is pressed; then the console is back as it was. Where there is no screen to take (a window of the desktop, telnet, a program started with `&`), nothing is drawn, the text goes to the terminal, and the program runs on. Text that is sent to a file (`sb p.sb > out`) goes there whatever the screen is.
 
+**Windows on the desktop** (superbasic 1.3, plan item 186). With the desktop running (`startx`), a program opens windows on it, puts controls in them and waits for what the user does:
+
+```
+w = window("Greeting", 20, 40, 30, 46)
+wlabel(w, 2, 4, "Your name:")
+f = wfield(w, 13, 2, 15, "")
+ok = wbutton(w, 2, 18, 8, "Greet")
+msg = wlabel(w, 2, 34, "")
+repeat
+  e = event(-1)
+  if e = EV_ENTER then n$ = evtext$
+  if e = EV_CLICK and evctl = ok then wtext w, msg, "Hello, " + n$
+until e = EV_CLOSE
+```
+
+![A window of a SuperBASIC program: a button, a field, a list, a grid, a label](img/sb-window.png)
+
+| | |
+|---|---|
+| `w = window(title$, x, y, width, height)` | a window: its number. Shown, whole, when the program first asks for an event. 15 at most |
+| `n = wlabel(w, x, y, text$)` | a line of text. Each control's value is its number; as a statement, `wlabel(w, 2, 4, "Name:")`, the number is not kept. A window holds 10 controls |
+| `n = wbutton(w, x, y, width, text$)` | a button: a click is `EV_CLICK`, `evctl` the button |
+| `n = wfield(w, x, y, width, text$)` | a line to type in (32 letters): RETURN in it is `EV_ENTER`, `evtext$` what was typed |
+| `n = wlist(w, x, y, width, rows)`, `wadd w, n, text$`, `wclear w, n` | lines to choose from: a click is `EV_SELECT`, `evkey` the line from 0 |
+| `n = wgrid(w, x, y, columns, rows)`, `wput w, n, row, column, text$` | cells of text, a letter each: a click is `EV_GRID`, `evkey` the row and `evcol` the column, from 0 |
+| `wtext w, n, text$` | another text for a label or a button; `n` = 0: the window's title |
+| `wmenu w, "File\|Open\|Save"` | a menu on the window's bar (four at most, before the window is shown): an item is `EV_MENU`, `evctl` the menu and `evkey` the item, from 0 |
+| `wclose w` | closes a window (they all close when the program ends) |
+| `e = event(t)` | what happened, waiting up to `t` fiftieths of a second (-1: for ever): 0 nothing, `EV_CLICK`, `EV_CLOSE` (the window's close box; with `evwin` 0 the desktop is ending), `EV_KEY`, `EV_ENTER`, `EV_SELECT`, `EV_MENU`, `EV_GRID` |
+| `evwin`, `evctl`, `evkey`, `evcol`, `evtext$` | the last event's window, control, key or line, column, text |
+
+Across, places and widths count letters of the desktop (four pixels, 80 to the screen); down, lines of the screen (a row of text is 8 high, a button 12, a list's row 9, a grid's 7). These are the functions of `desk.h` ([DESKTOP.md](DESKTOP.md)), under names that start with `w` because `label`, `list`, `grid` and `menu` are names programs give their own things; the events' names are numbers when the line is read and cost the program none of its 160 names.
+
+The program runs where `sb` runs: from the editor's Run, or as `sb file.sb` in a Terminal window, and `print` still writes there. Without a desktop it stops with `No desktop here (startx)`. `/usr/share/sb/examples/guess.sb` is a whole one, and it is in the start menu under Games (**Guess the number**, with the package `desksb`): a program gets there with a file in `/usr/share/desk/apps` whose lines are its name, `/usr/bin/deskterm /usr/bin/sb /path/program.sb`, an icon's name and its category (`sdk/desk/sbguess.app`). The Terminal window that `sb` runs in is the program's console and closes with it. (`sb` needs 96 pages, and the desktop itself starts programs of up to 41: so the Terminal, which is small, starts it.) `make test-sbwin` checks all of it.
+
 ### What is as in SuperBasic CPC
 
 Everything of its reference that is not in the next list: labels (`:name`, `:.name` inside a procedure), whole numbers, bytes, fixed point (`x!`, sixteenths), strings and their capacity, arrays of one or two dimensions, `const`, procedures with parameters and `local`, `data` `read` `restore`, `if` on a line and as a block, `while` `repeat` `for` and `exit`, `on ... goto/gosub`, `every` and `after`, the string functions, `sin` `cos` `rnd`, `bytes` `words` `pixels` `pixelsm` `incbin` `include`, `load` and `save`, `plot` `line` `fill`, `blit` `blitx` `blitm`, `preshift`, `sprite` `spriteoff` `sprites` `collide`, `tileset` `tile` `drawmap` `mapget`, `scroll`, `key` `joy`, `ink` `border`, `sound` `env` `sfx` `music`. The tests of SuperBasic CPC's own text programs pass here (`make test-sb`).
@@ -52,7 +87,7 @@ Everything of its reference that is not in the next list: labels (`:name`, `:.na
 
 ### Limits
 
-The tokens of the program and all its data (variables, arrays, `bytes`, pictures, what the sprites cover) share 13,300 bytes; `sb -c` says how many are free. 160 names, 100 labels, 48 calls deep, 8 timers, 16 sprites. An expression nests 10 deep.
+The tokens of the program and all its data (variables, arrays, `bytes`, pictures, what the sprites cover) share 12,840 bytes (13,300 before the desktop's words, whose room this is); `sb -c` says how many are free. 160 names, 100 labels, 48 calls deep, 8 timers, 16 sprites. An expression nests 10 deep.
 
 ### Speed
 

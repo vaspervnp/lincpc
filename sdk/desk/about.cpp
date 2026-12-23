@@ -18,7 +18,8 @@ int main()
         return 1;
     }
     char b[64], t[48];
-    int w = win_new("About this CPC", 18, 24, 44, 84);
+    // (40 columns: it is whole on a desktop in Mode 0 too, plan item 174; its right edge where it was)
+    int w = win_new("About this CPC", 22, 24, 40, 84);
     sysinfo(SI_UNAME, 0, b);            // four texts: system, release, version, machine
     char *rel = b + strlen(b) + 1;
     strcpy(t, b);
@@ -50,7 +51,7 @@ int main()
     u_num(t, min % 60);
     strcat(t, " min");
     ctl_label(w, 2, 44, t);
-    int ok = ctl_button(w, 16, 58, 12, "OK");
+    int ok = ctl_button(w, 14, 58, 12, "OK");
     win_show(w);
     struct DeskEvent e;
     while (desk_event(&e, -1) > 0)

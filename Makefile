@@ -147,7 +147,15 @@ $(BUILD)/EDITMDCS: sdk/include/lincpc.inc $(SDKSRC) sdk/examples/editmd.cs tools
 # browse, a web browser for FrogFind (plan item 75), and mail (plan item 81): their packages, and
 # browse's source, on a disc of their own (mail.cpp, 82K, does not fit beside them)
 NETDSK  := $(DIST)/lincpc-net.dsk
-NETAPPS := $(BUILD)/BROWSE $(BUILD)/MAIL
+NETAPPS := $(BUILD)/BROWSE $(BUILD)/MAIL $(BUILD)/IRC $(BUILD)/joe/JOE
+# joe (plan item 184): Joe's Own Editor, on the text of `code` (sdk/code/text.cpp, screen.cpp)
+$(BUILD)/joe/JOE: sdk/include/lincpc.inc $(SDKSRC)
+	@mkdir -p $(BUILD)/joe
+	$(PYTHON) tools/lcc.py sdk/joe/joe.cpp -o $(BUILD)/joe/JOE -I sdk/code --pages 40
+# irc (plan item 181): a line at a time, so it is small: 8 pages hold its stack
+$(BUILD)/IRC: sdk/include/lincpc.inc $(SDKSRC) sdk/examples/irc.cpp
+	@mkdir -p $(BUILD)
+	$(PYTHON) tools/lcc.py sdk/examples/irc.cpp -o $(BUILD)/IRC --pages 8
 $(BUILD)/MAIL: sdk/include/lincpc.inc $(SDKSRC) sdk/examples/mail.cpp
 	@mkdir -p $(BUILD)
 	$(PYTHON) tools/lcc.py sdk/examples/mail.cpp -o $(BUILD)/MAIL --pages 80
@@ -228,7 +236,7 @@ $(DSK): $(BUILD)/LCLOW.BIN $(BUILD)/LCLOAD.BIN $(BUILD)/HELLO $(BUILD)/FM $(BUIL
 # The source disc: the package src (the sample programs, what cc on the CPC
 # compiles, into /usr/src) and the same files as they are, to copy one.
 # (editmd.cpp and curl.cpp are on the apps disc, browse.cpp on the net disc: this disc has no room for them)
-SRCFILES := $(filter-out sdk/examples/editmd.cpp sdk/examples/curl.cpp sdk/examples/browse.cpp sdk/examples/mail.cpp,$(wildcard sdk/examples/*.cpp)) $(wildcard sdk/examples/*.c) $(wildcard tests/cc/*.c)
+SRCFILES := $(filter-out sdk/examples/editmd.cpp sdk/examples/curl.cpp sdk/examples/browse.cpp sdk/examples/mail.cpp sdk/examples/irc.cpp,$(wildcard sdk/examples/*.cpp)) $(wildcard sdk/examples/*.c) $(wildcard tests/cc/*.c)
 SRCDSK   := $(DIST)/lincpc-src.dsk
 src: $(SRCDSK)
 $(SRCDSK): $(SRCFILES) tools/mkrepo.py
@@ -420,7 +428,7 @@ lang: $(LANGDSK)
 # (sdk/include), the picture of the whole desktop kept in banks; the kernel's desktop module
 # (src/desk/kmod.asm, built like the language module); pic.asm, desk's copying routines, and the
 # 4x8 font come in as headers. The package desk; desk -k (at boot, /etc/rc) loads the module.
-DESKPRG := $(BUILD)/desk/DESK $(BUILD)/desk/STARTX $(BUILD)/desk/DESKHI $(BUILD)/desk/DESKABT \
+DESKPRG := $(BUILD)/desk/DESK $(BUILD)/desk/STARTX $(BUILD)/desk/DESKLOGIN $(BUILD)/desk/DESKHI $(BUILD)/desk/DESKABT \
            $(BUILD)/desk/DESKSET $(BUILD)/desk/DESKTSK $(BUILD)/desk/DESKTERM $(BUILD)/desk/DESKNOTE \
            $(BUILD)/desk/DESKFILE $(BUILD)/desk/DESKOPEN $(BUILD)/desk/DESKHICS $(BUILD)/desk/DESKAPPS $(BUILD)/desk/kmod.bin
 $(BUILD)/desk/kmod.bin: $(BUILD)/LCLOW.BIN src/desk/kmod.asm tools/mklgmod.py
@@ -441,6 +449,9 @@ $(BUILD)/desk/DESK: sdk/include/lincpc.inc $(SDKSRC) sdk/desk/desk.cpp $(BUILD)/
                    $(BUILD)/desk/font8.h \
                    $(BUILD)/desk/icons.h
 	$(PYTHON) tools/lcc.py sdk/desk/desk.cpp -o $@ -I $(BUILD)/desk --pages 86 --file-max 65408
+$(BUILD)/desk/DESKLOGIN: sdk/include/lincpc.inc $(SDKSRC) sdk/desk/desklogin.cpp sdk/desk/pwcheck.h
+	@mkdir -p $(BUILD)/desk
+	$(PYTHON) tools/lcc.py sdk/desk/desklogin.cpp -o $@ --pages 20
 $(BUILD)/desk/STARTX: sdk/include/lincpc.inc $(SDKSRC) sdk/desk/startx.cpp
 	@mkdir -p $(BUILD)/desk
 	$(PYTHON) tools/lcc.py sdk/desk/startx.cpp -o $@
@@ -450,7 +461,7 @@ $(BUILD)/desk/DESKHI: sdk/include/lincpc.inc $(SDKSRC) sdk/desk/hello.cpp sdk/in
 $(BUILD)/desk/DESKABT: sdk/include/lincpc.inc $(SDKSRC) sdk/desk/about.cpp sdk/desk/util.h sdk/include/desk.h
 	@mkdir -p $(BUILD)/desk
 	$(PYTHON) tools/lcc.py sdk/desk/about.cpp -o $@ --pages 10
-$(BUILD)/desk/DESKSET: sdk/include/lincpc.inc $(SDKSRC) sdk/desk/settings.cpp sdk/desk/util.h sdk/include/desk.h
+$(BUILD)/desk/DESKSET: sdk/include/lincpc.inc $(SDKSRC) sdk/desk/settings.cpp sdk/desk/util.h sdk/include/desk.h sdk/desk/jingle.h
 	@mkdir -p $(BUILD)/desk
 	$(PYTHON) tools/lcc.py sdk/desk/settings.cpp -o $@ --pages 10
 $(BUILD)/desk/DESKTSK: sdk/include/lincpc.inc $(SDKSRC) sdk/desk/tasks.cpp sdk/desk/util.h sdk/include/desk.h
@@ -815,7 +826,7 @@ test-snd: $(DSK) $(BUILD)/cpcemu576/libcpcheadless.so
 
 # SuperBASIC (plan item 155: sdk/sb): the interpreter `sb`, and its tests: the text programs of
 # SuperBasic CPC's own tests, on the PC and in the headless emulator
-$(BUILD)/sb/SB: sdk/include/lincpc.inc $(SDKSRC) sdk/sb/sb.cpp sdk/sb/sbgfx.h
+$(BUILD)/sb/SB: sdk/include/lincpc.inc $(SDKSRC) sdk/sb/sb.cpp sdk/sb/sbgfx.h sdk/sb/sbdesk.h
 	@mkdir -p $(BUILD)/sb
 	$(PYTHON) tools/lcc.py sdk/sb/sb.cpp -o $@ --pages 96
 # its sprite editor (plan item 157: sdk/sb/sbsprite.cpp), on a screen of its own in Mode 0, 1 or 2
@@ -841,6 +852,20 @@ $(BUILD)/desk/SBHELP: sdk/include/lincpc.inc $(SDKSRC) sdk/desk/sbhelp.cpp sdk/d
 $(BUILD)/desk/CALCULAT: sdk/include/lincpc.inc $(SDKSRC) sdk/desk/calculator.asm tools/mklx.py
 	@mkdir -p $(BUILD)/desk
 	$(PYTHON) tools/mklx.py sdk/desk/calculator.asm -o $@
+# SuperBASIC's words for the desktop (plan item 186)
+test-sbwin: $(DSK) $(BUILD)/desk/DESK $(BUILD)/desk/STARTX $(BUILD)/sb/SB $(BUILD)/desk/kmod.bin \
+            $(BUILD)/cpcemu1m/libcpcheadless.so
+	CPCEMU_DIR=$(BUILD)/cpcemu1m $(PYTHON) tests/sbwin.py
+# the desktop's login at boot (plan item 185)
+test-desklogin: $(DSK) $(BUILD)/desk/DESK $(BUILD)/desk/STARTX $(BUILD)/desk/DESKLOGIN $(BUILD)/desk/kmod.bin \
+                $(BUILD)/cpcemu1m/libcpcheadless.so
+	CPCEMU_DIR=$(BUILD)/cpcemu1m $(PYTHON) tests/desklogin.py
+# joe (plan item 184): on the PC's pseudo-terminal, and in LinCPC
+test-joe: $(DSK) $(BUILD)/joe/JOE $(BUILD)/cpcemu576/libcpcheadless.so
+	CPCEMU_DIR=$(BUILD)/cpcemu576 $(PYTHON) tests/joe.py
+# irc (plan item 181): against an IRC server of the test on the PC, and its start in LinCPC
+test-irc: $(DSK) $(BUILD)/IRC $(BUILD)/cpcemu576/libcpcheadless.so
+	CPCEMU_DIR=$(BUILD)/cpcemu576 $(PYTHON) tests/irc.py $(EMU1984)
 test-calculator: $(DSK) $(BUILD)/desk/CALCULAT $(BUILD)/desk/DESK $(BUILD)/desk/STARTX $(BUILD)/desk/kmod.bin \
                  $(BUILD)/cpcemu1m/libcpcheadless.so
 	CPCEMU_DIR=$(BUILD)/cpcemu1m $(PYTHON) tests/calculator.py
@@ -883,5 +908,5 @@ clean:
 	rm -f $(BUILD)/*.BIN $(BUILD)/*.sym $(BUILD)/*.cpr $(BUILD)/*.rom $(BUILD)/*.bin
 	rm -rf $(DIST)
 
-.PHONY: all dsk rom src hdb games apps sprites hellendb check test test-gif test-webpic test-deskmode test-winsize test-sb test-sbdesk test-sh test-savepace test-ramusr test-cpkcache test-csspeed test-sdk test-parts test-cc test-cc-native test-fm \
+.PHONY: all dsk rom src hdb games apps sprites hellendb check test test-gif test-webpic test-deskmode test-winsize test-sb test-sbdesk test-sh test-savepace test-ramusr test-cpkcache test-csspeed test-sdk test-parts test-cc test-cc-native test-fm \ test-irc test-joe test-desklogin test-sbwin
 	test-hdb test-hdb-cpc test-neofetch test-service test-cs test-snake test-code test-csc test-where test-areas test-trace test-cdb test-gfx test-snd test-romboot test-crypto test-sshd test-autosave test-kexec sshd sshd-pc test-vrouves test-editmd test-curl test-browse test-mail test-desk test-xlsx test-docx test-lang test-pccs pc-vrouves pc-comet lang desk code csc net sdk clean rvm win1984 mailbridge-setup

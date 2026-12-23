@@ -47,6 +47,10 @@ int readdir(int fd, char *name);        /* 1, or 0 at the end */
 int getpid(void);
 int geteuid(void);                      /* whose rights the process has: 0 under su and sudo (getuid: who started it) */
 int getuid(void);
+int setuid(int uid);                    /* root's: this process is that user from now on, and what it starts */
+int setgid(int gid);
+int setgroups(const int *four);         /* its other groups: four numbers, -1 where there is none */
+int ttylogin(int fd, int uid, int on);  /* root's: the terminal's session is that user's (on: 1), or over (0) */
 int spawn(const char *path, const char *args);   /* start a program: its pid */
 int spawnfd(const char *path, const char *args, const char *fds);
                                         /* the same with other descriptors: fds is 4 bytes, the descriptors of this

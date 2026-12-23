@@ -66,6 +66,42 @@ int ctl_image2(int win, int x, int y, int w, int h)
     return desk_send(8) < 0 ? -1 : id;
 }
 
+/* Another picture in a picture's control (desk 2.28, plan item 182): w columns by h lines at
+   x, y, of kind 0 (four pens, as ctl_image), 1 (sixteen: `inks` its twelve colours, as
+   ctl_image16) or 2 (Mode 2's, as ctl_image2). The picture the control had is gone, and all of
+   the new one's lines show. A window holds ten controls: a program that shows one picture after
+   another makes its control once. */
+void image_again(int win, int ctl, int kind, int x, int y, int w, int h, const char *inks)
+{
+    desk_msg[0] = 'C';
+    desk_msg[1] = win;
+    desk_msg[2] = ctl;
+    desk_msg[3] = x;
+    desk_msg[4] = y;
+    desk_msg[5] = w;
+    desk_msg[6] = h;
+    desk_msg[7] = kind;
+    if (kind == 1)
+        memcpy(desk_msg + 8, inks, 12);
+    desk_send(kind == 1 ? 20 : 8);
+}
+
+/* Where a picture stands and which of its lines show (desk 2.28, plan item 182): at x, y, from
+   its line `first` on, `lines` of them at most (0: it does not show; 255: all the rest). For a
+   picture inside a text that scrolls: it moves with the text and is cut where the text's window
+   ends. The desktop draws again what the picture covered and what it covers now. */
+void image_view(int win, int ctl, int x, int y, int first, int lines)
+{
+    desk_msg[0] = 'v';
+    desk_msg[1] = win;
+    desk_msg[2] = ctl;
+    desk_msg[3] = x;
+    desk_msg[4] = y;
+    desk_msg[5] = first;
+    desk_msg[6] = lines;
+    desk_send(7);
+}
+
 /* n bytes (56 at most) of a picture's line, from byte col of it: four pixels each as Mode 1 has
    them, in the desktop's pens; of a picture in sixteen pens, two pixels each (what gifpic writes) */
 void image_put(int win, int ctl, int line, int col, const char *px, int n)
