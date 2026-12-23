@@ -31,6 +31,8 @@
 #    make test-autosave  init's automatic save, in 1984 (EMU1984=...)
 #    make test-ramusr  the programs on the SD card or in RAM: ram, noram, in 1984 (EMU1984=...)
 #    make test-cpkcache  cpk's downloads on the SD card, not in the saved system, in 1984 (EMU1984=...)
+#    make test-ldcard  programs started from the SD card: as fast as from RAM, and the same, in 1984 (EMU1984=...)
+#    make test-svboot  a large saved system read back at the boot: whole, and in time, in 1984 (EMU1984=...)
 #    make test-kexec  the system upgraded by cpk: package base and kexec, in 1984 (EMU1984=...)
 #    make test-romboot  LinCPC from its ROMs on a ROM board, and cpk out of the ROMs LCP1 to LCP3
 #    make test-snd   the sound (notes on the AY's three channels, the bell) and the joystick as cursor keys
@@ -806,6 +808,17 @@ test-ramusr: $(DSK) $(BUILD)/cpk/RAM $(BUILD)/cpk/NORAM $(BUILD)/HELLO
 test-cpkcache: $(DSK) $(BUILD)/cpk/CPK repo
 	$(PYTHON) tests/cpkcache.py $(EMU1984)
 
+# Programs started from the SD card (plan item 144): their code straight from the board into
+# their pages, #800 bytes a command of the board's (k2/m4put.asm; items 144, 187), in 1984 with its M4 (EMU1984=<the 1985 fork's Windows build>, some
+# 6 minutes): no slower than from RAM, the same program; and a plain 6128, which reads as before.
+test-ldcard: $(DSK) $(BUILD)/HELLO $(BUILD)/sb/SB $(BUILD)/csc/CSC $(BUILD)/joe/JOE
+	$(PYTHON) tests/ldcard.py $(EMU1984)
+
+# A saved system of 725K read back at the boot (plan item 188: its data in pieces of 252 bytes,
+# src/k1/boot.asm), in 1984 with its M4 (EMU1984=<the 1985 fork's Windows build>, some 5 minutes).
+test-svboot: $(DSK) $(BUILD)/cpk/RAM
+	$(PYTHON) tests/svboot.py $(EMU1984)
+
 # The whole image saved with a part of the Z80's time (plan item 153: k2/pace.asm, ram -p), in
 # 1984 with its M4 (EMU1984=<the 1985 fork's Windows build>, some 5 minutes).
 test-savepace: $(DSK)
@@ -908,5 +921,5 @@ clean:
 	rm -f $(BUILD)/*.BIN $(BUILD)/*.sym $(BUILD)/*.cpr $(BUILD)/*.rom $(BUILD)/*.bin
 	rm -rf $(DIST)
 
-.PHONY: all dsk rom src hdb games apps sprites hellendb check test test-gif test-webpic test-deskmode test-winsize test-sb test-sbdesk test-sh test-savepace test-ramusr test-cpkcache test-csspeed test-sdk test-parts test-cc test-cc-native test-fm \ test-irc test-joe test-desklogin test-sbwin
+.PHONY: all dsk rom src hdb games apps sprites hellendb check test test-gif test-webpic test-deskmode test-winsize test-sb test-sbdesk test-sh test-savepace test-ramusr test-cpkcache test-ldcard test-svboot test-csspeed test-sdk test-parts test-cc test-cc-native test-fm \ test-irc test-joe test-desklogin test-sbwin
 	test-hdb test-hdb-cpc test-neofetch test-service test-cs test-snake test-code test-csc test-where test-areas test-trace test-cdb test-gfx test-snd test-romboot test-crypto test-sshd test-autosave test-kexec sshd sshd-pc test-vrouves test-editmd test-curl test-browse test-mail test-desk test-xlsx test-docx test-lang test-pccs pc-vrouves pc-comet lang desk code csc net sdk clean rvm win1984 mailbridge-setup

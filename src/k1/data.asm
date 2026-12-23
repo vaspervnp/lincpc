@@ -86,8 +86,7 @@ ld_nreld:       ds 2
 ld_len:         ds 2            ; its whole length, and that of part 0 with
 ld_len0:        ds 2            ; its first page,
 ld_pg0:         ds 2
-ld_dst:         ds 2            ; the page being filled and the place in it,
-ld_off:         ds 1
+                                ; (ld_dst and ld_off, the page being filled and the place in it: in LOW)
 ld_base:        ds 2            ; the load address, the bank's descriptor,
 ld_bank:        ds 1
 ld_add:         ds 2            ; what a table adds, and how far it has come

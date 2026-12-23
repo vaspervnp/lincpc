@@ -70,9 +70,6 @@ pm_open:
         ld a,l
         ld hl,C_OPEN
         call m4_cmd
-        inc hl
-        inc hl
-        inc hl
         ld a,(hl)
         call m4_done
         cp #FF
@@ -83,9 +80,6 @@ pm_open:
         ld a,1
         ld hl,C_FSIZE
         call m4_cmd
-        inc hl
-        inc hl
-        inc hl
         ld e,(hl)
         inc hl
         ld d,(hl)
@@ -142,9 +136,6 @@ pm_rd:  ld a,(pm_fd)
         ld a,3
         ld hl,C_READ
         call m4_cmd
-        inc hl
-        inc hl
-        inc hl
         ld a,(hl)                       ; the board's status: not 0, no record
         inc hl
         ld de,pm_rec

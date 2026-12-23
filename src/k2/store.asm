@@ -371,9 +371,6 @@ sw_xfer:
         ld a,3
         ld hl,C_READ
         call m4_cmd
-        inc hl
-        inc hl
-        inc hl
         ld a,(hl)
         inc hl
         pop de

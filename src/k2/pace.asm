@@ -26,6 +26,7 @@
 ; sv_setup - at the boot, with a RAM expansion: sync and reboot come here
 ; from sys_table, and the save takes a third of the time
 sv_setup:
+        call m4put_init                 ; (and the loader's read of the SD card: k2/m4put.asm)
         ld hl,sg_sync
         ld (sys_table+3*NR_SYNC),hl
         ld hl,sg_reboot

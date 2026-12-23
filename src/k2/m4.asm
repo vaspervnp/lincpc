@@ -87,7 +87,8 @@ m4_release:
 
 ; m4_cmd - run a command.  HL = command code, A = payload length; the
 ; payload is already at m4buf+3.
-; out: HL = the answer, copied out of the ROM to m4_ans (LOW), mutex held.
+; out: HL = the answer's fourth byte (its status, or what stands there): the
+; answer was copied out of the ROM to m4_ans (LOW), mutex held.
 ; Finish with m4_done after reading the answer.
 ;
 ; The answer is in the M4's ROM, which covers #C000-#FFFF while it is in.
@@ -120,7 +121,7 @@ m4_cmdn:                                ; DE = how much of the answer is wanted
         ld de,m4_ans
         ld bc,(m4_alen)
         call m4_rom_copy
-        ld hl,m4_ans
+        ld hl,m4_ans+3                  ; (where every caller looks first: the status)
         ret
 m4_eio2: pop bc                         ; (with two words on the stack)
         pop hl
@@ -177,9 +178,6 @@ m4d_close:
 m4_cmd1:
         ld de,4                         ; [size][command][status]: no more is wanted
         call m4_cmdn
-        inc hl
-        inc hl
-        inc hl
         ld a,(hl)
         jr m4_done
 
@@ -269,9 +267,6 @@ m4fs_stat:
         ld a,c
         ld hl,C_FSTAT
         call m4_cmd
-        inc hl
-        inc hl
-        inc hl
         ld a,(hl)
         or a
         jr nz,.nf
@@ -405,9 +400,6 @@ m4fs_open:
         inc a
         ld hl,C_OPEN
         call m4_cmd
-        inc hl
-        inc hl
-        inc hl
         ld e,(hl)                       ; handle or #FF
         inc hl
         ld d,(hl)                       ; error code
@@ -424,9 +416,6 @@ m4fs_open:
         ld a,1
         ld hl,C_FSIZE
         call m4_cmd
-        inc hl
-        inc hl
-        inc hl
         push hl
         ld a,(mo_fd)
         add a,a
@@ -476,30 +465,60 @@ m4f_close:
 ; when the next directory is opened after it was abandoned.
 
 ; m4f_read - A = handle, HL = user buffer, BC = length -> BC = bytes read
+; A command of the board's gives 252 bytes at most: with the answer's head
+; that is m4_ans, whole. (It was 128, and the 132 bytes of every answer
+; whatever the read asked for.)
+; The loader (k1/exec.asm) sets m4_pm when it asks for a piece of a
+; program's code, with what is left of the part's code after that piece in
+; DE: all of it is taken off what is left of the file here, and m4_code
+; (k2/m4put.asm, with a RAM expansion only) has the board read it into the
+; program's pages. The loader takes m4_pm away after the read. Plan items
+; 144 and 187.
 m4f_read:
         ld (mo_fd),a
-        ld de,0
-        ld (mr_cnt),de
+        ld (m4buf+3),a                  ; (the handle: every command of this read has it)
+        xor a
+        ld (mr_cnt),a
+        ld (mr_cnt+1),a
+        ld a,(m4_pm)
+        or a
+        jr z,.loop
+        ex de,hl                        ; the loader's code: all of it in DE,
+        add hl,bc
+        ex de,hl
+        call m4_leftp                   ; less in the file: nothing is read, and the
+        ld a,(hl)                       ; loader says that it is shorter than it says
+        sub e
+        ld (hl),a
+        inc hl
+        ld a,(hl)
+        sbc a,d
+        ld (hl),a
+        inc hl
+        ld a,(hl)
+        sbc a,0
+        ld (hl),a
+        inc hl
+        ld a,(hl)
+        sbc a,0
+        ld (hl),a
+        jp c,m4_rdone
+        ld a,(mo_fd)
+        FARCALL m4_code
+        ret
 .loop   ld a,b
         or c
         jp z,m4_rdone
         push hl
         push bc
-        ld a,b                          ; chunk = min(len, 128, left)
+        ld a,b                          ; chunk = min(len, 252, left)
         or a
-        jr z,.c1
-        ld c,128
-.c1     ld a,c
-        cp 129
-        jr c,.c2
-        ld c,128
-.c2     ld a,(mo_fd)
-        add a,a
-        add a,a
-        ld e,a
-        ld d,0
-        ld hl,m4_left
-        add hl,de
+        ld a,252
+        jr nz,.c1
+        cp c
+        jr nc,.c2
+.c1     ld c,a
+.c2     call m4_leftp
         ld (mr_left),hl
         inc hl
         ld a,(hl)
@@ -517,19 +536,17 @@ m4f_read:
         or a
         jr z,.eof
         ld (mr_n),a
-        ld a,(mo_fd)
-        ld (m4buf+3),a
-        ld a,c
-        ld (m4buf+4),a
-        xor a
-        ld (m4buf+5),a
+        ld b,0
+        ld (m4buf+4),bc                 ; how many
+        ld d,b                          ; of the answer: its head and those bytes
+        ld e,c
+        inc de
+        inc de
+        inc de
+        inc de
         ld a,3
         ld hl,C_READ
-        ld de,132                       ; (the answer's head and 128 bytes)
         call m4_cmdn
-        inc hl
-        inc hl
-        inc hl
         ld a,(hl)
         or a
         jr nz,.err
@@ -541,18 +558,11 @@ m4f_read:
         sub c
         ld (hl),a
         jr nc,.nb
-        inc hl
+.bw     inc hl                          ; (a borrow: the next byte one down, and on while it was 0)
         ld a,(hl)
-        sub 1
-        ld (hl),a
-        jr nc,.nb
-        inc hl
-        ld a,(hl)
-        sub 1
-        ld (hl),a
-        jr nc,.nb
-        inc hl
         dec (hl)
+        or a
+        jr z,.bw
 .nb     pop bc                          ; requested
         pop de                          ; user buffer
         push de
@@ -583,6 +593,18 @@ m4f_read:
 m4_rdone:                               ; (sock_read ends here too)
         ld bc,(mr_cnt)
         xor a
+        ret
+; HL -> what is left of the file of handle (mo_fd): 4 bytes. Keeps BC, DE.
+m4_leftp:
+        ld a,(mo_fd)
+        add a,a
+        add a,a
+        ld l,a
+        ld h,0
+        push de
+        ld de,m4_left
+        add hl,de
+        pop de
         ret
 
 ; m4f_write - A = handle, HL = user buffer, BC = length -> BC = written
@@ -680,9 +702,6 @@ m4f_seek:
         ld a,1
         ld hl,C_FSIZE                   ; (sends the handle alone: the position stays in the packet)
         call m4_cmd
-        inc hl
-        inc hl
-        inc hl
         ld de,kbuf
         ld bc,4
         ldir
@@ -732,12 +751,9 @@ m4fs_readdir:
         ld a,1
         ld hl,C_READDIR
         call m4_cmd
-        ld a,(hl)
+        ld a,(m4_ans)
         cp 3
         jr c,.end                       ; no data: end of the listing
-        inc hl
-        inc hl
-        inc hl
         ld a,(hl)
         cp '>'                          ; directories are marked with '>'
         jr nz,.name
@@ -1127,9 +1143,6 @@ sock_read:
         ld hl,C_NETRECV
         call m4_cmd                     ; (its answer whole: 256 bytes, m4_ans)
         call m4_done                    ; (the answer stays in m4_ans: nothing sleeps before uto)
-        inc hl
-        inc hl
-        inc hl
         ld a,(hl)
         inc hl
         ld c,(hl)                       ; received
@@ -1387,9 +1400,6 @@ net_info:
         xor a
         ld hl,C_GETNETWORK
         call m4_cmd
-        inc hl
-        inc hl
-        inc hl
         push hl
         ld de,kbuf+35
         ld bc,15

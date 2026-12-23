@@ -537,6 +537,10 @@ def main():
         if pic() == want:
             break
     print("      (the picture was there %.1f s after RETURN)" % ((waited + 1) * 0.5))
+    for _ in range(40):                 # (Web back at its keys: its status line says how the picture goes away)
+        s.frames(10)
+        if line_text(1, 160, 6) == "RETURN":
+            break
     shot("colour")
     got = pic()
     under = [bytes(s.screen_ram()[at(2 + i, 158 + r)] for i in range(wb)) for r in range(2)]

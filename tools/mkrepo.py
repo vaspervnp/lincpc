@@ -160,7 +160,9 @@ PACKAGES = {
                 "", "ram", vrouves, []),
     "vrouves2": ("1.1", "Let's Go for Vrouves in C++: the same game, smaller and faster (vrouves2)",
                  "vrouves", "ram", lambda: prog(os.path.join(B, "games", "VROUVES2"), "/usr/bin/vrouves2"), []),
-    "lang": ("1.2", "Other languages in the console: UTF-8, and the module the language packs need (lang)",
+    # (1.3: its module built for the LOW of base 0.9.5, whose stamp it carries: plan item 144;
+    #  1.4: for that of base 0.9.6, plan items 187 and 188)
+    "lang": ("1.4", "Other languages in the console: UTF-8, and the module the language packs need (lang)",
              "", "ram", lambda: prog(os.path.join(B, "lang", "LANG"), "/usr/bin/lang")
              + [(os.path.join(B, "lang", "kmod.bin"), "/usr/lib/lang/kmod.bin", 0o644)], []),
     "lang-el": ("1.0", "Greek in the console: its letters, and the Greek keyboard on CTRL+SPACE",
@@ -197,7 +199,9 @@ PACKAGES = {
     # desktop starts, chosen in Settings (180); a picture shown from a line on and re-made in its
     # control, for Web's pictures in the page (182: image_view, image_again); the desktop at boot:
     # desklogin and Settings' button for it (185))
-    "desk": ("2.28", "A graphical desktop for 1MB of RAM and more: startx, windows, a start menu, Terminal, Files, Notepad, Apps (desk)",
+    # (2.29: its module built for the LOW of base 0.9.5, whose stamp it carries: plan item 144;
+    #  2.30: for that of base 0.9.6, plan items 187 and 188)
+    "desk": ("2.30", "A graphical desktop for 1MB of RAM and more: startx, windows, a start menu, Terminal, Files, Notepad, Apps (desk)",
              "", "ram", lambda: prog(os.path.join(B, "desk", "DESK"), "/usr/bin/desk")
              + prog(os.path.join(B, "desk", "STARTX"), "/usr/bin/startx")
              + prog(os.path.join(B, "desk", "DESKLOGIN"), "/usr/bin/desklogin")

@@ -196,6 +196,13 @@ fs_defer:       ds 1            ;  init's last sync); init's saves put off while
 sv_work:        ds 1            ; the save of the whole image (k2/pace.asm): jiffies it works,
 sv_idle:        ds 1            ;   then jiffies it sleeps (0: no pauses, and always without a RAM expansion)
 ld_tab:         ds LD_NRUN*4    ; runs of pages of loaded programs (exec.asm)    ; (exec.asm; ptrace, in user bank 2, reads it here)
+ld_off:         ds 1            ; the loader's (k1/exec.asm): the place in the page it fills, and
+ld_dst:         ds 2            ;   behind it the page: one number that grows; m4_pgput reads them
+m4_pm:          ds 1            ; the loader asks for a part's code from the SD card in that place
+m4_ok:          ds 1            ; #FF: m4_pgput is there (a RAM expansion), 0: no such read
+m4_psp:         ds 2            ; (m4_romcp: SP while the board's ROM is in)
+m4_pgput:       ds 68           ; the copy that does it, and m4_romcp behind it: copied here at
+                                ;   the boot with a RAM expansion (k2/m4put.asm)
 
 bss_end:
         print "LOW bss end: ",bss_end

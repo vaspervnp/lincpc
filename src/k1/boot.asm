@@ -463,7 +463,7 @@ fs_unpack:
 .data   call .chunk
         ret c
         jp z,.rec
-        ld hl,kpath2
+        ld hl,dirbuf
         ld (rw_buf),hl
         ld (rw_len),bc
         call rf_write
@@ -479,25 +479,28 @@ fs_unpack:
         jr .skip
 .bad    scf
         ret
-; next piece of the record's data -> kpath2, BC = its length. Z when the
-; record has no more; CF=1 if the stream ended
+; next piece of the record's data -> dirbuf, BC = its length. Z when the
+; record has no more; CF=1 if the stream ended. A piece is 252 bytes: one
+; command of the M4's (k2/m4.asm), and a quarter of the calls of rf_write
+; that pieces of 64, a path buffer's size, made (plan item 188). dirbuf is
+; free here: the lookups of a record are done before its data.
 .chunk  ld hl,(ird_hdr+7)
         ld a,h
         or l
         ret z
-        ld bc,64
+        ld bc,252
         ld a,h
         or a
         jr nz,.c1
         ld a,l
-        cp 64
+        cp 252
         jr nc,.c1
         ld c,a
 .c1     or a
         sbc hl,bc
         ld (ird_hdr+7),hl
         push bc
-        ld de,kpath2
+        ld de,dirbuf
         call ird_read
         pop bc
         ret c

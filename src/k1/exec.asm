@@ -229,23 +229,28 @@ ld_go:  call ld_abort
         sbc hl,bc
         ld (ld_size),hl
         push bc
+        ex de,hl                        ; DE = what is left of the code after this piece
+        ld hl,m4_ok                     ; From the SD card, where m4_pgput is (a RAM expansion):
+        ld a,(ld_m4)                    ; the board's read brings this piece and all that is left,
+        and (hl)                        ; straight into the pages (m4f_read, k2/m4.asm; m4_code,
+        ld (m4_pm),a                    ; k2/m4put.asm), and leaves m4_pm as it was
         call .read
         pop bc
+        ld hl,m4_pm
+        ld a,(hl)
+        ld (hl),0
         jp nz,.bad                      ; the file is shorter than it says
+        or a
+        jr nz,.relocs
         ld hl,(ld_dst)
         ld a,(ld_off)
         ld de,dirbuf
         push bc
         call far_wr
         pop bc
-        ld hl,ld_off
-        ld a,(hl)
-        add a,c
-        ld (hl),a
-        ld hl,ld_dst
-        ld a,(hl)
-        adc a,b
-        ld (hl),a
+        ld hl,(ld_off)                  ; (the place and, behind it, the page: one number)
+        add hl,bc
+        ld (ld_off),hl
         jr .code
 .relocs ld hl,(ld_base)                 ; ---- the addresses inside the part
         ld (ld_add),hl
