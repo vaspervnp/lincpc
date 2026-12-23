@@ -11,6 +11,24 @@ void pf_tty(int raw)                    // 1: every key as it is pressed, no ech
     ttymode(0, raw == 0 ? COOKED : raw == 2 ? PF_NDELAY : 0);
 }
 
+// The bytes of a cursor key (ESC [ A) are all there at once on a console. In a Terminal window of
+// the desktop, over telnet and over ssh another program types them into the terminal one at a
+// time, and the ones behind the ESC come a moment later: looked for at once they were not there,
+// the ESC counted alone and "[A" was typed into the text (plan item 194). Sleeping between the
+// looks lets that program run. (On a console, terminals 0 to 5, nothing is waited for: an ESC
+// alone is the ESC key at once, as it was.)
+int pf_next(char *c)
+{
+    int tries = ioctl(0, TIOCGTTY, 0) < 6 ? 1 : 25;
+    for (int i = 0; i < tries; i++) {
+        if (read(0, c, 1) > 0)
+            return 1;
+        if (tries > 1)
+            msleep(20);
+    }
+    return 0;
+}
+
 void pf_size(int *columns, int *rows)   // a window is smaller than a console
 {
     char info[64];

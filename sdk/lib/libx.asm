@@ -12,6 +12,12 @@
 ;=============================================================================
 
 ;---- for C: string.h (the compiler on the PC only) --------------------------
+; LX_V: what the variables that lie in the code start as. 0; tools/mklx.py assembles a program
+; that may be started again from its code in memory (--keep) once more with 255 to find them.
+ifndef LX_V
+LX_V equ 0
+endif
+
 ifused _memrun                          ; int memrun(const char *s, int n, int lo, int hi)
 _memrun:                                ;   how many of the n bytes from s, one after the other, are
         ld hl,2                         ;   lo to hi (unsigned): runs of plain text found at once
@@ -609,8 +615,8 @@ _sqrt:  pop bc
         ld d,h
         ld e,l
         ret
-.x      ds 4
-.g      ds 4
+.x      ds 4,LX_V
+.g      ds 4,LX_V
 endif
 ifused _floor                           ; float floor(float x)
 _floor: pop bc
@@ -652,7 +658,7 @@ _floor: pop bc
         ld de,#3F80                     ; 1.0
         call __fsub
         ret
-.x      ds 4
+.x      ds 4,LX_V
 endif
 ifused _fabs                            ; float fabs(float x)
 _fabs:  pop bc
@@ -733,7 +739,7 @@ __xline: ld hl,__xbuf
         ld (hl),0
         ld hl,__xbuf
         ret
-__xbuf: ds 32
+__xbuf: ds 32,LX_V
 endif
 
 ;---- printing ----------------------------------------------------------------
@@ -1092,16 +1098,16 @@ __frnd: ld e,a                          ; (a half goes to the even digit)
         jr .up
 endif
 ifused __fx
-__fx:   ds 10
+__fx:   ds 10,LX_V
 endif
 ifused __fdg
-__fdg:  ds 32
+__fdg:  ds 32,LX_V
 endif
 ifused __fst
-__fst:  db 0
+__fst:  ds 1,LX_V
 endif
 ifused __fdx
-__fdx:  db 0
+__fdx:  ds 1,LX_V
 endif
 ifused __plong                          ; print the long DEHL
 __plong: bit 7,d
@@ -1635,25 +1641,25 @@ __funp: ld a,d                          ; B = its exponent as stored (0: the num
         ret
 endif
 ifused __fa
-__fa:   ds 6
+__fa:   ds 6,LX_V
 endif
 ifused __fb
-__fb:   ds 6
+__fb:   ds 6,LX_V
 endif
 ifused __fm
-__fm:   ds 3
+__fm:   ds 3,LX_V
 endif
 ifused __fn
-__fn:   ds 3
+__fn:   ds 3,LX_V
 endif
 ifused __fq
-__fq:   ds 4
+__fq:   ds 4,LX_V
 endif
 ifused __fsg
-__fsg:  db 0
+__fsg:  ds 1,LX_V
 endif
 ifused __fex
-__fex:  dw 0
+__fex:  ds 2,LX_V
 endif
 
 ;---- long ------------------------------------------------------------------------
@@ -1903,10 +1909,10 @@ __lmul10: push bc
         ret
 endif
 ifused __la
-__la:   ds 4
+__la:   ds 4,LX_V
 endif
 ifused __lb
-__lb:   ds 4
+__lb:   ds 4,LX_V
 endif
 ifused __lcmp                           ; compare left with DEHL as signed longs:
 __lcmp: ld a,d                          ; Z if they are equal, carry if left is the smaller
@@ -3317,29 +3323,29 @@ _lzw_run:
         ld (_lzw_made),hl
         pop hl
         ret
-_lzw_used: dw 0
-_lzw_made: dw 0
-__lzin: dw 0                            ; (these four in the order of lzw_run's arguments)
-__lznin: dw 0
-__lzout: dw 0
-__lznout: dw 0
-__lzn0: dw 0
-__lzo0: dw 0
-__lzt:  dw 0                            ; the tables
-__lzend: dw 0                           ; their end
-__lzsp: dw 0                            ; the first pixel that waits (__lzend: none)
-__lzcl: dw 0                            ; the clear code
-__lzav: dw 0                            ; the next code free
-__lzold: dw 0                           ; the code before (#FFFF: none since the clear)
-__lznew: dw 0
-__lzmask: dw 0
-__lzf:  ds 3                            ; bytes of the data whose bits are not all used
-__lznv: db 0                            ; how many of them
-__lzoff: db 0                           ; the first bit not used, of the first
-__lzc0: db 0                            ; the bits of a code after a clear
-__lzcs: db 0                            ; and now
-__lzlim: db 0
-__lzfc: db 0                            ; the first pixel of the code before
+_lzw_used: ds 2,LX_V
+_lzw_made: ds 2,LX_V
+__lzin: ds 2,LX_V                       ; (these four in the order of lzw_run's arguments)
+__lznin: ds 2,LX_V
+__lzout: ds 2,LX_V
+__lznout: ds 2,LX_V
+__lzn0: ds 2,LX_V
+__lzo0: ds 2,LX_V
+__lzt:  ds 2,LX_V                       ; the tables
+__lzend: ds 2,LX_V                      ; their end
+__lzsp: ds 2,LX_V                       ; the first pixel that waits (__lzend: none)
+__lzcl: ds 2,LX_V                       ; the clear code
+__lzav: ds 2,LX_V                       ; the next code free
+__lzold: ds 2,LX_V                      ; the code before (#FFFF: none since the clear)
+__lznew: ds 2,LX_V
+__lzmask: ds 2,LX_V
+__lzf:  ds 3,LX_V                            ; bytes of the data whose bits are not all used
+__lznv: ds 1,LX_V                       ; how many of them
+__lzoff: ds 1,LX_V                      ; the first bit not used, of the first
+__lzc0: ds 1,LX_V                       ; the bits of a code after a clear
+__lzcs: ds 1,LX_V                       ; and now
+__lzlim: ds 1,LX_V
+__lzfc: ds 1,LX_V                       ; the first pixel of the code before
 endif
 
 ; void gif_acc(const char *px, int n, unsigned *sums, const char *lum, int s)
@@ -3399,7 +3405,7 @@ _gif_acc:
         ld (__gaa+2),a
         jr nz,.cell
         ret
-__gaa:  ds 10
+__gaa:  ds 10,LX_V
 endif
 
 ; void gif_pack(unsigned *sums, int n, char *out, int y, const char *pat)
@@ -3496,9 +3502,9 @@ _gif_pack:
         exx
         ret
 __gpbay: db 8,136,40,168, 200,72,232,104, 56,184,24,152, 248,120,216,88
-__gpa:  ds 10
-__gpb:  dw 0
-__gpk:  db 0
+__gpa:  ds 10,LX_V
+__gpb:  ds 2,LX_V
+__gpk:  ds 1,LX_V
 endif
 
 ; void gif_c27(unsigned short *r, unsigned short *g, unsigned short *b, int n, char *out, int y)
@@ -3588,15 +3594,15 @@ _gif_c27:
         inc b
         ret
 __c2bay: db 8,136,40,168, 200,72,232,104, 56,184,24,152, 248,120,216,88
-__c2r:  dw 0
-__c2g:  dw 0
-__c2b:  dw 0
-__c2n:  dw 0
-__c2out: dw 0
-__c2y:  dw 0
-__c2row: db 0
-__c2i:  db 0
-_gif_cnt: ds 54
+__c2r:  ds 2,LX_V
+__c2g:  ds 2,LX_V
+__c2b:  ds 2,LX_V
+__c2n:  ds 2,LX_V
+__c2out: ds 2,LX_V
+__c2y:  ds 2,LX_V
+__c2row: ds 1,LX_V
+__c2i:  ds 1,LX_V
+_gif_cnt: ds 54,LX_V
 endif
 
 ; void gif_m0(const char *codes, int n, char *out, const char *left)
@@ -3646,10 +3652,10 @@ _gif_m0:
         ld a,(hl)
         pop de
         ret
-__m0c:  dw 0
-__m0n:  dw 0
-__m0o:  dw 0
-__m0l:  dw 0
+__m0c:  ds 2,LX_V
+__m0n:  ds 2,LX_V
+__m0o:  ds 2,LX_V
+__m0l:  ds 2,LX_V
 endif
 
 ; void gif_mono(unsigned short *sums, int n, char *out, int y, int inv)
@@ -3735,7 +3741,7 @@ _gif_mono:
 .put    ld (de),a
         ret
 __gmbay: db 8,136,40,168, 200,72,232,104, 56,184,24,152, 248,120,216,88
-__gma:  ds 10
-__gmb:  dw 0
-__gmk:  db 0
+__gma:  ds 10,LX_V
+__gmb:  ds 2,LX_V
+__gmk:  ds 1,LX_V
 endif

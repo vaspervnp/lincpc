@@ -19,6 +19,7 @@
 enum { ROWS = 19, MAXFILES = 96, PATHLEN = 48, NAMELEN = 15 };
 enum { K_UP = 256, K_DOWN, K_RIGHT, K_LEFT, K_ESC };     // (as ESC [ A B C D: Screen::key)
 enum { RAW = 0, NDELAY = 16 };          // for ttymode: no line editing, no waiting
+enum { TTYNO = 7 };                     // for ioctl: the terminal's number (lincpc.h's TIOCGTTY, which cc has not)
 
 // ---- the terminal: where to write, how, and the keys ----
 class Screen {
@@ -136,6 +137,22 @@ int Screen::edge(int ways)
     return 144 + ways;                  // the CPC's own line characters
 }
 
+// In an ESC sequence: its next byte, if it comes within half a second. On a console the bytes of a
+// cursor key are there at once; in a Terminal window of the desktop, over telnet and over ssh they
+// are typed into the terminal one at a time by another program, which sleeping here lets run: looked
+// for at once they were not there, and the key was ESC alone, which leaves fm (plan item 194).
+int next_byte(char *c)                  // (on a console, terminals 0 to 5, it is there or does not come)
+{
+    int tries = ioctl(0, TTYNO, 0) < 6 ? 1 : 25;
+    for (int i = 0; i < tries; i++) {
+        if (read(0, c, 1) > 0)
+            return 1;
+        if (tries > 1)
+            msleep(20);
+    }
+    return 0;
+}
+
 int Screen::key()                       // the next key; cursor keys come as ESC [ letter
 {
     char c;
@@ -144,8 +161,8 @@ int Screen::key()                       // the next key; cursor keys come as ESC
         return '0';                     // nobody is typing any more: leave
     if (c != 27)
         return c;
-    ttymode(0, NDELAY);                 // what follows is there already, or it was ESC itself
-    if (read(0, &c, 1) <= 0 || c != '[' || read(0, &c, 1) <= 0)
+    ttymode(0, NDELAY);                 // what follows comes at once or a moment later, or it was ESC itself
+    if (!next_byte(&c) || c != '[' || !next_byte(&c))
         c = 0;
     ttymode(0, RAW);
     if (c >= 'A' && c <= 'D')           // (the keys are in the order of these letters)

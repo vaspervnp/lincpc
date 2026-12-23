@@ -47,13 +47,13 @@ pg_leave:
 pg_alloc:
         call pg_take
         ret nc
-        ld a,(sw_on)
-        or a
-        scf
-        ret z
+.sw     ld a,(sw_on)                    ; (.sw and .fc, here and in pg_alloc_run: with a RAM
+        or a                            ; expansion the boot rewrites them, and a program's code
+        scf                             ; that is kept in memory is given back first: lc_press,
+        ret z                           ; k2/keep.asm)
         push bc
         push de
-        FARCALL sw_out
+.fc     FARCALL sw_out
         pop de
         pop bc
         ret c
@@ -164,12 +164,12 @@ pg_alloc_run:
         call pg_take_run
         pop bc
         ret nc
-        ld a,(sw_on)
+.sw     ld a,(sw_on)
         or a
         scf
         ret z
         push bc
-        FARCALL sw_out
+.fc     FARCALL sw_out
         pop bc
         ret c
         dec c

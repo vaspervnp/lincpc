@@ -44,6 +44,7 @@ enum {                                  // keys that are not characters
 // ---- the system (pf_*.cpp) ----
 int pf_seek(int fd, unsigned position);
 void pf_tty(int raw);                   // 1: keys as they are pressed, no echo; 2: the same, and reading does not wait; 0: lines again
+int pf_next(char *c);                   // after pf_tty(2), in an ESC sequence: its next byte if it comes within half a second (1), or 0
 void pf_size(int *columns, int *rows);  // of the terminal
 int pf_pid();
 int pf_home(char *path);                // the user's home directory: 0, or -1

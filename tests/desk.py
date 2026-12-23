@@ -872,10 +872,58 @@ def main():
             break
     check("ESC closes the dialog as Cancel does", ok and grid_text(7, 41, 20)[1:].startswith("ello notepad")
           and line_text(8, 9, 20).rstrip() == "Notepad - note.txt", lambda: (ok, dlg(100), grid_text(7, 41, 20), line_text(8, 9, 20)))
+    # The desktop asleep (plan item 197). It woke every five seconds, for its clock and for the
+    # programs that had ended, and a tenth of a second after everything that came; a large program
+    # whose memory lies over the desktop's (sb under the SuperBASIC editor's Check) stood still
+    # half a second each time. Now it sleeps to its clock's next minute; a key, the mouse, a
+    # message and the end of a program of its own wake it.
+    def desk_proc():
+        for k in range(24):
+            e = s.cpc.read_ram(sym["PROCTAB"] + 64 * k, 64)
+            if e[0] and e[52:60].split(b"\0")[0] == b"desk":
+                return e
+        return None
+
+    where()
+    clock = lambda: bytes(s.cpc.read_ram(data[0] + syms["g_clock"], 5))
+    longest, sleeps, last, was, changes = 0, 0, None, clock(), []
+    for k in range(330):                # 66 s: one minute begins in it, or two
+        s.frames(10)
+        e = desk_proc()
+        t = (e[16] | e[17] << 8) if e and e[0] == 4 else None   # (blocked: asleep, and for how long)
+        if t is not None:
+            longest = max(longest, t)
+            if last is None or t > last:        # (a timer that went up: it woke and slept again)
+                sleeps += 1
+        last = t
+        if clock() != was:
+            was = clock()
+            changes.append(k)
+    print("      (the idle desktop in 66 s: %d sleeps, the longest %.1f s; its clock changed %d times)"
+          % (sleeps, longest / 50, len(changes)))
+    check("the idle desktop sleeps to its clock's next minute, not five seconds at a time",
+          250 < longest <= 3005 and sleeps <= 6, lambda: (longest, sleeps))
+    check("and the clock still turns with the minute", 1 <= len(changes) <= 2 and
+          (len(changes) < 2 or abs(changes[1] - changes[0] - 300) <= 2), lambda: changes)
+    before = grid_text(7, 41, 20)
+    s.press(cpctest.K_RIGHT)
+    for waited in range(40):
+        s.frames(5)
+        if grid_text(7, 41, 20) != before:
+            break
+    check("a key wakes it from that sleep at once (Notepad's cursor moved in %d frames)" % ((waited + 1) * 5),
+          waited < 10 and grid_text(7, 41, 20) != before, lambda: (before, grid_text(7, 41, 20)))
+    src = open(os.path.join(ROOT, "sdk", "desk", "desk.cpp"), encoding="utf-8").read()
+    room = re.search(r"char \*m = \(char \*\)malloc\((\d+)\);", src)
+    size = os.path.getsize(os.path.join(BUILD, "kmod.bin"))
+    check("the module fits the room desk -k reads it into (%d bytes of %s)" % (size, room and room.group(1)),
+          room is not None and size <= int(room.group(1)), lambda: size)
     menu(4)                             # Quit
     s.frames(200)
     ram = s.screen_ram()
     check("Quit closes it", ram[at(30, 12)] == 0xF0, lambda: hex(ram[at(30, 12)]))
+    check("and the end of its program woke the desktop: Notepad is off the system's table already",
+          "notepad" not in [n for n, st in table()] and 5 not in [st for n, st in table()], table)
     # Files: at (10, 4); its grid at line 4 + 10 + 27, a column in
     item(1)
     s.frames(400)

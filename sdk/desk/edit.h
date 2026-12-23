@@ -8,6 +8,15 @@
 // window: g_win, g_grid, g_name, g_status, g_bar. Only the lines that changed go to the desktop.
 // The keys (ed_key): what is typed goes in at the cursor, RETURN a new line, DEL rubs out the
 // character before the cursor, CLR the one under it, the cursor keys move it, CTRL+S saves.
+//
+// Text is selected (plan item 190) with SHIFT and the cursor keys (the program sets ed_shift from
+// the event of the keys, e.ctl, before it hands them to ed_key), with the mouse (its button held
+// over the text: EV_DRAG, ed_drag) or from the Edit menu (ED_MENU, ed_edit: all of it, the word or
+// the line at the cursor); it shows pale on blue. CTRL+C copies it, CTRL+X cuts it, CTRL+V pastes
+// what was copied in its place or at the cursor (a program with another use for one of those keys
+// takes it before ed_key: the menu still does it); what is typed takes the selection's place, DEL
+// and CLR rub it out. The clipboard is the desktop's (clip.h), the same for every program.
+#define DESK_SELECT
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -16,6 +25,13 @@
 #include <desk.h>
 #include "util.h"
 #include "filedlg.h"
+#include "clip.h"
+
+// the Edit menu, the same in every editor: ed_edit(item)
+#define ED_MENU "Edit|Cut|Copy|Paste|Select all|Select word|Select line"
+#ifndef ED_SELHINT                      // what the status says when something is selected; or
+#define ED_SELHINT "CTRL+C copies, CTRL+X cuts"         // ED_SELSAY names a function of the
+#endif                                  // program's that says it its own way (SuperBASIC's hints)
 
 char g_text[TMAX + 1];
 int g_len, g_cur;                       // the text, the cursor's place in it
@@ -35,7 +51,7 @@ int g_usum[ROWS];                       // a Greek letter two bytes: a row is kn
 enum { SW = COLS };
 #endif
 char g_shown[ROWS][COLS + 1];           // what the desktop shows (spaces after the text)
-int g_slen[ROWS];                       // how much of each is text
+char g_slen[ROWS];                      // how much of each is text
 // The grid is COLS x ROWS. With ED_SIZE (plan item 172: a window whose size the user changes) those
 // are the most it can be, and it is ED_COLS x ED_ROWS, which ed_size sets: ED_C0 x ED_R0 at first.
 #ifdef ED_SIZE
@@ -47,6 +63,10 @@ int g_vc = ED_C0, g_vr = ED_R0;
 #define ED_ROWS ROWS
 #endif
 int g_ocl = -1, g_occ = -1;
+int g_anc = -1;                         // where the selection began, -1 none: it ends at the cursor
+int ed_shift;                           // SHIFT was down when the keys being taken were typed (EV_KEY's ctl)
+char g_ssa[ROWS], g_ssb[ROWS];          // the columns of each row that the desktop shows selected
+int g_selsaid;                          // the status said how it is copied
 int g_win, g_grid, g_name, g_status, g_bar;
 int g_follow = 1;                       // the view goes where the cursor is (not after the scroll bar)
 int g_btop = -1, g_blines = -1;         // what the scroll bar was told
@@ -100,10 +120,39 @@ int ed_adv(int at, int end, int col)    // col columns from at, at most to end
 #endif
 }
 
+int ed_cols(int at, int to)             // the columns from at to to
+{
+#ifdef ED_UTF8
+    int n = 0;
+    for (; at < to; at++)
+        if ((g_text[at] & 0xC0) != 0x80)
+            n++;
+    return n;
+#else
+    return to - at;
+#endif
+}
+
+int ed_sel(int *hi)                     // where the selection starts, *hi where it ends; -1: none
+{
+    if (g_anc < 0 || g_anc == g_cur)
+        return -1;
+    *hi = g_anc > g_cur ? g_anc : g_cur;
+    return g_anc < g_cur ? g_anc : g_cur;
+}
+
 void status(const char *s)
 {
     ctl_text(g_win, g_status, s);
 }
+
+#ifndef ED_SELSAY
+#define ED_SELSAY ed_selsay
+void ed_selsay()
+{
+    status(ED_SELHINT);
+}
+#endif
 
 int lines()                             // how many lines the text has (memcount: plan item 128)
 {
@@ -207,8 +256,10 @@ void ed_putrow(int r, int col, const char *t)
 
 void ed_redraw()                        // every line goes to the desktop again, and the cursor
 {
-    for (int r = 0; r < ED_ROWS; r++)
+    for (int r = 0; r < ED_ROWS; r++) {
         g_shown[r][0] = 1;
+        g_ssa[r] = g_ssb[r] = 0;        // (a row put whole is plain)
+    }
     g_ocl = -2;
     g_blines = -1;
 }
@@ -256,13 +307,28 @@ void show()                             // the lines that changed, and the curso
     }
     g_follow = 1;
     char t[SW + 1];
+    int hi = 0, lo = ed_sel(&hi);
+    if (lo < 0)
+        g_selsaid = 0;
+    else if (!g_selsaid) {
+        g_selsaid = 1;
+        ED_SELSAY();
+    }
     int at = line_start(g_top);
     for (int r = 0; r < ED_ROWS; r++) {    // (a row the same as before costs a memcmp of its text:
         const char *p = g_text;         // building every row and comparing all its columns
         int n = 0, k = 0;               // took most of a key's time)
+        int sa = 0, sb = 0;             // the columns of the row that are selected
         if (at < g_len || (at == g_len && r == 0)) {
             char *e = strchr(g_text + at, '\n');
             int end = e ? e - g_text : g_len;
+            if (lo >= 0 && lo <= end && hi > at) {      // (the end of a line that is selected: a
+                sa = ed_cols(at, lo > at ? lo : at) - g_left;           // cell after its text)
+                sb = ed_cols(at, hi > end ? end : hi) + (hi > end) - g_left;
+                if (sa < 0) sa = 0;
+                if (sb > ED_COLS) sb = ED_COLS;
+                if (sb <= sa) sa = sb = 0;
+            }
 #ifdef ED_UTF8
             int a = ed_adv(at, end, g_left), z = a;
             p = g_text + a;
@@ -284,40 +350,53 @@ void show()                             // the lines that changed, and the curso
         int sum = n;
         for (int i = 0; i < n; i++)
             sum = ((sum << 3) | ((sum >> 13) & 7)) ^ (p[i] & 255);
-        if (g_slen[r] == n && (g_shown[r][0] & 255) > 2 && g_usum[r] == sum)
+        int same = g_slen[r] == n && (g_shown[r][0] & 255) > 2 && g_usum[r] == sum;
+#else                                   // (1 or 2 in its first byte: to be drawn again)
+        int same = g_slen[r] == n && (g_shown[r][0] & 255) > 2 && !memcmp(g_shown[r], p, n);
+#endif
+        if (same && sa == g_ssa[r] && sb == g_ssb[r])
             continue;
-        g_usum[r] = sum;
-        g_shown[r][0] = 3;
-#else
-        if (g_slen[r] == n && (g_shown[r][0] & 255) > 2 && !memcmp(g_shown[r], p, n))
-            continue;                   // (1 or 2 in its first byte: to be drawn again)
+        if (!same) {
+#ifdef ED_UTF8
+            g_usum[r] = sum;
+            g_shown[r][0] = 3;
 #endif
-        memset(t, ' ', n + ED_COLS - k);
-        t[n + ED_COLS - k] = 0;
-        memcpy(t, p, n);
-        int from = 0;
+            memset(t, ' ', n + ED_COLS - k);
+            t[n + ED_COLS - k] = 0;
+            memcpy(t, p, n);
+            int from = 0;
 #ifndef ED_UTF8
-        // Only the part of the row that changed goes to the desktop (plan item 127): from the first
-        // column that differs to the end of the longer of the two texts (spaces in both behind it).
-        // A letter typed at the end of a line is a message of one character, not two of a whole row.
-        if ((g_shown[r][0] & 255) > 2) {
-            int end = n > g_slen[r] ? n : g_slen[r];
-            from = memdiff(g_shown[r], t, ED_COLS);
-            if (from < end && end <= ED_COLS) {
+            // Only the part of the row that changed goes to the desktop (plan item 127): from the first
+            // column that differs to the end of the longer of the two texts (spaces in both behind it).
+            // A letter typed at the end of a line is a message of one character, not two of a whole row.
+            if ((g_shown[r][0] & 255) > 2) {
+                int end = n > g_slen[r] ? n : g_slen[r];
+                from = memdiff(g_shown[r], t, ED_COLS);
+                if (from < end && end <= ED_COLS) {
+                    strcpy(g_shown[r], t);
+                    t[end] = 0;
+                } else
+                    from = 0;
+            }
+            if (!from)
                 strcpy(g_shown[r], t);
-                t[end] = 0;
-            } else
-                from = 0;
-        }
-        if (!from)
-            strcpy(g_shown[r], t);
 #endif
-        g_slen[r] = n;
+            g_slen[r] = n;
 #ifdef ED_PUTROW
-        ed_putrow(r, from, t + from);
+            ed_putrow(r, from, t + from);
 #else
-        grid_put(g_win, g_grid, r, from, t + from);
+            grid_put(g_win, g_grid, r, from, t + from);
 #endif
+        }
+        // What is selected is pale on blue: the row's styles when it has such cells, or had (what
+        // is put is plain, but that may be a part of the row)
+        if (sb > sa || g_ssb[r] > g_ssa[r]) {
+            memset(t, 0, ED_COLS);
+            memset(t + sa, GA_HEAD, sb - sa);
+            grid_restyle(g_win, g_grid, r, 0, t, ED_COLS);
+        }
+        g_ssa[r] = sa;
+        g_ssb[r] = sb;
     }
     int cl = line - g_top >= 0 && line - g_top < ED_ROWS ? line - g_top : -1;
     if (cl != g_ocl || col - g_left != g_occ) {
@@ -341,10 +420,15 @@ void changed()
     }
 }
 
+void ed_full()                          // (said in one place: a text written twice is twice in
+{                                       // the program's memory)
+    status(ED_FULL);
+}
+
 void insert(int c)
 {
     if (g_len >= TMAX) {
-        status(ED_FULL);
+        ed_full();
         return;
     }
     memmove(g_text + g_cur + 1, g_text + g_cur, g_len - g_cur + 1);
@@ -362,6 +446,153 @@ void erase(int at)                      // the character at `at`
     if (g_cur > at)
         g_cur--;
     changed();
+}
+
+// ---- the selection and the clipboard (plan item 190)
+int ed_take()                           // the selection out of the text: 1 if there was one
+{
+    int hi, lo = ed_sel(&hi);
+    g_anc = -1;
+    if (lo < 0)
+        return 0;
+    memmove(g_text + lo, g_text + hi, g_len - hi + 1);
+    g_len -= hi - lo;
+    g_cur = lo;
+    changed();
+    return 1;
+}
+
+void ed_none()
+{
+    status("Nothing is selected");
+}
+
+int ed_copy()                           // the selection to the clipboard: 1 when it is there
+{
+    int hi, lo = ed_sel(&hi);
+    if (lo < 0) {
+        ed_none();
+        return 0;
+    }
+    int fd = clip_open(1);
+#ifdef ED_GREEK
+    int ok = fd >= 0 && ed_out(g_text + lo, hi - lo, fd, 0) >= 0;
+#else
+    int ok = fd >= 0 && write(fd, g_text + lo, hi - lo) == hi - lo;
+#endif
+    if (fd >= 0)
+        close(fd);
+    status(ok ? "Copied" : "Not copied");
+    return ok;
+}
+
+void ed_cut()
+{
+    if (ed_copy() && ed_take())
+        status("Cut");
+}
+
+// The clipboard into the text, in the selection's place or at the cursor: read straight into the
+// room the text has left (its end moved out of the way), as much of it as fits.
+void ed_paste()
+{
+    int fd = clip_open(0);
+    if (fd >= 0)
+        ed_take();
+    int room = TMAX - g_len, tail = g_len - g_cur, i;
+    char *gap = g_text + g_cur, x;
+    memmove(gap + room, gap, tail + 1);
+    int n = read(fd, gap, room), more = read(fd, &x, 1) == 1;   // (no clipboard: nothing is read)
+    if (fd >= 0)
+        close(fd);
+    if (n < 0)
+        n = 0;
+    if (more) {                         // (cut short: not in the middle of a character of UTF-8)
+        while (n > 0 && (gap[n - 1] & 0xC0) == 0x80)
+            n--;
+        if (n > 0 && (gap[n - 1] & 0xC0) == 0xC0)
+            n--;
+    }
+    int past = 0;                       // it has bytes past ASCII
+    for (i = 0; i < n; i++) {
+        if (!gap[i])                    // (a 0 would end the text)
+            gap[i] = ' ';
+        if (gap[i] & 0x80)
+            past = 1;
+    }
+#ifdef ED_GREEK
+    // Greek letters are a byte each here (ed_in): so they come, into a text that is so already or
+    // has nothing past ASCII yet; a text kept as its bytes takes these as theirs
+    if (past) {
+        int raw = 0;
+        if (!g_greek) {
+            for (i = 0; i < g_cur; i++)
+                raw |= g_text[i];
+            for (i = 0; i < tail; i++)
+                raw |= gap[room + i];
+            raw &= 0x80;
+        }
+        if (!raw) {
+            int j = grpack(gap, n);
+            if (j >= 0) {
+                g_greek = 1;
+                n = j;
+            } else if (g_greek) {
+                status("Not pasted: letters this file cannot hold");
+                n = 0;
+                more = -1;
+            }
+        }
+    }
+#endif
+    memmove(gap + n, gap + room, tail + 1);
+    g_len += n;
+    g_cur += n;
+    if (n)
+        changed();
+    if (more > 0)
+        ed_full();
+    else if (!more)
+        status(n ? "Pasted" : "Nothing was copied");
+}
+
+int ed_wordch(int c)                    // a letter, a digit, _ (and what is past ASCII: Greek)
+{
+    return (c >= '0' && c <= '9') || ((c | 32) >= 'a' && (c | 32) <= 'z') || c == '_' || c >= 128;
+}
+
+// the Edit menu (ED_MENU): Cut, Copy, Paste, Select all, Select word, Select line: item k
+void ed_edit(int k)
+{
+    if (k == 0)
+        ed_cut();
+    else if (k == 1)
+        ed_copy();
+    else if (k == 2)
+        ed_paste();
+    else if (k == 3) {
+        g_anc = 0;
+        g_cur = g_len;
+    } else {
+        int a = g_cur, e = g_cur;
+        if (k == 4) {                   // the word the cursor is in or behind
+            while (a > 0 && ed_wordch(g_text[a - 1] & 255))
+                a--;
+            while (e < g_len && ed_wordch(g_text[e] & 255))
+                e++;
+        } else {                        // the line, with its end
+            while (a > 0 && g_text[a - 1] != '\n')
+                a--;
+            while (e < g_len && g_text[e++] != '\n')
+                ;
+        }
+        if (a == e) {                   // (no word there, an empty last line)
+            ed_none();
+            return;
+        }
+        g_anc = a;
+        g_cur = e;
+    }
 }
 
 void up_down(int d)
@@ -469,6 +700,7 @@ void load(const char *path)
 #endif
     int fd = open(path, O_RDONLY, 0);
     g_len = g_cur = g_top = g_left = 0;
+    g_anc = -1;
     if (fd >= 0) {
         g_len = read(fd, g_text, TMAX + 1);
         close(fd);
@@ -557,6 +789,12 @@ void ed_key(int c)
     }
     if (g_esc == 2) {
         g_esc = 0;
+        if (c != '3') {                 // a cursor key with SHIFT: selected from where it began;
+            if (!ed_shift)              // without: nothing is selected any more
+                g_anc = -1;
+            else if (g_anc < 0)
+                g_anc = g_cur;
+        }
         if (c == 'A')
             up_down(-1);
         else if (c == 'B')
@@ -565,8 +803,8 @@ void ed_key(int c)
             g_cur = ed_next(g_cur);
         else if (c == 'D' && g_cur > 0)
             g_cur = ed_prev(g_cur);
-        else if (c == '3')              // CLR (the consoles send ESC [ 3)
-            for (int e = ed_next(g_cur); g_cur < g_len && e > g_cur; e--)
+        else if (c == '3' && !ed_take())        // CLR (the consoles send ESC [ 3): what is selected,
+            for (int e = ed_next(g_cur); g_cur < g_len && e > g_cur; e--)       // or the character
                 erase(g_cur);
         return;
     }
@@ -591,10 +829,12 @@ void ed_key(int c)
                 }
             g_greek = 1;
         }
+        ed_take();
         insert(0x80 | (cp & 0x7F));
 #endif
 #ifdef ED_UTF8
         if (lead < 0xE0 && g_len + 1 < TMAX) {
+            ed_take();
             insert(lead);
             insert(c);
         }
@@ -604,15 +844,24 @@ void ed_key(int c)
     g_lead = 0;
     if (c == 27)
         g_esc = 1;
-    else if (c == 13 || c == 10)
-        insert('\n');
-    else if (c == 127 || c == 8) {
-        for (int a = ed_prev(g_cur); g_cur > 0 && g_cur > a; )
-            erase(g_cur - 1);
+    else if (c == 127 || c == 8) {      // DEL: what is selected, or the character before
+        if (!ed_take())
+            for (int a = ed_prev(g_cur); g_cur > 0 && g_cur > a; )
+                erase(g_cur - 1);
     } else if (c == 19)                 // CTRL+S
         save();
-    else if (c == 9 || (c >= 32 && c < 127))
-        insert(c);
+    else if (c == 3)                    // CTRL+C, CTRL+X, CTRL+V, CTRL+A: the Edit menu's
+        ed_copy();
+    else if (c == 24)
+        ed_cut();
+    else if (c == 22)
+        ed_paste();
+    else if (c == 1)
+        ed_edit(3);
+    else if (c == 13 || c == 10 || c == 9 || (c >= 32 && c < 127)) {
+        ed_take();                      // (what is typed takes the selection's place)
+        insert(c == 9 || c >= 32 ? c : '\n');
+    }
 }
 
 void set_path(const char *s)            // a name: from the home directory unless it starts with /
@@ -643,8 +892,16 @@ void ed_click(int row, int col)         // a click in the grid: the cursor goes 
     int at = line_start(g_top + row);
     char *n = strchr(g_text + at, '\n');
     int end = n ? n - g_text : g_len;
+    g_anc = -1;
     if (at <= g_len)
         g_cur = ed_adv(at, end, g_left + col);
+}
+
+void ed_drag(int row, int col)          // the button held since a click, the pointer at that cell
+{                                       // now (EV_DRAG): selected from the click to there
+    int a = g_anc < 0 ? g_cur : g_anc;
+    ed_click(row, col);
+    g_anc = a;
 }
 
 int ed_scroll(int how)                  // the scroll bar: the view moves, the cursor stays (1)

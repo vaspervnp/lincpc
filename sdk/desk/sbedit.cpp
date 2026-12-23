@@ -9,9 +9,13 @@
 //             has already; when several fit, as far as they agree, and they are shown
 //   CTRL+W    help on the word at the cursor: how it is written, and what it does
 //   CTRL+A    the help's book, sbhelp, in a window of its own, at the page of that word
-//   CTRL+R    saves, and runs the program in a Terminal window (sb -w: it waits for a key at the end)
+//   CTRL+R    saves, and runs the program (sb -w: it waits for a key at the end): in a Terminal
+//             window, or on the whole screen if it draws (mode, plot, ...: draws(), plan item 195)
 //   CTRL+K    saves, and has sb look for mistakes (sb -c); the cursor goes to the line of one
-// and the menus: File, Run (Run, Check), Help (This word, Help pages, Keys).
+// and the menus: File, Edit, Run (Run, Check), Help (This word, Help pages, Keys). Text is
+// selected with SHIFT and the cursor keys or the mouse, and from Edit (all, the word, the line);
+// CTRL+C copies it, CTRL+X cuts it, CTRL+V pastes: also what the help's Copy buttons took (plan
+// items 190, 191). (CTRL+A is the help here: Select all is in the menu.)
 //
 // The words and what is said of them are a file, /usr/share/sb/help.txt: a word, how it is written
 // and what it does, with a TAB between them. It is read when asked, not kept. tools/mksbhelp.py
@@ -31,9 +35,11 @@
 enum { TMAX = 6000, COLS = 56, ROWS = 17 };
 #define ED_FULL "The program is full (6000 bytes)"
 #define ED_LONG "Too long: the editor holds 6000 bytes"
-#define U_BUF 512
+#define U_BUF 256                       // (512 before the Edit menu: plan item 190 took the rest)
 #define ED_TITLE "SuperBASIC"
 #define ED_EXT "sb"
+void sel_hint();                        // (something is selected: the keys for it in the hint lines)
+#define ED_SELSAY sel_hint
 #include "edit.h"
 
 enum { NC = 12, CW = 20 };
@@ -71,7 +77,7 @@ int h_next()                            // the next line into h_line, cut in thr
     int n = 0;
     for (;;) {
         if (h_p >= h_n) {
-            h_n = read(h_fd, u_buf, 512);
+            h_n = read(h_fd, u_buf, U_BUF);
             h_p = 0;
             if (h_n <= 0)
                 break;
@@ -128,12 +134,23 @@ void hints(const char *a, const char *b)       // the two lines under the status
     }
 }
 
+int g_hk;                               // which keys the hints show: asked for again, the others
+
 void hints0()                           // the keys, as the window first shows them (^: CTRL, where
-{                                       // the window is narrow)
-    if (ED_COLS < 55)
+{                                       // the window is narrow); Help, Keys again: those of Edit
+    if (g_hk)                           // (one text for every width: there is no memory for two)
+        hints("SHIFT+arrows or the mouse select", "^C copies  ^X cuts  ^V pastes");
+    else if (ED_COLS < 55)
         hints("TAB completes  ^W explains  ^A help", "^R runs  ^K checks  ^S saves");
     else
         hints("TAB completes a word  CTRL+W explains it  CTRL+A: help", "CTRL+R runs the program  CTRL+K checks it  CTRL+S saves");
+}
+
+void sel_hint()                         // the keys of Edit, as Help, Keys shows them the second time
+{
+    g_hk = 1;
+    hints0();
+    g_hk = 0;
 }
 
 // ---------------------------------------------------------------- the word at the cursor
@@ -272,9 +289,10 @@ int saved()                             // the program is in its file: 1
 // (A check's shell is started with no console, "!": desk.h, desk_run.)
 char g_scr[20];                         // /tmp/sbsN, N this process; a check's answer /tmp/sboN
 
-int sb_script(const char *how, int out) // "/usr/bin/sb <how> <the file>" [> the answer]: 0, or -1
+// "/usr/bin/sb <how> <the file>" [> the answer, and behind it "kill <out>": check_prog]: 0, or -1
+int sb_script(const char *how, int out)
 {
-    char cmd[112];
+    char cmd[144];                      // (a path of 63, the answer's file twice, the three commands)
     strcpy(g_scr, "/tmp/sbs");
     u_num(g_scr, getpid());
     strcpy(cmd, "/usr/bin/sb ");
@@ -288,6 +306,8 @@ int sb_script(const char *how, int out) // "/usr/bin/sb <how> <the file>" [> the
         strcat(cmd, g_scr);
         unlink(g_scr);
         g_scr[7] = 's';
+        strcat(cmd, "\nkill ");
+        u_num(cmd, out);
     }
     strcat(cmd, "\n");
     int fd = open(g_scr, O_WRONLY | O_CREAT | O_TRUNC, 0600), n = strlen(cmd);
@@ -298,46 +318,145 @@ int sb_script(const char *how, int out) // "/usr/bin/sb <how> <the file>" [> the
     return n;
 }
 
-// Terminal runs it (deskterm @file: the line of the file), with no shell between: sb's memory
-// must not lie over the program that starts it, and Terminal's is one piece at the bottom
+void sh_script(char *cmd, int how)      // "!/bin/sh <the file>" for the desktop to run, or "=" (desk.h, desk_run)
+{
+    strcpy(cmd, "!/bin/sh ");
+    strcat(cmd, g_scr);
+    cmd[0] = how;
+}
+
+// Does the program draw? sb draws on a screen of its own, and a window has none: Run gives such a
+// program the whole screen (plan item 195). It draws if it says mode, plot, line, fill, blit,
+// blitx, blitm, sprites, tile, drawmap, scroll or preshift outside a string and a remark: words
+// of the language, so nothing of the program's is named so (mode$ is a name, though). A word is
+// known here by how long it is, its first letter and a number: the sum of its letters, each time
+// 33 times the sum so far, in 16 bits. A list of the words would be sixty bytes of this program's
+// memory, which has none left; the numbers are in the code (tests/sbdesk.py makes them again
+// from the words). Looked through fast: a name's letters are counted by the library (memrun), and
+// most names are let go by their length and first letter: 5,856 bytes take 0.64 s (with is_word
+// and lower called for every letter it was 7.3 s; sb itself needs 25 s to read such a program).
+int draws()
+{
+    char *p = g_text, *a;
+    unsigned c, n;
+    int h;
+    g_text[g_len] = 0;                  // (the text's end: nothing in it is 0)
+    for (;;) {
+        c = *p++;
+        if (c < 'A') {                  // no letter:
+            if (c > '\'' || c == ' ')   // a sign, a digit, a space
+                continue;
+            if (c == '"') {             // a string: to its end, or the line's
+                while (*p && *p != '\n' && *p++ != '"')
+                    ;
+            } else if (c == '\'') {     // a remark: the rest of the line
+                while (*p && *p != '\n')
+                    p++;
+            } else if (!c)
+                return 0;
+            continue;
+        }
+        a = p - 1;                      // a name, to its end: letters (and _), digits
+        for (;;) {
+            p += memrun(p, 100, 'A', 'z');
+            if ((unsigned)(*p - '0') >= 10)
+                break;
+            p++;
+        }
+        n = p - a;
+        c |= 32;
+        if (n == 4) {                   // mode, plot, line, fill, blit, tile
+            if (c != 'm' && c != 'p' && c != 'l' && c != 'f' && c != 'b' && c != 't')
+                continue;
+        } else if (n == 3) {            // rem
+            if (c != 'r')
+                continue;
+        } else if (n == 5) {            // blitx, blitm
+            if (c != 'b')
+                continue;
+        } else if (n == 6) {            // scroll
+            if (c != 's')
+                continue;
+        } else if (n == 7) {            // sprites, drawmap
+            if (c != 's' && c != 'd')
+                continue;
+        } else if (n != 8 || c != 'p')  // preshift
+            continue;
+        if (*p == '$' || *p == '!')
+            continue;
+        for (h = 0; a < p; a++)
+            h = (h << 5) + h + (*a | 32);
+        if (h == -21819 || h == 17567 || h == 1576 || h == -17497 || h == -26997 || h == 26723
+            || h == 26712 || h == -30390 || h == 26862 || h == 14764 || h == 9199 || h == 3461)
+            return 1;
+        if (h == -3484)                 // (rem: the rest of the line says nothing)
+            while (*p && *p != '\n')
+                p++;
+    }
+}
+
+// A program that draws runs on the whole screen: the desktop gives its screen to a shell that
+// runs the line of the file, and has it back when sb ends ("=": desk.h, desk_run; sb -w waits for
+// a key at the end, with the picture or with what it said of a mistake). Any other runs in a
+// window: Terminal runs it (deskterm @file: the line of the file), with no shell between: sb's
+// memory must not lie over the program that starts it, and Terminal's is one piece at the bottom
 void run_prog()
 {
     char cmd[40];
     struct stat st;
     if (!saved())
         return;
-    if (stat("/usr/bin/deskterm", &st) < 0 || sb_script("-w ", 0) < 0) {
+    int whole = draws();
+    strcpy(cmd, "/usr/bin/deskterm");   // (the name written once: there is no memory for twice)
+    if ((!whole && stat(cmd, &st) < 0) || sb_script("-w ", 0) < 0) {
         status("The Terminal does not start (/usr/bin/deskterm)");
         return;
     }
-    strcpy(cmd, "/usr/bin/deskterm @");
-    strcat(cmd, g_scr);
+    if (whole)
+        sh_script(cmd, '=');
+    else {
+        strcat(cmd, " @");
+        strcat(cmd, g_scr);
+        status("Runs in a Terminal window");
+    }
     desk_run(cmd);
-    status("Runs in a Terminal window");
 }
 
-// sb -c, through a shell (above), its answer in a file: the first line of it
+// sb -c, through a shell (above), its answer in a file: the first line of it.
+// The wait for it (plan item 197): sb's memory lies over this program's, and each time this one
+// ran to look for the answer the two changed places, a third of a second there and back in which
+// sb stood still (looked for ten times a second, a check of 20 s took 34; seldom, 10.8 where sb
+// alone takes 7.9). So this program does not look: it starts a `sleep` of its own, three minutes
+// long, which the script ends when sb has answered (its last line: kill), and sleeps in wait()
+// until that child is gone.
 void check_prog()
 {
     char cmd[32];
     if (!saved())
         return;
-    int n = 0, fd;
-    if (!sb_script("-c ", 1)) {
-        strcpy(cmd, "!/bin/sh ");       // (!: with no console, or the shell would set its modes)
-        strcat(cmd, g_scr);
+    int n = 0, fd, st, pid = spawn("/bin/sleep", "180");
+    if (pid > 0 && sb_script("-c ", pid)) {     // (nothing to run: the child goes at once)
+        kill(pid, 9);
+        wait(&st);
+        pid = 0;
+    }
+    if (pid > 0) {
+        sh_script(cmd, '!');            // (!: with no console, or the shell would set its modes)
         desk_busy(1);
         desk_run(cmd);
         g_scr[7] = 'o';
-        for (int t = 0; t < 300 && n <= 0; t++) {      // (half a minute at most)
-            msleep(100);
+        while ((fd = wait(&st)) != pid && fd > 0)
+            ;
+        for (int t = 0; t < 10 && n <= 0; t++) {       // its line (a moment more, if not all of it yet)
             fd = open(g_scr, O_RDONLY, 0);
             if (fd >= 0) {
                 n = read(fd, u_buf, 200);
                 close(fd);
-                if (n > 0 && !memchr(u_buf, '\n', n))  // (not all of its line yet)
+                if (n > 0 && !memchr(u_buf, '\n', n))
                     n = 0;
             }
+            if (n <= 0)
+                msleep(100);
         }
         desk_busy(0);
         unlink(g_scr);
@@ -367,6 +486,7 @@ void check_prog()
         int line = atoi(l + 9);
         if (line > 0) {
             g_cur = line_start(line - 1);
+            g_anc = -1;
             g_follow = 1;
         }
     }
@@ -380,11 +500,12 @@ void help_pages()
 {
     char cmd[48];
     struct stat st;
-    if (stat("/usr/bin/sbhelp", &st) < 0) {
+    strcpy(cmd, "/usr/bin/sbhelp");
+    if (stat(cmd, &st) < 0) {
         hints("The help's pages are not there (/usr/bin/sbhelp)", "");
         return;
     }
-    strcpy(cmd, "/usr/bin/sbhelp ");
+    cmd[15] = ' ';
     int a = word_start(), e = word_end(), n = e - a;
     if (n > 0 && n <= 16)
         memcpy(cmd + 16, g_text + a, n);
@@ -403,9 +524,11 @@ int main(int argc, char **argv)
         printf("desksb: no desktop runs (startx)\n");
         return 1;
     }
-    g_win = win_new("SuperBASIC", 4, 4, ED_C0 + 5, 14 + ED_R0 * 7 + 28);
+    g_win = win_new("", 4, 4, ED_C0 + 5, 14 + ED_R0 * 7 + 28);  // (its title: ed_named, below)
     win_adapt(g_win);                  // (it lays its window out for its size: plan item 174)
+    win_select(g_win);                  // (the mouse held over the text selects: edit.h)
     win_menu(g_win, "File|New|Open|Save|Save as|Quit");
+    win_menu(g_win, ED_MENU);
     win_menu(g_win, "Run|Run|Check");
     win_menu(g_win, "Help|This word|Help pages|Keys");
     g_grid = ctl_sgrid(g_win, 1, 14, COLS, ROWS);
@@ -415,22 +538,25 @@ int main(int argc, char **argv)
     g_status = ctl_label(g_win, 1, 14 + ROWS * 7 + 2, "");
     g_hints = ctl_grid(g_win, 1, 14 + ROWS * 7 + 12, 56, 2);
     hints0();
-    if (argc > 1) {
+    if (argc > 1)
         set_path(argv[1]);
-        ed_named();
+    ed_named();                         // (the title, with the file's name if there is one)
+    if (argc > 1)
         load(g_path);
-    }
     show();
     win_show(g_win);
     struct DeskEvent e;
     while (!g_quit && desk_event(&e, -1) > 0) {
         if (e.kind == EV_KEY) {
+            ed_shift = e.ctl;           // (SHIFT with a cursor key selects)
             for (char *p = e.text; *p; p++) {
                 int c = *p & 255;
                 if (g_esc)
                     ed_key(c);
-                else if (c == 9)
+                else if (c == 9) {
+                    g_anc = -1;         // (the word at the cursor: nothing is selected)
                     complete();
+                }
                 else if (c == 23)
                     help_word();
                 else if (c == 1)
@@ -446,13 +572,18 @@ int main(int argc, char **argv)
         } else if (e.kind == EV_GRID) {
             ed_click(e.key, e.col);
             show();
+        } else if (e.kind == EV_DRAG) {         // the button held: selected from the click to there
+            ed_drag(e.key, e.col);
+            show();
         } else if (e.kind == EV_SCROLL) {
             if (ed_scroll(e.key))
                 show();
         } else if (e.kind == EV_MENU) {
             if (e.ctl == 0)
                 ed_file(e.key);
-            else if (e.ctl == 1) {
+            else if (e.ctl == 1)
+                ed_edit(e.key);
+            else if (e.ctl == 2) {
                 if (e.key == 0)
                     run_prog();
                 else
@@ -461,12 +592,15 @@ int main(int argc, char **argv)
                 help_word();
             else if (e.key == 1)
                 help_pages();
-            else
-                hints0();
+            else {
+                hints0();               // the keys; asked again: those of Edit, and so on
+                g_hk = !g_hk;
+            }
             show();
         } else if (e.kind == EV_SIZE) {         // the user gave the window another size
             ed_place(e.ctl, e.key);
             ctl_place(g_win, g_hints, 1, 14 + ED_ROWS * 7 + 12, ED_COLS, 2);
+            g_hk = 0;
             hints0();                           // (a grid placed is empty)
             show();
         } else if (e.kind == EV_CLOSE)
@@ -474,5 +608,6 @@ int main(int argc, char **argv)
     }
     win_close(g_win);
     desk_close();
+    unlink(g_scr);                      // (the line of a run on the whole screen: Terminal removes its own)
     return 0;
 }

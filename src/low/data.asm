@@ -204,6 +204,8 @@ m4_psp:         ds 2            ; (m4_romcp: SP while the board's ROM is in)
 m4_pgput:       ds 68           ; the copy that does it, and m4_romcp behind it: copied here at
                                 ;   the boot with a RAM expansion (k2/m4put.asm)
 
-bss_end:
+bss_end:                        ; (the five bytes behind it are the loader's hook with a RAM expansion,
+                                ;  a far call into k2/keep.asm: no label of their own, so that LOW's
+                                ;  stamp and the modules built for it stay as they are)
         print "LOW bss end: ",bss_end
         assert bss_end <= FONT_BASE, "LOW bss overflow"

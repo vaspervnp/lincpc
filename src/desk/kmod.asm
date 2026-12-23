@@ -36,6 +36,9 @@ dm_ppg:         ds 16           ; their first page ids
 dm_buf:         dw 0
 dm_len:         db 0
 dm_n:           db 0
+dm_iq:          dw #FFFF        ; the desktop's waiting keys (its terminal's T_IQH, T_IQT) when it was
+                                ; last not let sleep for them (dk_recv); #FFFF none
+dm_zq:          db 0            ; and the program of its own that had ended then (its pid), 0 none
 dm_tab:         ds NPROC*DM_E   ; a mailbox for each process slot
 
 dm_init:
@@ -361,14 +364,14 @@ dk_recv:
         pop iy
 .again  ld a,(iy+5)
         or a
-        jr nz,.take
+        jp nz,.take
         pop hl                          ; (iy)
         pop de                          ; the time
         push de
         push hl
         ld a,d
         or e
-        jr z,.none
+        jp z,.none
         inc de
         ld a,d
         or e
@@ -379,7 +382,76 @@ dk_recv:
         ld a,(dm_srv)                   ; the desktop: the mouse wakes it too (in_wake,
         cp (ix+P_PID)                   ; k1/proc.asm gx_macc), so it can sleep long
         jr nz,.sleep
-        ld (in_wake),hl
+        ; A key that came while the desktop was at work woke nobody (in_wake is its channel
+        ; only while it sleeps), and the desktop then slept on it for as long as it meant
+        ; to. It gave itself a short sleep after everything for that: a wake too many for a
+        ; large program that lies over its memory, half a second each (plan item 197). Now a
+        ; key that waits in its terminal's queue ends a sleep of more than a jiffy before it
+        ; starts. Once for each state of the queue (dm_iq): a desktop that is not reading
+        ; its keys (another console in front) sleeps all the same. The same for a program
+        ; of the desktop's that ended while the desktop was at work: the kernel wakes the
+        ; one that started it, and one that is not asleep misses that (dm_zq: once for
+        ; each). Nothing comes between these tests and the sleep: keys reach a terminal
+        ; and processes end only between the kernel's own steps (low/core.asm, ksleep).
+        ld a,e
+        dec a
+        or d
+        jr z,.wake                      ; (a jiffy, for a program's next message: as it was)
+        ld a,(ix+P_TTY)
+        cp NTERM
+        jr nc,.wake
+        push ix
+        call term_ix                    ; (keeps BC, DE, HL)
+        ld c,(ix+T_IQH)
+        ld b,(ix+T_IQT)
+        pop ix
+        ld a,c
+        cp b
+        jr nz,.keys
+        ld bc,#FFFF                     ; none waits
+        ld (dm_iq),bc
+        jr .zomb
+.keys   push hl
+        ld hl,(dm_iq)
+        or a
+        sbc hl,bc
+        pop hl
+        jr z,.zomb                      ; (they were there the last time: not being read)
+        ld (dm_iq),bc
+        jp .none
+.zomb   push hl                         ; (the channel and the time)
+        push de
+        ld c,(ix+P_PID)
+        ld hl,proctab
+        ld de,P_SIZE
+        ld b,NPROC
+.zs     ld a,(hl)
+        cp ST_ZOMBIE
+        jr nz,.zn
+        inc hl
+        inc hl
+        ld a,(hl)                       ; whose it was
+        dec hl
+        dec hl
+        cp c
+        jr z,.zf
+.zn     add hl,de
+        djnz .zs
+        xor a                           ; none
+        jr .ze
+.zf     inc hl
+        ld a,(hl)                       ; its pid
+.ze     pop de
+        pop hl
+        ld c,a
+        ld a,(dm_zq)
+        cp c
+        ld a,c
+        ld (dm_zq),a
+        jr z,.wake                      ; (none, or the one of the last time: not being taken)
+        or a
+        jp nz,.none
+.wake   ld (in_wake),hl
 .sleep  call ksleep
         push af
         ld a,(dm_srv)                   ; (the desktop's own to clear: a program that waited for
@@ -396,7 +468,7 @@ dk_recv:
         jr nz,.none
         ld a,(dm_srv)                   ; the desktop woken by the mouse: back, without a
         cp (ix+P_PID)                   ; message
-        jr nz,.again
+        jp nz,.again
 .none   pop iy
         pop de
         pop hl
@@ -442,9 +514,18 @@ dk_server:
         jr z,.query
         ld a,(ix+P_PID)
         ld (dm_srv),a
-        ld hl,0
-        xor a
-        ret
+        call dm_slot                    ; Its wait channel is its process itself from now on,
+        ld de,6                         ; which is what the kernel wakes when a child of a
+        add hl,de                       ; process ends (k1/proc.asm, do_exit): the desktop sleeps
+        push ix                         ; up to a minute (plan item 197) and still takes a
+        pop de                          ; program that ended off the system's table at once
+        ld (hl),e
+        inc hl
+        ld (hl),d
+        ld hl,1                         ; 1: a module that wakes the desktop so (the one before
+        xor a                           ; answered 0, and its desktop sleeps five seconds at most:
+        ret                             ; a system upgraded while its desktop ran keeps the old
+                                        ; module until it starts again)
 .query  call dm_find
         ld hl,0
         ccf

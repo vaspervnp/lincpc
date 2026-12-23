@@ -386,10 +386,11 @@ def emu():
         s.press(K_DOWN); s.frames(3)
     idle()
     check("25 lines down: the text has moved up", where() == (26, 1) and text_rows()[0] == lines[4][:80].rstrip(), s.text)
+    step = 1 + [l.startswith("int Game::step()") for l in lines].index(True)    # (its line in the file as it is now)
     s.ctrl("f"); s.frames(20); s.type("Game::step\n")
-    ok = wait(lambda: where() == (383, 5), 3000)
+    ok = wait(lambda: where() == (step, 5), 3000)
     idle()
-    check("CTRL+F finds Game::step on line 383", ok and any(r.startswith("int Game::step()") for r in text_rows()), s.text)
+    check("CTRL+F finds Game::step on line %d" % step, ok and any(r.startswith("int Game::step()") for r in text_rows()), s.text)
     s.ctrl("e"); s.type(" // here"); idle()
     s.ctrl("t"); idle(); s.ctrl("x"); idle()
     s.ctrl("z"); idle(); s.ctrl("v"); idle()
@@ -416,7 +417,7 @@ def emu():
     s.line("umount /media/fd0"); s.settle()
     want = lines[1:-1]
     want.insert(len(lines) - 3, lines[0])            # (the first line, cut and put in above the last)
-    want[383 - 2] += " // here"
+    want[step - 2] += " // here"
     got = get("snake2.cpp", dsk)
     check("snake.cpp as the editor saved it, on the PC", got == ("\n".join(want) + "\n").encode(),
           lambda: "\n".join(difflines(got, "\n".join(want) + "\n")))

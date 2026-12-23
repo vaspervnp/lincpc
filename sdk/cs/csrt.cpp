@@ -1140,8 +1140,26 @@ int cs_readkey(char mode)
     k = c & 255;
     if (n > 0 && k == 27) {             // a cursor key sends ESC [ A (B, C, D): 256 + the letter
         ttymode(0, raw | 1 << TL_NDELAY);
-        if (read(0, &c, 1) > 0 && c == '[' && read(0, &c, 1) > 0)
-            k = 256 + (c & 255);
+        // (On a console the bytes behind the ESC are there at once. In a Terminal window of the
+        // desktop, over telnet and over ssh another program types them a moment later: looked
+        // for at once they were not there, and the key was ESC, then [ and A: plan item 194.
+        // Each is waited for, two fifths of a second at most, asleep so that the other runs.)
+        int i, bracket = 0, tries = ioctl(0, TIOCGTTY, 0) < 6 ? 1 : 20;     // (a console: all there, or ESC)
+        for (i = 0; i < tries; i++) {
+            if (read(0, &c, 1) <= 0) {
+                if (tries > 1)
+                    msleep(20);
+                continue;
+            }
+            if (bracket) {
+                k = 256 + (c & 255);
+                break;
+            }
+            if (c != '[')
+                break;
+            bracket = 1;
+            i = -1;
+        }
     }
     if (n <= 0)
         return -1;

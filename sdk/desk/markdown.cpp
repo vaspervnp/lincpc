@@ -397,6 +397,7 @@ void pv_show()                          // the rows of the page that changed
 void pv_on(int on)                      // the page, or the text again
 {
     g_pv = on;
+    g_anc = -1;                         // (nothing is selected any more)
     ed_redraw();
     memset(g_psum, 0, sizeof(g_psum));
     int col, line = cur_line(&col);
@@ -476,7 +477,9 @@ int main(int argc, char **argv)
 #endif
     g_win = win_new(ED_TITLE, 6, 8, ED_C0 + 5, 14 + ED_R0 * 7 + 11);
     win_adapt(g_win);                  // (it lays its window out for its size: plan item 174)
+    win_select(g_win);                  // (the mouse held over the text selects: edit.h)
     win_menu(g_win, "File|New|Open|Save|Save as|Quit");
+    win_menu(g_win, ED_MENU);
     win_menu(g_win, "View|Text|Page (CTRL+P)");
     g_grid = ctl_sgrid(g_win, 1, 14, ED_C0, ED_R0);
     g_bar = ctl_scroll(g_win, ED_C0 + 2, 14, ED_R0 * 7);
@@ -501,6 +504,7 @@ int main(int argc, char **argv)
     struct DeskEvent e;
     while (!g_quit && desk_event(&e, -1) > 0) {
         if (e.kind == EV_KEY) {
+            ed_shift = e.ctl;           // (SHIFT with a cursor key selects)
             for (char *p = e.text; *p && !g_quit; p++) {
                 int c = *p & 255;
                 if (g_pv)
@@ -521,6 +525,11 @@ int main(int argc, char **argv)
                 ed_click(e.key, e.col);
                 show();
             }
+        } else if (e.kind == EV_DRAG) {         // the button held: selected from the click to there
+            if (!g_pv) {
+                ed_drag(e.key, e.col);
+                show();
+            }
         } else if (e.kind == EV_SCROLL) {
             if (g_pv) {
                 g_ptop += e.key == SCROLL_UP ? -1 : e.key == SCROLL_DOWN ? 1
@@ -529,11 +538,16 @@ int main(int argc, char **argv)
             } else if (ed_scroll(e.key))
                 show();
         } else if (e.kind == EV_MENU) {
-            if (e.ctl == 1) {                   // View: Text, Page
+            if (e.ctl == 2) {                   // View: Text, Page
                 if (e.key == 1 && !g_pv)
                     pv_on(1);
                 else if (e.key == 0 && g_pv)
                     pv_on(0);
+            } else if (e.ctl == 1) {            // Edit (in the text: the page goes back to it)
+                if (g_pv)
+                    pv_on(0);
+                ed_edit(e.key);
+                show();
             } else {
                 if (g_pv && e.key < 2)          // New and Open: in the text
                     pv_on(0);

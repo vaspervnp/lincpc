@@ -233,6 +233,22 @@ int main()
     check("nor itself", ptrace(PT_ATTACH, getpid(), 0, 0) == -1 && errno == EPERM);
     kill(pid, SIGKILL);
     wait(&status);
+
+    // A program whose code the kernel keeps in memory between its starts (plan item 198,
+    // src/k2/keep.asm; tchildk is tchild built with lcc --keep). One that ended with a byte of
+    // the debugger's in its code is not kept: the script looks, and starts it again.
+    pid = spawn("/usr/bin/tchildk", "");
+    pid2 = wait(&status);
+    checkv("a program that may be kept runs to its end", status, pid2 == pid && status == 0);
+    pid = start_stopped("/usr/bin/tchildk");                        // (from the code that was kept)
+    ptrace(PT_GETREGS, pid, (unsigned)&r, 0);
+    x = offset_of("/usr/bin/tchildk.map", "__callmain");
+    orig = ptrace(PT_PEEK, pid, r.pc + x, r.bank);
+    checkv("started again, traced: a breakpoint goes into its code", orig,
+           orig >= 0 && orig != 0xF7 && ptrace(PT_POKE, pid, r.pc + x, 0xF7 + 256 * r.bank) == 0);
+    ptrace(PT_DETACH, pid, 0, 0);
+    pid2 = wait(&status);
+    checkv("let go with the breakpoint in it, it ends with SIGTRAP", status, pid2 == pid && status == 128 + SIGTRAP);
     printf("tdbg: %s, %d checks\n", bad ? "FAILED" : "all ok", nchecks);
     return bad;
 }
@@ -271,15 +287,22 @@ def main():
                            stderr=subprocess.STDOUT, text=True)
         if r.returncode:
             sys.exit("FAIL: TCHILDP does not compile:\n%s" % r.stdout)
-        for f in ("TCHILD", "TCHILD.map", "TCHILDP", "TCHILDP.map", "TSPIN", "TDBG"):
+        r = subprocess.run([sys.executable, os.path.join(ROOT, "tools", "lcc.py"), "tchild.cpp", "-o", "TCHILDK",
+                            "--keep", "--pages", "8"], cwd=work, stdout=subprocess.PIPE,
+                           stderr=subprocess.STDOUT, text=True)
+        if r.returncode:
+            sys.exit("FAIL: TCHILDK does not compile:\n%s" % r.stdout)
+        for f in ("TCHILD", "TCHILD.map", "TCHILDP", "TCHILDP.map", "TCHILDK", "TCHILDK.map", "TSPIN", "TDBG"):
             subprocess.run(["iDSK", dsk, "-i", os.path.join(work, f), "-t", "2"], check=True,
                            stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
         s = cctest.login(dsk)
-        for f in ("tchild", "tchildp", "tspin", "tdbg"):
+        for f in ("tchild", "tchildp", "tchildk", "tspin", "tdbg"):
             s.line("cp /media/fd0/%s /usr/bin/%s; chmod 755 /usr/bin/%s" % (f, f, f))
             s.settle()
         s.line("cp /media/fd0/tchild.map /usr/bin/tchild.map"); s.settle()
         s.line("cp /media/fd0/tchildp.map /usr/bin/tchildp.map"); s.settle()
+        s.line("cp /media/fd0/tchildk.map /usr/bin/tchildk.map"); s.settle()
+        s.frames(150)                           # (tchildk is not kept if it runs the moment it was written)
         s.line("clear; tdbg > /tmp/t; echo mark_$?", settle=0)
         ok = wait_row(s, "mark_", frames=9000)
         s.frames(50)
@@ -311,6 +334,25 @@ def main():
             print("FAIL: tdbg did not get to its end (%d of %d checks seen)" % (len(got), want))
             print("\n".join(rows))
             bad += 1
+        # the program that may be kept ended with the debugger's breakpoint in its code: it is not
+        # kept (ld_tab: no runs that are nobody's), and a start loads it from its file again
+        tab = s.cpc.read_ram(s.sym["LD_TAB"], 48 * 4)
+        kept = [k for k in range(0, 192, 4) if tab[k] == 0xFE]
+        s.line("clear; tchildk; echo mark_k_$?", settle=0)
+        wait_row(s, "mark_k_", frames=1500)
+        rows = [l.rstrip() for l in s.text().split("\n")]
+        fine = "mark_k_0" in rows and not kept
+        print("%s: the code with the breakpoint in it was not kept, and the program runs from its file again"
+              % ("ok" if fine else "FAIL"))
+        if not fine:
+            print(kept, rows)
+            bad += 1
+        s.line("clear; tchildk; echo mark_l_$?", settle=0)
+        wait_row(s, "mark_l_", frames=1500)
+        tab = s.cpc.read_ram(s.sym["LD_TAB"], 48 * 4)
+        fine = "mark_l_0" in [l.rstrip() for l in s.text().split("\n")] and any(tab[k] == 0xFE for k in range(0, 192, 4))
+        print("%s: and then from its code in memory, which is kept" % ("ok" if fine else "FAIL"))
+        bad += not fine
     finally:
         shutil.rmtree(work, ignore_errors=True)
     print("trace: %s" % ("all ok" if not bad else "%d FAILED" % bad))

@@ -10,7 +10,7 @@ the CPC's machine code), each with what it must print in its first lines ('= ...
   2. the one built for LinCPC runs them in the headless emulator (a RAM expansion: 96 pages),
      and says where a mistake is.
 """
-import os, shutil, subprocess, sys, tempfile
+import os, re, shutil, subprocess, sys, tempfile
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(ROOT, "tools"))
@@ -90,6 +90,21 @@ def main():
     hot = ("run", "bin", "primary", "unary", "place", "fetch", "store", "assign", "call", "expr")
     check("sb's parts: the routines that run a program are all in one (a call between parts is 0.2 ms)",
           len(set(where.get(f, -1 - k) for k, f in enumerate(hot))) == 1, lambda: [(f, where.get(f)) for f in hot])
+    # (plan item 196) what makes tokens of a line, and what reads the file, each in one part; the
+    # statements that run now and then with the two they call
+    sets = (("tokenise", "sym_find", "sym_new", "label_get", "name_add", "declare"), ("load", "getline"),
+            ("rare", "frames", "data_item"))
+    check("and the routines that read a program: the tokens' in one part, the file's in one",
+          all(len(set(where.get(f, -1 - k) for k, f in enumerate(g))) == 1 for g in sets),
+          lambda: [[(f, where.get(f)) for f in g] for g in sets])
+    # the lists of names live in memory that is free while a program is read: do they fit?
+    src = open(os.path.join(ROOT, "sdk", "sb", "sb.cpp"), encoding="utf-8").read()
+    cpc = src.split("#else", 1)[1]
+    nsym, nlab = [int(re.search(r"%s = (\d+)" % n, cpc).group(1)) for n in ("NSYM", "NLAB")]
+    words = len(re.findall(r'"[^"]+"', src.split("const char *g_kw[", 1)[1].split("};", 1)[0]))
+    check("the names' lists fit where they are kept: %d words of the language, %d symbols, %d labels"
+          % (words, nsym, nlab), 32 + words <= 768 - 600 and 32 + nsym + 16 + nlab <= 2 * nsym
+          and max(words, nsym, nlab) < 255, (words, nsym, nlab))
     for f, want in programs():
         r = subprocess.run([pc, f], cwd=PROGS, capture_output=True, timeout=30)
         got = r.stdout.decode("latin-1").split("\n")

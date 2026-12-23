@@ -24,6 +24,7 @@
 #    make test-where the maps beside programs: a program that fails (lcc, cc, lcs, csc) leads to its lines
 #    make test-areas where private memory goes: a service of 32 pages still leaves 24 in one piece
 #    make test-trace what a debugger gets from the kernel: ptrace, breakpoints (RST #30), registers, memory
+#    make test-keep  a program's code kept in memory between its starts (lcc --keep, src/k2/keep.asm)
 #    make test-cdb   the debugger: sessions of cdb on C++ (one part and three) and on C#
 #    make test-gfx   a program takes the screen in Mode 1 and 0, draws, loses it and gets it back, gives it back
 #    make test-crypto  X25519, SHA-256, ChaCha20, Poly1305, AES, GHASH: right, and how long they take
@@ -151,7 +152,7 @@ $(BUILD)/EDITMDCS: sdk/include/lincpc.inc $(SDKSRC) sdk/examples/editmd.cs tools
 NETDSK  := $(DIST)/lincpc-net.dsk
 NETAPPS := $(BUILD)/BROWSE $(BUILD)/MAIL $(BUILD)/IRC $(BUILD)/joe/JOE
 # joe (plan item 184): Joe's Own Editor, on the text of `code` (sdk/code/text.cpp, screen.cpp)
-$(BUILD)/joe/JOE: sdk/include/lincpc.inc $(SDKSRC)
+$(BUILD)/joe/JOE: sdk/include/lincpc.inc $(SDKSRC) sdk/joe/joe.cpp $(wildcard sdk/code/*.cpp sdk/code/*.h)
 	@mkdir -p $(BUILD)/joe
 	$(PYTHON) tools/lcc.py sdk/joe/joe.cpp -o $(BUILD)/joe/JOE -I sdk/code --pages 40
 # irc (plan item 181): a line at a time, so it is small: 8 pages hold its stack
@@ -841,7 +842,7 @@ test-snd: $(DSK) $(BUILD)/cpcemu576/libcpcheadless.so
 # SuperBasic CPC's own tests, on the PC and in the headless emulator
 $(BUILD)/sb/SB: sdk/include/lincpc.inc $(SDKSRC) sdk/sb/sb.cpp sdk/sb/sbgfx.h sdk/sb/sbdesk.h
 	@mkdir -p $(BUILD)/sb
-	$(PYTHON) tools/lcc.py sdk/sb/sb.cpp -o $@ --pages 96
+	$(PYTHON) tools/lcc.py sdk/sb/sb.cpp -o $@ --pages 96 --keep
 # its sprite editor (plan item 157: sdk/sb/sbsprite.cpp), on a screen of its own in Mode 0, 1 or 2
 $(BUILD)/sb/SBSPRITE: sdk/include/lincpc.inc $(SDKSRC) sdk/sb/sbsprite.cpp
 	@mkdir -p $(BUILD)/sb
@@ -882,6 +883,28 @@ test-irc: $(DSK) $(BUILD)/IRC $(BUILD)/cpcemu576/libcpcheadless.so
 test-calculator: $(DSK) $(BUILD)/desk/CALCULAT $(BUILD)/desk/DESK $(BUILD)/desk/STARTX $(BUILD)/desk/kmod.bin \
                  $(BUILD)/cpcemu1m/libcpcheadless.so
 	CPCEMU_DIR=$(BUILD)/cpcemu1m $(PYTHON) tests/calculator.py
+# Selecting, cutting, copying and pasting in the desktop's editors, and the Copy buttons of the
+# help's programs (plan items 190, 191): Notepad, the SuperBASIC editor and the help on the 1MB emulator.
+test-deskedit: $(DSK) $(BUILD)/desk/DESKNOTE $(BUILD)/desk/DESKSB $(BUILD)/desk/DESK $(BUILD)/desk/STARTX \
+               $(BUILD)/desk/SBHELP $(BUILD)/sb/HELP.HLP \
+               $(BUILD)/desk/kmod.bin $(BUILD)/cpcemu1m/libcpcheadless.so
+	CPCEMU_DIR=$(BUILD)/cpcemu1m $(PYTHON) tests/deskedit.py
+# The cursor keys in a terminal's editors where their bytes come one at a time (plan item 194):
+# joe and fm in a Terminal window of the desktop, joe on the console.
+test-termkeys: $(DSK) $(BUILD)/joe/JOE $(BUILD)/FM $(BUILD)/desk/DESKTERM $(BUILD)/desk/DESK $(BUILD)/desk/STARTX \
+               $(BUILD)/desk/kmod.bin $(BUILD)/cpcemu1m/libcpcheadless.so
+	CPCEMU_DIR=$(BUILD)/cpcemu1m $(PYTHON) tests/termkeys.py
+# A program's code kept in memory between its starts (plan item 198: src/k2/keep.asm, lcc --keep):
+# sb twice, its code against what the loader makes of its file, the file written again, memory
+# short, two at once; and on a plain 6128, where nothing is kept.
+test-keep: $(DSK) $(BUILD)/sb/SB $(BUILD)/cpcemu1m/libcpcheadless.so
+	CPCEMU_DIR=$(BUILD)/cpcemu1m $(PYTHON) tests/keep.py
+	$(PYTHON) tests/keep.py 128K
+# A game started from inside the desktop (plan item 192): the screen lent to a program of the test,
+# small and of 80 pages, and the desktop back when it ends.
+test-deskplay: $(DSK) $(BUILD)/desk/DESKNOTE $(BUILD)/desk/DESK $(BUILD)/desk/STARTX $(BUILD)/games/VROUVES2 \
+               $(BUILD)/desk/kmod.bin $(BUILD)/cpcemu1m/libcpcheadless.so
+	CPCEMU_DIR=$(BUILD)/cpcemu1m $(PYTHON) tests/deskplay.py
 test-sbdesk: $(DSK) $(BUILD)/sb/SB $(BUILD)/desk/DESKSB $(BUILD)/desk/DESK $(BUILD)/desk/STARTX $(BUILD)/desk/DESKTERM \
              $(BUILD)/desk/SBHELP $(BUILD)/sb/HELP.HLP \
              $(BUILD)/desk/kmod.bin $(BUILD)/cpcemu1m/libcpcheadless.so
@@ -921,5 +944,5 @@ clean:
 	rm -f $(BUILD)/*.BIN $(BUILD)/*.sym $(BUILD)/*.cpr $(BUILD)/*.rom $(BUILD)/*.bin
 	rm -rf $(DIST)
 
-.PHONY: all dsk rom src hdb games apps sprites hellendb check test test-gif test-webpic test-deskmode test-winsize test-sb test-sbdesk test-sh test-savepace test-ramusr test-cpkcache test-ldcard test-svboot test-csspeed test-sdk test-parts test-cc test-cc-native test-fm \ test-irc test-joe test-desklogin test-sbwin
+.PHONY: all dsk rom src hdb games apps sprites hellendb check test test-gif test-keep test-webpic test-deskmode test-winsize test-sb test-sbdesk test-sh test-savepace test-ramusr test-cpkcache test-ldcard test-svboot test-csspeed test-sdk test-parts test-cc test-cc-native test-fm \ test-irc test-joe test-desklogin test-sbwin test-deskedit test-deskplay test-termkeys
 	test-hdb test-hdb-cpc test-neofetch test-service test-cs test-snake test-code test-csc test-where test-areas test-trace test-cdb test-gfx test-snd test-romboot test-crypto test-sshd test-autosave test-kexec sshd sshd-pc test-vrouves test-editmd test-curl test-browse test-mail test-desk test-xlsx test-docx test-lang test-pccs pc-vrouves pc-comet lang desk code csc net sdk clean rvm win1984 mailbridge-setup

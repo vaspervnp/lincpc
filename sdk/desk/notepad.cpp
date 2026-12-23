@@ -9,7 +9,8 @@
 // the cursor, RETURN a new line, DEL rubs out the character before the cursor, CLR the one under
 // it, the cursor keys move it, CTRL+S saves. The field at the top holds the file's name: RETURN
 // there opens it. The File menu: New, Open (the field), Save, Quit. The editor is edit.h's, which
-// Markdown (markdown.cpp) has too.
+// Markdown (markdown.cpp) has too. Text is selected with SHIFT and the cursor keys or the mouse;
+// the Edit menu cuts, copies and pastes it (CTRL+X, CTRL+C, CTRL+V; plan item 190).
 // The window's size is the user's (plan item 172): the grid is as large as fits it, up to 75
 // columns of 20 lines, the whole desktop.
 #define DESK_SIZE
@@ -30,7 +31,9 @@ int main(int argc, char **argv)
     }
     g_win = win_new("Notepad", 6, 8, ED_C0 + 5, 14 + ED_R0 * 7 + 11);
     win_adapt(g_win);                  // (it lays its window out for its size: plan item 174)
+    win_select(g_win);                  // (the mouse held over the text selects: edit.h)
     win_menu(g_win, "File|New|Open|Save|Save as|Quit");
+    win_menu(g_win, ED_MENU);
     g_grid = ctl_sgrid(g_win, 1, 14, ED_C0, ED_R0);
     g_bar = ctl_scroll(g_win, ED_C0 + 2, 14, ED_R0 * 7);
     ctl_label(g_win, 1, 2, "File:");
@@ -46,17 +49,24 @@ int main(int argc, char **argv)
     struct DeskEvent e;
     while (!g_quit && desk_event(&e, -1) > 0) {
         if (e.kind == EV_KEY) {
+            ed_shift = e.ctl;           // (SHIFT with a cursor key selects)
             for (char *p = e.text; *p; p++)
                 ed_key(*p & 255);
             show();
         } else if (e.kind == EV_GRID) {         // a click: the cursor goes there
             ed_click(e.key, e.col);
             show();
+        } else if (e.kind == EV_DRAG) {         // the button held: selected from the click to there
+            ed_drag(e.key, e.col);
+            show();
         } else if (e.kind == EV_SCROLL) {       // the view moves, the cursor stays
             if (ed_scroll(e.key))
                 show();
         } else if (e.kind == EV_MENU) {
-            ed_file(e.key);
+            if (e.ctl)
+                ed_edit(e.key);
+            else
+                ed_file(e.key);
             show();
         } else if (e.kind == EV_SIZE)           // the user gave the window another size
             ed_size(e.ctl, e.key);

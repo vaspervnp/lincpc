@@ -30,7 +30,7 @@
 // 5K of functions), so that what draws a band (bfill, bcol, btext, the grids, the controls, the
 // windows) is in one part: bfill and its like were in part 0 and their callers in part 1, and
 // every call between parts goes through the kernel, some 0.2 ms, hundreds for a window (plan item 147)
-#pragma first flush has home u16 memk load setup_pic number_after read_rc ptr_make1 ptr_make leave win_banks clock_text launch
+#pragma first flush has home u16 memk load setup_pic number_after read_rc ptr_make1 ptr_make leave win_banks clock_text launch reap nap
 #include "pic.h"
 #include "font4.h"
 #include "font8.h"
@@ -138,8 +138,8 @@ int load(int force)
         return 1;
     }
     int fd = open(g_mod, O_RDONLY, 0);
-    char *m = (char *)malloc(1200);
-    int n = fd < 0 ? -1 : read(fd, m, 1200);
+    char *m = (char *)malloc(1500);     // (1,259 bytes since plan item 197; 1,200 was the room,
+    int n = fd < 0 ? -1 : read(fd, m, 1500);    //  and a module cut short reset the machine)
     if (fd >= 0)
         close(fd);
     if (n < 7 || m[0] != 'L' || m[1] != 'M' || m[2] != 1) {
@@ -333,7 +333,8 @@ struct Win {
                                         // is in them (plan item 179)
     char deaf;                          // its program did not answer a size: drawn at once
     char adapt;                         // its program lays it out for its size and said so (win_adapt,
-                                        // plan item 174): it fits a desktop of 40 columns
+                                        // plan item 174): it fits a desktop of 40 columns. + 2: it
+                                        // selects text (win_select, plan item 190: grid_held)
     char fw;                            // the width it had before it was made a desktop's (0: it was not)
                                         // (512 bytes: g_win[i] is a shift, not a call of __mul)
 };
@@ -1822,6 +1823,57 @@ void busy_set(int pid, int on)
     wait_set();
 }
 
+// How long the desktop sleeps when nothing goes on: to the clock's next minute (plan item 197).
+// It was five seconds at a time, for the clock and for the programs that ended; but a program
+// whose memory lies over the desktop's (sb, a game's compiler, anything large in a Terminal)
+// stands still while the two change places, half a second there and back: a tenth of its time.
+// When the minute began is known from the clock's seconds (g_tmin, clock_text), and the sleep
+// ends a tenth of a second into the next. While a program started from the menu has shown no
+// window yet (its hourglass ends after thirty seconds), five seconds as before. A key, the mouse
+// and a message wake it as always, and so does the end of a program of its own (the module has
+// it sleep on its own process, which the kernel wakes then). A key that came, or a program that
+// ended, while the desktop was at work woke nobody: the module does not let it sleep on those,
+// its receive comes back at once with nothing, and such a turn takes what ended (g_none).
+//
+// All of it with a module that wakes the desktop for a key that waits and for the end of its
+// programs (g_modv: what the module answers when the desktop says it is the server, 1 since
+// this item). With an older one, which stays in the kernel until the system starts again when
+// the package was upgraded from a Terminal window, the sleeps are the old ones: a tenth of a
+// second after anything that came (some), five seconds at most.
+long g_tmin;
+int g_modv;
+int g_none;                             // this turn's wait brought no message
+
+// What this program started and has ended is taken off the system's table: an ended program
+// keeps its line there until the one that started it asks, and nothing here asked (plan item
+// 183: twenty programs started from the menu, and no more would start). One that showed no
+// window (a shell with a script: desk_run) ends the wait for it here, too, and one that ended
+// with the hourglass on is no longer at work. Once a second while the desktop is awake, and in
+// every turn whose wait brought no message: the time ran out, or the end of a program woke it.
+void reap()
+{
+    int zp;
+    while ((zp = waitpid(0, WNOHANG)) > 0) {
+        if (zp == g_lpid)
+            g_lpid = 0;
+        busy_set(zp, 0);                // (and wait_set)
+    }
+}
+
+int nap(int some)
+{
+    if (g_none)
+        reap();
+    if (g_modv < 1)
+        return some ? 5 : 250;
+    if (g_lpid)
+        return 250;
+    long left = g_tmin + 3005 - jiffies();
+    if (left > 3005 || left < 5)        // (a clock that was set, or a minute that is late)
+        return left < 5 ? 5 : 250;
+    return (int)left;
+}
+
 // a program and its arguments, started: the hourglass until its window is there. (The start
 // menu's, and what a program asks for with desk_run: started by the desktop, it does not lie
 // over the desktop's memory as a program's own child would, plan item 165.)
@@ -1918,9 +1970,9 @@ void message(char *m, int n)
         if (w->zw == 2 && k != 'p')
             w->zw = 3;
     }
-    if (k == 'a') {                     // win_adapt: its program lays it out for the size it is given
-        w->adapt = 1;
-        return;
+    if (k == 'a' || k == 'b') {         // win_adapt: its program lays it out for the size it is given
+        w->adapt |= k - 96;             // (1); win_select (2): it is told of a grid held (plan
+        return;                         // item 190: grid_held)
     }
     if (k == 'M') {                     // a menu: "Title|item|item..."
         if (w->nmenu == 4)
@@ -2927,6 +2979,35 @@ int drop(int *r)
     return 0;
 }
 
+// A grid held (plan item 190): while the button stays down after a click on a grid, the program
+// of a window that selects text (win_select) is told each cell the pointer comes to ('h': EV_DRAG),
+// and the one it is at when the button is let go. Above or left of the grid: its first row or
+// column; below or right of it: a row or a column past its last, which the program takes for the last.
+int g_gw = -1, g_gk, g_gr, g_gc;        // the window, its control, the cell told last
+int g_shift;                            // 2: SHIFT is down (the main loop's look at the keys)
+
+int grid_held()                         // 1: the program knows where the pointer is
+{
+    Win *w = &g_win[g_gw];
+    Ctl *c = &w->ctl[g_gk];
+    if (!(w->adapt & 2))                // (its program did not ask: win_select)
+        return 1;
+    int col = g_ux - w->x - c->x, row = py - ctop(w) - c->y;
+    row = row < 0 ? 0 : row / 7;
+    if (col < 0)
+        col = 0;
+    if (row == g_gr && col == g_gc)
+        return 1;
+    char at[2];
+    at[0] = col + 1;
+    at[1] = 0;
+    if (tell(w->pid, 'h', w->cid, c->id, row, at) < 0)  // (its mailbox is full: at the next turn)
+        return 0;
+    g_gr = row;
+    g_gc = col;
+    return 1;
+}
+
 void click(int down)
 {
     int sx = g_ux, sy = py;             // (the pointer's column, of four pixels of the mode: ptr_show)
@@ -3121,7 +3202,11 @@ void click(int down)
             char at[2];
             at[0] = (x - cx) + 1;
             at[1] = 0;
-            tell(w->pid, 'g', w->cid, c->id, (y - cy) / 7, at);
+            g_gr = (y - cy) / 7;
+            g_gc = x - cx;
+            tell(w->pid, 'g', w->cid, c->id, g_gr, at);
+            g_gw = i;                   // held from there: grid_held
+            g_gk = k;
         } else if (c->kind == C_SCROLL) {      // the program is told what is asked: up, down, a page
             int a = bar_hit(y - cy, c->down, get16(c->text), get16(c->text + 2), get16(c->text + 4));
             if (a)
@@ -3173,7 +3258,9 @@ void keys_send()
         return;
     Win *w = &g_win[g_kwin];
     g_keys[g_nkeys] = 0;
-    if (w->state == W_SHOWN && w->pid && tell(w->pid, 'k', w->cid, 0, g_keys[0], g_keys) < 0 && errno == EAGAIN)
+    // (with them, as the control: 2 when SHIFT is down, which the console's keys do not say: a
+    // program that selects text takes a cursor key so, plan item 190)
+    if (w->state == W_SHOWN && w->pid && tell(w->pid, 'k', w->cid, g_shift, g_keys[0], g_keys) < 0 && errno == EAGAIN)
         return;                         // the program is busy: the keys wait for the next turn
     g_nkeys = 0;
 }
@@ -3252,6 +3339,7 @@ void clock_text()
     g_clock[3] = '0' + t.minute / 10;
     g_clock[4] = '0' + t.minute % 10;
     g_clock[5] = 0;
+    g_tmin = jiffies() - t.second * 50; // when this minute began: the next one is 3000 jiffies on (nap)
 }
 
 int win_banks(int nb)                   // banks for the windows' pictures that leave 256K free
@@ -3344,10 +3432,39 @@ void img_msg(int i, char *m, int n)
         redraw_in(i, w->x + c->x, ctop(w) + c->y, c->w, img_lines(c, 1));
 }
 
+// "=command" (plan item 192): a program that takes the whole screen, a game. The desktop gives the
+// screen and the console back, a shell runs the command there (a program of 96 pages may lie over
+// the desktop's memory, but not over that of the program that starts it: the shell is small),
+// and the desktop sleeps until it ends: asleep it takes no turn, and the game keeps the memory it
+// lies over. Then the keys typed meanwhile are dropped and the main loop takes the screen again
+// and draws everything.
+void play(char *cmd)
+{
+    char arg[112];
+    int st, p;
+    strcpy(arg, "-c \"");
+    strcat(arg, cmd);
+    strcat(arg, "\"");
+    gfx_close();
+    ttymode(0, COOKED);
+    int pid = spawn("/bin/sh", arg);
+    while (pid > 0 && (p = wait(&st)) != pid && p > 0)
+        ;
+    ttymode(0, 1 << TL_NDELAY);
+    while (read(0, arg, 100) > 0)
+        ;
+    g_remode = 1;
+    g_shown = g_ptr_on = 0;
+}
+
 void run(char *cmd)
 {
     int quiet = *cmd == '!';
     char fds[4];
+    if (*cmd == '=') {
+        play(cmd + 1);
+        return;
+    }
     cmd += quiet;
     char *sp = strchr(cmd, ' ');
     if (sp)
@@ -3389,7 +3506,7 @@ int main(int argc, char **argv)
             desk_sys(5, 0, 0, 0);
             return 1;
         }
-    desk_sys(8, 0, 0, 1);
+    g_modv = desk_sys(8, 0, 0, 1);
     if (setup_pic()) {
         leave();
         return 1;
@@ -3412,7 +3529,7 @@ int main(int argc, char **argv)
     read_apps();                        // (now, with the desktop on the screen, not at the first
                                         // click on the start button: plan item 133)
     char keys[10], m[64];
-    int oldb = 0, held = 0;
+    int oldb = 0, held = 0, quiet = 5;
     long tclock = jiffies();
     while (!g_quit) {
         // Asleep while nothing happens: a message, the mouse or a key wakes it (the desktop's
@@ -3424,8 +3541,17 @@ int main(int argc, char **argv)
         // (a second at a time still cut a program over desk in pieces). A jiffy only while a key or
         // the button is held (the pointer moved by keys), a window dragged or something waits to
         // be drawn, and for two turns after: twenty-five turns after every key cost 120 ms.
-        int wait = held || oldb || g_drag >= 0 || g_size >= 0 || g_dirty || g_zowed ? 1 : 250;
+        // A key or a move of the mouse that comes at the end of a turn, after the look at them and
+        // before the sleep, wakes nobody: it waited for the whole sleep, five seconds when nothing
+        // else happened (a letter typed just as the last one was drawn showed with the next). So the
+        // long sleep came after a short one, a tenth of a second (plan item 193). Since item 197 the
+        // module does not let the desktop sleep on a key that waits (src/desk/kmod.asm, dk_recv),
+        // and the short sleep is the mouse's alone: after messages and keys it was a wake too many
+        // for a large program that lies over this one's memory. The long sleep is nap()'s.
+        int wait = held || oldb || g_drag >= 0 || g_size >= 0 || g_dirty || g_zowed || g_gw >= 0 ? 1 : quiet;
         int n = desk_sys(7, m, wait, 0), busy = 0, was = g_dirty;
+        int some = n > 1;               // something came in this turn: a message, a key
+        g_none = !some;
         if (g_zowed)
             size_tell();
         int more = 0;
@@ -3527,6 +3653,9 @@ int main(int argc, char **argv)
         }
         char kb[8];
         int nk = read(0, kb, 8);
+        some |= nk > 0;
+        gfx_keys(keys);
+        g_shift = gfx_key(keys, KEY_SHIFT) ? 2 : 0;     // (before the keys: they are sent with it)
         for (int k = 0; k < nk; k++)
             if (kb[k] == 27 && g_menu >= 0 && k + 2 < nk && kb[k + 1] == '[')
                 k += 2;                 // a cursor key (ESC [ x): it moves the pointer to the menu's
@@ -3540,7 +3669,6 @@ int main(int argc, char **argv)
         g_mb = (g_mb & 0xFF00) | mp[2];
         if (mp[0] || mp[1])
             ptr_move(mp[0], -mp[1]);
-        gfx_keys(keys);
         int down = memcmp(keys, g_nokeys, 10);  // (most turns no key is down: ten gfx_key less)
         if (down) {                     // the cursor keys and the joystick move it too, COPY and fire click
             int step = held > 10 ? 4 : 2, dx = 0, dy = 0;
@@ -3555,6 +3683,8 @@ int main(int argc, char **argv)
             held = 0;
         int b = (g_mb & 1) || (down && (gfx_key(keys, KEY_COPY) || gfx_key(keys, KEY_FIRE1)
                 || gfx_key(keys, KEY_FIRE2)));
+        if (g_gw >= 0 && (grid_held() && !b || b && !oldb))    // a grid held: where the pointer is
+            g_gw = -1;                              // now (let go, or pressed anew: no longer)
         if (!b && !oldb && (g_mb & 0x100)) {        // pressed and let go while this was busy
             click(1);
             click(0);
@@ -3562,21 +3692,12 @@ int main(int argc, char **argv)
             click(b);
         g_mb &= 0xFF;
         oldb = b;
+        quiet = mp[0] | mp[1] | g_mb ? 5 : nap(some);
         long now = jiffies();
         if (now - tclock >= 50) {       // the clock, once a second
             tclock = now;
             wait_check();
-            // What this program started and has ended is taken off the system's table: an ended
-            // program keeps its line there until the one that started it asks, and nothing here
-            // asked (plan item 183: twenty programs started from the menu, and no more would
-            // start). One that showed no window (a shell with a script: desk_run) ends the wait
-            // for it here, too. (Here, not in wait_check: that part of the program is full.)
-            int zp;
-            while ((zp = waitpid(0, WNOHANG)) > 0)
-                if (zp == g_lpid) {
-                    g_lpid = 0;
-                    wait_set();
-                }
+            reap();                     // (what ended; in turns that nothing came in, too: nap)
             int mm = g_clock[4];
             clock_text();
             if (mm != g_clock[4])

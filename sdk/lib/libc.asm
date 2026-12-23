@@ -8,6 +8,12 @@
 ; A kernel call that fails returns -1 and leaves the error number in errno.
 ;=============================================================================
 
+; LX_V: what the variables that lie in the code start as. 0; tools/mklx.py assembles a program
+; that may be started again from its code in memory (--keep) once more with 255 to find them.
+ifndef LX_V
+LX_V equ 0
+endif
+
 ; ---- what compiled C++ uses for cin (before atoi, which they call) --------------
 ifused __cin_s                          ; a line of input to the buffer HL (at most 79 characters)
 __cin_s:
@@ -47,7 +53,7 @@ __cin_i:
         pop bc
         ret
 __cinbuf:
-        ds 16
+        ds 16,LX_V
 endif
 
 ;---- kernel calls ---------------------------------------------------------------
@@ -476,7 +482,7 @@ __fecol:                                ; the column's low byte to t[k], the sum
         ld iyh,a
         ld c,0
         ret
-__fml:  db 0
+__fml:  ds 1,LX_V
 endif
 ifused _fe_sqra                          ; void fe_sqra(unsigned *r, unsigned *a)   r = a * a mod 2^255-19
 _fe_sqra:                                ;   each a[i] * a[j], i < j, once and doubled: 528 products
@@ -574,7 +580,7 @@ __fesq:                                 ; column k of a square: twice the produc
         ld iy,0
         ld c,0
         ret
-__fsc:  dw 0
+__fsc:  ds 2,LX_V
 endif
 ifused __fep                            ; what _fe_mula and _fe_sqra share
 __fep:  ld a,(de)                       ; the column sum += a[i] * b[k - i], B' times: DE' -> a[i]
@@ -689,7 +695,7 @@ __fedone:
         pop iy
         pop ix
         ret
-__fmr:  dw 0
+__fmr:  ds 2,LX_V
 endif
 ifused _lang_sys                        ; int lang_sys(int op, const void *p, int de, int bc)
 _lang_sys:                              ;   system call 60, the language module (unistd.h): HL, or -1
@@ -2002,7 +2008,7 @@ __puns: ld de,__numbuf
         ld hl,__numbuf
         jp __pstr
 __numbuf:
-        ds 7
+        ds 7,LX_V
 endif
 ifused __phex                           ; print HL in hexadecimal
 __phex: ld c,0                          ; C = 0 until a digit has been printed
@@ -2084,9 +2090,9 @@ __flush:
         pop bc
         ret
 ifndef LX_PARTS
-__olen: db 0
+__olen: ds 1,LX_V
 __ofd:  db 1
-__obuf: ds 64
+__obuf: ds 64,LX_V
 endif
 endif
 ifused __jphl                           ; call the function whose address is in HL
@@ -3336,13 +3342,13 @@ _sha256_blka:                           ;   one block (64 bytes at p) into the s
         pop iy
         pop ix
         ret
-__s2h:  dw 0
-__s2w:  dw 0
-__s2wp: dw 0
-__s2kp: dw 0
-__s2n:  db 0
-__s2t:  ds 4
-__s2u:  ds 4
+__s2h:  ds 2,LX_V
+__s2w:  ds 2,LX_V
+__s2wp: ds 2,LX_V
+__s2kp: ds 2,LX_V
+__s2n:  ds 1,LX_V
+__s2t:  ds 4,LX_V
+__s2u:  ds 4,LX_V
 __s2k:
         dw #2F98,#428A,#4491,#7137,#FBCF,#B5C0,#DBA5,#E9B5
         dw #C25B,#3956,#11F1,#59F1,#82A4,#923F,#5ED5,#AB1C
@@ -4297,12 +4303,12 @@ _sha512_blka:                           ;   one block (128 bytes at p) into the 
         pop iy
         pop ix
         ret
-__s5h:  dw 0
-__s5w:  dw 0
-__s5n:  db 0
-__s5t:  ds 8
-__s5u:  ds 8
-__s5v:  ds 8
+__s5h:  ds 2,LX_V
+__s5w:  ds 2,LX_V
+__s5n:  ds 1,LX_V
+__s5t:  ds 8,LX_V
+__s5u:  ds 8,LX_V
+__s5v:  ds 8,LX_V
 __s5k:
         dw #AE22,#D728,#2F98,#428A,#65CD,#23EF,#4491,#7137
         dw #3B2F,#EC4D,#FBCF,#B5C0,#DBBC,#8189,#DBA5,#E9B5
@@ -5081,30 +5087,30 @@ __scspr:
         ret
 .out    pop de
         ret
-__scn:  ds 18                           ; the arguments, then the run's length
-__scd:  ds 2
-__scr:  ds 1
-__scc:  ds 1
-__sc0:  ds 1
-__scw:  ds 2
-__scwd: ds 2
-__scm:  ds 2
-__scb:  ds 2
-__srx:  ds 1
-__sry:  ds 1
-__ssw:  ds 1
-__ssh:  ds 1
-__sx0:  ds 1
-__sxn:  ds 1
-__sy0:  ds 1
-__syn:  ds 1
-__smk:  ds 2
-__sdsh: ds 1                            ; tile w: its shifts + 1 (0: not a power of two)
-__swh:  ds 1                            ; w * h (0: more than a byte)
-__sna:  ds 1                            ; sprites in __sal (255: too many)
+__scn:  ds 18,LX_V                           ; the arguments, then the run's length
+__scd:  ds 2,LX_V
+__scr:  ds 1,LX_V
+__scc:  ds 1,LX_V
+__sc0:  ds 1,LX_V
+__scw:  ds 2,LX_V
+__scwd: ds 2,LX_V
+__scm:  ds 2,LX_V
+__scb:  ds 2,LX_V
+__srx:  ds 1,LX_V
+__sry:  ds 1,LX_V
+__ssw:  ds 1,LX_V
+__ssh:  ds 1,LX_V
+__sx0:  ds 1,LX_V
+__sxn:  ds 1,LX_V
+__sy0:  ds 1,LX_V
+__syn:  ds 1,LX_V
+__smk:  ds 2,LX_V
+__sdsh: ds 1,LX_V                            ; tile w: its shifts + 1 (0: not a power of two)
+__swh:  ds 1,LX_V                            ; w * h (0: more than a byte)
+__sna:  ds 1,LX_V                            ; sprites in __sal (255: too many)
 SC_ACT  equ 80
-__sal:  ds 4 * SC_ACT                   ; the sprites in use, in the list's order: slot, y0, y1
-__salp: ds 2
+__sal:  ds 4 * SC_ACT,LX_V                   ; the sprites in use, in the list's order: slot, y0, y1
+__salp: ds 2,LX_V
 endif
 
 ifused _gfx_glyphs                      ; void gfx_glyphs(int at, char *hdr, char *font, char *text, int n, char *buf,
@@ -5304,14 +5310,14 @@ __gfmul:                                ; HL = L * C
         pop bc
         pop de
         ret
-__gfa:  ds 14
-__gfs:  ds 2
-__gfb:  ds 2
-__gft:  ds 2
-__gfk:  ds 1
-__gfp:  ds 2
-__gff:  ds 1
-__gft2: ds 32
+__gfa:  ds 14,LX_V
+__gfs:  ds 2,LX_V
+__gfb:  ds 2,LX_V
+__gft:  ds 2,LX_V
+__gfk:  ds 1,LX_V
+__gfp:  ds 2,LX_V
+__gff:  ds 1,LX_V
+__gft2: ds 32,LX_V
 endif
 
 ifused _gfx_unrle                       ; char *gfx_unrle(char *src, char *end, char *dst, int room)
@@ -5390,7 +5396,7 @@ _gfx_unrle:                             ; LinCPC.Graphics.Rle: one line of a run
         ld (__ura+6),hl
 .full   pop hl
         ret
-__ura:  ds 8
+__ura:  ds 8,LX_V
 endif
 ifused _aes128_blka                     ; void aes128_blka(unsigned char *rk, unsigned char *in, unsigned char *out,
 _aes128_blka:                           ;   unsigned char *tab)   one AES-128 block (aes.h): rk the 176 bytes of
@@ -5606,12 +5612,12 @@ _aes128_blka:                           ;   unsigned char *tab)   one AES-128 bl
         pop iy
         pop ix
         ret
-__aes_s: ds 16
-__aes_t: ds 16
-__aes_o: dw 0
-__aes_p: db 0
-__aes_n: db 0
-__aes_c: db 0
+__aes_s: ds 16,LX_V
+__aes_t: ds 16,LX_V
+__aes_o: ds 2,LX_V
+__aes_p: ds 1,LX_V
+__aes_n: ds 1,LX_V
+__aes_c: ds 1,LX_V
 endif
 ifused _ghash_mula                      ; void ghash_mula(unsigned char *x, unsigned char *tab)   x = x * H in
 _ghash_mula:                            ;   GCM's GF(2^128), by Shoup's 4 bits at a time (aes.h's ghash_table:
@@ -5808,11 +5814,11 @@ _ghash_mula:                            ;   GCM's GF(2^128), by Shoup's 4 bits a
         xor (hl)
         ld (de),a
         ret
-__gh_x: dw 0
-__gh_z: dw 0
-__gh_p: dw 0
-__gh_n: db 0
-__gh_m: db 0
+__gh_x: ds 2,LX_V
+__gh_z: ds 2,LX_V
+__gh_p: ds 2,LX_V
+__gh_n: ds 1,LX_V
+__gh_m: ds 1,LX_V
 endif
 ifused _ghash_mul8a                     ; void ghash_mul8a(unsigned char *x, unsigned char *tab)   x = x * H by
 _ghash_mul8a:                           ;   Shoup's 8 bits at a time (aes.h's ghash_table8): tab at the start of
@@ -5969,10 +5975,10 @@ _ghash_mul8a:                           ;   Shoup's 8 bits at a time (aes.h's gh
         ld bc,16
         ldir
         ret
-__g8_x: dw 0
-__g8_z: dw 0
-__g8_p: dw 0
-__g8_t: db 0
-__g8_n: db 0
-__g8_r: db 0
+__g8_x: ds 2,LX_V
+__g8_z: ds 2,LX_V
+__g8_p: ds 2,LX_V
+__g8_t: ds 1,LX_V
+__g8_n: ds 1,LX_V
+__g8_r: ds 1,LX_V
 endif

@@ -171,8 +171,24 @@ void outpad(const char *s, int width)
 }
 
 // The next key. A cursor key comes as ESC [ and a letter, and from a PC's keyboard (telnet) more
-// keys come as ESC [ number ~. What follows an ESC is there already, or it was the ESC key itself.
+// keys come as ESC [ number ~. What follows an ESC is there at once on a console; in a Terminal
+// window of the desktop, over telnet and over ssh it is typed into the terminal a byte at a time
+// by another program, a moment later: looked for at once it was not there, the ESC counted alone
+// and "[A" went into the text (plan item 194). So it is waited for, half a second at most, asleep
+// between the looks so that the other program runs.
 int pending = -1;
+
+int next_byte(char *c)                  // (on a console, terminals 0 to 5, it is there or does not come)
+{
+    int tries = ioctl(0, TIOCGTTY, 0) < 6 ? 1 : 25;
+    for (int i = 0; i < tries; i++) {
+        if (read(0, c, 1) > 0)
+            return 1;
+        if (tries > 1)
+            msleep(20);
+    }
+    return 0;
+}
 
 int key()
 {
@@ -189,13 +205,13 @@ int key()
     if (c != 27)
         return c & 255;
     ttymode(0, NDELAY);
-    got = read(0, &c, 1) > 0;
+    got = next_byte(&c);                // (the rest of a cursor key may come a moment later)
     if (got && c != '[' && c != 'O')
         pending = c & 255;
-    else if (got && read(0, &c, 1) > 0) {
+    else if (got && next_byte(&c)) {
         while (c >= '0' && c <= '9') {
             n = n * 10 + (c - '0');
-            if (read(0, &c, 1) <= 0)
+            if (!next_byte(&c))
                 c = '~';                // (the CPC's CLR key is ESC [ 3 and nothing more)
         }
         if (c == 'A')

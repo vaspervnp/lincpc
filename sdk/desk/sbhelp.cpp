@@ -24,6 +24,10 @@
 // for: at each letter the names of pages that have it are listed, and the last line of that
 // list looks through the text of every page (memfindi of the library, in assembler).
 // DEL takes a letter away, ESC all of them.
+//
+// A program's lines have a button, Copy, at the right of the line above them (plan item 191): a
+// click on it puts those lines in the desktop's clipboard (clip.h), from where the editor pastes
+// them (CTRL+V), and the button says Copied. CTRL+C copies the first such lines in sight.
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -33,6 +37,7 @@
 #include <desk.h>
 #define U_BUF 256
 #include "util.h"
+#include "clip.h"
 
 enum { COLS = 56, ROWS = 20, TW = 54, NPAGE = 140, NNAME = 200, POOL = 1700, PG = 1920, NLINE = 128,
        NHIST = 12, QLEN = 16, SRCH = 250, FULL = 251 };
@@ -66,6 +71,7 @@ int g_ipage;                            // the index's page
 char g_shown[ROWS][COLS + 1];           // what the grid shows: each row's text
 char g_sst[ROWS][COLS];                 // and its styles
 int g_pend;                             // 1: what is typed has changed, its list is to be shown
+int g_copied = -1;                      // the line whose Copy button says Copied, -1 none
 
 int lower(int c) { return c >= 'A' && c <= 'Z' ? c + 32 : c; }
 
@@ -371,6 +377,11 @@ int link_line(int k)                    // the line link k is in
     return l;
 }
 
+int code(int l)                         // line l is a program's
+{
+    return l < g_nl && g_pg[g_ls[l]] == 5;
+}
+
 void draw()
 {
     char row[COLS + 2], st[COLS + 2];
@@ -422,6 +433,11 @@ void draw()
             }
             if (base == GA_CODE)
                 st[c] = GA_CODE;
+            if (code(l + 1) && !code(l)) {      // the line above a program's lines (an empty one,
+                memcpy(row + g_cols - 7, l == g_copied ? "Copied" : " Copy ", 6);   // or "For
+                memset(st + g_cols - 7, GA_HEAD, 6);    // example:"): their Copy button at its
+                any = 1;                                // right end (plan item 191)
+            }
         }
         if (!strcmp(row, g_shown[r]) && !memcmp(st, g_sst[r], g_cols))
             continue;                   // (the grid shows it already)
@@ -452,9 +468,26 @@ void title()                            // the page's heading in the window's ti
     win_title(g_win, t);
 }
 
+// The program's lines from line l on go to the clipboard, a line each, and the button above them
+// says so.
+void copy_from(int l)
+{
+    int fd = clip_open(1);
+    g_copied = fd < 0 ? -1 : l - 1;
+    for (; fd >= 0 && code(l); l++) {
+        const char *p = g_pg + g_ls[l] + 1;
+        write(fd, p, strlen(p));
+        write(fd, "\n", 1);
+    }
+    if (fd >= 0)
+        close(fd);
+    draw();
+}
+
 void show(int n, int top, int sel)      // page n (or a list of what was found), from line top
 {
     g_cur = n;
+    g_copied = -1;
     if (n == SRCH)
         results(0);
     else if (n == FULL) {
@@ -697,8 +730,11 @@ int main(int argc, char **argv)
             g_top += e.key == SCROLL_UP ? -1 : e.key == SCROLL_DOWN ? 1 : e.key == SCROLL_PAGEUP ? -(g_rows - 1) : g_rows - 1;
             draw();
         } else if (e.kind == EV_GRID) {
-            int t = g_top + e.key < g_nl ? target(g_top + e.key, e.col) : -1;
-            if (t >= 0)
+            int l = g_top + e.key;
+            int t = l < g_nl ? target(l, e.col) : -1;
+            if (code(l + 1) && !code(l) && e.col >= g_cols - 7 && e.col < g_cols - 1)
+                copy_from(l + 1);       // the Copy button of the lines under it
+            else if (t >= 0)
                 go(t);
         } else if (e.kind == EV_KEY) {
             for (char *p = e.text; *p && !quit; p++) {
@@ -727,6 +763,14 @@ int main(int argc, char **argv)
                         go(sel_target());
                 } else if (c == 9)
                     move(1);
+                else if (c == 3) {      // CTRL+C: the first program's lines in sight, all of them
+                    for (i = g_top; i < g_top + g_rows && !code(i); i++)
+                        ;
+                    while (i > 0 && code(i - 1))
+                        i--;
+                    if (code(i))
+                        copy_from(i);
+                }
                 else if (c == 127 || c == 8)
                     typed(0);
                 else if (c == ' ' && !g_ql) {

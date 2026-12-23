@@ -850,7 +850,7 @@ Note that `O_RDONLY` is 1, not 0.
 | `SI_MEM` 0 | | 12 bytes: `+0` RAM in K (2), `+2` pool pages (2), `+4` free pool pages (2), `+6` RAM banks, `+7` free pages of process memory (of 127 with more than 5 banks, of 64 without), `+8` processes, `+9` pages of the swap map (0: no swap), `+10` swap slots in use (2) |
 | `SI_PROC` 1 | slot 0–23 | the 64-byte process entry (section 15); state 0 is a free slot |
 | `SI_TERM` 2 | terminal 0–13 | the 32-byte terminal entry (section 15) |
-| `SI_UNAME` 3 | | four NUL-terminated texts: `LinCPC`, the release (`0.9.6`: package base's version, src/release.asm), `#1 PREEMPT Z80 Mode-2`, `z80` |
+| `SI_UNAME` 3 | | four NUL-terminated texts: `LinCPC`, the release (`0.9.7`: package base's version, src/release.asm), `#1 PREEMPT Z80 Mode-2`, `z80` |
 | `SI_BANK` 4 | bank 0 up to the number of banks − 1 | 3 bytes: the bank byte (Gate Array value), its owner, its free pages |
 | `SI_MOUNT` 5 | slot 0–7 | the 32-byte mount entry (section 15); words 0 at `+0`: a free slot |
 | `SI_HW` 6 | | 5 bytes: `+0` the M4 Board's ROM slot + 1 (0: no board), `+1` 1 if the SYMBiFACE II clock answered, `+2` 1 if the mouse is on, `+3` the clock's source (as in `time`), `+4` the boot device (0 disc, 1 ROM) |

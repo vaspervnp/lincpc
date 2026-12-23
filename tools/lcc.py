@@ -3991,6 +3991,8 @@ def main():
     ap.add_argument("--split", type=int, default=0,
                     help="make a program in several parts: a new one every N bytes of functions")
     ap.add_argument("--far-stack", type=int, default=64, help="how deep calls between parts nest")
+    ap.add_argument("--keep", action="store_true",
+                    help="the kernel may start the program again from its code in memory (tools/mklx.py)")
     ap.add_argument("--file-max", type=int, default=0,
                     help="bytes a file holds: what is more goes to a second file (for testing)")
     ap.add_argument("--no-map", action="store_true", help="no line marks, and no PROG.map beside the program")
@@ -4014,7 +4016,7 @@ def main():
         text, lines = marks_to_labels(open(asm).read())
         open(asm, "w").write(text)
         data, info = mklx.build(asm, args.pages, args.incs, args.split, args.far_stack,
-                                out if args.S else None)
+                                out if args.S else None, keep=args.keep)
     mklx.write(out, data, info)
     if not args.no_map:
         write_map(out + ".map", minfo, info["symbols"], lines,

@@ -13,6 +13,9 @@ With 4MB of RAM: hello, sb (61K, one file), csc (106K, two files) and joe (42K) 
 times from the card and from RAM by tests/ldcard/ldtime.cpp, which says how long that took;
 programs of tests/sb run by the card's sb write what the RAM's sb writes, and the lines they
 must. A start from the card must not take longer than one from RAM.
+sb's code is kept in memory between its starts (plan item 198, src/k2/keep.asm): a copy of it
+on the card under another name is started once, which reads the card, and four times more,
+which must not.
 Then a plain 6128, where m4_pgput is not (the read through the loader's buffer, as it was,
 252 bytes a command): hello starts from the card.
 """
@@ -65,6 +68,9 @@ def run(emu, dsk, memory, progs, sbs):
                 sh += "cp /mnt/%s.1 /tmp/%s.1\nchmod 755 /mnt/%s.1 /tmp/%s.1\n" % (name, name, name, name)
             sh += "chmod 755 /mnt/%s /tmp/%s\n" % (name, name)
             sh += "/tmp/ldtime %d /mnt/%s%s\n/tmp/ldtime %d /tmp/%s%s\n" % (n, name, args, n, name, args)
+        if any(name == "sb" for _, name, _, _ in progs):    # the kept code: once from the card, then not
+            shutil.copy(os.path.join(ROOT, "build", "sb", "SB"), os.path.join(sd, "sbk"))
+            sh += "chmod 755 /mnt/sbk\n/tmp/ldtime 1 /mnt/sbk /none\n/tmp/ldtime 4 /mnt/sbk /none\n"
         for i, name in enumerate(sbs):
             shutil.copy(os.path.join(ROOT, "tests", "sb", name + ".sb"), os.path.join(sd, name + ".sb"))
             sh += ("cp /mnt/%s.sb /tmp/%s.sb\n/mnt/sb /tmp/%s.sb > /tmp/c%d\n/tmp/sb /tmp/%s.sb > /tmp/r%d\n"
@@ -97,6 +103,7 @@ def run(emu, dsk, memory, progs, sbs):
             if line.startswith("@ ") and len(w) == 8:
                 where, name = w[1].split("/")[1:3]
                 times.setdefault(name, {})[where] = (int(w[2]), int(w[4]), int(w[6]))
+                times[name]["%s:%s" % (where, w[4])] = (int(w[2]), int(w[4]), int(w[6]))
         return text, times, [(read("C%d.TXT" % i), read("R%d.TXT" % i)) for i in range(len(sbs))]
     finally:
         time.sleep(1)
@@ -132,6 +139,12 @@ def main():
                                if os.path.exists(os.path.join(ROOT, "build", src + e))), card[0] / 50 / n, ram[0] / 50 / n))
             if name != "hello":         # (a program of a page or two: its file is opened, and little more)
                 check("%s: a start from the card takes no longer than one from RAM" % name, card[0] <= ram[0] * 1.05, t)
+        t = times.get("sbk", {})
+        once, more = t.get("mnt:1"), t.get("mnt:4")
+        if check("a copy of sb on the card starts once, and four times more", once is not None and more is not None
+                 and once[2] == 0 and more[2] == 0, t):
+            check("the first start reads the card (%.2f s), the others take the code that was kept (%.2f s each)"
+                  % (once[0] / 50, more[0] / 50 / 4), more[0] / 4 <= once[0] * 0.6, t)
         for (c, r), name in zip(outs, SBS):
             want = [l[3:].strip() for l in open(os.path.join(ROOT, "tests", "sb", name + ".sb"), errors="replace").read().split("\n")
                     if l.startswith("'= ")]

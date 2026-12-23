@@ -205,11 +205,12 @@ ptr_poke:
         ld (hl),a
         jr pt_ok
 .code   ld (kbuf),a
+        call lc_poked                   ; (its code is not what a load makes any more: k2/keep.asm)
         ld a,(pt_addr)
         ld de,kbuf
         ld bc,1
         call far_wr
-        jr pt_ok
+        jp pt_ok
 
 ptr_getregs:
         ld a,(ix+P_INK)

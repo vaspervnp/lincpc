@@ -307,7 +307,7 @@ proc_create:
 .mem1   push de
         ld a,c
         dec a
-        call ld_take                    ; a program from a file: its pages
+.lkt    call ld_take                    ; a program from a file: its pages
         pop de                          ; belong to this process now
         ld a,e
         ld (ix+P_AREA),a
@@ -588,9 +588,9 @@ exec_go:
         ld a,c
         dec a
         push af
-        call ld_free                    ; the old program, if it came from a
+.lkf    call ld_free                    ; the old program, if it came from a
         pop af                          ; file; the new one, if it does
-        call ld_take
+.lkt    call ld_take                    ; (.lkf, .lkt: k2/keep.asm has these calls come to it)
         pop bc
         ld b,(iy+PG_PAGES)
         call area_alloc
@@ -673,7 +673,7 @@ do_exit:
         ld c,a
         call area_free
         pop af
-        call ld_free                    ; and the code, if it came from a file
+.lkf    call ld_free                    ; and the code, if it came from a file
         ld a,(ix+P_TTY)                 ; leave the terminal
         ld (ix+P_TTY),#FF
         cp NTERM

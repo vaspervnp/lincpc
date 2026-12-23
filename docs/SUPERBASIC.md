@@ -27,13 +27,13 @@ root@lincpc:~# cp /usr/share/sb/examples/ball.sb . ; sb ball.sb
 |---|---|
 | `sb FILE.SB` | run it |
 | `sb -c FILE.SB` | only look for mistakes: `FILE.SB: in order, 32 lines, 735 bytes as tokens, 112 of data, 12453 free` |
-| `sb -w FILE.SB` | run it and wait for a key at the end (the editor's Run: the window would close with the program) |
+| `sb -w FILE.SB` | run it and wait for a key at the end (the editor's Run: the window would close with the program; a picture that stayed until a key was pressed has had its key) |
 
 `sb -c` finds what can be found without running: characters and words that are not the language's, a name where a statement should be (`prnt x`), labels that are missing or defined twice, blocks that are not closed, declarations, pictures' rows. What is wrong inside an expression is found when the line runs.
 
 **Text** goes to the terminal: `print`, `locate`, `cls`, `pen` and `paper` (inverse video with pen 0 on another paper), `inkey$`.
 
-**The screen of its own.** `mode 0`, `mode 1` or `mode 2` takes the whole screen in that mode, as a game does ([GAMES.md](GAMES.md)): 160×200 in 16 pens, 320×200 in 4, 640×200 in 2. From then on `print` draws on it in the system's font, 20, 40 or 80 columns, and it scrolls at the bottom. A program that draws without having said `mode` gets Mode 1, as on the CPC. When the program ends the picture stays until a key is pressed; then the console is back as it was. Where there is no screen to take (a window of the desktop, telnet, a program started with `&`), nothing is drawn, the text goes to the terminal, and the program runs on. Text that is sent to a file (`sb p.sb > out`) goes there whatever the screen is.
+**The screen of its own.** `mode 0`, `mode 1` or `mode 2` takes the whole screen in that mode, as a game does ([GAMES.md](GAMES.md)): 160×200 in 16 pens, 320×200 in 4, 640×200 in 2. From then on `print` draws on it in the system's font, 20, 40 or 80 columns, and it scrolls at the bottom. A program that draws without having said `mode` gets Mode 1, as on the CPC. When the program ends the picture stays until a key is pressed; then the console is back as it was. Where there is no screen to take (a Terminal window of the desktop, telnet, a program started with `&`), nothing is drawn, the text goes to the terminal, and the program runs on. On the desktop the editor's Run gives a program that draws the whole screen (below); a start menu entry can too, with `=` before its command (`=/usr/bin/sb -w /root/game.sb`: [DESKTOP.md](DESKTOP.md)). Text that is sent to a file (`sb p.sb > out`) goes there whatever the screen is.
 
 **Windows on the desktop** (superbasic 1.3, plan item 186). With the desktop running (`startx`), a program opens windows on it, puts controls in them and waits for what the user does:
 
@@ -108,6 +108,19 @@ The tokens of the program and all its data (variables, arrays, `bytes`, pictures
 
 A program is as fast as its loops keep to what the core knows: whole numbers and bytes, no functions in the innermost loop. On the screen it is the drawing that takes the time.
 
+**Before it runs, a program is read**: its lines are made tokens of, the declarations and the pictures laid out, the blocks tied together. The system takes 2.7 s to load `sb` itself; the reading takes about 0.8 s for a thousand bytes of program (superbasic 1.5: three to four times faster than before, plan item 196). `sb -c` on a console, from the command to its answer:
+
+| | before | superbasic 1.5 |
+|---|---|---|
+| 3 lines | 2.7 s | 2.7 s |
+| `/usr/share/sb/examples/ball.sb` (32 lines) | 6.3 s | 3.8 s |
+| a game of 110 lines (3.5 K) | 11.8 s | 5.3 s |
+| a game of 209 lines (6.4 K) | 20.5 s | 7.9 s |
+
+**The second start is faster** (superbasic 1.6 on base 0.9.7 with a RAM expansion, plan item 198). `sb` is built with `lcc --keep`: when it ends, the system keeps its code in memory, and the next start finds it there instead of loading 64K from the file. Of the 2.7 s of a start, 1.7 go: `sb -c` on five lines answers in 1.0 s, on the game of 209 lines in 6.3 s. The memory counts as free meanwhile and is given to whatever needs it ([SDK.md](SDK.md), `--keep`).
+
+From the editor, Check takes a little longer than that. `sb`'s memory lies over the editor's and the desktop's, and whenever one of them ran the two changed places, a third to half a second each time in which `sb` stood still: the editor looked for the answer ten times a second, the desktop woke every five. Now neither wakes while `sb` works (desksb 1.9, desk 2.32, plan item 197: the editor sleeps until the check's script ends a `sleep` that the editor started; the desktop sleeps until its clock's minute): the game of 209 lines is checked in 8.7 s (34 s at first), `ball.sb` in 4.6 s (9.5 s), five lines in 3.5 s. Those are a first Check; from the second on, with `sb`'s code kept: 6.7 s, 2.7 s and 1.5 s.
+
 ## 2. desksb, the editor on the desktop
 
 Start menu, Development, SuperBASIC; or `desksb file.sb` in a Terminal. It is Notepad's editor (a program of up to 6,000 bytes: the desktop starts programs of 41 pages at most), with the desktop's file dialog for `.sb` files under File, Open and Save as, and the file's name in the title. It adds:
@@ -118,18 +131,24 @@ Start menu, Development, SuperBASIC; or `desksb file.sb` in a Terminal. It is No
 | `CTRL+W` | Help, This word | How the word at the cursor is written, and what it does. |
 | `CTRL+A` | Help, Help pages | The help's book, in a window of its own, open at the page of the word at the cursor (below). |
 | `CTRL+K` | Run, Check | Saves, and has `sb -c` look for mistakes: the status says what and where, and the cursor goes to that line. |
-| `CTRL+R` | Run, Run | Saves, and runs the program in a Terminal window, which stays until a key is pressed. |
+| `CTRL+R` | Run, Run | Saves, and runs the program: in a Terminal window, which stays until a key is pressed; or, if the program draws, on the whole screen (below). |
 | `CTRL+S` | File, Save | |
+| `CTRL+C`, `CTRL+X`, `CTRL+V` | Edit: Copy, Cut, Paste | What is selected goes to the desktop's clipboard, or comes from it: also a program's lines copied in the help (below), and text of Notepad or Markdown. |
+| SHIFT and a cursor key; the mouse held | Edit: Select all, Select word, Select line | Selects text (pale on blue); what is typed takes its place. The hint lines name the keys when something is selected, and Help, Keys shows them the second time it is asked. |
+
+**A program that draws runs on the whole screen** (desksb 1.7, superbasic 1.4, desk 2.31). Run looks through the program: if it says `mode`, `plot`, `line`, `fill`, `blit`, `blitx`, `blitm`, `sprites`, `tile`, `drawmap`, `scroll` or `preshift` (outside a string and a remark), the desktop gives it its screen, as it does for a game from the start menu, and sleeps. The program has the keys, the joystick and the sound. At its end the picture stays until a key is pressed, and the desktop is back with its windows as they were. A mistake while it runs shows on the console with its line, and waits for a key; `CTRL+C` ends a program that does not end. Any other program runs in a Terminal window as before. A program whose drawing is all in a file it includes says `mode` itself to be given the screen.
 
 The words and what is said of them are a text file, `/usr/share/sb/help.txt`: a word, how it is written, what it does, with a TAB between them.
 
 ### The help's book
 
-`sbhelp` (Start menu, Development, SuperBASIC help; `CTRL+A` in the editor; `sbhelp word` in a Terminal) shows the help as a book of 132 pages:
+`sbhelp` (Start menu, Development, SuperBASIC help; `CTRL+A` in the editor; `sbhelp word` in a Terminal) shows the help as a book of 132 pages. **A program's lines have a button, Copy**, at the right of the line above them (desksb 1.6, plan item 191): a click on it puts those lines in the desktop's clipboard and the button says Copied; `CTRL+V` in the editor pastes them into the program. `CTRL+C` in the help copies the first such lines in sight.
 
 ![The help's contents page](img/sbhelp-contents.png)
 
 ![The page of print](img/sbhelp-print.png)
+
+![A program's lines and their Copy button](img/sbhelp-copy.png)
 
 - **Subjects**, thirteen pages that explain: getting started, numbers and strings, operators, the screen, pictures and sprites, sound, the keyboard and joysticks, memory, time, speed, the messages of `sb`, what differs from SuperBasic CPC, the editor.
 - **Categories**, the words by what they are for: the program's flow, variables, procedures, text, the screen, drawing, sprites, tiles and maps, sound, time, keys, memory, maths, strings, operators. Each lists its words with a line about each.

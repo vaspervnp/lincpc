@@ -102,6 +102,7 @@ area_start:                                     ; a plain 6128 gives its pages t
         include "k1/trace.asm"                  ; kernel code: ptrace (bank 1 has no room)
         include "k2/pace.asm"                   ; kernel code: the save with a part of the Z80's time
         include "k2/m4put.asm"                  ; kernel code: a program's code from the SD card into its pages
+        include "k2/keep.asm"                   ; kernel code: a program's code kept in memory between its starts
 u2_end:
         print "U2 bytes: ",u2_end-WIN_BASE
         assert u2_end <= CODE_LIMIT, "user bank 2 is full"

@@ -32,7 +32,8 @@
 int desk_sys(int op, const void *p, int de, int bc);
 
 enum { EV_NONE, EV_CLICK, EV_CLOSE, EV_KEY, EV_QUIT, EV_ENTER, EV_SELECT, EV_MENU, EV_GRID, EV_SCROLL,
-       EV_SIZE };                       /* (EV_SIZE: with DESK_SIZE defined before this is included) */
+       EV_SIZE,                         /* (EV_SIZE: with DESK_SIZE defined before this is included) */
+       EV_DRAG };                       /* (EV_DRAG: with DESK_SELECT, after win_select) */
 enum { SCROLL_UP = 1, SCROLL_DOWN, SCROLL_PAGEUP, SCROLL_PAGEDOWN };   /* what EV_SCROLL asks (key) */
 
 /* the desktop's icons, 8x7 pixels (tools/mkicons.py): ctl_icon shows one; in the text of a grid
@@ -48,7 +49,8 @@ char icon_char(int icon)
 struct DeskEvent {
     int kind;                           /* EV_CLICK: button ctl of win; EV_CLOSE: win is to be closed;
                                            EV_KEY: keys typed in win (no field takes them): the first in
-                                           key, all of them in text (a cursor key is ESC [ A, B, C or D);
+                                           key, all of them in text (a cursor key is ESC [ A, B, C or D;
+                                           ctl is 2 when SHIFT was down, desk 2.31);
                                            EV_ENTER: RETURN in field ctl, its text in text; EV_SELECT:
                                            line key of list ctl chosen; EV_MENU: item key of menu ctl
                                            (0: the first of win_menu); EV_GRID: a click on grid ctl, at
@@ -446,6 +448,22 @@ void win_adapt(int win)
 }
 #endif
 
+#ifdef DESK_SELECT
+/* A window whose program selects text (desk 2.31, plan item 190). After win_select, while the
+   mouse's button stays down after a click on a grid of the window (EV_GRID), the program gets
+   EV_DRAG for each cell the pointer comes to (ctl the grid, key the row, col the column: 0 when
+   the pointer is above or left of the grid, past its last when below or right of it), the last
+   of them where the button is let go. With the keys (EV_KEY) every program is told whether SHIFT
+   was down (ctl 2): SHIFT and a cursor key select. What is selected, and how it shows
+   (grid_restyle), is the program's: sdk/desk/edit.h does it for the editors. */
+void win_select(int win)
+{
+    desk_msg[0] = 'b';
+    desk_msg[1] = win;
+    desk_send(2);
+}
+#endif
+
 /* the next event, waiting up to ticks fiftieths of a second (-1: for ever): 1, 0 when none came
    in that time, -1 when the desktop is gone (EV_QUIT: it is ending) */
 int desk_event(struct DeskEvent *e, int ticks)
@@ -480,7 +498,14 @@ int desk_event(struct DeskEvent *e, int ticks)
         else if (m[1] == 'g') {
             e->kind = EV_GRID;
             e->col = (m[5] & 255) - 1;
-        } else if (m[1] == 'y')
+        }
+#ifdef DESK_SELECT
+        else if (m[1] == 'h') {         /* the button held, the pointer at another cell of the grid */
+            e->kind = EV_DRAG;
+            e->col = (m[5] & 255) - 1;
+        }
+#endif
+        else if (m[1] == 'y')
             e->kind = EV_SCROLL;
         else if (m[1] == 'Q') {
             e->kind = EV_QUIT;

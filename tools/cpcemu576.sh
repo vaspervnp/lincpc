@@ -80,6 +80,13 @@ patch(dst + "/chips/systems/cpc.h", [
 patch(dst + "/cpcheadless.c", [
     ("if (bank < 0 || bank > 7) return NULL;", "if (bank < 0 || bank > %d) return NULL;" % (nbanks - 1)),
 ])
+# SHIFT as a key of its own, code 0x0E (the emulator only presses it with a character): a test holds
+# it down while it presses a cursor key (the desktop's selection, tests/deskedit.py)
+patch(dst + "/chips/systems/cpc.h", [
+    ("kbd_register_key(&sys->kbd, 0x03, 8, 2, 0); // escape",
+     "kbd_register_key(&sys->kbd, 0x03, 8, 2, 0); // escape\n"
+     "    kbd_register_key(&sys->kbd, 0x0E, 2, 5, 0); // shift alone"),
+])
 s = open(dst + "/cpcheadless.c").read()
 s += """
 // a ROM board: 16K into upper ROM slot 0-31

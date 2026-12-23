@@ -15,6 +15,8 @@
 // mail / IMAP); a message (the cursor keys and SPACE move, r replies, d twice deletes, ESC or RETURN
 // back to the list); and a message being written, in Notepad's editor: its first lines To: and
 // Subject:, an empty line, the text; CTRL+X sends it, ESC gives it up (twice if it was changed).
+// There text is selected with SHIFT and the cursor keys or the mouse, and the Edit menu cuts,
+// copies and pastes it (CTRL+C, CTRL+V; CTRL+X sends here, so Cut is the menu's: plan item 190).
 // The window's size is the user's (plan item 172): 16 rows of 56 columns as Mail comes, as many as
 // fit the window after that (COLS x ROWS: the whole desktop), for the list, a message and the editor.
 #define DESK_SIZE
@@ -25,6 +27,7 @@ enum { TMAX = 3200, COLS = 75, ROWS = 20 };
 #define ED_FULL "The message is full (3200 bytes)"
 #define ED_LONG "Too long"
 #define ED_UTF8                         // (the text UTF-8, a column a character: plan item 121)
+#define ED_SELHINT "CTRL+C copies (Cut: Edit menu)"
 #include "edit.h"
 #ifdef __LINCPC__
 #pragma everypart status ctl_text ctl_label win_menu win_new desk_text desk_ctl
@@ -529,6 +532,7 @@ void write_msg(int reply)               // a new message, or a reply to message 
     }
     g_mode = M_WRITE;
     g_changed = 0;
+    g_anc = -1;
     g_top = g_left = 0;
     g_quitw = 0;
     redraw_all();
@@ -747,8 +751,10 @@ int main(int argc, char **argv)
     g_box = argc > 1 && !strcmp(argv[1], "-i");
     g_win = win_new("Mail", 6, 8, ED_C0 + 5, 14 + ED_R0 * 7 + 11);
     win_adapt(g_win);                  // (it lays its window out for its size: plan item 174)
+    win_select(g_win);                  // (the mouse held over the text selects: edit.h)
     win_menu(g_win, "Mail|Local mail|IMAP INBOX|Look for new|Quit");
     win_menu(g_win, "Message|Read|New|Reply|Delete|Send (CTRL+X)");
+    win_menu(g_win, ED_MENU);
     g_grid = ctl_sgrid(g_win, 1, 14, ED_C0, ED_R0);
     g_bar = ctl_scroll(g_win, ED_C0 + 2, 14, ED_R0 * 7);
     g_name = ctl_label(g_win, 1, 2, "");
@@ -781,8 +787,10 @@ int main(int argc, char **argv)
             g_escw = 0;
             give_up();
         }
-        if (e.kind == EV_KEY)
+        if (e.kind == EV_KEY) {
+            ed_shift = e.ctl;           // (SHIFT with a cursor key selects)
             keys(e.text);
+        }
         else if (e.kind == EV_GRID) {           // a click: a message chosen (again: read), the cursor
             if (g_mode == M_LIST) {
                 int k = g_top + e.key;
@@ -794,6 +802,9 @@ int main(int argc, char **argv)
                 }
             } else if (g_mode == M_WRITE)
                 ed_click(e.key, e.col);
+        } else if (e.kind == EV_DRAG) {         // the button held: selected from the click to there
+            if (g_mode == M_WRITE)
+                ed_drag(e.key, e.col);
         } else if (e.kind == EV_SCROLL) {
             if (g_mode == M_WRITE)
                 ed_scroll(e.key);
@@ -823,6 +834,11 @@ int main(int argc, char **argv)
                     load_list();
                 } else
                     status("Send it (CTRL+X) or give it up (ESC) first");
+            } else if (e.ctl == 2) {            // Edit: in a message being written
+                if (g_mode == M_WRITE)
+                    ed_edit(e.key);
+                else
+                    status("Edit: in a message being written");
             } else if (e.key == 4) {            // Message: Read, New, Reply, Delete, Send
                 if (g_mode == M_WRITE)
                     send_msg();

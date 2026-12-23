@@ -60,6 +60,9 @@ FILE_MAX = 65535                    # bytes of a file of LinCPC (--file-max: les
 MAXPARTS = 8
 MAXPAGES = 96                       # of private memory: all processes together have 64, 127 with a RAM expansion
 DORG = 0x8000                       # where the data is assembled: anywhere clear of the code
+KEEP = 0x80                         # in the header's byte 5: may be started again from its code in memory
+KEEP_MAX = 25                       # places of variables in the code that such a program may have,
+KEEP_LEN = 128                      # and bytes in one of them (src/k2/keep.asm: LC_MAXV, and its zeroes)
 U_USER = 56                         # the kernel's own start of a process area
 MARK = re.compile(r"^;;(unit|each|data|libs|bss)\s*$")
 FAR = re.compile(r"^(\s*dw\s+)([A-Za-z_]\w*)\s*;;far\s*$")
@@ -143,11 +146,14 @@ def table(relocs):
     return bytes(out)
 
 
-def lx(pages, far, nfar, parts):
+def lx(pages, far, nfar, parts, keep=False):
     """The file, and a second one (or None). parts: (bytes, zeroes behind them,
     relocations, relocations of data). A file of LinCPC holds 65535 bytes: a
     program that is larger has its last parts in a second file, which the
-    loader looks for beside the first under the same name with ".1" behind it."""
+    loader looks for beside the first under the same name with ".1" behind it.
+    keep: bit 7 of the header's byte 5 says that the program may be started again from
+    its code in memory (--keep; src/k2/keep.asm). An older kernel sees a part number
+    that no part has, and loads the program as any other."""
     if not 2 <= pages <= MAXPAGES:
         die("--pages must be 2 to %d" % MAXPAGES)
     blobs = []
@@ -156,7 +162,10 @@ def lx(pages, far, nfar, parts):
         blobs.append(w(len(code)) + w(bss) + w(len(t1)) + w(len(t2)) + code + t1 + t2)
     head = lambda cut: b"LX" + bytes([2, pages, len(parts), cut]) + w(0) + w(far) + w(nfar) + bytes(4)
     if 16 + sum(len(b) for b in blobs) <= FILE_MAX:
-        return head(0) + b"".join(blobs), None
+        return head(KEEP if keep else 0) + b"".join(blobs), None
+    if keep:
+        die("--keep: the program is %d bytes, and only one in a single file can be kept"
+            % (16 + sum(len(b) for b in blobs)))
     cut = len(parts)
     while cut > 1 and 16 + sum(len(b) for b in blobs[:cut]) > FILE_MAX:
         cut -= 1
@@ -311,7 +320,7 @@ class Parts:
               '        save "i.bin",__info,2', ""]
         return "\n".join(L)
 
-    def run(self, text, org, dorg, keep=None, fatal=True, part=0, nparts=1):
+    def run(self, text, org, dorg, keep=None, fatal=True, part=0, nparts=1, fill=0):
         self.n += 1
         d = os.path.join(self.tmp, "r%d" % self.n)
         os.mkdir(d)
@@ -322,6 +331,8 @@ class Parts:
         defs = {"LX_ORG": org, "LX_DORG": dorg, "LX_PARTS": 1, "LX_PART": part, "LX_NPARTS": nparts}
         if self.rerun:
             defs["LX_RERUN"] = 1
+        if fill:
+            defs["LX_V"] = fill             # (what the library's variables in the code start as)
         if rasm(src, defs,
                 self.incs, d, fatal=fatal) is None:
             return None
@@ -372,11 +383,20 @@ class Parts:
             lib = max(lib, v[len(g) + 1])       # (a part may need more of it: link() is tried again then)
         return sizes, crt, lib, dsize
 
-    def link(self, parts, listing=None):
+    def link(self, parts, listing=None, kept=False):
         """Assemble every part three ways. -> (the parts for lx(), where the far
-        call records are, how many, the data's sizes)."""
+        call records are, how many, the data's sizes).
+
+        kept (--keep): a fourth time, with the variables that the library keeps in the code
+        (its scratch for long numbers, the sprites' lists: every ds with LX_V) filled with 255
+        instead of 0. The bytes that differ are those variables, and their places go behind
+        part 0, last of all: for each the part (1 byte), the offset in it and the length (2
+        bytes each), then how many there are (1 byte). The kernel fills them with zeroes
+        when it starts the program again from the code it kept, and nothing else of the
+        code may ever be written: the code is then what a load from the file would make."""
         th = self.thunks(parts)
         out, images, dimg, drel0, dbss = [], [], None, None, 0
+        self.places = []
         for k in range(len(parts)):
             text = self.source(k, parts, th)
             keep = "%s.part%d" % (listing, k) if listing else None
@@ -386,6 +406,23 @@ class Parts:
             cc, dc, _, _ = self.run(text, 0, DORG + DELTA, part=k, nparts=n)
             self.symbols.append(symbols(d0))
             what = "part %d" % k
+            if kept:
+                cv, dv, _, _ = self.run(text, 0, DORG, part=k, nparts=n, fill=255)
+                if len(cv) != len(ca) or dv != da:
+                    die("--keep: %s is laid out differently with its variables filled" % what)
+                i = 0
+                while i < len(ca):
+                    if ca[i] == cv[i]:
+                        i += 1
+                        continue
+                    j = i
+                    while j < len(ca) and ca[j] != cv[j]:
+                        if ca[j] != 0 or cv[j] != 255:
+                            die("--keep: offset %d of %s is not a variable that starts as zero" % (j, what))
+                        j += 1
+                    for at in range(i, j, KEEP_LEN):    # (a long one in pieces)
+                        self.places.append((k, at, min(KEEP_LEN, j - at)))
+                    i = j
             if da != db:
                 die("the data holds the address of code (%s): mark it with ;;far" % what)
             rel, drel = diff(ca, cb, what), diff(ca, cc, what)
@@ -405,6 +442,10 @@ class Parts:
         code0 = out[0][0]
         out[0][0] = code0 + bytes(dimg)
         out[0][3] = out[0][3] + [len(code0) + r for r in drel0]
+        if kept:
+            if len(self.places) > KEEP_MAX:
+                die("--keep: the code holds variables in %d places; %d is the most" % (len(self.places), KEEP_MAX))
+            out[0][0] += b"".join(bytes([k]) + w(at) + w(n) for k, at, n in self.places) + bytes([len(self.places)])
         return out, len(code0) + 4, len(th) + len(parts), len(dimg), dbss
 
 
@@ -448,7 +489,7 @@ def live(sec, incs):
     return [u for i, u in enumerate(units) if i in keep], data, bss
 
 
-def several(text, pages, incs, tmp, split, farstack, listing):
+def several(text, pages, incs, tmp, split, farstack, listing, keep=False):
     sec = sections(text)
     if not sec:
         die("the program is larger than %d bytes, and its source does not say how it "
@@ -466,7 +507,7 @@ def several(text, pages, incs, tmp, split, farstack, listing):
             die("the program needs %d parts; %d is the most%s"
                 % (len(parts), MAXPARTS, " (choose a larger --split)" if split else ""))
         prog.symbols = []
-        out, far, nfar, dlen, dbss = prog.link(parts, listing)
+        out, far, nfar, dlen, dbss = prog.link(parts, listing, keep)
         over = [(k, len(p[0]) - PART_MAX) for k, p in enumerate(out) if len(p[0]) > PART_MAX]
         if not over:
             break
@@ -486,19 +527,24 @@ def several(text, pages, incs, tmp, split, farstack, listing):
     info = {"parts": [len(p[0]) for p in out], "data": dlen + dbss, "far": nfar,
             "relocs": sum(len(p[2]) + len(p[3]) for p in out), "code": sum(len(p[0]) for p in out) - dlen,
             "bss": 0, "symbols": prog.symbols}
-    data, info["second"] = lx(pages, far, nfar, out)
+    if keep:
+        info["kept"] = prog.places
+        info["code"] -= 5 * len(prog.places) + 1
+    data, info["second"] = lx(pages, far, nfar, out, keep)
     return data, info
 
 
-def build(src, pages=4, incs=(), split=0, farstack=64, listing=None):
-    """-> (the file, what there is to say about it)"""
+def build(src, pages=4, incs=(), split=0, farstack=64, listing=None, keep=False):
+    """-> (the file, what there is to say about it). keep: a program that the kernel may start
+    again from its code in memory; it is built in parts, however small (its data is then in its
+    private memory, which every start makes anew)."""
     incs = [os.path.dirname(os.path.abspath(src))] + list(incs) + \
            [os.path.join(ROOT, "sdk", "lib"), os.path.join(ROOT, "sdk", "include")]
     src = os.path.abspath(src)
     with tempfile.TemporaryDirectory() as tmp:
-        one = None if split else single(src, incs, tmp)
+        one = None if split or keep else single(src, incs, tmp)
         if one is None:
-            return several(open(src).read(), pages, incs, tmp, split, farstack, listing)
+            return several(open(src).read(), pages, incs, tmp, split, farstack, listing, keep)
     code, bss, relocs, syms = one
     info = {"parts": [len(code)], "data": 0, "far": 0, "relocs": len(relocs), "code": len(code), "bss": bss,
             "symbols": [syms]}
@@ -510,11 +556,14 @@ def describe(out, data, info, pages):
         return "%s: %d bytes (code %d, zeroed %d, %d relocations, %d pages of memory)" \
                % (out, len(data), info["code"], info["bss"], info["relocs"], pages)
     second = info.get("second")
+    kept = info.get("kept")
     return "%s: %d bytes%s in %d part%s (code %s, data %d, %d far call records, %d relocations, " \
-           "%d pages of memory)" \
+           "%d pages of memory)%s" \
            % (out, len(data), " and %d in %s.1" % (len(second), os.path.basename(out)) if second else "",
               len(info["parts"]), "" if len(info["parts"]) == 1 else "s",
-              " + ".join(str(n) for n in info["parts"]), info["data"], info["far"], info["relocs"], pages)
+              " + ".join(str(n) for n in info["parts"]), info["data"], info["far"], info["relocs"], pages,
+              "" if kept is None else "; kept in memory between starts (%d bytes of variables in the code, in %d places)"
+              % (sum(n for _, _, n in kept), len(kept)))
 
 
 def write(out, data, info):
@@ -535,11 +584,13 @@ def main():
     ap.add_argument("--far-stack", type=int, default=64, help="how deep calls between parts nest")
     ap.add_argument("--file-max", type=int, default=FILE_MAX,
                     help="bytes a file holds: what is more goes to a second file (for testing)")
+    ap.add_argument("--keep", action="store_true",
+                    help="the kernel may start it again from its code in memory (a RAM expansion)")
     ap.add_argument("-I", dest="incs", action="append", default=[])
     args = ap.parse_args()
     globals()["FILE_MAX"] = args.file_max
     out = args.output or os.path.splitext(args.source)[0]
-    data, info = build(args.source, args.pages, args.incs, args.split, args.far_stack)
+    data, info = build(args.source, args.pages, args.incs, args.split, args.far_stack, keep=args.keep)
     write(out, data, info)
     print(describe(out, data, info, args.pages))
 

@@ -174,13 +174,13 @@ int key()
     if (c != 27)
         return c;
     pf_tty(2);
-    got = read(0, &c, 1) > 0;
+    got = pf_next(&c);                  // (the rest of a cursor key may come a moment later: pf_next)
     if (got && c != '[' && c != 'O')
         pending = c;                    // ESC and then a key: both count
-    else if (got && read(0, &c, 1) > 0) {
+    else if (got && pf_next(&c)) {
         while (c >= '0' && c <= '9') {
             n = n * 10 + (c - '0');
-            if (read(0, &c, 1) <= 0)
+            if (!pf_next(&c))
                 c = '~';                // (the CPC's CLR key is ESC [ 3 and nothing more)
         }
         if (c == 'A')

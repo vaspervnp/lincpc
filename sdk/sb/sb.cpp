@@ -32,6 +32,13 @@ int W16(long x) { return (int)(short)x; }  // (an int is 16 bits on the CPC: the
 long jiffies() { struct timespec t; clock_gettime(CLOCK_MONOTONIC, &t); return t.tv_sec * 50L + t.tv_nsec / 20000000L; }
 int msleep(int ms) { usleep(ms * 1000); return 0; }
 int lseekl(int fd, long at) { return lseek(fd, at, SEEK_SET) < 0 ? -1 : 0; }
+int memrun(const char *s, int n, int lo, int hi)        // (the SDK's: how many bytes from s are lo to hi)
+{
+    int i = 0;
+    while (i < n && (s[i] & 255) >= lo && (s[i] & 255) <= hi)
+        i++;
+    return i;
+}
 enum { POOL = 60000, NSYM = 400, NLAB = 300, NAMES = 6000 };
 #else
 #include <unistd.h>
@@ -43,8 +50,8 @@ enum { POOL = 60000, NSYM = 400, NLAB = 300, NAMES = 6000 };
 // turns took minutes: `make test-sb` looks at SB.map); what ties the blocks together, reads the
 // file and draws is behind them in the source, and so in the parts after. The small routines all
 // of them use are in each part.
-#pragma first tokenise declare rows konst sym_new sym_find label_get name_add
-#pragma first load_file stmt_end cnum data_here bits_of load getline line_of srcline
+#pragma first tokenise declare konst sym_new sym_find label_get name_add
+#pragma first load_file stmt_end cnum data_here
 #pragma first cstr emit is_alpha lower hexval
 #pragma everypart tnext tmp rdw peekw pokew need num inum inum_of str getw putw at_end is_digit fail alloc
 #define W16
@@ -166,11 +173,32 @@ unsigned name_add(const char *s)
     return at;
 }
 
+// A name is looked for among those that share a sum of its first two letters and its last, not among all
+// (plan item 196: with every symbol compared, the keys' constants first, a game of 209 lines took
+// 13 s to be made tokens of, a sixteenth of a second a line). Each symbol and each label names
+// the next of its sum (g_syx, g_lbx); the first of each sum is in g_syh, g_lbh. On the CPC these are
+// bytes in g_fv, which is filled only when the program is about to run (main), after the last
+// name was looked for: the stack is what the data leaves, and they cost none.
+unsigned g_fv[NSYM];                    // where a plain whole variable is in memory (0: the symbol is none)
+#ifdef PC
+unsigned short g_syh[32], g_syx[NSYM], g_lbh[16], g_lbx[NLAB];     // (more names than a byte counts)
+enum { NONE = 0xFFFF };
+#else
+#define g_syh ((char *)g_fv)
+#define g_syx ((char *)g_fv + 32)
+#define g_lbh ((char *)g_fv + 32 + NSYM)
+#define g_lbx ((char *)g_fv + 48 + NSYM)
+enum { NONE = 255 };                    // (32 + NSYM + 16 + NLAB bytes of g_fv's 2 * NSYM: tests/sb.py counts)
+#endif
+
 int sym_find(const char *s, int scope)
 {
-    for (int i = 0; i < g_nsym; i++)
+    int i = g_syh[(s[0] + s[1] + s[strlen(s) - 1]) & 31];
+    while (i != NONE) {
         if (g_sscope[i] == scope && !strcmp(g_names + g_sname[i], s))
             return i;
+        i = g_syx[i];
+    }
     return -1;
 }
 
@@ -186,20 +214,28 @@ int sym_new(const char *s, int scope)
     g_scap[i] = 40;
     g_saddr[i] = 0;
     g_sd1[i] = g_sd2[i] = 0;
+    n = (s[0] + s[1] + s[n - 1]) & 31;  // (the first of its sum from now on)
+    g_syx[i] = g_syh[n];
+    g_syh[n] = i;
     return i;
 }
 
 int label_get(const char *s, int scope)
 {
-    for (int i = 0; i < g_nlab; i++)
+    int h = (s[0] + s[1] + s[strlen(s) - 1]) & 15, i = g_lbh[h];
+    while (i != NONE) {
         if (g_lscope[i] == scope && !strcmp(g_names + g_lname[i], s))
             return i;
+        i = g_lbx[i];
+    }
     if (g_nlab >= NLAB)
         fail(E_NAMES);
     g_lname[g_nlab] = name_add(s);
     g_lscope[g_nlab] = scope;
     g_ldef[g_nlab] = 0;
     g_laddr[g_nlab] = 0;
+    g_lbx[g_nlab] = g_lbh[h];
+    g_lbh[h] = g_nlab;
     return g_nlab++;
 }
 
@@ -212,8 +248,10 @@ void konst(const char *s, int v)
 
 // ---------------------------------------------------------------- reading a line into tokens
 char g_tmp[4][256];                     // strings on their way, when the program runs. While it is
-#define g_tok ((char *)g_tmp)           // read: the tokens of the line being read (600 bytes), and
-#define g_rb ((char *)g_tmp + 768)      // what was read of the file. (The stack is what the data
+#define g_tok ((char *)g_tmp)           // read: the tokens of the line being read (600 bytes), the
+#define g_kh ((char *)g_tmp + 600)      // language's words by a sum of their letters (the first of
+#define g_kx ((char *)g_tmp + 632)      // each of 32 sums, and for each word the next: kw_index),
+#define g_rb ((char *)g_tmp + 768)      // and what was read of the file. (The stack is what the data
                                         // leaves of 96 pages: every byte here is one of its.)
 int g_tn;
 
@@ -274,27 +312,41 @@ void tokenise(const char *s)
             s++;
             continue;
         }
+        // (No call for a letter, a digit or a token's byte since plan item 196: is_alpha, is_digit,
+        // lower and emit for each were half the time a line took. A turn of this loop writes 8
+        // bytes at most, a string apart: the room is looked at here, once.)
+        if (g_tn >= 580)
+            fail(E_LONG);
         if (c == '"') {
             const char *e = s + 1;
             while (*e && *e != '"')
                 e++;
             int n = e - s - 1;
-            emit(T_STR);
-            emit(n);
-            for (int i = 0; i < n; i++)
-                emit(s[1 + i]);
+            if (g_tn + n >= 588)
+                fail(E_LONG);
+            g_tok[g_tn] = T_STR;
+            g_tok[g_tn + 1] = n;
+            memcpy(g_tok + g_tn + 2, s + 1, n);
+            g_tn += n + 2;
             s = *e ? e + 1 : e;
             continue;
         }
         if (c < 32 || c > 126)
             fail(E_CHAR);
-        if (is_digit(c) || (c == '.' && is_digit(s[1]))) {
-            long v = 0;
-            while (is_digit(*s)) {
-                v = v * 10 + (*s++ - '0');
-                if (v > 65535L)
+        if ((c >= '0' && c <= '9') || (c == '.' && is_digit(s[1]))) {
+            long v;
+            unsigned u = 0, d;          // (16 bits and additions: a long multiplied for every digit
+            while (*s >= '0' && *s <= '9') {    //  was a tenth of a second in a game's lines)
+                d = *s++ - '0';
+                if (u > 6553 || (u == 6553 && d > 5))
                     fail(E_BIG);
+                u += u;                 // ten times u, and d
+                d += u;
+                u += u;
+                u += u;
+                u += d;
             }
+            v = u;
             if (*s == '.' && is_digit(s[1])) {      // fixed point: the nearest sixteenth, half up
                 long f = 0, d = 1;
                 s++;
@@ -344,27 +396,43 @@ void tokenise(const char *s)
             emit((int)(v >> 8) & 255);
             continue;
         }
-        if (is_alpha(c) || (c == '.' && (labels || at) && is_alpha(s[1]))) {
+        if (((c | 32) >= 'a' && (c | 32) <= 'z') || (c == '.' && (labels || at) && is_alpha(s[1]))) {
             int n = 0, local = 0;
             if (c == '.') {
                 local = 1;
                 s++;
             }
-            while (is_alpha(*s) || is_digit(*s) || *s == '_') {
+            for (;;) {                  // the name: its small letters at once (the library's memrun),
+                int k = memrun(s, 32, 'a', 'z');        // a capital, a digit or _ by itself
+                if (n + k > 31)
+                    fail(E_NAME);
+                memcpy(name + n, s, k);
+                n += k;
+                s += k;
+                c = *s;
+                if (c >= 'A' && c <= 'Z')
+                    c += 32;
+                else if ((c < '0' || c > '9') && c != '_')
+                    break;
                 if (n >= 31)
                     fail(E_NAME);
-                name[n++] = lower(*s++);
+                name[n++] = c;
+                s++;
             }
             if (*s == '$' || *s == '!')
                 name[n++] = *s++;
             else if (*s == '%')
                 s++;
             name[n] = 0;
-            int k;
-            for (k = 0; k < K_LAST - K_FIRST; k++)
-                if (!strcmp(name, g_kw[k]))
-                    break;
-            if (k == K_LAST - K_FIRST && !local && !memcmp(name, "ev_", 3)) {
+            // a word of the language? Compared with those that share a sum of its first two
+            // letters and its last, and of those with the ones whose second letter is its
+            // (with all 124, 20 ms a name)
+            int k = g_kh[(name[0] + name[1] + name[n - 1]) & 31];
+            while (k != 255 && (g_kw[k][1] != name[1] || strcmp(name, g_kw[k])))
+                k = g_kx[k];
+            if (k == 255)
+                k = K_LAST - K_FIRST;
+            if (k == K_LAST - K_FIRST && !local && name[0] == 'e' && name[1] == 'v' && name[2] == '_') {
                 // the desktop's events by name (sbdesk.h): numbers, and none of the program's symbols
                 for (k = 0; k < 7 && strcmp(name + 3, g_evn[k]); k++)
                     ;
@@ -380,7 +448,9 @@ void tokenise(const char *s)
                 k += K_FIRST;
                 if (k == K_REM)
                     break;
-                emit(k);
+                g_tok[g_tn++] = k;
+                if ((k > K_RESTORE && k < K_LOCAL) || k > K_ENDPROC)    // (print, the drawing words,
+                    continue;                                           //  the functions: nothing more)
                 // (the places a block's words lead to, written by link())
                 if (k == K_IF || k == K_ELSE || k == K_WHILE || k == K_WEND || k == K_UNTIL
                     || k == K_NEXT || k == K_EXIT || k == K_PROC)
@@ -452,8 +522,9 @@ void tokenise(const char *s)
                 i = sym_find(name, 0);
             if (i < 0)
                 i = sym_new(name, 0);
-            emit(T_VAR);
-            emit(i);
+            g_tok[g_tn] = T_VAR;
+            g_tok[g_tn + 1] = i;
+            g_tn += 2;
             continue;
         }
         s++;
@@ -482,26 +553,29 @@ void tokenise(const char *s)
             s++;
             c = T_SHR;
         }
-        emit(c);
+        g_tok[g_tn++] = c;
     }
     emit(T_EOL);
 }
 
 // the token after the one at p
-char *tnext(char *p)
-{
+char *tnext(char *p)                    // (in the order of how often: a word of the language went
+{                                       //  through fifteen comparisons to be found a byte long)
     int c = *p & 255;
-    if (c == T_INT || c == T_FIX)
-        return p + 3;
-    if (c == T_STR)
-        return p + 2 + (p[1] & 255);
-    if (c == T_VAR || c == T_LABEL || c == T_LABDEF)
-        return p + 2;
-    if (c == K_IF || c == K_ELSE || c == K_WHILE || c == K_WEND || c == K_UNTIL || c == K_NEXT
-        || c == K_EXIT || c == K_PROC || c == K_ELSEIF)
-        return p + 4;
+    if (c > K_EXIT)                     // most of the language's words; proc has a place behind it
+        return c == K_PROC ? p + 4 : p + 1;
+    if (c <= T_LABDEF) {                // a number, a string, a name, a label
+        if (c == T_STR)
+            return p + 2 + (p[1] & 255);
+        return c >= T_VAR ? p + 2 : c ? p + 3 : p + 1;
+    }
+    if (c < K_IF)                       // a sign; let, goto, gosub, return, end, on
+        return p + 1;
     if (c == K_FOR)
         return p + 6;
+    if (c == K_IF || c == K_ELSE || c == K_WHILE || c == K_WEND || c == K_UNTIL || c == K_NEXT
+        || c == K_EXIT || c == K_ELSEIF)
+        return p + 4;
     return p + 1;
 }
 
@@ -1231,57 +1305,7 @@ void data_here()                        // data follows: the labels before it ar
     g_nwait = 0;
 }
 
-int bits_of(int mode, int n, int pen)   // the bits of pixel n of a screen byte in that pen
-{
-    int b = 0;
-    if (mode == 2)
-        return pen & 1 ? 128 >> n : 0;
-    if (pen & 1)
-        b |= 128 >> n;
-    if (pen & 2)
-        b |= 8 >> n;
-    if (mode == 0) {
-        if (pen & 4)
-            b |= 32 >> n;
-        if (pen & 8)
-            b |= 2 >> n;
-    }
-    return b;
-}
-
-void rows(int masked)                   // pixels mode, "row", ...: screen bytes (masked: a mask before each)
-{
-    int mode = cnum();
-    int per = mode == 0 ? 2 : mode == 1 ? 4 : 8;
-    if (mode < 0 || mode > 2)
-        fail(E_ROW);
-    data_here();
-    while (*ip == ',') {
-        ip++;
-        if (*ip != T_STR)
-            fail(E_ROW);
-        int n = ip[1] & 255;
-        char *r = ip + 2;
-        ip += 2 + n;
-        if (!n || n % per)
-            fail(E_ROW);
-        for (int x = 0; x < n; x += per) {
-            int byte = 0, mask = 0;
-            for (int k = 0; k < per; k++) {
-                int c = r[x + k], pen = hexval(c);
-                if (c == '.' || c == ' ') {
-                    pen = 0;
-                    mask |= bits_of(mode, k, 15);
-                } else if (pen < 0)
-                    fail(E_ROW);
-                byte |= bits_of(mode, k, pen);
-            }
-            if (masked)
-                g_prog[alloc(1)] = mask;
-            g_prog[alloc(1)] = byte;
-        }
-    }
-}
+void rows(int masked);                  // (behind the rest, with what reads the program: plan item 196)
 
 int load_file(const char *name, unsigned at, unsigned room)     // into g_prog: its length, -1
 {
@@ -1308,12 +1332,18 @@ void cstr(char *to)                     // the string in hand as a C string (63 
     to[n] = 0;
 }
 
-void declare(char *line)
+char *declare(char *line)               // -> the line's end
 {
     int code = 0;                       // something that runs stands on the line
-    for (char *p = line; *p; p = tnext(p)) {
+    char *p;
+    for (p = line; *p; p = tnext(p)) {
         int c = *p & 255, ty = -1;
         ip = p + 1;
+        // (nearly every token is none of the words below: let go at once, not after twenty comparisons)
+        if (c != T_LABDEF && c != K_DATA && (c < K_BYTES || c > K_PIXELSM)) {
+            code = 1;
+            continue;
+        }
         if (c == T_LABDEF && g_nwait < NLAB)
             g_lwait[g_nwait++] = p[1];
         if (c == K_CONST) {
@@ -1451,6 +1481,7 @@ void declare(char *line)
     }
     if (code)
         g_nwait = 0;
+    return p;
 }
 
 // ---------------------------------------------------------------- the screen and the keys
@@ -1626,7 +1657,6 @@ unsigned sbf_sp, sbf_at;                // its own: the stack where it began, th
 char *g_pend;                           // the program's end
 int g_until = -1;                       // the depth of calls at which the run() that is running ends
 int g_fast;                             // the tokens are what sb_fast() thinks they are
-unsigned g_fv[NSYM];                    // where a plain whole variable is in memory (0: the symbol is none)
 
 int hc, ha, hb, hi;                     // run()'s own, for the statements of a loop: not on the stack,
 char *hf, *hq, *hr;                     // where every use costs twice the time
@@ -1929,66 +1959,6 @@ int now()
 #endif
 }
 
-void frames(int n)                      // n frames go by: the wait, then the timers that are due
-{
-    flush();
-    while (n-- > 0) {
-#ifdef PC
-        g_now++;
-#else
-        int was = now();
-        if (g_raw)
-            keys_poll();
-        while (now() == was)            // (to the frame's very start, as the CPC's frame flyback is
-            ;                           // waited for: a sleep would come back a frame late)
-#endif
-        int t0 = now();
-        if (g_snd)
-            snd_poll();
-        if (!g_intimer)
-            for (int t = 0; t < 8; t++)
-                if (g_tlab[t] && t0 - g_tleft[t] >= 0) {
-                    unsigned pos = g_tlab[t];
-                    if (g_tper[t]) {
-                        g_tleft[t] += g_tper[t];
-                        if (t0 - g_tleft[t] >= 0)
-                            g_tleft[t] = t0 + g_tper[t];
-                    } else
-                        g_tlab[t] = 0;
-                    g_intimer = 1;
-                    int depth = g_sp;
-                    gosub(pos);
-                    int keep = g_until;
-                    run(depth);
-                    g_until = keep;
-                    g_intimer = 0;
-                }
-        flush();
-    }
-}
-
-void data_item()                        // the next item of the data, worked out
-{
-    char *save = ip;
-    if (!g_dp)
-        g_dp = g_prog;
-    if (g_dp == g_prog || *g_dp != ',') {
-        char *end = g_prog + g_ptop;
-        while (g_dp < end && (*g_dp & 255) != K_DATA)
-            g_dp = tnext(g_dp);
-        if (g_dp >= end)
-            fail(R_DATA);
-    }
-    ip = g_dp + 1;
-    expr();
-    g_dp = ip;
-    if (*g_dp != ',')                   // (the statement is done: the next read looks further)
-        while (*g_dp && (*g_dp & 255) != K_DATA)
-            g_dp = tnext(g_dp);
-    ip = save;
-}
-
-
 // the statements a program does not run all the time: in a part of their own (see the top)
 void rare(int c)
 {
@@ -2142,6 +2112,67 @@ void rare(int c)
     }
 }
 
+// (behind rare(), which calls them and which the part of run() has no room for: so the three
+// are in one part, as before plan item 196 made room in that of run())
+void frames(int n)                      // n frames go by: the wait, then the timers that are due
+{
+    flush();
+    while (n-- > 0) {
+#ifdef PC
+        g_now++;
+#else
+        int was = now();
+        if (g_raw)
+            keys_poll();
+        while (now() == was)            // (to the frame's very start, as the CPC's frame flyback is
+            ;                           // waited for: a sleep would come back a frame late)
+#endif
+        int t0 = now();
+        if (g_snd)
+            snd_poll();
+        if (!g_intimer)
+            for (int t = 0; t < 8; t++)
+                if (g_tlab[t] && t0 - g_tleft[t] >= 0) {
+                    unsigned pos = g_tlab[t];
+                    if (g_tper[t]) {
+                        g_tleft[t] += g_tper[t];
+                        if (t0 - g_tleft[t] >= 0)
+                            g_tleft[t] = t0 + g_tper[t];
+                    } else
+                        g_tlab[t] = 0;
+                    g_intimer = 1;
+                    int depth = g_sp;
+                    gosub(pos);
+                    int keep = g_until;
+                    run(depth);
+                    g_until = keep;
+                    g_intimer = 0;
+                }
+        flush();
+    }
+}
+
+void data_item()                        // the next item of the data, worked out
+{
+    char *save = ip;
+    if (!g_dp)
+        g_dp = g_prog;
+    if (g_dp == g_prog || *g_dp != ',') {
+        char *end = g_prog + g_ptop;
+        while (g_dp < end && (*g_dp & 255) != K_DATA)
+            g_dp = tnext(g_dp);
+        if (g_dp >= end)
+            fail(R_DATA);
+    }
+    ip = g_dp + 1;
+    expr();
+    g_dp = ip;
+    if (*g_dp != ',')                   // (the statement is done: the next read looks further)
+        while (*g_dp && (*g_dp & 255) != K_DATA)
+            g_dp = tnext(g_dp);
+    ip = save;
+}
+
 // ---------------------------------------------------------------- the blocks' words tied together
 enum { B_IF, B_WHILE, B_REPEAT, B_FOR, B_PROC };
 char g_bkind[16];
@@ -2208,6 +2239,8 @@ void link()
             if (first && c == T_VAR && g_skind[p[1] & 255] != S_PROC && p[2] != '=' && p[2] != '(')
                 fail(E_SYNTAX);
             first = c == T_LABDEF || c == ':' || c == K_THEN || c == K_ELSE;
+            if (c < K_IF || (c > K_EXIT && c != K_PROC && c != K_ENDPROC))
+                continue;               // (not a block's word: most tokens)
             switch (c) {
             case K_IF:
                 pend = here + 1;
@@ -2345,39 +2378,103 @@ void link()
         }
 }
 
+#include "sbgfx.h"
+#include "sbdesk.h"
+
+// ---------------------------------------------------------------- the pictures' rows
+// pixels mode, "row", ...: screen bytes (masked: a mask before each). A byte's pixels come one
+// after the other, each with the bits of the byte's last pixel in its pen (pat), the byte so far
+// moved one pixel up before it: no shift by a count and no call for a pixel (with bits_of() and
+// hexval() for each, 0.34 ms a pixel: a game's sprites took a second to be read).
+// (The pixel's loop keeps its numbers in run()'s own, hc ha hb hi, which are not on the stack:
+// nothing runs yet.)
+void rows(int masked)
+{
+    char pat[16];
+    int mode = cnum(), per, all, n, k;
+    if (mode < 0 || mode > 2)
+        fail(E_ROW);
+    per = mode == 0 ? 2 : mode == 1 ? 4 : 8;
+    for (k = 0; k < 16; k++)
+        pat[k] = mode == 2 ? k & 1 : mode == 1 ? (k & 1 ? 16 : 0) | (k & 2 ? 1 : 0)
+                 : (k & 1 ? 64 : 0) | (k & 2 ? 4 : 0) | (k & 4 ? 16 : 0) | (k & 8 ? 1 : 0);
+    all = pat[15];
+    data_here();
+    while (*ip == ',') {
+        ip++;
+        if (*ip != T_STR)
+            fail(E_ROW);
+        n = ip[1] & 255;
+        char *r = ip + 2;
+        ip += 2 + n;
+        if (!n || (n & (per - 1)))
+            fail(E_ROW);
+        k = mode == 0 ? n >> 1 : mode == 1 ? n >> 2 : n >> 3;    // the row's bytes: room for all at once
+        char *to = g_prog + alloc(masked ? k + k : k);
+        while (n) {
+            ha = hb = 0;                // the byte, its mask
+            hi = per;
+            do {
+                hc = *r++;
+                ha += ha;
+                hb += hb;
+                if (hc == '.' || hc == ' ')
+                    hb |= all;
+                else {
+                    if (hc >= '0' && hc <= '9')
+                        hc -= '0';
+                    else {
+                        hc = (hc | 32) - 'a' + 10;
+                        if (hc < 10 || hc > 15)
+                            fail(E_ROW);
+                    }
+                    ha |= pat[hc];
+                }
+            } while (--hi);
+            n -= per;
+            if (masked)
+                *to++ = hb;
+            *to++ = ha;
+        }
+    }
+}
+
 // ---------------------------------------------------------------- reading the program
+// (Behind everything else in the source, and so in the last part, since plan item 196: the first
+// part, which also carries the data's first values, had no room for what made the reading fast,
+// and these are called once a line, a call into another part each: 0.2 ms.)
 int g_rn, g_rp, g_rfd, g_reof;
 long g_rgot;                            // bytes of the file read so far
 
-int getline(char *to)                   // a line of the file (255 characters), -1 at its end
+int line_of(char *at)                   // the line that place is in
 {
-    int n = 0, any = 0;
-    for (;;) {
-        if (g_rp >= g_rn) {
-            g_rn = g_reof ? 0 : read(g_rfd, g_rb, 256);
-            g_rp = 0;
-            if (g_rn <= 0)
-                break;
-            g_rgot += g_rn;
-        }
-        int c = g_rb[g_rp++] & 255;
-        any = 1;
-        if (c == 26) {                  // (the end of a text, as the CPC marks it)
-            g_rp = g_rn = 0;
-            g_reof = 1;
+    char *p = g_prog;
+    int l = 0;
+    while (l + 1 < g_nline) {
+        char *q = p;
+        while (*q)
+            q = tnext(q);
+        if (q >= at)
             break;
-        }
-        if (c == '\n')
-            break;
-        if (c == '\r')
-            continue;
-        if (n >= 255)
-            fail(E_LONG);
-        to[n++] = c == '\t' ? ' ' : c;
+        p = q + 1;
+        l++;
     }
-    to[n] = 0;
-    return any ? n : -1;
+    return l;
 }
+
+int srcline(int l)                      // its number in its file
+{
+    int n = l + 1;
+    for (int k = 0; k < g_ninc; k++) {
+        if ((unsigned)l >= g_incat[k] + g_incn[k])
+            n -= g_incn[k] - 1;         // (the included lines stood for one line, the include's)
+        else if ((unsigned)l >= g_incat[k])
+            return l - g_incat[k] + 1;  // (a line of the included file)
+    }
+    return n;
+}
+
+int getline(char *to);                  // (behind load(): the two in one part)
 
 void load(const char *file, int depth)
 {
@@ -2422,38 +2519,62 @@ void load(const char *file, int depth)
     close(fd);
 }
 
-int line_of(char *at)                   // the line that place is in
+int getline(char *to)                   // a line of the file (255 characters), -1 at its end
 {
-    char *p = g_prog;
-    int l = 0;
-    while (l + 1 < g_nline) {
-        char *q = p;
-        while (*q)
-            q = tnext(q);
-        if (q >= at)
+    int n = 0, any = 0, k;
+    for (;;) {
+        if (g_rp >= g_rn) {
+            g_rn = g_reof ? 0 : read(g_rfd, g_rb, 256);
+            g_rp = 0;
+            if (g_rn <= 0)
+                break;
+            g_rgot += g_rn;
+        }
+        any = 1;
+        k = memrun(g_rb + g_rp, g_rn - g_rp, 32, 255);  // plain text: all there is of it at once
+        if (k) {                                        // (a character at a time: 0.26 ms each)
+            if (n + k > 255)
+                fail(E_LONG);
+            memcpy(to + n, g_rb + g_rp, k);
+            n += k;
+            g_rp += k;
+            continue;
+        }
+        int c = g_rb[g_rp++] & 255;
+        if (c == 26) {                  // (the end of a text, as the CPC marks it)
+            g_rp = g_rn = 0;
+            g_reof = 1;
             break;
-        p = q + 1;
-        l++;
+        }
+        if (c == '\n')
+            break;
+        if (c == '\r')
+            continue;
+        if (n >= 255)
+            fail(E_LONG);
+        to[n++] = c == '\t' ? ' ' : c;
     }
-    return l;
+    to[n] = 0;
+    return any ? n : -1;
 }
-
-int srcline(int l)                      // its number in its file
-{
-    int n = l + 1;
-    for (int k = 0; k < g_ninc; k++) {
-        if ((unsigned)l >= g_incat[k] + g_incn[k])
-            n -= g_incn[k] - 1;         // (the included lines stood for one line, the include's)
-        else if ((unsigned)l >= g_incat[k])
-            return l - g_incat[k] + 1;  // (a line of the included file)
-    }
-    return n;
-}
-
-#include "sbgfx.h"
-#include "sbdesk.h"
 
 int g_wait;                             // sb -w: the window it runs in closes with it, so it waits
+
+void kw_index()                         // before anything is read: no name yet, and the language's
+{                                       // words by the sum of their first two letters and their last
+    int k;                              // (g_kh, g_kx: 32 + 124 bytes of the 168 between g_tok and g_rb)
+    for (k = 0; k < 32; k++)
+        g_syh[k] = NONE;
+    for (k = 0; k < 16; k++)
+        g_lbh[k] = NONE;
+    memset(g_kh, 255, 32);
+    for (k = K_LAST - K_FIRST - 1; k >= 0; k--) {
+        const char *w = g_kw[k];
+        int c = (w[0] + w[1] + w[strlen(w) - 1]) & 31;
+        g_kx[k] = g_kh[c];
+        g_kh[c] = k;
+    }
+}
 
 void ended()
 {
@@ -2483,6 +2604,7 @@ int main(int argc, char **argv)
         return 2;
     }
     prec_init();
+    kw_index();
 #ifndef PC
     g_tty = isatty(1);
     stackguard();                       // (a stack that runs out ends the program, and says so)
@@ -2509,12 +2631,8 @@ int main(int argc, char **argv)
     load(file, 0);
     g_mtop = g_dbase = g_ptop < 16 ? 16 : g_ptop;       // the data: behind the tokens
     char *p = g_prog;
-    for (g_line = 0; g_line < g_nline; g_line++) {      // what the declarations say, the bytes and
-        declare(p);                                     // the pictures: in the program's order
-        while (*p)
-            p = tnext(p);
-        p++;
-    }
+    for (g_line = 0; g_line < g_nline; g_line++)        // what the declarations say, the bytes and
+        p = declare(p) + 1;                             // the pictures: in the program's order
     link();
     if (check) {
         printf("%s: in order, %d lines, %u bytes as tokens, %u of data, %u free\n", file, g_nline, g_ptop,
@@ -2544,6 +2662,7 @@ int main(int argc, char **argv)
                 snd_poll();
             msleep(40);
         }
+        g_wait = 0;                     // (and that was the key sb -w waits for: plan item 195)
     }
 #endif
     gclose();

@@ -50,7 +50,8 @@ def vrouves():
     """The game and its data: /usr/bin/vrouves, /usr/share/vrouves/*.dat"""
     data = os.path.join(ROOT, "sdk", "vrouves", "data")
     return prog(os.path.join(B, "games", "VROUVES"), "/usr/bin/vrouves") + [
-        (os.path.join(data, f), "/usr/share/vrouves/" + f.lower(), 0o644) for f in sorted(os.listdir(data))]
+        (os.path.join(data, f), "/usr/share/vrouves/" + f.lower(), 0o644) for f in sorted(os.listdir(data))] + [
+        (os.path.join(ROOT, "sdk", "vrouves", "vrouves.app"), "/usr/share/desk/apps/vrouves", 0o644)]
 
 
 def srcs():
@@ -104,7 +105,9 @@ PACKAGES = {
               []),
     "cc": ("1.0", "The C and C++ compiler that runs on the CPC, with its library and headers",
            "", "ram", cc_files, []),
-    "code": ("1.0", "An editor for C++ and C# projects that builds, runs and debugs them (codemk rbuild where cdb)",
+    # (code 1.1, joe 1.1, fm 1.2, editmd 1.1: the cursor keys where their bytes come one at a time,
+    #  in a Terminal window of the desktop, over telnet and over ssh: plan item 194)
+    "code": ("1.1", "An editor for C++ and C# projects that builds, runs and debugs them (codemk rbuild where cdb)",
              "cc", "ram", lambda: sum((prog(os.path.join(B, "code", p), "/usr/bin/" + p.lower())
                                        for p in ("CODE", "CODEMK", "RBUILD", "WHERE", "CDB")), []), []),
     "csc": ("1.0", "The C# compiler that runs on the CPC, and its runtime",
@@ -121,13 +124,13 @@ PACKAGES = {
              ['X "/usr/bin/sshd --install"']),
     "service": ("1.0", "Starts, stops and lists services (/etc/svctab)",
                 "", "ram", lambda: prog(os.path.join(B, "SERVICE"), "/usr/bin/service"), []),
-    "fm": ("1.1", "A file manager with two panels",
+    "fm": ("1.2", "A file manager with two panels",
            "", "", lambda: prog(os.path.join(B, "FM"), "/usr/bin/fm"), []),
     "neofetch": ("1.0", "Tells what the system and the machine are, beside a picture of the CPC",
                  "", "ram", lambda: prog(os.path.join(B, "NEOFETCH"), "/usr/bin/neofetch"), []),
     "more": ("1.0", "A screen at a time: ps | more, more FILE",
              "", "", lambda: prog(os.path.join(B, "MORE"), "/usr/bin/more"), []),
-    "editmd": ("1.0", "A Markdown editor, after V-OS's MARKDOWN: the text, and the page it makes, in C++",
+    "editmd": ("1.1", "A Markdown editor, after V-OS's MARKDOWN: the text, and the page it makes, in C++",
                "", "ram", lambda: prog(os.path.join(B, "EDITMD"), "/usr/bin/editmd"), []),
     "editmdcs": ("1.0", "A Markdown editor, after V-OS's MARKDOWN: the text, and the page it makes, in C#",
                  "", "ram", lambda: prog(os.path.join(B, "EDITMDCS"), "/usr/bin/editmdcs"), []),
@@ -143,23 +146,30 @@ PACKAGES = {
             "", "ram", lambda: prog(os.path.join(B, "IRC"), "/usr/bin/irc")
             + [(os.path.join(ROOT, "sdk", "examples", "irc.app"), "/usr/share/desk/apps/irc", 0o644)], []),
     # (plan item 184)
-    "joe": ("1.0", "joe: Joe's Own Editor, its keys as on Linux (CTRL+K H shows them), files of up to 64K",
+    "joe": ("1.1", "joe: Joe's Own Editor, its keys as on Linux (CTRL+K H shows them), files of up to 64K",
             "", "ram", lambda: prog(os.path.join(B, "joe", "JOE"), "/usr/bin/joe")
             + [(os.path.join(ROOT, "sdk", "joe", "joe.app"), "/usr/share/desk/apps/joe", 0o644)], []),
     "hello": ("1.0", "The smallest program of the SDK",
               "", "", lambda: prog(os.path.join(B, "HELLO"), "/usr/bin/hello"), []),
-    "snake": ("1.1", "The snake game, in C++",
+    # (1.2, snake and snakecs: the cursor keys in a Terminal window, over telnet and over ssh, where
+    #  their bytes come one at a time: plan item 194)
+    "snake": ("1.2", "The snake game, in C++",
               "", "", lambda: prog(os.path.join(B, "games", "SNAKE"), "/usr/bin/snake"), []),
-    "snakecs": ("1.1", "The snake game, in C#",
+    "snakecs": ("1.2", "The snake game, in C#",
                 "", "ram", lambda: prog(os.path.join(B, "games", "SNAKECS"), "/usr/bin/snakecs"), []),
-    "comet": ("1.1", "Catch the stars, dodge the rocks: a game in Mode 0, in C++",
-              "", "", lambda: prog(os.path.join(B, "games", "COMET"), "/usr/bin/comet"), []),
-    "cometcs": ("1.1", "Catch the stars, dodge the rocks: a game in Mode 0, in C#",
-                "", "ram", lambda: prog(os.path.join(B, "games", "COMETCS"), "/usr/bin/cometcs"), []),
-    "vrouves": ("1.1", "Let's Go for Vrouves: a tower defence in the village of Zoniana, Crete, in C#",
+    # (1.2, comet, cometcs, vrouves and vrouves2: an entry in the desktop's start menu, under Games,
+    #  that starts the game on the whole screen ("=command", desk 2.31): plan item 192)
+    "comet": ("1.2", "Catch the stars, dodge the rocks: a game in Mode 0, in C++",
+              "", "", lambda: prog(os.path.join(B, "games", "COMET"), "/usr/bin/comet")
+              + [(os.path.join(ROOT, "sdk", "games", "comet.app"), "/usr/share/desk/apps/comet", 0o644)], []),
+    "cometcs": ("1.2", "Catch the stars, dodge the rocks: a game in Mode 0, in C#",
+                "", "ram", lambda: prog(os.path.join(B, "games", "COMETCS"), "/usr/bin/cometcs")
+                + [(os.path.join(ROOT, "sdk", "games", "cometcs.app"), "/usr/share/desk/apps/cometcs", 0o644)], []),
+    "vrouves": ("1.2", "Let's Go for Vrouves: a tower defence in the village of Zoniana, Crete, in C#",
                 "", "ram", vrouves, []),
-    "vrouves2": ("1.1", "Let's Go for Vrouves in C++: the same game, smaller and faster (vrouves2)",
-                 "vrouves", "ram", lambda: prog(os.path.join(B, "games", "VROUVES2"), "/usr/bin/vrouves2"), []),
+    "vrouves2": ("1.2", "Let's Go for Vrouves in C++: the same game, smaller and faster (vrouves2)",
+                 "vrouves", "ram", lambda: prog(os.path.join(B, "games", "VROUVES2"), "/usr/bin/vrouves2")
+                 + [(os.path.join(ROOT, "sdk", "vrouves2", "vrouves2.app"), "/usr/share/desk/apps/vrouves2", 0o644)], []),
     # (1.3: its module built for the LOW of base 0.9.5, whose stamp it carries: plan item 144;
     #  1.4: for that of base 0.9.6, plan items 187 and 188)
     "lang": ("1.4", "Other languages in the console: UTF-8, and the module the language packs need (lang)",
@@ -201,7 +211,16 @@ PACKAGES = {
     # desklogin and Settings' button for it (185))
     # (2.29: its module built for the LOW of base 0.9.5, whose stamp it carries: plan item 144;
     #  2.30: for that of base 0.9.6, plan items 187 and 188)
-    "desk": ("2.30", "A graphical desktop for 1MB of RAM and more: startx, windows, a start menu, Terminal, Files, Notepad, Apps (desk)",
+    # (2.31: text selected in the editors: win_select, EV_DRAG for the mouse held over a grid, SHIFT
+    # with a cursor key as ESC [ a to d; Notepad's Edit menu and the clipboard, /tmp/.clipN: plan
+    # item 190. "=command" in a start menu entry or desk_run: a program that takes the whole screen,
+    # a game; the desktop waits for it and draws itself again: plan item 192.
+    # With it: markdown 1.16, document 1.10, deskmail 1.14 and desksb 1.6, whose editor is the same)
+    # (2.32: the desktop sleeps until its clock's minute, a key that waits or the end of a program
+    #  of its own wakes it, and a large program over its memory is no longer stopped every five
+    #  seconds: plan item 197. The module changed with it: a reboot loads the new one, and until
+    #  then the new desk keeps its old sleeps: it asks the module what it does.)
+    "desk": ("2.32", "A graphical desktop for 1MB of RAM and more: startx, windows, a start menu, Terminal, Files, Notepad, Apps (desk)",
              "", "ram", lambda: prog(os.path.join(B, "desk", "DESK"), "/usr/bin/desk")
              + prog(os.path.join(B, "desk", "STARTX"), "/usr/bin/startx")
              + prog(os.path.join(B, "desk", "DESKLOGIN"), "/usr/bin/desklogin")
@@ -219,7 +238,7 @@ PACKAGES = {
              + [(os.path.join(ROOT, "sdk", "desk", "apps", f), "/usr/share/desk/apps/" + f, 0o644)
                 for f in sorted(os.listdir(os.path.join(ROOT, "sdk", "desk", "apps")))],
              ['X "/usr/bin/desk -k"']),
-    "markdown": ("1.15", "Markdown: .md files written on the desktop, and their page shown as it reads (deskmd)",
+    "markdown": ("1.16", "Markdown: .md files written on the desktop, and their page shown as it reads (deskmd)",
                  "desk", "ram",
                  lambda: prog(os.path.join(B, "desk", "DESKMD"), "/usr/bin/deskmd")
                  + [(os.path.join(ROOT, "sdk", "desk", "markdown.app"), "/usr/share/desk/apps/markdown", 0o644)],
@@ -238,14 +257,14 @@ PACKAGES = {
                    + [(os.path.join(ROOT, "sdk", "desk", "calculator.app"), "/usr/share/desk/apps/calculator", 0o644)],
                    []),
     # (markdown 1.13, document 1.7: the text and the page as wide and as long as the window, plan item 172)
-    "document": ("1.9", "Document: documents (.docx) on the desktop, written as Markdown, shown as they read "
+    "document": ("1.10", "Document: documents (.docx) on the desktop, written as Markdown, shown as they read "
                  "(deskdoc); docx, a document as Markdown and back",
                  "desk", "ram",
                  lambda: prog(os.path.join(B, "desk", "DESKDOC"), "/usr/bin/deskdoc")
                  + prog(os.path.join(B, "desk", "DOCX"), "/usr/bin/docx")
                  + [(os.path.join(ROOT, "sdk", "desk", "docedit.app"), "/usr/share/desk/apps/document", 0o644)],
                  []),
-    "deskmail": ("1.13", "Mail: email on the desktop, local and IMAP, over mail (deskmail)",
+    "deskmail": ("1.14", "Mail: email on the desktop, local and IMAP, over mail (deskmail)",
                  "mail desk", "ram",
                  lambda: prog(os.path.join(B, "desk", "DESKMAIL"), "/usr/bin/deskmail")
                  + [(os.path.join(ROOT, "sdk", "desk", "mail.app"), "/usr/share/desk/apps/mail", 0o644)],
@@ -268,7 +287,11 @@ PACKAGES = {
     # (1.1: the map editor in sbsprite; sb's statements of a loop in assembly, three times as fast;
     #  1.2: help.txt made of sdk/sb/help.src, as desksb's book is;
     #  1.3: windows on the desktop from a program, plan item 186: window, wlabel, wbutton ... event)
-    "superbasic": ("1.3", "SuperBASIC, a BASIC for games: sb runs a program (text, a screen of its own with pictures, "
+    # (1.4: sb -w waits for one key, not two, behind a picture: plan item 195; 1.5: a program is
+    #  read three to four times faster: plan item 196; 1.6: sb says that its code may be kept in
+    #  memory between its starts, lcc --keep, which base 0.9.7 does: plan item 198. It runs on
+    #  an older base as before)
+    "superbasic": ("1.6", "SuperBASIC, a BASIC for games: sb runs a program (text, a screen of its own with pictures, "
                    "sprites, tiles and sound, or windows on the desktop), sbsprite draws its sprites in Mode 0, 1 or 2",
                    "", "ram",
                    lambda: prog(os.path.join(B, "sb", "SB"), "/usr/bin/sb")
@@ -280,7 +303,12 @@ PACKAGES = {
     # (1.2: sbhelp, the help as a book of pages with links, an index and a search; it wants desk 2.18)
     # (1.5: the help folds to its window, the short hints; the desktop's words in the help, and a
     #  program of them in the start menu: Guess the number, under Games)
-    "desksb": ("1.5", "SuperBASIC on the desktop: an editor with words completed with TAB, Run and Check "
+    # (1.6: the Edit menu, text selected and the clipboard; in the help a Copy button above a
+    #  program's lines: plan items 190, 191. The sprite editor in the start menu: item 192)
+    # (1.7: Run gives a program that draws the whole screen: plan item 195; 1.8: Check looks for
+    #  its answer seldom: plan item 196; 1.9: it does not look at all, the check's script wakes it:
+    #  plan item 197)
+    "desksb": ("1.9", "SuperBASIC on the desktop: an editor with words completed with TAB, Run and Check "
                "(desksb), and its help, a book of pages by subject with links and a search (sbhelp)",
                "superbasic desk", "ram",
                lambda: prog(os.path.join(B, "desk", "DESKSB"), "/usr/bin/desksb")
@@ -288,7 +316,8 @@ PACKAGES = {
                + [(os.path.join(B, "sb", "HELP.HLP"), "/usr/share/sb/help.hlp", 0o644)]
                + [(os.path.join(ROOT, "sdk", "desk", "sbedit.app"), "/usr/share/desk/apps/superbasic", 0o644)]
                + [(os.path.join(ROOT, "sdk", "desk", "sbhelp.app"), "/usr/share/desk/apps/sbhelp", 0o644)]
-               + [(os.path.join(ROOT, "sdk", "desk", "sbguess.app"), "/usr/share/desk/apps/sbguess", 0o644)],
+               + [(os.path.join(ROOT, "sdk", "desk", "sbguess.app"), "/usr/share/desk/apps/sbguess", 0o644)]
+               + [(os.path.join(ROOT, "sdk", "desk", "sbsprite.app"), "/usr/share/desk/apps/sbsprite", 0o644)],
                []),
     "desksnake": ("1.1", "Snake on the desktop: the game in a window of its own (desksnake)",
                   "desk", "ram",
@@ -300,7 +329,8 @@ PACKAGES = {
                   lambda: prog(os.path.join(B, "WORKBNCH"), "/usr/bin/workbench")
                   + [(os.path.join(ROOT, "sdk", "hellendb", "workbench.app"), "/usr/share/desk/apps/workbench", 0o644)],
                   []),
-    "src": ("1.0", "The sample sources of the SDK, for cc, in /usr/src",
+    # (1.1: fm.cpp and snake.cpp as they are since plan item 194)
+    "src": ("1.1", "The sample sources of the SDK, for cc, in /usr/src",
             "", "", srcs, []),
 }
 

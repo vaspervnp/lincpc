@@ -18,6 +18,11 @@ int pf_seek(int fd, unsigned position)
 static struct termios pf_cooked;
 static int pf_have;
 
+int pf_next(char *c)                    // (see pf_lincpc.cpp: here a key's bytes are there at once)
+{
+    return read(0, c, 1) > 0;
+}
+
 void pf_tty(int raw)
 {
     struct termios t;

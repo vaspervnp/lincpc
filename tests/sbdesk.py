@@ -314,7 +314,7 @@ def main():
           wait(lambda: hrow(0) == "print" and hrow(1) == "print [item] [; item] ... [;]"
                and hrow(3) == "Prints numbers and strings; ; keeps the line.", 120), hrows)
     shot("help")
-    check("its example", wait(lambda: hrow(10) == "For example:" and hrow(11) == 'a = 7 : n$ = "ANNA"'
+    check("its example, with its Copy button", wait(lambda: hrow(10).split() == ["For", "example:", "Copy"] and hrow(11) == 'a = 7 : n$ = "ANNA"'
           and hrow(12) == 'print "Hello "; n$; ", you have "; a'), hrows)
     s.type(" ")
     check("SPACE turns the page: links to the words that go with it, to its category, to the contents",
@@ -436,6 +436,76 @@ def main():
     point(300, 30)
     check("CTRL+R again, the Terminal's window closed by its box: sb is hung up with it",
           ran and wait(lambda: row(0) == "for i = 1 to 3") and left("deskterm", "sb"), lambda: (ran, row(0), procs()))
+    # A program that draws has the whole screen (plan item 195): the desktop gives it its own and
+    # has it back at the program's end. The editor knows such a program by its words, which it
+    # holds as numbers (draws() in sdk/desk/sbedit.cpp): made here again from the words.
+    def number(w):                      # (the sum of its letters, each time 33 times the sum so far, in 16 bits)
+        h = 0
+        for c in w:
+            h = (h * 33 + ord(c)) & 0xFFFF
+        return h - 65536 if h > 32767 else h
+    ed = open(os.path.join(ROOT, "sdk", "desk", "sbedit.cpp"), encoding="utf-8").read().split("int draws()", 1)[1]
+    ed = ed.split("\n}\n", 1)[0]
+    draw = "mode plot line fill blit blitx blitm sprites tile drawmap scroll preshift".split()
+    sums = [int(v) for v in re.findall(r"h == (-?\d+)", ed)]
+    missing = sorted(sums) != sorted(number(w) for w in draw + ["rem"])
+    missing = [missing] if missing else []
+    missing += [w for w in draw + ["rem"] if not re.search(r"n [!=]= %d\b[^\n]*\n?[^\n]*c != '%s'" % (len(w), w[0]), ed)]
+    sb = open(os.path.join(ROOT, "sdk", "sb", "sbgfx.h"), encoding="utf-8").read().split("void gstmt(", 1)[1]
+    early = set(re.findall(r"K_([A-Z]+)", sb.split("!gready()", 1)[0]))        # (the words that take no screen)
+    names = re.findall(r'"([a-z$]+)"', open(os.path.join(ROOT, "sdk", "sb", "sb.cpp"), encoding="utf-8").read()
+                       .split("const char *g_kw[", 1)[1].split("};", 1)[0])
+    takes = ["mode"] + [w for w in names[names.index("plot"):names.index("preshift") + 1] if w.upper() not in early]
+    check("the editor's numbers are those of the %d words with which sb takes the screen" % len(draw),
+          not missing and sorted(takes) == sorted(draw), lambda: (missing, takes))
+    for _ in range(8):                  # (the cursor is in the last line, before total: to its end)
+        s.press(K_RIGHT)
+        s.frames(8)
+    s.type('\nrem mode 2\nprint "plot"')
+    s.frames(50)
+    s.ctrl("r")
+    check("a drawing word in a remark and in a string: the program runs in a Terminal window as before",
+          wait(lambda: any("press a key" in trow(r) for r in range(8)), 120) and s.cpc.mode == 1
+          and [trow(r) for r in range(5)] == ["1", "2", "3", "7", "plot"], lambda: [trow(r) for r in range(8)])
+    s.press(32)
+    wait(lambda: row(0) == "for i = 1 to 3")
+    left("deskterm", "sb")
+    s.type('\nmode 0\nfill 0, 0, 160, 100, 3')
+    s.frames(50)
+    s.ctrl("r")
+    drawn = lambda: (s.cpc.mode == 0 and s.screen_ram()[at(40, 50)] == 0xCC and s.screen_ram()[at(70, 99)] == 0xCC
+                     and s.screen_ram()[at(40, 150)] == 0)
+    names = lambda: [n for n, st in procs()]
+    check("mode and fill: CTRL+R gives the program the whole screen, in Mode 0 with what it drew",
+          wait(drawn, 160) and "sb" in names() and "deskterm" not in names(), lambda: (s.cpc.mode, procs()))
+    shot("whole")
+    s.frames(100)
+    check("the picture stays when the program has ended", drawn() and "sb" in names(), lambda: (s.cpc.mode, procs()))
+    s.press(32)
+    check("one key: the desktop is back in its mode, the editor with the program",
+          wait(lambda: s.cpc.mode == 1 and row(0) == "for i = 1 to 3" and row(7) == "mode 0", 160) and left("sb"),
+          lambda: (s.cpc.mode, [row(r) for r in range(9)], procs()))
+    s.type('\nz = 0 : print 1 / z')
+    s.frames(50)
+    s.ctrl("r")
+    check("a mistake while it runs: the picture goes, the console says where, and waits for a key",
+          wait(lambda: s.cpc.mode != 0 and "Division by zero in line 10" in s.text() and "press a key" in s.text(), 160),
+          lambda: (s.cpc.mode, s.text()))
+    s.press(32)
+    check("a key: the desktop again", wait(lambda: s.cpc.mode == 1 and row(0) == "for i = 1 to 3", 160) and left("sb"),
+          lambda: (s.cpc.mode, procs()))
+    for _ in range(19):                 # that line out, a loop without an end in its place
+        s.press(127)
+        s.frames(8)
+    s.type(':again\ngoto again')
+    s.frames(50)
+    s.ctrl("r")
+    looping = wait(drawn, 160) and "sb" in names()
+    s.frames(100)
+    s.ctrl("c")
+    check("a program that does not end: CTRL+C ends it, and the desktop is back with the editor",
+          looping and wait(lambda: s.cpc.mode == 1 and row(0) == "for i = 1 to 3", 160) and left("sb")
+          and "desk" in names() and "desksb" in names(), lambda: (looping, s.cpc.mode, procs(), s.text()))
     click(8, 195)                       # the start menu again: a second editor
     click(12, 189 - 24 + 2 + 4)
     point(300, 30)

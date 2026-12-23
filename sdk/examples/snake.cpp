@@ -98,7 +98,23 @@ void Screen::at(int row, int col)
     put('H');
 }
 
-int Screen::key()                       // a cursor key comes as ESC [ letter, all of it at once
+// In an ESC sequence: its next byte, if it comes within a fifth of a second. On a console the bytes
+// of a cursor key are there at once; in a Terminal window of the desktop, over telnet and over ssh
+// another program types them into the terminal one at a time, a moment later: looked for at once
+// they were not there, and the cursor key was ESC, which ends the game (plan item 194).
+int next_byte(char *c)                  // (on a console, terminals 0 to 5, it is there or does not come)
+{
+    int tries = ioctl(0, TIOCGTTY, 0) < 6 ? 1 : 10;
+    for (int i = 0; i < tries; i++) {
+        if (read(0, c, 1) > 0)
+            return 1;
+        if (tries > 1)
+            msleep(20);
+    }
+    return 0;
+}
+
+int Screen::key()                       // a cursor key comes as ESC [ letter
 {
     char c;
     flush();
@@ -108,7 +124,7 @@ int Screen::key()                       // a cursor key comes as ESC [ letter, a
         return c + 32;
     if (c != 27)
         return c;
-    if (read(0, &c, 1) <= 0 || c != '[' || read(0, &c, 1) <= 0)
+    if (!next_byte(&c) || c != '[' || !next_byte(&c))
         return K_ESC;
     if (c == 'A')
         return K_UP;

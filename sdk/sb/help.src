@@ -38,7 +38,7 @@ There are no line numbers. A place in the program gets a name, a label: a line t
 
 In the editor, Run (CTRL+R) saves the program and runs it in a Terminal window; Check (CTRL+K) only looks for mistakes. On a console: sb PROG.SB runs it, sb -c PROG.SB checks it.
 
-A program that draws ({mode}, {plot}, sprites) needs the whole screen: run it from a console, not from the editor's window. See {The screen|t-screen}.
+A program that draws ({mode}, {plot}, sprites) needs the whole screen: Run gives it the desktop's, and a key at its end brings the desktop back. See {The screen|t-screen}.
 
 Next: {Numbers and variables|t-types}, {Program flow|c-flow}, {Text|c-text}.
 
@@ -115,7 +115,7 @@ A pen is a number in a picture or a statement; {ink} says which of the 27 colour
 ! 7 purple      16 pink          25 pastel yellow
 ! 8 bright magenta  17 pastel magenta  26 bright white
 
-Where there is no screen to take (a window of the desktop, a program started with &), nothing is drawn and the text goes to the terminal: write and check a game in the editor, run it from a console.
+Where there is no screen to take (a Terminal window, a program started with &), nothing is drawn and the text goes to the terminal: run a game from the editor or from a console.
 
 === t-pictures | Pictures and sprites | How a picture is written, drawn and moved
 
@@ -300,12 +300,16 @@ The limits: 12,840 bytes for the program's tokens and all its data, 160 names, 1
 ! CTRL+A   this help, at the word at the cursor
 ! CTRL+K   Check: sb -c looks for mistakes, and the
 !          cursor goes to the line of the first
-! CTRL+R   Run: in a Terminal window
+! CTRL+R   Run: in a Terminal window, or on
+!          the whole screen if it draws
 ! CTRL+S   Save
+! CTRL+C   Copy    CTRL+X   Cut    CTRL+V   Paste
+
+Text is selected with SHIFT and the cursor keys, or with the mouse, its button held; what is typed takes its place. Edit has Cut, Copy and Paste, and Select all, Select word and Select line. What is copied can be pasted in the desktop's other editors too.
 
 File has New, Open, Save, Save as and Quit; Open and Save as ask for the file with the desktop's dialog. The editor holds a program of 6,000 bytes: a longer one is put together with {include}.
 
-In this help: type to look for a word; RETURN follows the link that is marked; the cursor keys go from link to link, left goes back; SPACE turns the page; ESC closes the window.
+In this help: type to look for a word; RETURN follows the link that is marked; the cursor keys go from link to link, left goes back; SPACE turns the page; ESC closes the window. Above a program's lines is a button, Copy: a click on it (or CTRL+C) copies them, and CTRL+V in the editor pastes them.
 
 == c-flow | Program flow | Decisions, loops, jumps and subroutines
 
