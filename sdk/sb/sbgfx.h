@@ -757,8 +757,17 @@ void gsfx(int ch, unsigned at)
 
 void gmusic(unsigned tune)
 {
-    int v;
-    snd_stop(7);
+    int v, t;
+    char rest[6];
+    do {                                // (a rest of eight frames for each voice, all three within a tick: they
+        snd_stop(7);                    // begin together. The second's is one longer: when the notes of all
+        t = now();                      // three end at once the system is silent a frame too soon)
+        for (v = 0; tune && v < 3; v++) {
+            memset(rest, 0, 6);
+            rest[4] = v == 1 ? 9 : 8;
+            snd_play(v, rest, 1);
+        }
+    } while (now() != t);
     for (v = 0; v < 3; v++) {
         unsigned a = 0;
         if (tune) {
@@ -766,6 +775,7 @@ void gmusic(unsigned tune)
             a = getw(g_prog + tune + v * 2);
         }
         vstart(v, a);
+        vo_due[v] = t + (v == 1 ? 10 : 9);
     }
     if (tune)
         snd_poll();

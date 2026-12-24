@@ -161,6 +161,26 @@ Sound.Noise(2, 24, 30, 15);
 
 **Whose it is.** The sound is one program's at a time, from its first `snd_play` until `snd_close` or its end (also by CTRL+C or a fault: the system silences the chip). Another program gets `EBUSY` meanwhile (in C#, `InvalidOperationException`). While no program has it, the terminal's bell sounds: the character 7 (BEL, `\a`, `Console.Beep()`) makes a short beep, on any console or window. `snake` beeps that way, and so does its C# twin under .NET on a PC.
 
+**Songs.** The desktop's Music ([DESKTOP.md](DESKTOP.md)) writes songs of three voices with instruments, drums, arpeggios and vibrato, and gives them to a C++ program as a header (File, For C++). `music.h` plays them, a second of notes ahead, so a game only calls it at every picture:
+
+```cpp
+#include <music.h>
+#include "tune.h"                       // const char tune[] = {...}
+
+mus_open(tune);
+mus_start(0, 0);
+for (;;) {
+    gfx_wait();
+    mus_poll();
+    // ... the game ...
+    if (hit)
+        mus_effect(2, bang, 1);         // a note of snd.h on channel C: the song goes on under it
+}
+mus_stop();
+```
+
+The song itself is some hundred bytes a pattern (192 each, 272 for its instruments), `music.h` some 5K of code. For SuperBASIC, File, For SuperBASIC writes a program with the tune's bytes, which `music @tune` plays.
+
 `comet` chirps when a star is caught (a tone that rises: slide −12), crashes when a rock hits (a noise on C and a falling tone on B), and plays a few notes when a game begins and ends.
 
 ## 6. Scrolling

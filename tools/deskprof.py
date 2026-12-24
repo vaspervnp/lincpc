@@ -2,7 +2,8 @@
 """deskprof - where the time goes on the desktop: a profiler for desk and its programs.
 
     make profile-desk SCEN="notepad greek"            (notepad greek term md files mail win sheet sbhelp
-                                                       dialog calc rows size mode0 mode2, or: all)
+                                                       dialog calc rows size mode0 mode2
+                                                       chart chess cards mines, or: all)
     make profile-desk SCEN=notepad SAVE=before        keeps the numbers in build/prof/before.json
     make profile-desk SCEN=notepad COMPARE=before     the same again, beside those numbers
     CPCEMU_DIR=build/cpcemu1m python3 tools/deskprof.py [--top N] [--lines] [--timeline] [--save NAME]
@@ -63,6 +64,9 @@ PROGRAMS = {
     "zgreek": ("DESKNOTE", "desknote", "desknote /root/g.txt"),    # (the menu is in the names' order)
     "zlong": ("DESKNOTE", "desknote", "desknote /root/long"),       # (Notepad on 60 lines: the `size` scenario)
     "sheet": ("DESKCALC", "deskcalc", "deskcalc"),
+    "chess": ("DESKCHES", "deskchess", "deskchess 7"),    # (the programs that draw in pixels: sdk/desk/pix.h)
+    "cards": ("DESKSOL", "desksol", "desksol 1"),
+    "mines": ("DESKMINE", "deskmines", "deskmines"),
     "mail": ("DESKMAIL", "deskmail", "deskmail"),       # (with `mail` itself, and a message to read)
     "sbhelp": ("SBHELP", "sbhelp", "sbhelp"),           # (with its book, build/sb/HELP.HLP)
     "calculator": ("CALCULAT", "calculator", "calculator"),
@@ -739,6 +743,84 @@ def sc_mode2(d, run):
     sc_mode(d, run, 2, 3)
 
 
+# the programs that draw in pixels (plan item 208)
+def last_win(d):                        # the window in front (a large program may lie over desk's memory just now)
+    for _ in range(100):
+        if d.windows():
+            return d.windows()[-1]
+        d.s.frames(5)
+    sys.exit("deskprof: no window is there")
+
+
+def menu(d, m, k):                      # item k of the menu whose title begins at column m of the bar, the last window's
+    i, x, y, w, h = last_win(d)
+    d.point(4 * (x + 1 + m + 1), y + 14); d.s.frames(5); d.click(); d.s.frames(60)
+    d.point(4 * (x + 1 + m + 2), y + 20 + 10 * k + 4); d.s.frames(5); d.click()
+    return "last change after %d frames" % d.settle(3000, 100)[1]
+
+
+def sc_chart(d, run):
+    """Spreadsheet's charts: made, a cell changed, moved, the sheet scrolled under it"""
+    d.launch("sheet")
+    i, x, y, w, h = last_win(d)
+    cell = lambda r, c: d.click_at(x + 1 + 3 + 9 * c + 4, y + 19 + 14 + 7 * (2 + r) + 3, 30)
+    for r, row in enumerate((" North South East", "Jan 120 80 45", "Feb 150 95 60", "Mar 90 130 75", "Apr 180 110 20", "May 210 60 88")):
+        cell(r, 0)
+        for v in row.split(" "):
+            d.s.type(v + "\t"); d.settle(900, 30)
+    cell(2, 1)
+    run("a chart of 15 numbers made, columns", lambda: menu(d, 12, 0))
+
+    def put(v):
+        cell(2, 1); d.s.type(v); d.settle(900, 30)
+        d.s.type("\t")
+        return "last change after %d frames" % d.settle(2000, 60)[1]
+    run("a cell of it changed", lambda: put("170"))
+    d.click_at(x + 1 + 3 + 40, y + 19 + 14 + 7 * 10 + 3, 60)
+    run("lines", lambda: menu(d, 12, 2))
+    run("a pie", lambda: menu(d, 12, 3))
+
+    def drag():
+        d.point(4 * (x + 1 + 3 + 40), y + 19 + 14 + 7 * 10 + 3); d.s.frames(5)
+        d.mouse(0, 0, 1); d.s.frames(5)
+        for _ in range(8):
+            d.mouse(-8, -2); d.s.frames(2)
+        d.s.frames(5); d.mouse(0, 0, 0)
+        return "last change after %d frames" % d.settle(3000, 60)[1]
+    run("it is moved by 16 columns and 16 lines", drag)
+    cell(15, 0)
+
+    def down():
+        out = []
+        for _ in range(4):
+            d.s.press(cpctest.K_DOWN); out.append(d.settle(900, 30)[1])
+        return frames_of(out)
+    run("the sheet scrolls under it, 4 rows", down)
+    d.s.cpc.screenshot(os.path.join(PROF, "work", "chart.png"), scale=2, aspect=True)
+
+
+def sc_chess(d, run):
+    run("Chess opened", lambda: "last change %d frames after the click" % d.launch("chess")[1])
+    run("two players: the board anew", lambda: menu(d, 0, 2))
+    run("e2: the man chosen, where it may go", lambda: frames_of(d.keys("e2")))
+    run("e4: it moves", lambda: frames_of(d.keys("e4")))
+    run("g8, f6", lambda: frames_of(d.keys("g8f6")))
+
+
+def sc_cards(d, run):
+    run("Solitaire opened", lambda: "last change %d frames after the click" % d.launch("cards")[1])
+    run("a new game", lambda: menu(d, 0, 0))
+    i, x, y, w, h = last_win(d)
+    run("three cards turned from the stock", lambda: [d.click_at(x + 4, y + 30, 40) for _ in range(3)][-1])
+
+
+def sc_mines(d, run):
+    run("Mines opened", lambda: "last change %d frames after the click" % d.launch("mines")[1])
+    run("a field of 30 x 16", lambda: menu(d, 0, 3))
+    i, x, y, w, h = last_win(d)
+    run("a square opened, maybe many", lambda: d.click_at(x + w // 2, y + h // 2))
+
+
 def frames_of(out):
     return "frames a key: %.1f %s" % (sum(out) / len(out), out)
 
@@ -757,6 +839,10 @@ SCENARIOS = {
     "calc": (["calculator"], sc_calc),
     "rows": (["rows"], sc_rows),
     "size": (["zlong"], sc_size),
+    "chart": (["sheet"], sc_chart),
+    "chess": (["chess"], sc_chess),
+    "cards": (["cards"], sc_cards),
+    "mines": (["mines"], sc_mines),
     "mode0": (["files", "notepad"], sc_mode0, "mode 1 0 2 1"),
     "mode2": (["files", "notepad"], sc_mode2, "mode 1 0 2 1"),
 }

@@ -2,6 +2,8 @@
 """mkfont4 - the desktop's 4x8 font (desktop.md section 10), drawn here by hand.
 
     python3 tools/mkfont4.py build/desk/font4.h
+    python3 tools/mkfont4.py build/desk/chartfont.h chart     as text: CH_FONT, a glyph 4 characters,
+                                                              each 48 + two rows of three pixels
 
 In Mode 1 a byte is four pixels, so a glyph line of the desktop's text is one byte: three pixels
 of the glyph and one of space. Each glyph is 8 rows of 3 pixels ('#' ink, '.' none): capitals
@@ -208,6 +210,11 @@ def main():
     for rows in GREEK:
         for r in rows:
             data.append(mask(r))
+    if sys.argv[2:] == ["chart"]:       # (sdk/desk/chart.h: a string stays in the bank of its code)
+        t = "".join(chr(48 + (data[i] & 7) * 8 + (data[i + 1] & 7)) for i in range(0, len(data), 2))
+        with open(out, "w") as f:
+            f.write("/* chartfont.h, made by tools/mkfont4.py: do not edit */\n#define CH_FONT \"%s\"\n" % t.replace("\\", "\\\\"))
+        return
     with open(out, "w") as f:
         f.write("/* font4.h, made by tools/mkfont4.py: the desktop's 4x8 font, characters 32-126, then 57\n"
                 "   Greek letters (U+0391-03A9, U+03B1-03C9, ά έ ή ί ό ύ ώ); a row is -xxx-xxx, the glyph's\n"

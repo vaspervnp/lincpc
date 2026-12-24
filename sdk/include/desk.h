@@ -33,7 +33,10 @@ int desk_sys(int op, const void *p, int de, int bc);
 
 enum { EV_NONE, EV_CLICK, EV_CLOSE, EV_KEY, EV_QUIT, EV_ENTER, EV_SELECT, EV_MENU, EV_GRID, EV_SCROLL,
        EV_SIZE,                         /* (EV_SIZE: with DESK_SIZE defined before this is included) */
-       EV_DRAG };                       /* (EV_DRAG: with DESK_SELECT, after win_select) */
+       EV_DRAG,                         /* (EV_DRAG: with DESK_SELECT, after win_select) */
+       EV_UP, EV_MODE, EV_STORE,        /* (with DESK_DRAW: <deskdraw.h>) */
+       EV_RIGHT };                      /* (with DESK_DRAW or DESK_RIGHT: the right button on a grid or on
+                                           such a picture of the window in front, as EV_GRID; desk 2.34) */
 enum { SCROLL_UP = 1, SCROLL_DOWN, SCROLL_PAGEUP, SCROLL_PAGEDOWN };   /* what EV_SCROLL asks (key) */
 
 /* the desktop's icons, 8x7 pixels (tools/mkicons.py): ctl_icon shows one; in the text of a grid
@@ -41,7 +44,8 @@ enum { SCROLL_UP = 1, SCROLL_DOWN, SCROLL_PAGEUP, SCROLL_PAGEDOWN };   /* what E
    space after it; first in a list line) */
 enum { ICON_UP, ICON_DOWN, ICON_LEFT, ICON_RIGHT, ICON_CLOSE, ICON_FOLDER, ICON_FILE, ICON_TERMINAL,
        ICON_NOTEPAD, ICON_SETTINGS, ICON_TASKS, ICON_INFO, ICON_HELLO, ICON_OK, ICON_WARN, ICON_DISK,
-       ICON_HOME, ICON_LEAVE, ICON_WINDOW, ICON_PLAY, ICON_SHEET, ICON_DOC, ICON_MAIL, ICON_WEB };
+       ICON_HOME, ICON_LEAVE, ICON_WINDOW, ICON_PLAY, ICON_SHEET, ICON_DOC, ICON_MAIL, ICON_WEB,
+       ICON_PAINT, ICON_MUSIC, ICON_CARDS, ICON_MINE, ICON_SLIDES, ICON_CALENDAR, ICON_CHESS, ICON_ZIP };
 char icon_char(int icon)
 {
     return icon + 1;
@@ -511,6 +515,25 @@ int desk_event(struct DeskEvent *e, int ticks)
             e->kind = EV_QUIT;
             return -1;
         }
+#ifdef DESK_DRAW                        /* (deskdraw.h: a picture the program draws in itself) */
+#define DESK_RIGHT 1
+        else if (m[1] == 'h')           /* the button held on it, the pointer elsewhere */
+            e->kind = EV_DRAG;
+        else if (m[1] == 'u')           /* the button let go */
+            e->kind = EV_UP;
+        else if (m[1] == 'M')           /* the mode: asked (ctl 0, 1), or it has changed (2) */
+            e->kind = EV_MODE;
+        else if (m[1] == 'i') {         /* where picture ctl's store is: canvas_at */
+            e->kind = EV_STORE;
+            memcpy(e->text, m + 5, 7);
+        }
+#endif
+#ifdef DESK_RIGHT
+        else if (m[1] == 'r') {
+            e->kind = EV_RIGHT;
+            e->col = (m[5] & 255) - 1;
+        }
+#endif
 #ifdef DESK_SIZE
         else if (m[1] == 'z')           /* the user gave win another size: ctl columns wide, key */
             e->kind = EV_SIZE;          /* lines under its title and menus */

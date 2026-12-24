@@ -52,7 +52,10 @@ end
 :bass bytes &A3, 12, &8A, 13, 2, 0, 1, &FF
 :zap bytes &A3, 1, &8F, &3D, 3, &A0, &85, 20, 4, &FF
 """
-TUNE_NOTES = [
+TUNE_NOTES = [                          # (first a rest for each voice: they begin together, plan item 201)
+    "snd 0: period 0 noise 0 vol 0 fade 0 frames 8 slide 0",
+    "snd 1: period 0 noise 0 vol 0 fade 0 frames 9 slide 0",
+    "snd 2: period 0 noise 0 vol 0 fade 0 frames 8 slide 0",
     "snd 2: period 955 noise 0 vol 10 fade 0 frames 24 slide 0",
     "snd 0: period 238 noise 0 vol 12 fade 1 frames 24 slide 0",
     "snd 2: period 0 noise 0 vol 0 fade 0 frames 12 slide 0",

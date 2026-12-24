@@ -56,7 +56,7 @@ def vrouves():
 
 def srcs():
     files = sorted(f for f in os.listdir(os.path.join(ROOT, "sdk", "examples")) if f.endswith((".cpp", ".c"))
-                   and f not in ("editmd.cpp", "curl.cpp", "browse.cpp", "mail.cpp", "irc.cpp"))   # (on the apps and net discs,
+                   and f not in ("editmd.cpp", "curl.cpp", "browse.cpp", "mail.cpp", "irc.cpp", "play.cpp"))   # (on the apps and net discs,
                                                                                                   #  or in the repository alone)
     out = [(os.path.join(ROOT, "sdk", "examples", f), "/usr/src/" + f, 0o644) for f in files]
     cc = sorted(f for f in os.listdir(os.path.join(ROOT, "tests", "cc")) if f.endswith(".c"))
@@ -110,7 +110,9 @@ PACKAGES = {
     "code": ("1.1", "An editor for C++ and C# projects that builds, runs and debugs them (codemk rbuild where cdb)",
              "cc", "ram", lambda: sum((prog(os.path.join(B, "code", p), "/usr/bin/" + p.lower())
                                        for p in ("CODE", "CODEMK", "RBUILD", "WHERE", "CDB")), []), []),
-    "csc": ("1.0", "The C# compiler that runs on the CPC, and its runtime",
+    # (1.1: the first line of what it writes for cc says so again: a comment in a string went missing on
+    #  the way through lcc.py)
+    "csc": ("1.1", "The C# compiler that runs on the CPC, and its runtime",
             "cc", "ram", lambda: prog(os.path.join(B, "csc", "CSC"), "/usr/bin/csc")
             + [(os.path.join(B, "csc", "csc.rt"), "/usr/lib/csc.rt", 0o644)], []),
     "hellendb": ("1.3", "HellenDB, an SQL database that MySQL clients reach over the network, with an example",
@@ -220,7 +222,12 @@ PACKAGES = {
     #  of its own wakes it, and a large program over its memory is no longer stopped every five
     #  seconds: plan item 197. The module changed with it: a reboot loads the new one, and until
     #  then the new desk keeps its old sleeps: it asks the module what it does.)
-    "desk": ("2.32", "A graphical desktop for 1MB of RAM and more: startx, windows, a start menu, Terminal, Files, Notepad, Apps (desk)",
+    # (2.33: pictures that a program draws in itself, sdk/include/deskdraw.h, and a program asked
+    #  before its desktop's mode changes; Files opens .scr in Paint: plan item 199)
+    # (2.34: the right button told to a program, seven icons, what starts with the desktop
+    #  (/usr/share/desk/auto), Zip in Files, more files opened by the program for them: plan items
+    #  202 to 205; pictures, titles and scroll bars drawn faster: plan item 208)
+    "desk": ("2.34", "A graphical desktop for 1MB of RAM and more: startx, windows, a start menu, Terminal, Files, Notepad, Apps (desk)",
              "", "ram", lambda: prog(os.path.join(B, "desk", "DESK"), "/usr/bin/desk")
              + prog(os.path.join(B, "desk", "STARTX"), "/usr/bin/startx")
              + prog(os.path.join(B, "desk", "DESKLOGIN"), "/usr/bin/desklogin")
@@ -243,8 +250,10 @@ PACKAGES = {
                  lambda: prog(os.path.join(B, "desk", "DESKMD"), "/usr/bin/deskmd")
                  + [(os.path.join(ROOT, "sdk", "desk", "markdown.app"), "/usr/share/desk/apps/markdown", 0o644)],
                  []),
-    "spreadsheet": ("1.10", "Spreadsheet: a sheet of cells and formulas on the desktop, opened and saved as .xlsx "
-                    "(deskcalc); xlsx, the cells of a workbook as lines of text and back",
+    # (1.11: charts of its cells, pictures that lie over them; saved in the workbook. It wants desk 2.34:
+    #  plan item 207)
+    "spreadsheet": ("1.11", "Spreadsheet: a sheet of cells, formulas and charts on the desktop, opened and saved as "
+                    ".xlsx (deskcalc); xlsx, the cells of a workbook as lines of text and back",
                     "desk", "ram",
                     lambda: prog(os.path.join(B, "desk", "DESKCALC"), "/usr/bin/deskcalc")
                     + prog(os.path.join(B, "desk", "XLSX"), "/usr/bin/xlsx")
@@ -256,14 +265,67 @@ PACKAGES = {
                    lambda: prog(os.path.join(B, "desk", "CALCULAT"), "/usr/bin/calculator")
                    + [(os.path.join(ROOT, "sdk", "desk", "calculator.app"), "/usr/share/desk/apps/calculator", 0o644)],
                    []),
+    # Paint (plan item 199); it wants desk 2.33, whose pictures it draws in
+    # (1.1: the picture's own colours on the whole screen, scrview: plan item 200)
+    # (1.2: it draws with the faster rectangle of plan item 208)
+    "deskpaint": ("1.2", "Paint: pictures drawn on the desktop in Mode 0, 1 or 2, with colours and dither patterns, "
+                  "kept as .scr screens (deskpaint, scrview)",
+                  "desk", "ram",
+                  lambda: prog(os.path.join(B, "desk", "DESKPNT"), "/usr/bin/deskpaint")
+                  + prog(os.path.join(B, "desk", "SCRVIEW"), "/usr/bin/scrview")
+                  + [(os.path.join(ROOT, "sdk", "desk", "paint.app"), "/usr/share/desk/apps/paint", 0o644)],
+                  []),
     # (markdown 1.13, document 1.7: the text and the page as wide and as long as the window, plan item 172)
-    "document": ("1.10", "Document: documents (.docx) on the desktop, written as Markdown, shown as they read "
+    # (1.11: docx reads its zip with the faster inflate that Zip has: plan item 203)
+    "document": ("1.11", "Document: documents (.docx) on the desktop, written as Markdown, shown as they read "
                  "(deskdoc); docx, a document as Markdown and back",
                  "desk", "ram",
                  lambda: prog(os.path.join(B, "desk", "DESKDOC"), "/usr/bin/deskdoc")
                  + prog(os.path.join(B, "desk", "DOCX"), "/usr/bin/docx")
                  + [(os.path.join(ROOT, "sdk", "desk", "docedit.app"), "/usr/share/desk/apps/document", 0o644)],
                  []),
+    # Music, the games, zip, presentations, the calendar (plan items 201 to 206); they want desk 2.34
+    "deskmusic": ("1.0", "Music: tunes for the AY chip written on the desktop, three voices and drums, exported for "
+                  "C++ and SuperBASIC (deskmusic); play plays them at the console",
+                  "desk", "ram",
+                  lambda: prog(os.path.join(B, "desk", "DESKMUS"), "/usr/bin/deskmusic")
+                  + prog(os.path.join(B, "PLAY"), "/usr/bin/play")
+                  + [(os.path.join(B, f[:-4] + ".mus"), "/usr/share/music/" + f[:-4] + ".mus", 0o644)
+                     for f in sorted(os.listdir(os.path.join(ROOT, "sdk", "music")))]
+                  + [(os.path.join(ROOT, "sdk", "desk", "music.app"), "/usr/share/desk/apps/music", 0o644)],
+                  []),
+    "deskgames": ("1.0", "Games of the desktop: Solitaire, Mines and Chess against the program or for two "
+                  "(desksol, deskmines, deskchess)",
+                  "desk", "ram",
+                  lambda: prog(os.path.join(B, "desk", "DESKSOL"), "/usr/bin/desksol")
+                  + prog(os.path.join(B, "desk", "DESKMINE"), "/usr/bin/deskmines")
+                  + prog(os.path.join(B, "desk", "DESKCHES"), "/usr/bin/deskchess")
+                  + [(os.path.join(ROOT, "sdk", "desk", f + ".app"), "/usr/share/desk/apps/" + f, 0o644)
+                     for f in ("solitaire", "mines", "chess")],
+                  []),
+    "zip": ("1.0", "zip and unzip: files and directories in one file, as every PC has them; on the desktop "
+            "Zip, and a button of Files (deskzip)",
+            "", "ram",
+            lambda: prog(os.path.join(B, "ZIP"), "/usr/bin/zip")
+            + prog(os.path.join(B, "UNZIP"), "/usr/bin/unzip")
+            + prog(os.path.join(B, "desk", "DESKZIP"), "/usr/bin/deskzip")
+            + [(os.path.join(ROOT, "sdk", "desk", "zip.app"), "/usr/share/desk/apps/zip", 0o644)],
+            []),
+    "deskslides": ("1.0", "Slides: a presentation on the whole screen from a Markdown file, with pictures of Paint's "
+                   "(deskslides, slides)",
+                   "desk", "ram",
+                   lambda: prog(os.path.join(B, "desk", "DESKSLID"), "/usr/bin/deskslides")
+                   + prog(os.path.join(B, "desk", "SLIDES"), "/usr/bin/slides")
+                   + [(os.path.join(ROOT, "sdk", "desk", "slides.app"), "/usr/share/desk/apps/slides", 0o644)],
+                   []),
+    "deskcal": ("1.0", "Calendar: days, hours and what comes every week, month or year; a window and a sound "
+                "remind of them (deskcal, calwatch)",
+                "desk", "ram",
+                lambda: prog(os.path.join(B, "desk", "DESKCAL"), "/usr/bin/deskcal")
+                + prog(os.path.join(B, "desk", "CALWATCH"), "/usr/bin/calwatch")
+                + [(os.path.join(ROOT, "sdk", "desk", "calendar.app"), "/usr/share/desk/apps/calendar", 0o644),
+                   (os.path.join(ROOT, "sdk", "desk", "calendar.auto"), "/usr/share/desk/auto/calendar", 0o644)],
+                []),
     "deskmail": ("1.14", "Mail: email on the desktop, local and IMAP, over mail (deskmail)",
                  "mail desk", "ram",
                  lambda: prog(os.path.join(B, "desk", "DESKMAIL"), "/usr/bin/deskmail")
@@ -291,7 +353,8 @@ PACKAGES = {
     #  read three to four times faster: plan item 196; 1.6: sb says that its code may be kept in
     #  memory between its starts, lcc --keep, which base 0.9.7 does: plan item 198. It runs on
     #  an older base as before)
-    "superbasic": ("1.6", "SuperBASIC, a BASIC for games: sb runs a program (text, a screen of its own with pictures, "
+    # (1.7: gmusic begins its three voices together: plan item 201)
+    "superbasic": ("1.7", "SuperBASIC, a BASIC for games: sb runs a program (text, a screen of its own with pictures, "
                    "sprites, tiles and sound, or windows on the desktop), sbsprite draws its sprites in Mode 0, 1 or 2",
                    "", "ram",
                    lambda: prog(os.path.join(B, "sb", "SB"), "/usr/bin/sb")

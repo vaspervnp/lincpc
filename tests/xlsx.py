@@ -234,7 +234,7 @@ def on_cpc(work, xl, xlwant, big, bigwant):
     import cpctest
     import cc as cctest
     py = sys.executable
-    subprocess.run([py, "tools/lcc.py", "sdk/desk/xlsx.cpp", "-o", os.path.join(BUILD, "XLSX"), "--pages", "40"],
+    subprocess.run([py, "tools/lcc.py", "sdk/desk/xlsx.cpp", "-o", os.path.join(BUILD, "XLSX"), "--pages", "44"],
                    cwd=ROOT, check=True, stdout=subprocess.DEVNULL)
     dsk = os.path.join(work, "x.dsk")
     subprocess.run(["iDSK", dsk, "-n"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, check=True)

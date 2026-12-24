@@ -3,7 +3,7 @@
 //
 //      deskcalc [file.xlsx]
 //
-//      on the PC:   tools/lcc.py sdk/desk/calc.cpp -o DESKCALC --pages 36
+//      on the PC:   tools/lcc.py sdk/desk/calc.cpp -o DESKCALC -I build/desk --pages 41 --small
 //
 // The sheet has columns A to Z and rows 1 to 250, NC cells at most, their text together up to
 // POOL bytes. A cell holds what was typed into it: a number (12.5, -3, 1E6), a formula (=B2*C2,
@@ -18,7 +18,8 @@
 // puts it in and goes down (an arrow: in, and there), ESC leaves it as it was; RETURN on a cell
 // edits what it holds (the arrows left and right then move in it); DEL or CLR on a cell empties
 // it; CTRL+C and CTRL+V copy a cell and put it elsewhere, its references moved as far (not those
-// with $); CTRL+S saves. A click chooses a cell, or edits on the top line. Open and save go through
+// with $); CTRL+S saves. A click chooses a cell, or edits on the top line; the button held, or SHIFT
+// and an arrow, choose more cells: for a chart (chart.h), or to empty them. Open and save go through
 // xlsx (xlsx.cpp), which runs while this waits: it reads the first sheet of a workbook and writes
 // one of a sheet; a name without an extension gets .xlsx.
 #include <stdio.h>
@@ -28,10 +29,15 @@
 #include <fcntl.h>
 #include <math.h>
 #define DESK_SIZE                       // (EV_SIZE and ctl_place: the window's size is the user's)
+#define DESK_SELECT                     // (EV_DRAG: more cells than one; a chart moved)
+#define DESK_DRAW                       // (the charts' pictures)
 #include <desk.h>
+#include <deskdraw.h>
 #include "filedlg.h"
 #ifdef __LINCPC__
 #pragma everypart status ctl_text ctl_label win_menu win_new desk_text desk_ctl
+// (--small, or the program is two files; but not what runs for every cell and every letter)
+#pragma speed show put_row fmt digits find cell shown ch_text ch_glyph ch_line ch_disc pix_rect pix_box prim value
 #endif
 
 // The window's size is the user's (plan item 172): 7 columns of the sheet and 16 rows as it comes
@@ -112,6 +118,7 @@ int number(const char *s)               // the whole of s is a number
 
 // what cell (row, col) holds: s (empty: nothing), and for a formula the value a workbook kept
 // (k). 0, or -1 when there is no room.
+int g_look;                             // a cell changed: is it one of a chart's? (ch_all)
 int g_all = 1;                          // what the cells show may have changed: show() builds every
                                         // row (0: only the rows of the cell chosen, before and now)
 int set(int row, int col, const char *s, const char *k)
@@ -520,7 +527,7 @@ float eval_cell(int i)                  // a formula's value, worked out once a 
 
 void recalc()
 {
-    g_all = 1;
+    g_all = g_look = 1;
     for (int i = 0; i < g_nc; i++)
         if ((g_st[i] & 3) == K_FORM)
             g_st[i] = K_FORM;
@@ -553,6 +560,17 @@ char *digits(long n, char *s)           // n >= 0 in decimal; the end
 void fmt(float v, char *s, int w)
 {
     char *p = s;
+    if (v > -32767 && v < 32767) {      // (a whole number, as most are: 3 ms, not 14)
+        int k = (int)v;
+        if (v == k) {
+            if (k < 0) {
+                *p++ = '-';
+                k = -k;
+            }
+            digits(k, p);
+            return;
+        }
+    }
     if (v < 0) {
         *p++ = '-';
         v = -v;
@@ -645,6 +663,15 @@ int shown(int i, char *s, int w)
 // ---------------------------------------------------------------- the window
 int g_win, g_grid, g_name, g_status, g_bar;
 int g_row, g_col;                       // the cell chosen
+int g_r2, g_c2;                         // with all up to this one
+int g_ch = -1, g_mode = 1;              // the chart chosen (chart.h); the desktop's mode
+void ch_range(char *s);
+int ch_retype(const char *s);
+void ch_get(char *line);
+int ch_put(int k, char *line);
+void ch_drop(int k);
+void ch_shift(int dr, int dc);
+void ch_pick(int k);
 int g_top, g_left;                      // the first row and column shown
 // what each row of the grid shows, its text and its styles, as they were sent: a row is sent again
 // when it differs (memcmp). Sums of the rows were kept here before (memsum), and two texts can have
@@ -652,6 +679,7 @@ int g_top, g_left;                      // the first row and column shown
 char g_shown[ROWS][2 * COLS];
 char g_known[ROWS];                     // 0: not known, the row is sent
 int g_btop = -1;
+char u_buf[256];                        // (a file's bytes; a text on its way)
 int g_srow, g_stop = -1, g_sleft;       // the cell's row, the first row and column at the last show()
 int g_edit;                             // 0, 1 typing anew (the arrows put it in), 2 editing (they move)
 char g_eb[LMAX + 1];
@@ -772,12 +800,19 @@ void show()
     // the top line: the cell's name and what it holds (or what is being typed)
     memset(t, ' ', g_cols);
     memset(a, 0, g_cols);
-    cell_name(g_row, g_col, v);
+    if (g_ch >= 0)
+        strcpy(v, "Ch");
+    else
+        cell_name(g_row, g_col, v);
     int n = strlen(v);
     memcpy(t, v, n);
     memset(a, GA_STRONG, n);
     int i = cell(g_row, g_col);
     const char *s = g_edit ? g_eb : i >= 0 ? input(i) : "";
+    if (g_ch >= 0 && !g_edit) {         // (a chart: its cells)
+        ch_range(u_buf);
+        s = u_buf;
+    }
     int len = strlen(s), from = 0, room = g_cols - HW - 2;
     if (g_edit && g_ep >= room)
         from = g_ep - room + 1;
@@ -841,8 +876,10 @@ void show()
                 memcpy(t + x, v, n);
             }
         }
-        if (row == g_row && g_col >= g_left && g_col < g_left + g_vcol)
-            memset(a + HW + (g_col - g_left) * CW, GA_CODE, CW - 1);
+        if (row >= g_row && row <= g_r2 || row <= g_row && row >= g_r2)
+            for (int c = g_col < g_c2 ? g_col : g_c2, e = g_col < g_c2 ? g_c2 : g_col; c <= e; c++)
+                if (c >= g_left && c < g_left + g_vcol)
+                    memset(a + HW + (c - g_left) * CW, GA_CODE, CW - 1);
         put_row(r + 2, t, a);
     }
     g_all = 0;
@@ -868,6 +905,13 @@ void commit()                           // what was typed into the cell chosen
     if (!g_edit)
         return;
     g_edit = 0;
+    if (g_ch >= 0) {
+        if (ch_retype(g_eb) == 0) {
+            g_look = 1;
+            status("");
+        }
+        return;
+    }
     int i = cell(g_row, g_col);
     if (i >= 0 && !strcmp(input(i), g_eb))
         return;
@@ -880,8 +924,30 @@ void commit()                           // what was typed into the cell chosen
     status("");
 }
 
+void corner(int r, int c)               // the cells chosen: from the one there is to this one
+{
+    if (r == g_r2 && c == g_c2)
+        return;
+    g_r2 = r;
+    g_c2 = c;
+    g_all = 1;
+}
+
+void clear()                            // the cells chosen, empty
+{
+    for (int i = g_nc - 1; i >= 0; i--) {
+        int r = g_key[i] >> 5, c = g_key[i] & 31;
+        if ((r >= g_row && r <= g_r2 || r <= g_row && r >= g_r2) && (c >= g_col && c <= g_c2 || c <= g_col && c >= g_c2)) {
+            set(r, c, "", "");
+            g_changed = 1;
+        }
+    }
+    recalc();
+}
+
 void move(int dr, int dc)
 {
+    int more = g_r2 != g_row || g_c2 != g_col;
     g_row += dr;
     g_col += dc;
     if (g_row < 0)
@@ -892,6 +958,10 @@ void move(int dr, int dc)
         g_col = 0;
     if (g_col >= NCOL)
         g_col = NCOL - 1;
+    g_r2 = g_row;
+    g_c2 = g_col;
+    if (more)
+        g_all = 1;
 }
 
 void edit_begin(int fresh)                   // editing begins: anew (1), or what the cell holds (2)
@@ -900,6 +970,8 @@ void edit_begin(int fresh)                   // editing begins: anew (1), or wha
     g_eb[0] = 0;
     if (!fresh && i >= 0)
         strcpy(g_eb, input(i));
+    if (g_ch >= 0 && !fresh)
+        ch_range(g_eb);
     g_ep = strlen(g_eb);
     g_edit = fresh ? 1 : 2;
 }
@@ -980,7 +1052,6 @@ void paste()
 }
 
 // ---------------------------------------------------------------- files, through xlsx
-char u_buf[256];
 int g_fd, g_bn, g_bl;                   // a file read a byte at a time, through u_buf
 
 int fbyte()
@@ -1101,7 +1172,9 @@ void load(const char *path)
     g_greek = 1;                        // (until a sheet says otherwise)
     g_nc = g_used = 0;
     g_all = 1;
-    g_row = g_col = g_top = g_left = 0;
+    for (int k = 0; k < 3; k++)
+        ch_drop(k);
+    g_row = g_col = g_top = g_left = g_r2 = g_c2 = 0;
     g_edit = 0;
     g_changed = 0;
     g_lost = 0;
@@ -1142,6 +1215,10 @@ void load(const char *path)
     while (g_fd >= 0 && (k = fline(g_eb, LMAX + 1)) >= 0) {    // the lines: A1 TAB what TAB kept
         if (!k)
             continue;
+        if (g_eb[0] == '@') {           // a chart
+            ch_get(g_eb);
+            continue;
+        }
         char *in = strchr(g_eb, '\t');
         int col = upper(g_eb[0]) - 'A';
         int row = atoi(g_eb + 1) - 1;
@@ -1237,6 +1314,9 @@ void save()
             write(fd, u, greek_out(q, n, u));
         }
     }
+    for (int k = 0; k < 3; k++)         // the charts
+        write(fd, g_eb, ch_put(k, g_eb));
+    g_eb[0] = 0;
     close(fd);
     status("Saving ...");
     int r = run_xlsx("-w", g_tmp[0], g_path);
@@ -1248,8 +1328,20 @@ void save()
     status("Saved");
 }
 
+#include "chart.h"
+
+void ch_shift(int dr, int dc)           // the chart chosen, that far
+{
+    ch_move(g_c[g_ch].x + dc, g_c[g_ch].y + dr);
+}
+
 void menu(int m, int k)
 {
+    if (m == 2) {
+        commit();
+        ch_menu(k + 1);
+        return;
+    }
     if (m == 0) {                       // File
         int asked = g_naming;
         g_naming = 0;
@@ -1275,18 +1367,26 @@ void menu(int m, int k)
             g_quit = 1;
     } else {                            // Cell
         commit();
+        ch_pick(-1);
         if (k == 0)
             copy();
         else if (k == 1)
             paste();
-        else if (set(g_row, g_col, "", "") == 0) {
-            g_changed = 1;
-            recalc();
-        }
+        else
+            clear();
     }
 }
 
 int g_esc, g_lead;
+int g_shift;                            // SHIFT was down
+
+void empty()                            // DEL or CLR on what is chosen
+{
+    if (g_ch < 0)
+        clear();
+    else
+        ch_menu(CH_PIE + 1);
+}
 
 void key(int c, int last)               // a key; last: nothing came after it in this message
 {
@@ -1300,10 +1400,8 @@ void key(int c, int last)               // a key; last: nothing came after it in
             if (g_edit) {
                 if (g_eb[g_ep])
                     memmove(g_eb + g_ep, g_eb + g_ep + 1, strlen(g_eb + g_ep));
-            } else if (set(g_row, g_col, "", "") == 0) {
-                g_changed = 1;
-                recalc();
-            }
+            } else
+                empty();
             return;
         }
         int dr = c == 'A' ? -1 : c == 'B' ? 1 : 0, dc = c == 'D' ? -1 : c == 'C' ? 1 : 0;
@@ -1316,7 +1414,15 @@ void key(int c, int last)               // a key; last: nothing came after it in
             return;
         }
         commit();
-        move(dr, dc);
+        if (g_ch >= 0)
+            ch_shift(dr, dc);
+        else if (g_shift) {
+            dr += g_r2;
+            dc += g_c2;
+            if (dr >= g_top && dr < g_top + g_vrow && dc >= g_left && dc < g_left + g_vcol)
+                corner(dr, dc);
+        } else
+            move(dr, dc);
         return;
     }
     if (c >= 128) {                     // UTF-8 (the language module's keyboard, CTRL+SPACE): a
@@ -1332,18 +1438,24 @@ void key(int c, int last)               // a key; last: nothing came after it in
     } else
         g_lead = 0;
     if (c == 27) {
-        if (last)                       // ESC alone: as it was
-            g_edit = 0;
-        else
+        if (!last)
             g_esc = 1;
+        else if (g_edit)                // ESC alone: as it was
+            g_edit = 0;
+        else {
+            ch_pick(-1);
+            move(0, 0);
+        }
     } else if (c == 13 || c == 10) {
         if (g_edit) {
             commit();
-            move(1, 0);
+            if (g_ch < 0)
+                move(1, 0);
         } else
             edit_begin(0);
     } else if (c == 9) {
         commit();
+        ch_pick(-1);
         move(0, 1);
     } else if (c == 127 || c == 8) {
         if (g_edit) {
@@ -1351,17 +1463,17 @@ void key(int c, int last)               // a key; last: nothing came after it in
                 memmove(g_eb + g_ep - 1, g_eb + g_ep, strlen(g_eb + g_ep) + 1);
                 g_ep--;
             }
-        } else if (set(g_row, g_col, "", "") == 0) {
-            g_changed = 1;
-            recalc();
-        }
+        } else
+            empty();
     } else if (c == 19)                 // CTRL+S
         save();
     else if (c == 3) {                  // CTRL+C
         commit();
+        ch_pick(-1);
         copy();
     } else if (c == 22) {               // CTRL+V
         commit();
+        ch_pick(-1);
         paste();
     } else if (c >= 32 && c != 127) {
         if (!g_edit)
@@ -1387,8 +1499,11 @@ int main(int argc, char **argv)
     }
     g_win = win_new("Spreadsheet", 4, 8, C0 + 5, 14 + R0 * 7 + 11);
     win_adapt(g_win);                  // (it lays its window out for its size: plan item 174)
+    win_select(g_win);
+    g_mode = pix_mode();
     win_menu(g_win, "File|New|Open|Save|Save as|Quit");
     win_menu(g_win, "Cell|Copy (CTRL+C)|Paste (CTRL+V)|Clear (DEL)");
+    win_menu(g_win, "Chart|Columns|Bars|Lines|Pie|Take away (DEL)");
     g_grid = ctl_sgrid(g_win, 1, 14, C0, R0);
     g_bar = ctl_scroll(g_win, C0 + 2, 14 + 14, (R0 - 2) * 7);
     ctl_label(g_win, 1, 2, "File:");
@@ -1404,13 +1519,54 @@ int main(int argc, char **argv)
         load(g_path);
     }
     show();
+    ch_all();
     struct DeskEvent e;
-    while (!g_quit && desk_event(&e, -1) > 0) {
-        if (e.kind == EV_KEY) {
+    // what the button that is held does: 0 chooses cells, 1 moves a chart (from gx, gy in it), 2 gives it another
+    // size (sized: when the pointer rests); lazy: the pointer may be further already, the screen waits
+    int grab = 0, gx = 0, gy = 0, sized = 0, lazy = 0;
+    while (!g_quit) {
+        int got = desk_event(&e, lazy ? 0 : sized ? 12 : -1);
+        if (got < 0)
+            break;
+        if (!got && !lazy && sized) {
+            sized = 0;
+            if (g_ch >= 0)
+                g_c[g_ch].have = 0;
+        }
+        lazy = 0;
+        if (e.kind == EV_DRAG && got) {
+            int x = e.col - HW + g_left * CW, y = e.key - 2 + g_top;
+            if (g_ch < 0) {             // the cells up to there
+                int c = e.col < HW ? 0 : (e.col - HW) / CW, r = e.key < 2 ? 0 : e.key - 2;
+                if (!grab)
+                    corner(g_top + (r < g_vrow ? r : g_vrow - 1), g_left + (c < g_vcol ? c : g_vcol - 1));
+            } else if (grab == 1)
+                ch_move(x - gx, y - gy);
+            else if (grab == 2) {
+                Chart *c = &g_c[g_ch];
+                ch_size(c, x - c->x + 1, y - c->y + 1);
+                g_changed = sized = 1;
+            }
+            lazy = 1;
+            continue;
+        }
+        if (e.kind == EV_MODE && e.ctl == 2)
+            ch_mode(e.key);
+        else if (e.kind == EV_KEY) {
+            g_shift = e.ctl == 2;
             for (char *p = e.text; *p; p++)
                 key(*p & 255, !p[1]);
         } else if (e.kind == EV_GRID) {
-            if (e.key == 0) {           // the top line: edit there
+            int x = e.col - HW + g_left * CW, y = e.key - 2 + g_top, k = e.key >= 2 && e.col >= HW ? ch_hit(x, y) : -1;
+            grab = e.key < 2 ? 3 : 0;
+            if (k >= 0) {               // a chart: chosen, and held
+                Chart *c = &g_c[k];
+                commit();
+                ch_pick(k);
+                gx = x - c->x;
+                gy = y - c->y;
+                grab = gx >= c->w - 2 && gy == c->h - 1 ? 2 : 1;
+            } else if (e.key == 0) {    // the top line: edit there
                 if (!g_edit)
                     edit_begin(0);
                 g_edit = 2;
@@ -1418,12 +1574,14 @@ int main(int argc, char **argv)
                 g_ep = p < 0 ? 0 : p > (int)strlen(g_eb) ? strlen(g_eb) : p;
             } else if (e.key >= 2) {
                 commit();
+                ch_pick(-1);
                 int c = e.col < HW ? 0 : (e.col - HW) / CW;
                 g_row = g_top + e.key - 2;
                 g_col = g_left + (c < g_vcol ? c : g_vcol - 1);
                 move(0, 0);
             } else if (e.col >= HW) {   // a column's letter
                 commit();
+                ch_pick(-1);
                 g_col = g_left + (e.col - HW) / CW;
                 move(0, 0);
             }
@@ -1445,7 +1603,7 @@ int main(int argc, char **argv)
             g_top = t;
             move(0, 0);
         } else if (e.kind == EV_MENU)
-            menu(e.ctl == 1 ? 1 : 0, e.key);
+            menu(e.ctl, e.key);
         else if (e.kind == EV_SIZE) {   // the user gave the window another size: whole columns of
             g_vcol = (e.ctl - 5 - HW) / CW;             // the sheet, and the rows that fit
             g_rows = (e.key - 25) / 7;
@@ -1463,6 +1621,7 @@ int main(int argc, char **argv)
         } else if (e.kind == EV_CLOSE)
             g_quit = 1;
         show();
+        ch_all();
     }
     win_close(g_win);
     desk_close();

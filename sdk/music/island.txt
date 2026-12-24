@@ -1,0 +1,37 @@
+# island.txt - an example of a song (plan item 201): tools/mkmus.py makes island.mus of it
+title Island dance
+tempo 6
+loop 1
+ins 1 Lead   vol=13 attack=1 fade=9 vib=2
+ins 2 Bass   vol=12 fade=5
+ins 3 Kick   vol=15 fade=1 noise=12 hit=2 slide=48
+ins 4 Snare  vol=12 fade=1 noise=9 tone=0
+ins 5 Hat    vol=8 fade=1 noise=2 tone=0
+ins 6 Minor  vol=9 fade=4 arp=3,7 speed=2
+ins 7 Major  vol=9 fade=4 arp=4,7 speed=2
+order 0 1 2 1 3 4 5 1 3
+
+pattern 0
+A i6 D4:3 D4:3 D4:2 D4:3 D4:3 D4:2  i7 C4:3 C4:3 C4:2 C4:3 C4:3 C4:2
+B i2 D2:6 A2:6 D3:4  C2:6 G2:6 C3:4
+C i3 C3:4 i5 C4:2 C4:2 i4 C4:4 i5 C4:2 C4:2 i3 C3:4 i5 C4:2 C4:2 i4 C4:4 i4 C4:2 C4:2
+pattern 1
+A i1 D5:3 E5:1 F5:2 E5:2 D5:2 A4:2 D5:4  C5:3 D5:1 E5:2 D5:2 C5:2 G4:2 C5:4
+B i2 D2:6 A2:6 D3:4  C2:6 G2:6 C3:4
+C i3 C3:2 i6 D4:2 i5 C4:2 i6 D4:2 i4 C4:2 i6 D4:2 i5 C4:2 i6 D4:2 i3 C3:2 i7 C4:2 i5 C4:2 i7 C4:2 i4 C4:2 i7 C4:2 i5 C4:2 i7 C4:2
+pattern 2
+A i1 Bb4:3 C5:1 D5:2 C5:2 Bb4:2 F4:2 Bb4:4  A4:2 Bb4:2 C#5:2 D5:2 E5:4 C#5:4
+B i2 Bb1:6 F2:6 Bb2:4  A1:6 E2:6 A2:4
+C i3 C3:2 i7 Bb3:2 i5 C4:2 i7 Bb3:2 i4 C4:2 i7 Bb3:2 i5 C4:2 i7 Bb3:2 i3 C3:2 i7 A3:2 i5 C4:2 i7 A3:2 i4 C4:2 i7 A3:2 i4 C4:1 C4:1 C4:2
+pattern 3
+A i1 Bb4:3 C5:1 D5:2 C5:2 Bb4:2 G4:2 A4:4  C#5:2 D5:2 C#5:2 A4:2 D5:6 -:2
+B i2 G1:6 D2:6 A2:4  A1:6 E2:2 D2:4 A2:2 D3:2
+C i3 C3:2 i6 G3:2 i5 C4:2 i6 G3:2 i4 C4:2 i6 G3:2 i5 C4:2 i7 A3:2 i3 C3:2 i7 A3:2 i5 C4:2 i7 A3:2 i4 C4:2 i6 D4:2 i4 C4:2 C4:2
+pattern 4
+A i1 F5:2 E5:2 F5:2 G5:2 A5:4 F5:4  G5:2 F5:2 E5:2 F5:2 G5:4 E5:4
+B i2 F1:3 F2:3 C2:2 F1:3 F2:3 C2:2  C2:3 C3:3 G2:2 C2:3 C3:3 G2:2
+C i3 C3:2 i7 F3:2 i5 C4:2 i7 F3:2 i4 C4:2 i7 F3:2 i3 C3:2 i7 F3:2 i3 C3:2 i7 C4:2 i5 C4:2 i7 C4:2 i4 C4:2 i7 C4:2 i3 C3:2 i7 C4:2
+pattern 5
+A i1 F5:2 E5:2 D5:2 E5:2 F5:2 D5:2 Bb4:4  A4:2 C#5:2 E5:2 G5:2 F5:2 E5:2 C#5:2 A4:2
+B i2 Bb1:3 Bb2:3 F2:2 Bb1:3 Bb2:3 F2:2  A1:3 A2:3 E2:2 A1:3 A2:3 E2:2
+C i3 C3:2 i7 Bb3:2 i5 C4:2 i7 Bb3:2 i4 C4:2 i7 Bb3:2 i3 C3:2 i7 Bb3:2 i3 C3:2 i7 A3:2 i5 C4:2 i7 A3:2 i4 C4:1 C4:1 C4:2 C4:1 C4:1 C4:2

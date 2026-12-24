@@ -250,6 +250,7 @@ class Source:
                                         # and the long in DEHL, or f(p) by one that takes p in HL: [the routine,
                                         # the function it calls (or none)]
         self.first = []                 # #pragma first: functions (name, or start*) that go to the front of part 0
+        self.part = []                  # #pragma part: functions that begin a new part (tools/mklx.py)
         self.speed = set()              # #pragma speed, #pragma loops: functions (name, or start*) that stay as they are
                                         # compiled, or whose loops do: ("speed" or "loops", name)
         self.linedirs = {}              # #line: path -> [(the line it is on, the file and line of the next one)]
@@ -271,7 +272,10 @@ class Source:
             text = open(path, encoding="latin1").read()
         except OSError as e:
             raise CError("%s: %s" % (path, e.strerror))
-        text = re.sub(r"/\*.*?\*/", lambda m: "\n" * m.group(0).count("\n"), text, flags=re.S)
+        # /* */ goes, but not in a string or behind //, where it is no comment
+        text = re.sub(r"""/\*.*?\*/|"(?:\\.|[^"\\\n])*"|'(?:\\.|[^'\\\n])*'|//[^\n]*""",
+                      lambda m: "\n" * m.group(0).count("\n") if m.group(0)[:2] == "/*" else m.group(0),
+                      text, flags=re.S)
         live = [True]                   # the #if stack
         for no, line in enumerate(text.split("\n"), 1):
             where = "%s:%d" % (os.path.basename(path), no)
@@ -284,7 +288,9 @@ class Source:
                 if cmd in ("ifdef", "ifndef"):
                     live.append(live[-1] and ((rest in self.defines) == (cmd == "ifdef")))
                 elif cmd == "if":
-                    live.append(live[-1] and rest not in ("0",))
+                    if live[-1] and not rest.isdigit():     # (anything else was taken for 1, defined(X) too)
+                        raise CError("%s: #if takes a number: #ifdef NAME asks whether a name is defined" % where)
+                    live.append(live[-1] and rest.isdigit() and int(rest) != 0)
                 elif cmd == "else":
                     live[-1] = (not live[-1]) and all(live[:-1])
                 elif cmd == "endif":
@@ -326,6 +332,8 @@ class Source:
                         self.elems[rest.split()[1]] = rest.split()[2:]
                     elif rest.split()[:1] == ["first"]:
                         self.first += rest.split()[1:]
+                    elif rest.split()[:1] == ["part"]:
+                        self.part += rest.split()[1:]
                     elif rest.split()[:1] in (["speed"], ["loops"]):
                         self.speed.update((rest.split()[0], x) for x in rest.split()[1:])
                 else:
@@ -3804,6 +3812,7 @@ def compile_file(path, incdirs, share=1, lines=True, info=None):
     c.program()
     if info is not None:
         info["files"], info["fnames"], info["fvars"] = c.files, c.fnames, c.fvars
+        info["part"] = src.part
         info["globals"] = [(v.name, v.label, v.type) for v in c.globals.values() if v.kind == "global" and v.label]
     return c.assembler()
 
@@ -3862,7 +3871,7 @@ def write_map(path, info, symbols, lines, base, asm, sizes):
     for f in info["files"]:                 # (S: not a file of the program, which are those in its directory)
         r = os.path.relpath(os.path.abspath(f), base)
         out.append("S " + os.path.basename(f) if r.startswith("..") else "F " + r)
-    if len(symbols) > 1 and "__PREC" in symbols[0] and "__DATA" in symbols[0]:
+    if "__PREC" in symbols[0] and "__DATA" in symbols[0]:       # (one part can have such memory, too)
         out.append("R %04X" % (symbols[0]["__PREC"] - symbols[0]["__DATA"]))
     structs = {}                            # the structs the variables need, by name
 
@@ -3878,7 +3887,7 @@ def write_map(path, info, symbols, lines, base, asm, sizes):
                     tname(ft)
                 st = st.base
         return repr(t)
-    data = symbols[0].get("__DATA") if len(symbols) > 1 else None
+    data = symbols[0].get("__DATA") if len(symbols) > 1 or "__PREC" in symbols[0] else None
     for name, label, t in sorted(info.get("globals", []), key=lambda g: g[0]):
         at = symbols[0].get(label.upper())
         if at is None or (name in ("errno",)):
@@ -4009,6 +4018,7 @@ def main():
     import mklx
     if args.file_max:
         mklx.FILE_MAX = args.file_max
+    mklx.STARTS = minfo.get("part", [])
     with tempfile.TemporaryDirectory() as tmp:
         asm = (out + ".s") if args.S else os.path.join(tmp, "prog.s")
         open(asm, "w").write(text)

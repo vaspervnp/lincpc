@@ -9,6 +9,8 @@ size `NAME_size`, and the offsets of those bytes as `NAME_rel[]` (`NAME_nrel` of
 copies the code to a page-aligned buffer and adds the buffer's page (address >> 8) to each.
 With `gaps` the header has `NAME_gap[]` instead, a byte each: how far each of those bytes is from
 the one before (the first: from the start), half the table (desk's file has little room, plan item 169).
+With `align` as well the code is one that has to begin at a whole page: 255 zeroes follow it, and the
+program moves it up inside `NAME_code[]` (chess.h). `-DNAME=1` is a definition for rasm. A gap of 0 there is 255 bytes on and nothing to add.
 """
 import os, subprocess, sys, tempfile
 
@@ -16,7 +18,8 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 
 
 def build(src, org, out):
-    r = subprocess.run(["rasm", src, "-DBLORG=%d" % org, "-ob", out], cwd=ROOT, capture_output=True, text=True)
+    more = [a for a in sys.argv[4:] if a.startswith("-D")]
+    r = subprocess.run(["rasm", src, "-DBLORG=%d" % org] + more + ["-ob", out], cwd=ROOT, capture_output=True, text=True)
     if r.returncode or not os.path.exists(out):
         sys.exit("mkblob: rasm failed:\n" + r.stdout + r.stderr)
     return open(out, "rb").read()
@@ -39,12 +42,19 @@ def main():
     os.makedirs(os.path.dirname(hdr) or ".", exist_ok=True)
     with open(hdr, "w") as f:
         f.write("/* %s, made by tools/mkblob.py from %s: do not edit */\n" % (os.path.basename(hdr), src))
-        f.write("const int %s_size = %d;\nconst int %s_nrel = %d;\n" % (name, len(a), name, len(rel)))
+        n = len(rel)
+        if "align" in sys.argv[4:]:
+            n += sum((b - a - 1) // 255 for a, b in zip([0] + rel, rel))
+        f.write("const int %s_size = %d;\nconst int %s_nrel = %d;\n" % (name, len(a), name, n))
+        if "align" in sys.argv[4:]:
+            a += bytes(255)
         f.write("const unsigned char %s_code[%d] = {\n" % (name, len(a)))
         for i in range(0, len(a), 16):
             f.write("    " + ", ".join("%d" % v for v in a[i:i + 16]) + ",\n")
         if gaps:
             gap = [b - a for a, b in zip([0] + rel, rel)]
+            if "align" in sys.argv[4:]:
+                gap = [g for n in gap for g in [0] * ((n - 1) // 255) + [(n - 1) % 255 + 1]]
             if max(gap + [0]) > 255:
                 sys.exit("mkblob: two of its addresses are more than 255 bytes apart: no table of gaps")
             f.write("};\nconst unsigned char %s_gap[%d] = {\n" % (name, max(1, len(gap))))

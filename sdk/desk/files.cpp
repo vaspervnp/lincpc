@@ -6,8 +6,9 @@
 //
 // A grid lists the directory: directories first, with a /, then files with their size. A click
 // chooses a line; a second click on it (or Open, or RETURN) opens it: a directory is shown, a file
-// goes to Notepad (a .md file to Markdown, a .xlsx one to Spreadsheet, a .docx one to Document, when they are installed). Parent goes up, Home to the user's home; the cursor keys move the choice and
-// the list follows it.
+// goes to the program that its name asks for (opener.h), or to Notepad. Zip puts what is chosen into a
+// zip beside it. Parent goes up, Home to the user's home; the cursor keys move the choice and the list
+// follows it.
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -17,6 +18,7 @@
 #define DESK_SIZE                       // (EV_SIZE and ctl_place: the window's size is the user's)
 #include <desk.h>
 #include "util.h"
+#include "opener.h"
 
 // The window's size is the user's (plan item 172): 16 rows of 40 columns as it comes, as many as
 // fit the window after that, up to the whole desktop's (g_cols x g_rows).
@@ -148,17 +150,6 @@ void choose(int i)
         grid_mark(g_win, g_grid, g_sel - g_top);
 }
 
-int ext(const char *f, const char *e)   // f ends with e (e in small letters)
-{
-    int n = strlen(f), k = strlen(e);
-    if (n <= k)
-        return 0;
-    for (int i = 0; i < k; i++)
-        if ((f[n - k + i] | (e[i] == '.' ? 0 : 32)) != e[i])
-            return 0;
-    return 1;
-}
-
 void open_sel()
 {
     if (g_sel < 0 || g_sel >= g_n)
@@ -167,17 +158,57 @@ void open_sel()
     join(full, g_path, g_name[g_sel]);
     if (g_dir[g_sel])
         go(full);
-    else {                              // .md to Markdown, .xlsx to Spreadsheet, .docx to Document,
-        struct stat st;                 // if they are there; the rest to Notepad
-        if (ext(full, ".md") && stat("/usr/bin/deskmd", &st) == 0)
-            spawn("/usr/bin/deskmd", full);
-        else if (ext(full, ".xlsx") && stat("/usr/bin/deskcalc", &st) == 0)
-            spawn("/usr/bin/deskcalc", full);
-        else if (ext(full, ".docx") && stat("/usr/bin/deskdoc", &st) == 0)
-            spawn("/usr/bin/deskdoc", full);
-        else
-            spawn("/usr/bin/desknote", full);
+    else                                // (the program its name asks for: opener.h)
+        u_open(full);
+}
+
+// Zip: the file or the directory that is chosen goes into a zip beside it, with its name (plan item 203)
+void zip_sel()
+{
+    char arg[200], zip[80];
+    struct DeskEvent e;
+    if (g_sel < 0 || g_sel >= g_n) {
+        ctl_text(g_win, g_info, "Choose what to zip");
+        return;
     }
+    join(zip, g_path, g_name[g_sel]);
+    if (strlen(zip) > 56)
+        return;
+    int n = strlen(zip);                // (NAME.txt is NAME.zip)
+    for (int k = n - 1; !g_dir[g_sel] && k > 0 && zip[k] != '/'; k--)
+        if (zip[k] == '.') {
+            zip[k] = 0;
+            break;
+        }
+    strcpy(arg, "\"");
+    strcat(arg, zip);
+    strcat(arg, ".zip\" \"");
+    join(zip, g_path, g_name[g_sel]);
+    strcat(arg, zip);
+    strcat(arg, "\"");
+    char fds[4];
+    int no = open("/dev/null", O_RDWR, 0);      // (what it says; closed, its files would have those numbers)
+    fds[0] = fds[1] = fds[2] = no;
+    fds[3] = 0;
+    desk_busy(1);
+    int pid = spawnfd("/usr/bin/zip", arg, fds);
+    if (no >= 0)
+        close(no);
+    if (pid > 0)
+        while (waitpid(pid, WNOHANG) == 0 && desk_event(&e, 10) >= 0)
+            ;
+    desk_busy(0);
+    char was[16];
+    strcpy(was, g_name[g_sel]);
+    n = g_top;
+    read_dir();
+    g_top = n;
+    for (int k = 0; k < g_n; k++)
+        if (!strcmp(g_name[k], was))
+            g_sel = k;
+    show();
+    if (pid < 0)
+        ctl_text(g_win, g_info, "zip is not installed");
 }
 
 void parent()
@@ -208,6 +239,7 @@ int main(int argc, char **argv)
     int up = ctl_button(g_win, 1, 12, 10, "Parent");
     int home = ctl_button(g_win, 12, 12, 8, "Home");
     int open_b = ctl_button(g_win, 21, 12, 8, "Open");
+    int zip_b = ctl_button(g_win, 30, 12, 7, "Zip");
     g_grid = ctl_grid(g_win, 1, 27, C0, R0);
     g_bar = ctl_scroll(g_win, C0 + 2, 27, R0 * 7);
     g_info = ctl_label(g_win, 1, 28 + R0 * 7, "");
@@ -247,6 +279,8 @@ int main(int argc, char **argv)
                 go(h);
             } else if (e.ctl == open_b)
                 open_sel();
+            else if (e.ctl == zip_b)
+                zip_sel();
         } else if (e.kind == EV_SCROLL) {
             int top = g_top + (e.key == SCROLL_UP ? -1 : e.key == SCROLL_DOWN ? 1
                                : e.key == SCROLL_PAGEUP ? -(g_rows - 1) : g_rows - 1);

@@ -108,7 +108,8 @@ def main():
     check("installed: the desktop, Terminal, desksb, sb, its help and the help's book", not failed, lambda: (failed, s.text()))
     mk = open(os.path.join(ROOT, "Makefile")).read()
     pages = {m.group(1): int(m.group(2)) for m in re.finditer(r"lcc\.py sdk/desk/(\w+)\.cpp .*--pages (\d+)", mk)}
-    helper = {"gifpic": "web"}          # (started by another program, not by the desktop: with that one's pages)
+    # (started by another program, not by the desktop: with that one's pages)
+    helper = {"gifpic": "web", "xlsx": "calc", "unzip": "zipwin"}
     over = sorted(n for n, v in pages.items() if n != "desk" and v + pages[helper.get(n, "desk")] > 127)
     check("every program of the desktop has pages the desktop can start it with (127 with its own %d)"
           % pages["desk"], "sbedit" in pages and not over, lambda: over)

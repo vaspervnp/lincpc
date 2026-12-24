@@ -18,7 +18,7 @@ Both compilers follow the same conventions, so a routine of the library is the s
 
 - it is in `libx.asm`, which `cc` does not have, because `cc` has no `long` and no `float`: `atol`, `atof`, `labs`, `fabs`, `sqrt`, `floor`, and what `cout` and `cin` need for those types;
 - it is in `tools/mklib.py`'s list `PC_ONLY`: routines that would cost every program of `cc` room for what few programs use. That is `div64`, `ptrace`, `waitpid`, `ptyopen`, `ptyread`, `ptyclose`, `lang_sys`, `romread`, `desk_sys`, `desk_call`, all of the screen (`gfx_*`), all of the sound (`snd_*`), the routines of the cryptography (`fe_*a`, `sha256_blka`, `sha512_blka`, `aes128_blka`, `ghash_mula`, `ghash_mul8a`) and the routines of the C# runtime;
-- it is C code in a header that `cc`'s `/usr/include` does not have: `gfx.h`, `snd.h`, `desk.h`, `http.h`, `math.h`, `setjmp.h`, `lincpc.h` and the headers of `sdk/crypto`.
+- it is C code in a header that `cc`'s `/usr/include` does not have: `gfx.h`, `snd.h`, `music.h`, `desk.h`, `http.h`, `math.h`, `setjmp.h`, `lincpc.h` and the headers of `sdk/crypto`.
 
 **The headers of `cc`.** `cc` has `stdio.h`, `stdlib.h`, `string.h`, `unistd.h`, `fcntl.h`, `errno.h` and `iostream`, kept short because every name costs it memory. A function that was not declared returns `int` in `cc`, so they declare only what returns a pointer: `malloc`, `itoa`, `strcpy`, `strcat`, `strchr`, `memcpy`, `memset`, `strerror_r`, `getcwd`. A program for `cc` that uses `memchr` or `memmove` as pointers declares them itself (`char *memmove(char *, char *, int);`). Of the constants, `cc`'s `unistd.h` has `O_RDONLY` `O_WRONLY` `O_RDWR` `O_CREAT` `O_TRUNC` `O_APPEND`, `COOKED`, `SIGINT`, `S_IFMT`, `S_IFDIR`, `struct stat` and `errno`; any other number of `lincpc.h` (section 5.8) is written into the program with a `#define`. `struct lc_time`, `struct jmp_buf`, `struct regs` and the network's `SOCK_STREAM` are not there either.
 
@@ -534,6 +534,19 @@ while (snd_busy(0) > 0)
 snd_close();
 ```
 
+**`music.h`: songs** (*lcc only*). A song made with the desktop's Music (or by `tools/mkmus.py` from a text), played over `snd.h` while the program goes on. File, For C++ in Music writes it as a header, `const char NAME[] = {...}`; a file `.mus` read into memory is the same bytes. The header's comment describes them.
+
+| | |
+|---|---|
+| `int mus_open(const char *song)` | the song to play: 0, or −1 when these bytes are none |
+| `void mus_start(int pos, int row)` | plays it from that position and row; `mus_start(0, 0)` from its beginning |
+| `int mus_poll(void)` | sends the notes that are due soon (a second ahead) to the system: 1 while it plays, 0 when it has ended. A game calls it at every picture; it comes back at once when there is nothing to send |
+| `int mus_idle(void)` | so many frames until `mus_poll` has something to do, about: for a program that sleeps between |
+| `void mus_effect(int ch, const char *notes, int count)` | notes of `snd.h` on a channel, at once; the song goes on under them and is heard there again after them |
+| `void mus_note(int ch, int note, int ins, int vol, int frames)` | one note with an instrument of the song: `note` 1 to 96 (C1 to B8), `vol` 0 the instrument's own |
+| `int mus_where(void)` | what is heard now: the position * 256 + the row |
+| `void mus_stop(void)` | silence |
+
 ### 5.12 desk.h: windows on the desktop
 
 *lcc only.* A program's windows on LinCPC's desktop (`startx`). The desktop draws the windows and their controls; the program describes them and gets events. Places and widths are in columns of 4 pixels and in lines; a window's own places start under its title bar. [DESKTOP.md](DESKTOP.md) explains the desktop; `LinCPC.Desktop` is the same for C# ([CSLIB.md](CSLIB.md)).
@@ -597,7 +610,11 @@ struct DeskEvent {
 | `EV_SIZE` | (with `DESK_SIZE` defined before `desk.h`; desk 2.23) the user gave window `win` another size: `ctl` columns wide, `key` lines under its title and menus. The program lays it out with `ctl_place`; without `DESK_SIZE` it is not told, and the desktop shows what fits |
 | `EV_QUIT` | the desktop ends |
 
-The icons: `ICON_UP`, `ICON_DOWN`, `ICON_LEFT`, `ICON_RIGHT`, `ICON_CLOSE`, `ICON_FOLDER`, `ICON_FILE`, `ICON_TERMINAL`, `ICON_NOTEPAD`, `ICON_SETTINGS`, `ICON_TASKS`, `ICON_INFO`, `ICON_HELLO`, `ICON_OK`, `ICON_WARN`, `ICON_DISK`, `ICON_HOME`, `ICON_LEAVE`, `ICON_WINDOW`, `ICON_PLAY` (0 to 19).
+The icons: `ICON_UP`, `ICON_DOWN`, `ICON_LEFT`, `ICON_RIGHT`, `ICON_CLOSE`, `ICON_FOLDER`, `ICON_FILE`, `ICON_TERMINAL`, `ICON_NOTEPAD`, `ICON_SETTINGS`, `ICON_TASKS`, `ICON_INFO`, `ICON_HELLO`, `ICON_OK`, `ICON_WARN`, `ICON_DISK`, `ICON_HOME`, `ICON_LEAVE`, `ICON_WINDOW`, `ICON_PLAY`, `ICON_SHEET`, `ICON_DOC`, `ICON_MAIL`, `ICON_WEB`, `ICON_PAINT` (0 to 24; the last with desk 2.33), `ICON_MUSIC`, `ICON_CARDS`, `ICON_MINE`, `ICON_SLIDES`, `ICON_CALENDAR`, `ICON_CHESS`, `ICON_ZIP` (25 to 31; desk 2.34).
+
+With `DESK_RIGHT` defined before `desk.h` (or `DESK_DRAW`) a click of the right button on a grid is `EV_RIGHT`, with `ctl`, `key` and `col` as `EV_GRID` has them (desk 2.34).
+
+`deskdraw.h` (after `desk.h`, with `DESK_DRAW` defined before it; desk 2.33) is for a program that draws a picture in the desktop's memory itself, as Paint does: `canvas_new`, `canvas_view`, `canvas_show`, `canvas_inks`, `canvas_x`, `win_draws` and `win_next`, with the events `EV_STORE` (where the picture is), `EV_UP` (the button let go over it) and `EV_MODE` (its desktop's mode is about to change, or has). [DESKTOP.md](DESKTOP.md) and the header's comments explain them.
 
 ```cpp
 #include <desk.h>
@@ -797,6 +814,7 @@ Every function, by name: the header that declares it and which compiler has it. 
 | `atol` | stdlib.h | lcc | `ioctl` | unistd.h | both |
 | `bind` | unistd.h | both | `isatty` | unistd.h | both |
 | `bytes_down` | (none) | both | `itoa` | stdlib.h | both |
+| `canvas_*` | deskdraw.h | lcc | | | |
 | `chacha_*`, `poly1305*`, `rol32` | chacha.h | lcc | `jiffies` | unistd.h | both (cc: 16 bits) |
 | `chdir` | unistd.h | both | `kill` | unistd.h | both |
 | `chmod` | unistd.h | both | `labs` | stdlib.h | lcc |
@@ -814,6 +832,7 @@ Every function, by name: the header that declares it and which compiler has it. 
 | `fabs` | math.h | lcc | `memset` | string.h | both |
 | `fe_*`, `x25519` | x25519.h | lcc | `mkdir` | unistd.h | both |
 | `floor` | math.h | lcc | `msleep` | unistd.h | both |
+| | | | `mus_*` | music.h | lcc |
 | `free` | stdlib.h | both | `netinfo` | unistd.h | both |
 | `geteuid` | unistd.h | both | `open` | unistd.h | both |
 | `getchar` | stdio.h | both | `opendir` | unistd.h | both |
@@ -836,7 +855,7 @@ Every function, by name: the header that declares it and which compiler has it. 
 | `sha256_*`, `ror32` | sha256.h | lcc | `vtctl` | unistd.h | both |
 | `sha512_*`, `s512_*` | sha512.h | lcc | `wait` | unistd.h | both |
 | `signal` | unistd.h | both | `waitpid` | unistd.h | lcc |
-| `sleep` | unistd.h | both | `win_*` | desk.h | lcc |
+| `sleep` | unistd.h | both | `win_*` | desk.h (`win_draws`, `win_next`: deskdraw.h) | lcc |
 | `snd_*` | snd.h | lcc | `write` | unistd.h | both |
 | `sockavail`, `socket`, `socktimeout` | unistd.h | both | `srand` | stdlib.h | both |
 | `spawn`, `spawnfd` | unistd.h | both | `sqrt` | math.h | lcc |

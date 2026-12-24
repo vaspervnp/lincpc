@@ -50,6 +50,14 @@ Without --split the linker makes one part if the program fits in one, and
 otherwise fills each part to the brim. --split N starts a new part whenever
 the routines of one would pass N bytes: a way to test a program in parts
 while it is still small.
+
+What a part may hold is counted as if it needed all of the library's
+routines that the program uses, which none does: some 2K of every part
+stay empty, and a routine that grows pushes those after it into other parts.
+"#pragma part NAME ..." in a C++ program (tools/lcc.py) says instead which
+functions begin a new part: the parts are as large as they come out, up to
+the 15872 bytes, and keep what they held (the desktop, whose drawing is
+quick only while what it calls most is beside it).
 """
 import argparse, os, re, subprocess, sys, tempfile
 
@@ -58,6 +66,7 @@ DELTA = 0x2301                      # both bytes of a relocated word change
 PART_MAX = 62 * 256                 # a bank, without its last two pages
 FILE_MAX = 65535                    # bytes of a file of LinCPC (--file-max: less, to try the second file)
 MAXPARTS = 8
+STARTS = []                         # #pragma part: the functions that begin a new part
 MAXPAGES = 96                       # of private memory: all processes together have 64, 127 with a RAM expansion
 DORG = 0x8000                       # where the data is assembled: anywhere clear of the code
 KEEP = 0x80                         # in the header's byte 5: may be started again from its code in memory
@@ -460,6 +469,15 @@ def pack(sizes, caps):
     return parts
 
 
+def begun(prog, names):
+    """the units in parts, a new one at each of the named functions (in the order of the source)"""
+    for n in names:
+        if "_" + n not in prog.home:
+            die("#pragma part names %s, which is no function of the program" % n)
+    at = sorted({0, len(prog.units)} | {prog.home["_" + n] for n in names})
+    return [list(range(a, b)) for a, b in zip(at, at[1:])]
+
+
 def live(sec, incs):
     """-> the units, data and bss without the routines nothing calls (functions of a header
     that the program does not use, say): those reached from main, from the data (tables of
@@ -502,7 +520,7 @@ def several(text, pages, incs, tmp, split, farstack, listing, keep=False):
         room = PART_MAX - lib - 32
         caps = [room - crt - dsize - 4 * len(sizes)] + [room] * (MAXPARTS - 1)
     for attempt in range(12):
-        parts = pack(sizes, caps)
+        parts = begun(prog, STARTS) if STARTS else pack(sizes, caps)
         if len(parts) > MAXPARTS:
             die("the program needs %d parts; %d is the most%s"
                 % (len(parts), MAXPARTS, " (choose a larger --split)" if split else ""))
@@ -513,6 +531,8 @@ def several(text, pages, incs, tmp, split, farstack, listing, keep=False):
             break
         if split:
             die("part %d is %d bytes too large: choose a smaller --split" % over[0])
+        if STARTS:
+            die("part %d is %d bytes too large: begin another earlier (#pragma part)" % over[0])
         for k, extra in over:               # less in that part, and try again
             while len(caps) <= k:
                 caps.append(caps[-1])

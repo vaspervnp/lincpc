@@ -239,7 +239,7 @@ $(DSK): $(BUILD)/LCLOW.BIN $(BUILD)/LCLOAD.BIN $(BUILD)/HELLO $(BUILD)/FM $(BUIL
 # The source disc: the package src (the sample programs, what cc on the CPC
 # compiles, into /usr/src) and the same files as they are, to copy one.
 # (editmd.cpp and curl.cpp are on the apps disc, browse.cpp on the net disc: this disc has no room for them)
-SRCFILES := $(filter-out sdk/examples/editmd.cpp sdk/examples/curl.cpp sdk/examples/browse.cpp sdk/examples/mail.cpp sdk/examples/irc.cpp,$(wildcard sdk/examples/*.cpp)) $(wildcard sdk/examples/*.c) $(wildcard tests/cc/*.c)
+SRCFILES := $(filter-out sdk/examples/editmd.cpp sdk/examples/curl.cpp sdk/examples/browse.cpp sdk/examples/mail.cpp sdk/examples/irc.cpp sdk/examples/play.cpp,$(wildcard sdk/examples/*.cpp)) $(wildcard sdk/examples/*.c) $(wildcard tests/cc/*.c)
 SRCDSK   := $(DIST)/lincpc-src.dsk
 src: $(SRCDSK)
 $(SRCDSK): $(SRCFILES) tools/mkrepo.py
@@ -481,17 +481,21 @@ $(BUILD)/desk/DESKMD: sdk/include/lincpc.inc $(SDKSRC) sdk/desk/markdown.cpp sdk
 	@mkdir -p $(BUILD)/desk
 	$(PYTHON) tools/lcc.py sdk/desk/markdown.cpp -o $@ --pages 29
 # Spreadsheet (plan item 96): the package spreadsheet, deskcalc and xlsx
-$(BUILD)/desk/DESKCALC: sdk/include/lincpc.inc $(SDKSRC) sdk/desk/calc.cpp sdk/desk/filedlg.h sdk/include/desk.h
+$(BUILD)/desk/DESKCALC: sdk/include/lincpc.inc $(SDKSRC) sdk/desk/calc.cpp sdk/desk/chart.h sdk/desk/pix.h sdk/desk/filedlg.h \
+                        $(BUILD)/desk/pixr.h $(BUILD)/desk/chartfont.h sdk/include/desk.h sdk/include/deskdraw.h
 	@mkdir -p $(BUILD)/desk
-	$(PYTHON) tools/lcc.py sdk/desk/calc.cpp -o $@ --pages 36
-$(BUILD)/desk/XLSX: sdk/include/lincpc.inc $(SDKSRC) sdk/desk/xlsx.cpp sdk/desk/ooxml.h
+	$(PYTHON) tools/lcc.py sdk/desk/calc.cpp -o $@ -I $(BUILD)/desk --pages 41 --small
+$(BUILD)/desk/chartfont.h: tools/mkfont4.py
 	@mkdir -p $(BUILD)/desk
-	$(PYTHON) tools/lcc.py sdk/desk/xlsx.cpp -o $@ --pages 40
+	$(PYTHON) tools/mkfont4.py $@ chart
+$(BUILD)/desk/XLSX: sdk/include/lincpc.inc $(SDKSRC) sdk/desk/xlsx.cpp sdk/desk/ooxml.h sdk/desk/unzip.h
+	@mkdir -p $(BUILD)/desk
+	$(PYTHON) tools/lcc.py sdk/desk/xlsx.cpp -o $@ --pages 44
 # Document (plan item 97): the package document, deskdoc (Markdown's editor on a .docx) and docx
 $(BUILD)/desk/DESKDOC: sdk/include/lincpc.inc $(SDKSRC) sdk/desk/docedit.cpp sdk/desk/markdown.cpp sdk/desk/edit.h sdk/desk/filedlg.h sdk/desk/util.h sdk/include/desk.h
 	@mkdir -p $(BUILD)/desk
 	$(PYTHON) tools/lcc.py sdk/desk/docedit.cpp -o $@ --pages 29
-$(BUILD)/desk/DOCX: sdk/include/lincpc.inc $(SDKSRC) sdk/desk/docx.cpp sdk/desk/ooxml.h
+$(BUILD)/desk/DOCX: sdk/include/lincpc.inc $(SDKSRC) sdk/desk/docx.cpp sdk/desk/ooxml.h sdk/desk/unzip.h
 	@mkdir -p $(BUILD)/desk
 	$(PYTHON) tools/lcc.py sdk/desk/docx.cpp -o $@ --pages 40
 # Mail (plan item 98): the package deskmail, a window over mail
@@ -509,11 +513,86 @@ $(BUILD)/desk/DESKWEB: sdk/include/lincpc.inc $(SDKSRC) sdk/desk/web.cpp sdk/inc
 $(BUILD)/desk/GIFPIC: sdk/include/lincpc.inc $(SDKSRC) sdk/desk/gifpic.cpp sdk/include/gif.h
 	@mkdir -p $(BUILD)/desk
 	$(PYTHON) tools/lcc.py sdk/desk/gifpic.cpp -o $@ --pages 76
+# Paint (plan item 199): the package deskpaint; paint.asm, its routines that draw in the picture's bank
+$(BUILD)/desk/paintb.h: sdk/desk/paint.asm tools/mkblob.py
+	@mkdir -p $(BUILD)/desk
+	$(PYTHON) tools/mkblob.py sdk/desk/paint.asm $@ paint gaps
+$(BUILD)/desk/pixb.h: sdk/desk/paint.asm tools/mkblob.py
+	mkdir -p $(BUILD)/desk
+	$(PYTHON) tools/mkblob.py sdk/desk/paint.asm $@ paint gaps -DPIXONLY=1 -DBITS=1
+$(BUILD)/desk/pixm.h: sdk/desk/paint.asm tools/mkblob.py
+	mkdir -p $(BUILD)/desk
+	$(PYTHON) tools/mkblob.py sdk/desk/paint.asm $@ paint gaps -DPIXONLY=1 -DMAN=1
+$(BUILD)/desk/pixr.h: sdk/desk/paint.asm tools/mkblob.py
+	mkdir -p $(BUILD)/desk
+	$(PYTHON) tools/mkblob.py sdk/desk/paint.asm $@ paint gaps -DPIXONLY=1
+$(BUILD)/desk/chessb.h: sdk/desk/chess.asm tools/mkblob.py
+	mkdir -p $(BUILD)/desk
+	$(PYTHON) tools/mkblob.py sdk/desk/chess.asm $@ chess gaps align
+$(BUILD)/desk/men.h: tools/mkmen.py
+	mkdir -p $(BUILD)/desk
+	$(PYTHON) tools/mkmen.py $@
+$(BUILD)/desk/DESKPNT: sdk/include/lincpc.inc $(SDKSRC) sdk/desk/paint.cpp $(BUILD)/desk/paintb.h sdk/desk/util.h \
+                       sdk/desk/scr.h sdk/desk/filedlg.h sdk/include/desk.h sdk/include/deskdraw.h
+	$(PYTHON) tools/lcc.py sdk/desk/paint.cpp -o $@ -I $(BUILD)/desk --pages 38
+# Music (plan item 201): the package music, a tracker for the AY and its player; the songs in sdk/music
+$(BUILD)/desk/DESKMUS: sdk/include/lincpc.inc $(SDKSRC) sdk/desk/music.cpp sdk/include/music.h sdk/include/snd.h sdk/desk/util.h \
+                       sdk/desk/filedlg.h sdk/include/desk.h
+	@mkdir -p $(BUILD)/desk
+	$(PYTHON) tools/lcc.py sdk/desk/music.cpp -o $@ --pages 41
+$(BUILD)/PLAY: sdk/include/lincpc.inc $(SDKSRC) sdk/examples/play.cpp sdk/include/music.h sdk/include/snd.h
+	$(PYTHON) tools/lcc.py sdk/examples/play.cpp -o $@ --pages 32
+$(BUILD)/%.mus: sdk/music/%.txt tools/mkmus.py
+	$(PYTHON) tools/mkmus.py $< $@
+SONGS := $(patsubst sdk/music/%.txt,$(BUILD)/%.mus,$(wildcard sdk/music/*.txt))
+# Solitaire and Mines (plan item 202): the package deskgames; pix.h draws with paint.asm's routines
+$(BUILD)/desk/DESKSOL: sdk/include/lincpc.inc $(SDKSRC) sdk/desk/solitaire.cpp sdk/desk/pix.h $(BUILD)/desk/pixb.h \
+                       sdk/include/desk.h sdk/include/deskdraw.h
+	$(PYTHON) tools/lcc.py sdk/desk/solitaire.cpp -o $@ -I $(BUILD)/desk --pages 26
+$(BUILD)/desk/DESKMINE: sdk/include/lincpc.inc $(SDKSRC) sdk/desk/mines.cpp sdk/desk/pix.h $(BUILD)/desk/pixb.h \
+                       sdk/desk/util.h sdk/include/desk.h sdk/include/deskdraw.h
+	$(PYTHON) tools/lcc.py sdk/desk/mines.cpp -o $@ -I $(BUILD)/desk --pages 26
+# Slides (plan item 204): the package deskslides; slides has the fonts of the desktop
+$(BUILD)/desk/SLIDES: sdk/include/lincpc.inc $(SDKSRC) sdk/desk/slides.cpp sdk/desk/slide.h sdk/desk/scr.h sdk/desk/util.h \
+                      sdk/include/gfx.h $(BUILD)/desk/font4.h $(BUILD)/desk/font8.h
+	$(PYTHON) tools/lcc.py sdk/desk/slides.cpp -o $@ -I $(BUILD)/desk --pages 40
+$(BUILD)/desk/DESKSLID: sdk/include/lincpc.inc $(SDKSRC) sdk/desk/present.cpp sdk/desk/slide.h sdk/desk/util.h \
+                        sdk/desk/filedlg.h sdk/include/desk.h
+	$(PYTHON) tools/lcc.py sdk/desk/present.cpp -o $@ --pages 28
+# zip, unzip and Zip (plan item 203): the package zip has the first two, deskzip the window
+$(BUILD)/desk/inflateb.h: sdk/desk/inflate.asm tools/mkblob.py
+	mkdir -p $(BUILD)/desk
+	$(PYTHON) tools/mkblob.py sdk/desk/inflate.asm $@ inflate gaps
+$(BUILD)/desk/crcb.h: sdk/desk/crc.asm tools/mkblob.py
+	mkdir -p $(BUILD)/desk
+	$(PYTHON) tools/mkblob.py sdk/desk/crc.asm $@ crc gaps
+$(BUILD)/ZIP: sdk/include/lincpc.inc $(SDKSRC) sdk/desk/zip.cpp sdk/desk/crc.h $(BUILD)/desk/crcb.h
+	$(PYTHON) tools/lcc.py sdk/desk/zip.cpp -o $@ -I $(BUILD)/desk --pages 24
+$(BUILD)/UNZIP: sdk/include/lincpc.inc $(SDKSRC) sdk/desk/unzip.cpp sdk/desk/unzip.h sdk/desk/crc.h $(BUILD)/desk/crcb.h \
+                $(BUILD)/desk/inflateb.h
+	$(PYTHON) tools/lcc.py sdk/desk/unzip.cpp -o $@ -I $(BUILD)/desk --pages 82
+$(BUILD)/desk/DESKZIP: sdk/include/lincpc.inc $(SDKSRC) sdk/desk/zipwin.cpp sdk/desk/util.h sdk/desk/opener.h \
+                       sdk/desk/filedlg.h sdk/include/desk.h
+	$(PYTHON) tools/lcc.py sdk/desk/zipwin.cpp -o $@ --pages 28
+# Calendar and its reminders (plan item 205): the package deskcal
+$(BUILD)/desk/DESKCAL: sdk/include/lincpc.inc $(SDKSRC) sdk/desk/calendar.cpp sdk/desk/cal.h sdk/desk/util.h sdk/include/desk.h
+	$(PYTHON) tools/lcc.py sdk/desk/calendar.cpp -o $@ --pages 36
+$(BUILD)/desk/CALWATCH: sdk/include/lincpc.inc $(SDKSRC) sdk/desk/calwatch.cpp sdk/desk/cal.h sdk/desk/jingle.h sdk/desk/util.h \
+                        sdk/include/desk.h sdk/include/snd.h
+	$(PYTHON) tools/lcc.py sdk/desk/calwatch.cpp -o $@ --pages 14
+# Chess (plan item 206): in the package deskgames; its engine is chess.h with chess.asm
+$(BUILD)/desk/DESKCHES: sdk/include/lincpc.inc $(SDKSRC) sdk/desk/chess.cpp sdk/desk/chess.h sdk/desk/pix.h sdk/desk/util.h \
+                        $(BUILD)/desk/pixm.h $(BUILD)/desk/chessb.h $(BUILD)/desk/men.h sdk/include/desk.h sdk/include/deskdraw.h
+	$(PYTHON) tools/lcc.py sdk/desk/chess.cpp -o $@ -I $(BUILD)/desk --pages 41
+# scrview (plan item 200): a picture on the whole screen, and its colours; Paint has the desktop run it
+$(BUILD)/desk/SCRVIEW: sdk/include/lincpc.inc $(SDKSRC) sdk/desk/scrview.cpp sdk/desk/scr.h sdk/desk/util.h \
+                       sdk/include/gfx.h $(BUILD)/desk/font4.h
+	$(PYTHON) tools/lcc.py sdk/desk/scrview.cpp -o $@ -I $(BUILD)/desk --pages 30
 # Snake on the desktop (plan item 102): the package desksnake
 $(BUILD)/desk/DESKSNAKE: sdk/include/lincpc.inc $(SDKSRC) sdk/desk/snake.cpp sdk/include/desk.h
 	@mkdir -p $(BUILD)/desk
 	$(PYTHON) tools/lcc.py sdk/desk/snake.cpp -o $@ --pages 8
-$(BUILD)/desk/DESKFILE: sdk/include/lincpc.inc $(SDKSRC) sdk/desk/files.cpp sdk/desk/util.h sdk/include/desk.h
+$(BUILD)/desk/DESKFILE: sdk/include/lincpc.inc $(SDKSRC) sdk/desk/files.cpp sdk/desk/util.h sdk/desk/opener.h sdk/include/desk.h
 	@mkdir -p $(BUILD)/desk
 	$(PYTHON) tools/lcc.py sdk/desk/files.cpp -o $@ --pages 17
 # the Open and Save dialog of the desktop's programs (plan item 162: sdk/desk/filedlg.h starts it)
@@ -564,6 +643,11 @@ $(REPO)/INDEX: $(BUILD)/LCLOW.BIN $(BUILD)/kexec/KEXEC $(BUILD)/cpk/CPK $(BUILD)
                $(BUILD)/desk/DESKCALC $(BUILD)/desk/XLSX sdk/desk/calc.app \
                $(BUILD)/desk/DESKDOC $(BUILD)/desk/DOCX sdk/desk/docedit.app $(BUILD)/desk/DESKMAIL sdk/desk/mail.app \
                $(BUILD)/desk/DESKWEB $(BUILD)/desk/GIFPIC sdk/desk/web.app $(BUILD)/desk/DESKSNAKE sdk/desk/snake.app \
+               $(BUILD)/desk/DESKPNT $(BUILD)/desk/SCRVIEW sdk/desk/paint.app \
+               $(BUILD)/desk/DESKMUS $(BUILD)/PLAY $(SONGS) $(BUILD)/desk/DESKSOL $(BUILD)/desk/DESKMINE $(BUILD)/desk/DESKCHES \
+               $(BUILD)/ZIP $(BUILD)/UNZIP $(BUILD)/desk/DESKZIP $(BUILD)/desk/DESKSLID $(BUILD)/desk/SLIDES \
+               $(BUILD)/desk/DESKCAL $(BUILD)/desk/CALWATCH sdk/desk/calendar.auto \
+               $(foreach a,music solitaire mines chess zip slides calendar,sdk/desk/$(a).app) \
                $(BUILD)/MAIL \
                $(BUILD)/sb/SB $(BUILD)/sb/SBSPRITE $(BUILD)/desk/DESKSB $(BUILD)/desk/CALCULAT sdk/desk/calculator.app sdk/desk/sbedit.app $(BUILD)/sb/help.txt $(BUILD)/sb/HELP.HLP $(BUILD)/desk/SBHELP sdk/desk/sbhelp.app $(wildcard sdk/sb/examples/*)
 	$(PYTHON) tools/mkrepo.py --repo $(REPO)
@@ -743,6 +827,38 @@ test-deskmode: $(DSK) $(DESKPRG) $(BUILD)/desk/DESKSNAKE $(BUILD)/desk/kmod.bin 
 # the sizes of windows (plan item 172): the box in the title, the sides of the screen, the edges
 test-winsize: $(DSK) $(DESKPRG) $(BUILD)/desk/kmod.bin $(BUILD)/cpcemu1m/libcpcheadless.so
 	CPCEMU_DIR=$(BUILD)/cpcemu1m $(PYTHON) tests/winsize.py
+
+# Music (plan item 201): its engine on the PC, the AY's registers on the CPC, the tracker, what it writes for programs
+test-music: $(DSK) $(DESKPRG) $(BUILD)/desk/DESKMUS $(BUILD)/PLAY $(SONGS) $(BUILD)/sb/SB $(BUILD)/desk/kmod.bin $(BUILD)/cpcemu1m/libcpcheadless.so
+	CPCEMU_DIR=$(BUILD)/cpcemu1m $(PYTHON) tests/music.py
+
+# Solitaire and Mines (plan item 202), played by the rules in the three modes
+test-deskgames: $(DSK) $(DESKPRG) $(BUILD)/desk/DESKSOL $(BUILD)/desk/DESKMINE $(BUILD)/desk/kmod.bin $(BUILD)/cpcemu1m/libcpcheadless.so
+	CPCEMU_DIR=$(BUILD)/cpcemu1m $(PYTHON) tests/deskgames.py
+
+# Chess (plan item 206): the engine against known numbers, on the PC and on the CPC, and the window
+test-chess: $(DSK) $(DESKPRG) $(BUILD)/desk/DESKCHES $(BUILD)/desk/kmod.bin $(BUILD)/cpcemu1m/libcpcheadless.so
+	CPCEMU_DIR=$(BUILD)/cpcemu1m $(PYTHON) tests/chess.py
+
+# The charts of Spreadsheet (plan item 207), measured on the screen, saved and opened
+test-charts: $(DSK) $(DESKPRG) $(BUILD)/desk/DESKCALC $(BUILD)/desk/XLSX $(BUILD)/desk/kmod.bin $(BUILD)/cpcemu1m/libcpcheadless.so
+	CPCEMU_DIR=$(BUILD)/cpcemu1m $(PYTHON) tests/charts.py
+
+# zip and unzip against Python's, the window Zip and Files' button (plan item 203)
+test-zip: $(DSK) $(DESKPRG) $(BUILD)/ZIP $(BUILD)/UNZIP $(BUILD)/desk/DESKZIP $(BUILD)/cpcemu1m/libcpcheadless.so
+	CPCEMU_DIR=$(BUILD)/cpcemu1m $(PYTHON) tests/zip.py
+
+# Calendar, and what it tells (plan item 205)
+test-deskcal: $(DSK) $(DESKPRG) $(BUILD)/desk/DESKCAL $(BUILD)/desk/CALWATCH $(BUILD)/cpcemu1m/libcpcheadless.so
+	CPCEMU_DIR=$(BUILD)/cpcemu1m $(PYTHON) tests/deskcal.py
+
+# slides on the console and the desktop's Slides (plan item 204)
+test-slides: $(DSK) $(DESKPRG) $(BUILD)/desk/SLIDES $(BUILD)/desk/DESKSLID $(BUILD)/cpcemu1m/libcpcheadless.so
+	CPCEMU_DIR=$(BUILD)/cpcemu1m $(PYTHON) tests/slides.py
+
+# Paint (plan item 199): its routines alone, then the program on desktops of the three modes
+test-paint: $(DSK) $(DESKPRG) $(BUILD)/desk/DESKPNT $(BUILD)/desk/SCRVIEW $(BUILD)/desk/kmod.bin $(BUILD)/cpcemu1m/libcpcheadless.so
+	CPCEMU_DIR=$(BUILD)/cpcemu1m $(PYTHON) tests/paint.py
 
 # Web's pictures over the network (plan item 169): web.cpp on the PC against a server of the test
 test-webpic:
@@ -944,5 +1060,5 @@ clean:
 	rm -f $(BUILD)/*.BIN $(BUILD)/*.sym $(BUILD)/*.cpr $(BUILD)/*.rom $(BUILD)/*.bin
 	rm -rf $(DIST)
 
-.PHONY: all dsk rom src hdb games apps sprites hellendb check test test-gif test-keep test-webpic test-deskmode test-winsize test-sb test-sbdesk test-sh test-savepace test-ramusr test-cpkcache test-ldcard test-svboot test-csspeed test-sdk test-parts test-cc test-cc-native test-fm \ test-irc test-joe test-desklogin test-sbwin test-deskedit test-deskplay test-termkeys
+.PHONY: test-charts test-chess all dsk rom src hdb games apps sprites hellendb check test test-gif test-keep test-paint test-music test-deskgames test-slides test-zip test-deskcal test-webpic test-deskmode test-winsize test-sb test-sbdesk test-sh test-savepace test-ramusr test-cpkcache test-ldcard test-svboot test-csspeed test-sdk test-parts test-cc test-cc-native test-fm \ test-irc test-joe test-desklogin test-sbwin test-deskedit test-deskplay test-termkeys
 	test-hdb test-hdb-cpc test-neofetch test-service test-cs test-snake test-code test-csc test-where test-areas test-trace test-cdb test-gfx test-snd test-romboot test-crypto test-sshd test-autosave test-kexec sshd sshd-pc test-vrouves test-editmd test-curl test-browse test-mail test-desk test-xlsx test-docx test-lang test-pccs pc-vrouves pc-comet lang desk code csc net sdk clean rvm win1984 mailbridge-setup

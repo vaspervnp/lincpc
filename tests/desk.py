@@ -51,6 +51,8 @@ def build():
                    stdout=subprocess.DEVNULL)
     subprocess.run([py, "tools/mkfont8.py", "build/desk/font8.h"], cwd=ROOT, check=True,
                    stdout=subprocess.DEVNULL)
+    for cmd in ("mkfont4.py build/desk/chartfont.h chart", "mkblob.py sdk/desk/paint.asm build/desk/pixr.h paint gaps -DPIXONLY=1"):
+        subprocess.run([py] + ("tools/" + cmd).split(), cwd=ROOT, check=True, stdout=subprocess.DEVNULL)     # (Spreadsheet's charts)
     subprocess.run([py, "tools/mkicons.py", "build/desk/icons.h"], cwd=ROOT, check=True,
                    stdout=subprocess.DEVNULL)
     for src, out, pages in (("sdk/desk/desk.cpp", "DESK", "86"), ("sdk/desk/startx.cpp", "STARTX", "4"),
@@ -58,13 +60,13 @@ def build():
                             ("sdk/desk/settings.cpp", "DESKSET", "10"), ("sdk/desk/tasks.cpp", "DESKTSK", "10"),
                             ("sdk/desk/term.cpp", "DESKTERM", "16"), ("sdk/desk/notepad.cpp", "DESKNOTE", "29"),
                             ("sdk/desk/files.cpp", "DESKFILE", "17"), ("sdk/desk/filedlg.cpp", "DESKOPEN", "16"), ("sdk/desk/markdown.cpp", "DESKMD", "29"),
-                            ("sdk/desk/calc.cpp", "DESKCALC", "36"), ("sdk/desk/xlsx.cpp", "XLSX", "40"),
+                            ("sdk/desk/calc.cpp", "DESKCALC", "41"), ("sdk/desk/xlsx.cpp", "XLSX", "44"),
                             ("sdk/desk/docedit.cpp", "DESKDOC", "29"), ("sdk/desk/docx.cpp", "DOCX", "40"),
                             ("sdk/desk/mailwin.cpp", "DESKMAIL", "33"), ("sdk/examples/mail.cpp", "MAIL", "80"),
                             ("sdk/desk/web.cpp", "DESKWEB", "32"), ("sdk/desk/snake.cpp", "DESKSNK", "8"),
                             ("sdk/desk/gifpic.cpp", "GIFPIC", "76")):
         subprocess.run([py, "tools/lcc.py", src, "-o", os.path.join(BUILD, out), "-I", "build/desk",
-                        "--pages", pages, "--file-max", "65408"], cwd=ROOT, check=True, stdout=subprocess.DEVNULL)
+                        "--pages", pages, "--file-max", "65408"] + (["--small"] if out == "DESKCALC" else []), cwd=ROOT, check=True, stdout=subprocess.DEVNULL)
     subprocess.run([py, "tools/lcs.py", "sdk/desk/hellocs.cs", "-o", os.path.join(BUILD, "DESKHICS"), "--pages",
                     "20"], cwd=ROOT, check=True, stdout=subprocess.DEVNULL)
     import xlsx as xltest               # a workbook for Spreadsheet (plan item 96), as Excel writes one
@@ -150,7 +152,8 @@ def main():
     dsk2 = os.path.join(BUILD, "desk2.dsk")     # (the boot disc has no room for them all: a second one,
     dsk3 = os.path.join(BUILD, "desk3.dsk")     #  a third, and a fourth for the second session)
     dsk4 = os.path.join(BUILD, "desk4.dsk")
-    for d in (dsk2, dsk3, dsk4):
+    dsk5 = os.path.join(BUILD, "desk5.dsk")     # (Spreadsheet's)
+    for d in (dsk2, dsk3, dsk4, dsk5):
         if os.path.exists(d):
             os.remove(d)
         subprocess.run(["iDSK", os.path.basename(d), "-n"], cwd=BUILD, check=True, stdout=subprocess.DEVNULL,
@@ -159,8 +162,8 @@ def main():
     DESK1 = ("DESK.1",) if os.path.exists(os.path.join(BUILD, "DESK.1")) else ()
     for disc, files in ((dsk, ("DESKMOD", "DESK", "STARTX", "DESKHI", "DESKABT", "DESKSET")),    # (the boot disc: full)
                         (dsk4, ("DESKWEB", "A.HTM", "B.HTM", "DESKSNK", "SNAKE.APP", "GIFPIC", "PIC.GIF")),
-                        (dsk2, ("DESKNOTE", "DESKFILE", "DESKOPEN", "DESKHICS", "DESKMODX", "DESKMD", "DESKCALC", "XLSX",
-                                "BOOK.XLS", "DESKTSK") + DESK1),
+                        (dsk2, ("DESKNOTE", "DESKFILE", "DESKOPEN", "DESKHICS", "DESKMODX", "DESKMD", "DESKTSK") + DESK1),
+                        (dsk5, ("DESKCALC", "XLSX", "BOOK.XLS")),
                         (dsk3, ("DESKDOC", "DOCX", "LETTER.DOC", "DESKMAIL", "MAIL", "MKAPPS", "DESKTERM", "GR.MD"))):
         for f in files:                 # (iDSK with cwd set: it mangles long paths)
             subprocess.run(["iDSK", os.path.basename(disc), "-i", f, "-t", "2"], cwd=BUILD, check=True,
@@ -188,15 +191,15 @@ def main():
                            "cp /media/fd0/deskhics /usr/bin/deskhellocs", "chmod 755 /usr/bin/deskhellocs",
                            "cp /media/fd0/deskmodx /tmp/kmodx",
                            "cp /media/fd0/deskmd /usr/bin/deskmd", "chmod 755 /usr/bin/deskmd",
-                           "cp /media/fd0/deskcalc /usr/bin/deskcalc", "cp /media/fd0/xlsx /usr/bin/xlsx",
+                           "disc5", "cp /media/fd0/deskcalc /usr/bin/deskcalc", "cp /media/fd0/xlsx /usr/bin/xlsx",
                            "chmod 755 /usr/bin/deskcalc /usr/bin/xlsx", "cp /media/fd0/book.xls /root/book.xlsx",
                            "disc3", "cp /media/fd0/deskdoc /usr/bin/deskdoc", "cp /media/fd0/docx /usr/bin/docx",
                            "chmod 755 /usr/bin/deskdoc /usr/bin/docx", "cp /media/fd0/letter.doc /root/letter.docx",
                            "cp /media/fd0/deskmail /usr/bin/deskmail", "cp /media/fd0/mail /usr/bin/mail",
                            "chmod 755 /usr/bin/deskmail /usr/bin/mail", "cp /media/fd0/mkapps /root/mkapps",
                            "cp /media/fd0/deskterm /usr/bin/deskterm", "chmod 755 /usr/bin/deskterm"]):
-        if c in ("disc2", "disc3"):
-            cctest.swap(s, dsk2 if c == "disc2" else dsk3)
+        if c in ("disc2", "disc3", "disc5"):
+            cctest.swap(s, dsk2 if c == "disc2" else dsk3 if c == "disc3" else dsk5)
             continue
         r = until(s, c, "i%d" % i)
         ok = ok and (r or i < 2)

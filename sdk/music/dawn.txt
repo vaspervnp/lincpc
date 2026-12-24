@@ -1,0 +1,22 @@
+# dawn.txt - a slow example (plan item 201): long notes with a vibrato over broken chords
+title First light
+tempo 8
+loop 0
+ins 1 Flute  vol=12 attack=3 fade=14 vib=1
+ins 2 Harp   vol=11 fade=3
+ins 3 Deep   vol=11 attack=1 fade=10
+ins 4 Bell   vol=10 fade=5 arp=12,0 speed=1
+order 0 1 0 2
+
+pattern 0
+A i2 A3:2 C4:2 E4:2 A4:2 E4:2 C4:2 E4:2 C4:2  F3:2 A3:2 C4:2 F4:2 C4:2 A3:2 C4:2 A3:2
+B i1 E5:8 D5:4 C5:4  A4:12 G4:4
+C i3 A2:16 F2:16
+pattern 1
+A i2 C3:2 G3:2 C4:2 E4:2 G4:2 E4:2 C4:2 G3:2  G3:2 B3:2 D4:2 G4:2 D4:2 B3:2 D4:2 B3:2
+B i1 C5:6 D5:2 E5:4 G5:4  D5:12 i4 G5:2 D6:2
+C i3 C2:16 G2:16
+pattern 2
+A i2 F3:2 A3:2 C4:2 F4:2 G3:2 B3:2 D4:2 G4:2  A3:2 C4:2 E4:2 A4:2 C5:2 A4:2 E4:2 C4:2
+B i1 F5:4 E5:4 D5:4 B4:4  A4:12 i4 E5:2 A5:2
+C i3 F2:8 G2:8 A2:16
