@@ -21,6 +21,7 @@ Node g_node[NNODES];
 int g_nnodes;
 Stmt g_st;
 char g_sqlbuf[SQLMAX + 8];
+int g_params;                           // a ? stands for a value: in a statement that is prepared, not done
 
 static char *g_sql;                     // the statement
 static char *lx;                        // what of it is still to be read
@@ -380,6 +381,11 @@ static int primary(void)
         if (e < 0 || want(')') < 0)
             return -1;
         return e;
+    case '?':                           // (what it stands for comes when the statement is done)
+        if (!g_params)
+            break;
+        next();
+        return node(N_NULL, 0, 0);
     case TK_KW + K_NULL:
         next();
         return node(N_NULL, 0, 0);
@@ -680,6 +686,8 @@ static int limit(void)
 {
     if (!gotk(K_LIMIT))
         return 0;
+    if (g_params && tk == '?')          // LIMIT ?: as a number
+        tk = TK_NUM;
     if (tk != TK_NUM)
         return syntax();
     g_st.limit = tkv;
@@ -991,11 +999,31 @@ static int column_def(Table *t)
     return 0;
 }
 
+static int check_keys(Table *t)
+{
+    int c;
+    int keys = 0;
+    int autos = 0;
+    for (c = 0; c < t->ncols; c++) {
+        if (t->col[c].flags & F_PRIMARY)
+            keys++;
+        if (t->col[c].flags & F_AUTOINC) {
+            autos++;
+            if (t->col[c].type != T_INT || !(t->col[c].flags & (F_PRIMARY | F_UNIQUE)))
+                autos = 2;
+        }
+    }
+    if (autos > 1)
+        return fail(1075, "Incorrect table definition; there can be only one auto column and it must be "
+                    "defined as a key", 0);
+    if (keys > 1)
+        return fail(1068, "Multiple primary key defined", 0);
+    return 0;
+}
+
 static int create_table(void)
 {
     Table *t = &g_tab[0];
-    int c;
-    int keys = 0;
     g_st.kind = S_CREATE_TABLE;
     if (gotk(K_IF)) {
         if (wantk(K_NOT) < 0 || wantk(K_EXISTS) < 0)
@@ -1009,20 +1037,305 @@ static int create_table(void)
         if (column_def(t) < 0)
             return -1;
     } while (got(','));
-    if (want(')') < 0)
+    if (want(')') < 0 || check_keys(t) < 0)
         return -1;
-    for (c = 0; c < t->ncols; c++) {
-        if (t->col[c].flags & F_PRIMARY)
-            keys++;
-        if ((t->col[c].flags & F_AUTOINC) && (t->col[c].type != T_INT || !(t->col[c].flags & (F_PRIMARY | F_UNIQUE))))
-            return fail(1075, "Incorrect table definition; there can be only one auto column and it must be "
-                        "defined as a key", 0);
-    }
-    if (keys > 1)
-        return fail(1068, "Multiple primary key defined", 0);
     while (tk != TK_EOF && tk != ';')   // ENGINE=..., DEFAULT CHARSET=...: read and left alone
         next();
     return 0;
+}
+
+// ---- ALTER TABLE: what it says is read only when the table is there (alter.cpp calls alter_list), and done
+// to its definition as it is read. A statement with a mistake has changed nothing in the files by then.
+
+static int is_word(const char *w)       // an unquoted word that is no keyword (it is still good as a name elsewhere)
+{
+    return tk == TK_IDENT && tkp == tks && ieq(tkp, tkn, w);
+}
+
+static int gotw(const char *w)
+{
+    if (!is_word(w))
+        return 0;
+    next();
+    return 1;
+}
+
+static int table_name(void)             // name or db.name, and nothing behind it that would be another name for it
+{
+    if (name(&g_st.tname[0], &g_st.tlen[0]) < 0)
+        return -1;
+    if (got('.')) {
+        g_st.db = g_st.tname[0];
+        g_st.dblen = g_st.tlen[0];
+        if (name(&g_st.tname[0], &g_st.tlen[0]) < 0)
+            return -1;
+    }
+    g_st.ntab = 1;
+    return 0;
+}
+
+static int no_column(Table *t, const char *p, int n)
+{
+    failn(1054, "Unknown column '%s' in '", p, n);
+    strcat(g_errmsg, t->name);
+    strcat(g_errmsg, "'");
+    return -1;
+}
+
+static int old_column(Table *t)         // a column by its name: its number
+{
+    const char *p;
+    int n, c;
+    if (name(&p, &n) < 0)
+        return -1;
+    c = tb_column(t, p, n);
+    return c < 0 ? no_column(t, p, n) : c;
+}
+
+static char *al_map, *al_names;
+
+static void column_to(Table *t, int from, int to)       // the column moves there, with what belongs to it
+{
+    Column k;
+    char nm[COLNAME];
+    char m = al_map[from];
+    int nx;
+    k = t->col[from];
+    memcpy(nm, al_names + from * COLNAME, COLNAME);
+    while (from != to) {
+        nx = from < to ? from + 1 : from - 1;
+        t->col[from] = t->col[nx];
+        al_map[from] = al_map[nx];
+        memcpy(al_names + from * COLNAME, al_names + nx * COLNAME, COLNAME);
+        from = nx;
+    }
+    t->col[to] = k;
+    al_map[to] = m;
+    memcpy(al_names + to * COLNAME, nm, COLNAME);
+}
+
+static int alter_place(Table *t, int c) // [FIRST | AFTER column]: where the column at c goes
+{
+    int to;
+    if (gotw("first"))
+        column_to(t, c, 0);
+    else if (gotw("after")) {
+        to = old_column(t);
+        if (to < 0)
+            return -1;
+        if (to != c)
+            column_to(t, c, to < c ? to + 1 : to);
+    }
+    return 0;
+}
+
+static void keep_name(Table *t, int c)  // the column gets another name: its index stays called as it was
+{
+    char *s = al_names + c * COLNAME;
+    if (!*s && (t->col[c].flags & (F_UNIQUE | F_INDEX)))
+        memcpy(s, t->col[c].name, COLNAME);
+}
+
+static int key_by_name(Table *t, const char *p, int n)  // the column whose index is called so, or -1
+{
+    int c;
+    const char *s;
+    for (c = 0; c < t->ncols; c++) {
+        s = al_names + c * COLNAME;
+        if ((t->col[c].flags & (F_UNIQUE | F_INDEX)) && ieq(p, n, *s ? s : t->col[c].name))
+            return c;
+    }
+    return failn(1091, "Can't DROP INDEX '%s'; check that it exists", p, n);
+}
+
+static int alter_add(Table *t)          // ADD ...
+{
+    int c;
+    int n = t->ncols;
+    int key = tk == TK_KW + K_PRIMARY || tk == TK_KW + K_UNIQUE || tk == TK_KW + K_KEY || tk == TK_KW + K_INDEX;
+    char old[MAXCOLS];
+    if (key)
+        for (c = 0; c < n; c++) {       // (key_columns only sets flags: which column got one?)
+            old[c] = t->col[c].flags;
+            t->col[c].flags &= F_NOTNULL | F_AUTOINC;
+            g_st.setlen[c] = 0;
+        }
+    else {
+        if (is_word("constraint") || is_word("foreign") || is_word("fulltext") || is_word("spatial"))
+            return failn(1235, "This version of HellenDB doesn't yet support '%s'", tkp, tkn);
+        gotw("column");
+    }
+    if (column_def(t) < 0)
+        return -1;
+    if (!key) {
+        if (n == MAXCOLS)
+            return fail(1117, "Too many columns: a HellenDB table has 16 at most", 0);
+        al_map[n] = 255;
+        al_names[n * COLNAME] = 0;
+        return alter_place(t, n);
+    }
+    for (c = 0; c < n; c++) {
+        if (t->col[c].flags & (F_PRIMARY | F_UNIQUE | F_INDEX)) {
+            if ((old[c] & (F_UNIQUE | F_INDEX)) || ((old[c] & F_PRIMARY) && !(t->col[c].flags & F_PRIMARY)))
+                return unsupported("two indexes of one column");
+            if (old[c] & F_PRIMARY)
+                return fail(1068, "Multiple primary key defined", 0);
+            if (g_st.setlen[c] >= COLNAME)
+                return failn(1059, "Identifier name '%s' is too long", g_st.setcol[c], g_st.setlen[c]);
+            memset(al_names + c * COLNAME, 0, COLNAME);
+            if (g_st.setlen[c])
+                memcpy(al_names + c * COLNAME, g_st.setcol[c], g_st.setlen[c]);
+        }
+        t->col[c].flags |= old[c];
+    }
+    if (!gotw("visible"))               // (MySQL 8 says so of an index, and Workbench to a server it takes for one)
+        gotw("invisible");
+    return 0;
+}
+
+static int alter_change(Table *t, int rename)   // CHANGE old definition, MODIFY definition
+{
+    int c, n;
+    const char *p = tkp;
+    int pn = tkn;
+    char flags;
+    if (rename) {
+        c = old_column(t);
+        if (c < 0)
+            return -1;
+    } else {
+        if (!is_name())
+            return syntax();
+        c = tb_column(t, p, pn);
+        if (c < 0)
+            return no_column(t, p, pn);
+    }
+    n = t->ncols;
+    flags = t->col[c].flags & (F_PRIMARY | F_UNIQUE | F_INDEX);
+    keep_name(t, c);
+    t->col[c].name[0] = 0;              // (the new one may be called as the old one is)
+    if (column_def(t) < 0)
+        return -1;
+    if (ieq(al_names + c * COLNAME, strlen(al_names + c * COLNAME), t->col[n].name))
+        al_names[c * COLNAME] = 0;      // (it is)
+    t->ncols = n;
+    if ((t->col[n].flags & (F_PRIMARY | F_UNIQUE)) && flags && !(flags & (F_PRIMARY | F_UNIQUE)))
+        return unsupported("two indexes of one column");
+    t->col[c] = t->col[n];
+    t->col[c].flags |= flags & F_PRIMARY ? flags | F_NOTNULL : flags;
+    return alter_place(t, c);
+}
+
+static int alter_drop(Table *t)
+{
+    const char *p;
+    int n, c;
+    if (gotk(K_PRIMARY)) {
+        if (wantk(K_KEY) < 0)
+            return -1;
+        for (c = 0; c < t->ncols; c++)
+            if (t->col[c].flags & F_PRIMARY) {
+                t->col[c].flags &= 255 - F_PRIMARY;
+                return 0;
+            }
+        return fail(1091, "Can't DROP INDEX 'PRIMARY'; check that it exists", 0);
+    }
+    if (gotk(K_INDEX) || gotk(K_KEY)) {
+        if (name(&p, &n) < 0)
+            return -1;
+        c = key_by_name(t, p, n);
+        if (c < 0)
+            return -1;
+        t->col[c].flags &= 255 - F_UNIQUE - F_INDEX;
+        al_names[c * COLNAME] = 0;
+        return 0;
+    }
+    gotw("column");
+    if (!is_name())
+        return syntax();
+    c = tb_column(t, tkp, tkn);
+    if (c < 0)
+        return failn(1091, "Can't DROP COLUMN '%s'; check that it exists", tkp, tkn);
+    next();
+    if (t->ncols == 1)
+        return fail(1090, "You can't delete all columns with ALTER TABLE; use DROP TABLE instead", 0);
+    column_to(t, c, t->ncols - 1);
+    t->ncols--;
+    return 0;
+}
+
+int alter_list(Table *t, char *map, char *names, const char **to, int *tolen)   // t: a copy of the definition, map
+{                                       // the number each of its columns had (255: a new one), names those of its
+    const char *p;                      // indexes ("": the column's). to: a new name for the table, if there is one
+    int n, c, e;
+    al_map = map;
+    al_names = names;
+    next();
+    do {
+        if (g_st.kind == S_RENAME ? gotw("to") : gotw("rename")) {
+            if (g_st.kind == S_ALTER && (gotk(K_INDEX) || gotk(K_KEY))) {
+                c = name(&p, &n) < 0 ? -1 : key_by_name(t, p, n);
+                if (c < 0 || (!gotw("to") && syntax()) || name(&p, &n) < 0)
+                    return -1;
+                if (n >= COLNAME)
+                    return failn(1059, "Identifier name '%s' is too long", p, n);
+                memset(names + c * COLNAME, 0, COLNAME);
+                memcpy(names + c * COLNAME, p, n);
+            } else if (g_st.kind == S_ALTER && gotw("column")) {
+                c = old_column(t);
+                if (c < 0 || (!gotw("to") && syntax()) || name(&p, &n) < 0)
+                    return -1;
+                if (n >= COLNAME)
+                    return failn(1059, "Identifier name '%s' is too long", p, n);
+                e = tb_column(t, p, n);
+                if (e >= 0 && e != c)
+                    return failn(1060, "Duplicate column name '%s'", p, n);
+                keep_name(t, c);
+                memset(t->col[c].name, 0, COLNAME);
+                memcpy(t->col[c].name, p, n);
+            } else {
+                if (!gotw("to"))
+                    gotk(K_AS);
+                if (name(to, tolen) < 0)
+                    return -1;
+                if (got('.')) {         // (into another database: no)
+                    if (*tolen != (int)strlen(t->db) || !ieq(*to, *tolen, t->db))
+                        return unsupported("a table that moves to another database");
+                    if (name(to, tolen) < 0)
+                        return -1;
+                }
+            }
+        } else if (g_st.kind == S_RENAME)
+            return syntax();
+        else if (gotw("add")) {
+            if (alter_add(t) < 0)
+                return -1;
+        } else if (gotk(K_DROP)) {
+            if (alter_drop(t) < 0)
+                return -1;
+        } else if ((c = gotw("change")) != 0 || gotw("modify")) {
+            gotw("column");
+            if (alter_change(t, c) < 0)
+                return -1;
+        } else if (gotk(K_AUTO_INCREMENT)) {
+            got('=');
+            if (tk != TK_NUM)
+                return syntax();
+            t->autoinc = tkv;
+            next();
+        } else if (is_word("engine") || is_word("collate") || is_word("comment") || is_word("row_format")
+                   || tk == TK_KW + K_DEFAULT || tk == TK_KW + K_CHARSET || tk == TK_KW + K_CHARACTER)
+            while (tk != TK_EOF && tk != ',' && tk != ';')      // read and left alone, as in CREATE TABLE
+                next();
+        else
+            return syntax();
+        if (g_errno)
+            return -1;
+    } while (got(','));
+    got(';');
+    if (tk != TK_EOF)
+        return syntax();
+    return g_errno ? -1 : check_keys(t);
 }
 
 static int index_of(int unique)         // CREATE [UNIQUE] INDEX name ON table (column), DROP INDEX name ON table
@@ -1079,6 +1392,15 @@ static int statement(void)
             return -1;
         return limit();
     }
+    if (is_word("alter") || is_word("rename")) {        // the rest is read by alter_list()
+        g_st.kind = is_word("alter") ? S_ALTER : S_RENAME;
+        next();
+        if (wantk(K_TABLE) < 0 || table_name() < 0)
+            return -1;
+        lx = tks;
+        tk = TK_EOF;
+        return 0;
+    }
     if (gotk(K_USE)) {
         g_st.kind = S_USE;
         return name(&g_st.db, &g_st.dblen);
@@ -1095,6 +1417,12 @@ static int statement(void)
         while (tk >= TK_KW + K_FULL && tk <= TK_KW + K_GLOBAL) {
             g_st.full |= tk == TK_KW + K_FULL;  // SHOW FULL TABLES, SHOW FULL COLUMNS: more columns
             next();
+        }
+        if (gotk(K_CREATE)) {
+            if (!gotk(K_TABLE))
+                return failn(1235, "This version of HellenDB doesn't yet support 'SHOW CREATE %s'", tkp, tkn);
+            g_st.kind = S_SHOW_CREATE;
+            return table_ref();
         }
         if (gotk(K_DATABASES) || gotk(K_SCHEMAS))
             g_st.kind = S_SHOW_DBS;
@@ -1119,6 +1447,8 @@ static int statement(void)
             if ((gotk(K_FROM) || gotk(K_IN)) && name(&g_st.db, &g_st.dblen) < 0)
                 return -1;
         }
+        else if (gotk(K_TABLE) && tk != TK_KW + K_STATUS)
+            return syntax();
         else if (tk >= TK_KW + K_STATUS) {      // what clients ask on their own (MySQL Workbench at every
             g_st.kind = S_SHOW_NONE;            // connection): HellenDB has none of it, the answer no rows
             while (tk != TK_EOF && tk != ';')

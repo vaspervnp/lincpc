@@ -240,7 +240,21 @@ play
 Games
 ```
 
-The packages `comet`, `cometcs`, `vrouves` and `vrouves2` bring theirs. A game needs nothing for it: it is started as from a console.
+The packages `blocks`, `bricks`, `boxes`, `comet`, `cometcs`, `vrouves` and `vrouves2` bring theirs. A game needs nothing for it: it is started as from a console.
+
+## 8b. Three games to read
+
+`sdk/games` has three more in C++ (plan item 224), a file each, on the disc `dist/lincpc-games2.dsk` with their packages. `play.h` is what they share: the best scores in a file of the player's home, the keys of a frame (`down`, `hit`, and `again` for a key that repeats), numbers, and letters drawn in a tenth of `gfx_text`'s time.
+
+| | what it shows |
+|---|---|
+| `blocks.cpp` | a field of squares: what should be on the screen is kept beside what is there, and only the squares that differ are drawn |
+| `bricks.cpp` | things that move over a picture: `gfx_save` keeps what is under each, `gfx_blitm` draws it through its mask, `gfx_blit` puts back what was there; places and speeds in sixteenths of a pixel; two pictures of the ball for an even and an odd pixel; the mouse |
+| `boxes.cpp` | tiles from a PNG, steps that can be taken back, rooms as text. `boxes/make.py` made the rooms: it pulls the boxes away from their goals in every possible way and keeps the state that is most pushes away |
+
+**The time of a frame.** `bricks` ran at 25 pictures a second at first and runs at 50 now. Nothing in it was slow; everything together took 22 milliseconds, and a frame has 20. What went: a dozen calls a frame that asked for keys while no key was down (`p_isdown`, `p_isnew`), the first line written whole for every brick (now the letters that differ), signed shifts and divisions where nothing can be negative.
+
+`make test-games` plays them: a program reads the picture, pen by pen, and presses keys. It fills eleven rows in `blocks`, clears a wall in `bricks` with a bat that computes where the ball will come down, solves all 24 rooms of `boxes` on the PC and walks through the first three on the CPC.
 
 ## 9. How it works
 

@@ -650,7 +650,7 @@ cmd_passwd:
         call pol_def
         pop af
         cp l
-        jp c,.short
+        jr c,.short
         call iv_pwd_p2
         ex de,hl
         ld hl,pwd_s_again
@@ -718,7 +718,7 @@ cmd_passwd:
         ld hl,pwd_s_other
         jp nz,ac_fail
         call pol_look
-        jp c,.unknown
+        jr c,.unknown
         ld a,2
         call field_n
         call pol_parse                  ; the failed logins stay as they are

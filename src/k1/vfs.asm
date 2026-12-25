@@ -1288,7 +1288,7 @@ sys_unlink:
         FARCALL cpmfs_unlink
         ret
 .sd     cp FS_M4FS
-        jp nz,.ram
+        jr nz,.ram
         call m4_dperm
         ret c
         ld hl,(n_rest)
@@ -2005,10 +2005,8 @@ fs_skip:
         ld hl,(wk_child)
         call fs_bit
         and (hl)
-        jr nz,.write
-        or 1
-        ret
-.write  xor a
+        cp 1
+        sbc a,a
         ret
 
 ; fs_walk - write one record for every directory and file below "/".
@@ -2021,7 +2019,8 @@ fs_walk:
         ld (wk_plen),a
         ld hl,1
         ld (wk_dir),hl
-.next   ld a,(wk_depth)
+.next   call fs_rest                    ; (nothing is held here but inode numbers)
+        ld a,(wk_depth)
         ld e,a
         ld d,0
         ld hl,wk_idx
@@ -2098,10 +2097,8 @@ fs_walk:
         inc de
         djnz .name
 .named  ld (hl),0
-        ld de,kpath1
-        or a
-        sbc hl,de
         ld a,l
+        sub kpath1 & #FF                ; (shorter than 256)
         ld (wk_len),a
         ld hl,(wk_child)
         call iget
@@ -2114,18 +2111,13 @@ fs_walk:
         ld a,'D'
         ld hl,0
 .hdr    ld (kpath2),a
-        ld (kpath2+7),hl
         ld (wk_left),hl
-        ld hl,(ino+I_MODE)
-        ld (kpath2+1),hl
-        ld hl,(ino+I_UID)
-        ld (kpath2+3),hl
-        ld hl,(ino+I_GID)
-        ld (kpath2+5),hl
-        ld hl,(ino+I_MTIME)
-        ld (kpath2+9),hl
-        ld hl,(ino+I_MTIME+2)
-        ld (kpath2+11),hl
+        ld hl,ino+I_MODE                ; mode, uid, gid, size, time: as they lie in the inode
+        ld de,kpath2+1
+        ld bc,12
+        ldir
+        ld hl,(wk_left)                 ; (a directory's size: 0)
+        ld (kpath2+7),hl
         ld a,(wk_len)
         inc a
         ld (kpath2+13),a
@@ -2135,8 +2127,7 @@ fs_walk:
         ld bc,14
         FARCALL sv_wr
         ret c
-        ld a,(wk_len)
-        inc a
+        ld a,(kpath2+13)
         ld c,a
         ld b,0
         ld hl,kpath1
@@ -2188,23 +2179,16 @@ fs_walk:
         or l
         jp z,.next
         ld bc,128
-        ld a,h
-        or a
-        jr nz,.c1
-        ld a,l
-        cp 128
+        sbc hl,bc                       ; (CF=0 from the or)
         jr nc,.c1
-        ld c,a
-.c1     or a
-        sbc hl,bc
-        ld (wk_left),hl
+        add hl,bc
+        ld c,l
+        ld hl,0
+.c1     ld (wk_left),hl
         ld hl,(wk_page)
         ld a,h                          ; (a chain shorter than the size
         and l                           ; would be a kernel bug: write
         inc a                           ; whatever kbuf holds)
-        jr z,.wr
-        ld a,h
-        or l
         jr z,.wr
         bit 7,l
         jr nz,.swapped
@@ -2222,13 +2206,23 @@ fs_walk:
         add a,c
         ld (wk_off),a
         jr nz,.chunk
+        call fs_rest                    ; a page of the file is written: the save may sleep
+        ld b,1
         ld hl,(wk_page)
-        call pg_next
+        ld a,(sw_on)
+        or a
+        jr z,.step
+        ld hl,(wk_child)                ; with a swap file the pages may be elsewhere now:
+        call iget                       ; from the first one again, over those that are written
+        ld hl,(ino+I_SIZE)
+        ld de,(wk_left)
+        or a
+        sbc hl,de
+        ld b,h
+        ld hl,(ino+I_FIRST)
+.step   call pg_next
+        djnz .step
         ld (wk_page),hl
-        ld a,(sv_idle)                  ; (a page of the file written: the save may sleep
-        or a                            ; here, k2/pace.asm)
-        jr z,.chunk
-        FARCALL sv_pause
         jr .chunk
 .swapped
         ld a,(wk_off)                   ; a page that is in the swap file is
@@ -2246,6 +2240,15 @@ fs_walk:
         jr nc,.put
         inc h
         jr .put
+
+; fs_rest - the save lets the others run for a moment, if it is time (k2/pace.asm; sv_idle is
+; 0 on a plain 6128, which has none of that). Any system call may have run when it comes back
+fs_rest:
+        ld a,(sv_idle)
+        or a
+        ret z
+        FARCALL sv_pause
+        ret
 
 ; sync(A) - write the root file system to the store if it changed since the
 ; last time. A = 1 is init's call every few seconds: that one writes to an

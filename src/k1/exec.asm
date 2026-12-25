@@ -375,7 +375,7 @@ ld_go:  call ld_abort
         ld de,(ld_entry)
         or a
         sbc hl,de
-        jp c,.bad
+        jr c,.bad
         ld a,(ld_segs+1)
         ld (ld_prog+PG_BANK),a
         ld a,(ld_segs)

@@ -338,15 +338,15 @@ cpc@lincpc:/home/cpc$ ./p alpha beta
 | | |
 |---|---|
 | types | `void`, `char` (8 bits, unsigned), `int` and `short` (16 bits), `unsigned`, `bool`, pointers, arrays of one dimension |
-| functions | recursion, any number of arguments; a function that was not declared returns `int`, so the headers only declare the ones that return a pointer |
+| functions | recursion, any number of arguments; a function that was not declared returns `int`, so the headers only declare the ones that return a pointer; references as arguments, results and locals (`void swap(int &a, int &b)`, `int &at(int i)`, `Point &p = *q;`), also `const`, to which a value may be given; several functions of one name, told apart by what they take |
 | statements | `if` `else`, `while`, `do`, `for`, `switch` `case` `default`, `break`, `continue`, `return`, blocks, declarations anywhere (also in `for (int i = 0; ...)`) |
 | expressions | every C operator, as in section 2 |
 | data | globals with initial values: numbers, strings, arrays, pointers to strings and to other globals; `enum`; `const int N = 5;` |
-| classes | `class` and `struct` with fields (also arrays, and objects of other classes) and member functions, written inside the class or outside as `void Name::f() { }`; a constructor with `: field(value), ...` and a destructor; `this`; `public:` `private:` `protected:`; objects as globals, locals, in arrays and from `new Name(arguments)`; `object = object`; `a.b`, `p->b`; a class that extends another (`class D : public B`), `Base::f()`, `virtual` functions and `= 0` |
+| classes | `class` and `struct` with fields (also arrays, and objects of other classes) and member functions, written inside the class or outside as `void Name::f() { }`; a constructor with `: field(value), ...` and a destructor; `this`; `public:` `private:` `protected:`; objects as globals, locals, in arrays and from `new Name(arguments)`; `object = object`; `a.b`, `p->b`; a class that extends another (`class D : public B`), `Base::f()`, `virtual` functions and `= 0`; several constructors and several member functions of one name; fields that are references, given their variable by `: field(variable)` |
 | from C++ | `//`, `bool` `true` `false`, `new T[n]`, `new T`, `delete`, `cout << a << "text" << endl;`, `cin >> number;`, `cin >> buffer;`, `std::` and `using namespace std;` |
 | preprocessor | `#include "file"` and `<file>` (from `/usr/include`), `#define NAME text`, `#ifdef` `#ifndef` `#else` `#endif`; `__LINCPC__` is defined |
 
-Not there, besides what section 2 lists: `union`; arrays of arrays; initial values for local arrays and for objects (`Point p = {1, 2}`); `#if` and `#undef`; and of classes: references, objects as arguments or results of functions (pass a pointer), several functions of one name, operators, templates, static members, more than one base class. For those there is the compiler on the PC.
+Not there, besides what section 2 lists: `union`; arrays of arrays; initial values for local arrays and for objects (`Point p = {1, 2}`); `#if` and `#undef`; references outside functions; and of classes: objects as arguments or results of functions (pass a reference or a pointer), operators, templates, static members, more than one base class, default values for arguments. For those there is the compiler on the PC.
 
 How classes behave where it is not obvious:
 
@@ -354,11 +354,12 @@ How classes behave where it is not obvious:
 - A function written inside a class may use members that are declared further down, as in C++.
 - `private` and `protected` are read and not checked.
 - An array of objects is not given constructors: a class with a constructor or with virtual functions cannot be the element of an array or a field of another class. Use pointers and `new` there.
-- In one program: 16 classes, 112 members in all, 48 virtual functions counted once per class that has them, 20 functions with their code inside one class, 8 objects with constructors outside functions.
+- **Which of several functions** a call means is decided as in C++ for the usual cases: the one whose parameters are what the arguments are, then the one that needs the smaller changes (`char` and `bool` to `int`, then other numbers, a class to the one it extends, any pointer to `void *`); two that are as good are an error. `const` in front of a pointer does not tell two functions apart, `char` and `unsigned char` are one type, and so are `int` and `short`. Such a call is read twice, once for the types of its arguments, so calls inside the arguments of calls inside the arguments take `cc` longer. In a file named `.c`, `int f();` says nothing about what `f` takes, as in C.
+- In one program: 40 functions that have the name of another, 12 parameters for one function, some 80 different lists of parameters; 16 classes, 112 members in all, 48 virtual functions counted once per class that has them, 20 functions with their code inside one class, 8 objects with constructors outside functions.
 
 - The arguments of a call are evaluated first one first (the PC compiler: last one first). Do not depend on either.
 - A character constant has type `char`, as in C++: `cout << 'x'` prints x.
-- In sight at one place: 48 local variables, 64 `case`s of the switches that are open, 64 initial values for an array of pointers; strings of 255 characters; includes 4 deep. How many names a program and its headers may have depends on memory: about 450, after which `cc` says `out of memory: too many names`.
+- In sight at one place: 48 local variables, 64 `case`s of the switches that are open, 64 initial values for an array of pointers; strings of 255 characters; includes 4 deep. How many names a program and its headers may have depends on memory: about 500, after which `cc` says `out of memory: too many names`.
 - A function may have the name of a struct, as `stat()` beside `struct stat`.
 - `/usr/include` has `stdio.h`, `string.h`, `stdlib.h`, `unistd.h` (with `fcntl.h` and `errno.h`: the `O_` flags, `errno`, `struct stat`) and `iostream`. They are kept short on purpose: every name costs memory and time. The kernel's other numbers are in `sdk/include/lincpc.h` on the PC.
 - Every program carries the whole C library, 2.1K: the smallest program is about 2.4K.

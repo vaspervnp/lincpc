@@ -17,7 +17,36 @@ sys.path.insert(0, os.path.join(ROOT, "tests"))
 BUILD = os.path.join(ROOT, "build", "shscript")
 bad = 0
 
-SCRIPTS = [("if.sh", r"""# if, elif, else; test and [
+SCRIPTS = [("glob.sh", r"""# the names that fit stand in order, whatever order the directory has
+mkdir /tmp/g; cd /tmp/g
+touch m2 b a10 a1 zz a2 M1 a b2 .dot a1b
+echo *
+echo a* : b? : ? : .d* : q*
+echo /tmp/g/a* >o; cat o
+rm a1*; echo [ab] a* z*
+for f in *; do echo -$f; done
+touch abcdefghijkl abcdefghijkm abcdefghijkn abcdefghijko abcdefghijkp
+echo abc*; ls abc* >/dev/null; echo s=$?
+echo /tmp/g/abc* /tmp/g/abc*; echo s=$?
+for f in /tmp/g/* /tmp/g/*; do echo for-bad; done; echo end
+cd /tmp; rm g/* g/.dot; echo g/*; rmdir g
+""", """M1 a a1 a10 a1b a2 b b2 m2 zz
+a a1 a10 a1b a2 : b2 : a b : .dot : q*
+/tmp/g/a /tmp/g/a1 /tmp/g/a10 /tmp/g/a1b /tmp/g/a2
+[ab] a a2 zz
+-M1
+-a
+-a2
+-b
+-b2
+-m2
+-o
+-zz
+abcdefghijkl abcdefghijkm abcdefghijkn abcdefghijko abcdefghijkp
+s=0
+s=1
+end
+g/*"""), ("if.sh", r"""# if, elif, else; test and [
 x=5
 if test $x -eq 5; then
   echo if-ok
@@ -208,6 +237,35 @@ def tab(s, cpctest):
     s.line("cd /")
 
 
+def amp(s):
+    """a & b: a runs in the background, b at once (plan item 223)."""
+    import re
+
+    def run(text, frames=60):
+        s.line("clear", settle=60)
+        s.line(text)
+        s.frames(frames)
+        r = [re.sub(r"^(\[\d\]) \d+$", r"\1 N", r.rstrip()) for r in s.screen()[1:] if r.strip()]
+        return r[[text in l for l in r].index(True) + 1:]       # (above it: a job that ended)
+    P = "root@lincpc:/#"
+    s.line("cd /")
+    r = run("sleep 1 & echo first; echo second")
+    check("sleep & echo: the second does not wait", r == ["[1] N", "first", "second", P], r)
+    r = run("sleep 1 >/tmp/n1& sleep 1 >/tmp/n2 & jobs; ls /tmp/n?", 90)
+    check("two in the background, no spaces", r[:2] == ["[1] N", "[2] N"] and sum("Running  sleep 1" in l for l in r) == 2
+          and r[-3:] == ["/tmp/n1", "/tmp/n2", P], r)
+    s.frames(120)
+    r = run("sleep 0 & false || echo fourth")
+    check("|| looks at what is left of it", r[:2] == ["[1] N", "fourth"] and r[-1] == P, r)
+    r = run("echo two 2>&1; cat '&1'; rm '&1'")
+    check("2>&1 is not cut (nor is it done: the file is called &1)", r == ["two 2", P], r)
+    r = run("echo \"a & b\" 'c;d' $((7 & 3)) $((4|1)) $(((1+2)*(6&3))) && echo e")
+    check("quotes and $((...)) keep their & and |", r == ["a & b c;d 3 5 6", "e", P], r)
+    r = run("id | cat >/tmp/n1 & sleep 1; cat /tmp/n1", 160)
+    check("a pipeline in the background", r[0] == "[1] N" and r[-2:] == ["uid=0(root) gid=0(root) groups=0(root)", P], r)
+    s.line("rm /tmp/n1 /tmp/n2")
+
+
 def prompt(s, cpctest):
     """Blocks at the prompt and in sh -c (plan item 214)."""
     def rows():
@@ -264,10 +322,11 @@ def prompt(s, cpctest):
     check("Ctrl+C ends a loop that runs no program", r[1:] == ["k 1 0", P], r)
     r = fresh("ls -a /tmp")
     check("nothing of it is left in /tmp", not any(".sh0" in l for l in r), r)
+    # (a bracket that is not closed takes the rest of the line with it)
     for e, m in (("1/0", "division by 0"), ("7%x", "division by 0"), ("1+", "$((...)) is wrong"), ("2 3", "$((...)) is wrong"),
                  ("(1", "$((...)) is wrong")):
         r = fresh("x=0; echo a$((%s)); echo s=$?" % e)
-        check("$((%s)): said, and the command does not run" % e, r[1:] == ["sh: " + m, "s=1", P], r)
+        check("$((%s)): said, and the command does not run" % e, r[1:] == ["sh: " + m] + ["s=1"] * (e != "(1") + [P], r)
     r = fresh("sh -c 'for i in 1 2; do echo c$i; done; echo x'; sh -c 'if true'; echo s=$?")
     check("sh -c with a loop; one that is not closed", r[-6:] == ["c1", "c2", "x", "sh: no fi or done", "s=1", P], r)
     r = fresh("if [ 1 = 1 ]; then echo a; fi; done")
@@ -345,6 +404,7 @@ def main():
               lambda: "got  %s\nwant %s" % (got, want.split("\n")))
         tab(s, cpctest)
         prompt(s, cpctest)
+        amp(s)
     finally:
         shutil.rmtree(work, ignore_errors=True)
     print("shscript: %s" % ("all ok" if not bad else "%d FAILED" % bad))

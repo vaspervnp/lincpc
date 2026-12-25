@@ -119,7 +119,8 @@ hello cpc
 5
 ```
 
-- `*` stands for any run of characters and `?` for one, in the last part of a path (`/etc/p*`, not `/e*/passwd`). The names that fit replace the word, in the order the directory holds them; a word that fits nothing stays as typed. Names that begin with a dot are only matched by a pattern that begins with one. Quotes switch it off.
+- `*` stands for any run of characters and `?` for one, in the last part of a path (`/etc/p*`, not `/e*/passwd`). The names that fit replace the word, in order (capitals before small letters, `a10` before `a2`); a word that fits nothing stays as typed. A command holds 125 characters once the names, variables and sums are in it: if they do not fit, the shell says `sh: no room for it` and does not run it, instead of running a part of it. Names that begin with a dot are only matched by a pattern that begins with one. Quotes switch it off.
+- `a & b` runs `a` in the background and `b` at once, without waiting; an `&` at the end of the line leaves the prompt free. `;`, `|` and `&` in quotes or inside `$((...))` are characters like others: an address with an `&` in it wants quotes (`curl 'http://host/?a=1&b=2'`).
 - `a && b` runs `b` only if `a` succeeded, `a || b` only if it failed. A program that reported an error leaves with a status other than 0; `true` and `false` do nothing but set it.
 - `sh file` runs the lines of a file in a shell of its own, `. file` in the current one, so that variables it sets stay. A `#` that starts a word begins a comment.
 
@@ -485,7 +486,7 @@ Each panel shows a directory, the one you start it in and `/`: directories first
 
 ![fm showing its own source](img/fm-view.png)
 
-**Compiling on the CPC.** `cc` is a compiler for C and for C++ with classes that runs inside LinCPC. It needs a RAM expansion (the installed files take 46K) and comes as a package: from the network, or from the code disc ([CPK.md](CPK.md), and section 20):
+**Compiling on the CPC.** `cc` is a compiler for C and for C++ with classes that runs inside LinCPC. It needs a RAM expansion (the installed files take 64K) and comes as a package: from the network, or from the code disc ([CPK.md](CPK.md), and section 20):
 
 ```
 root@lincpc:/root# cpk install cc                    (or, with the code disc in: cpk -s /media/fd0 install cc)
@@ -564,7 +565,7 @@ HellenDB answers a part of MariaDB's SQL, at the keyboard and over the network. 
 
 ```
 root@lincpc:/root# cpk install hellendb              (or from its disc: cpk -s /media/fd0 install hellendb)
-2 to install: service 1.0 hellendb 1.5
+2 to install: service 1.0 hellendb 1.6
 root@lincpc:/root# hellendb
 HellenDB 10.6.0-HellenDB-0.1. Statements end with ;  quit leaves.
 
@@ -649,6 +650,56 @@ cpc@lincpc:/home/cpc$ comet
 ![comet](img/comet.png)
 
 Stars and rocks fall; the ship at the bottom catches the stars (10 points each) and must dodge the rocks, which cost one of its three lives. The cursor keys, Z and X, or the joystick move it; ESC ends the game, and SPACE starts another after the last life. The more points, the faster things fall and the more of them there are. A star chirps, a rock crashes, and a game begins and ends with a few notes. It runs on a console only, not in a window or with `&`. CTRL+F2 meanwhile shows another console in Mode 2 and CTRL+F1 comes back to the game. When it ends, the console is back as it was. `comet` is written in C++ (5K), `cometcs` in C# (25K). The sources are on the disc (`comet.cpp`, `comet.cs`, and the sprites made from PNGs by `tools/mksprite.py`).
+
+**Blocks, Bricks and Boxes** are three games more in Mode 0, on the network and on their own disc, `dist/lincpc-games2.dsk`; they are in the desktop's start menu too, under Games:
+
+```
+root@lincpc:/root# cpk install blocks bricks boxes
+cpc@lincpc:/home/cpc$ blocks
+```
+
+| | |
+|---|---|
+| ![blocks](img/blocks.png) | ![bricks](img/bricks.png) |
+| `blocks` | `bricks` |
+
+- **`blocks`**: pieces of four squares fall into a well; a full row goes. The cursor keys, Z and X or the joystick move a piece, cursor up or A turns it, cursor down hurries it, SPACE or fire drops it. One row is 40 points, two at once 100, three 300, four 1200, times the level, which goes up every ten rows. `blocks -l 5` starts at level 5.
+- **`bricks`**: a ball, a bat and eight walls. The bat goes with the cursor keys, Z and X, the joystick or the mouse; SPACE, fire or a mouse button sends the ball off, and where it meets the bat says where it goes. Silver bricks want two hits. Some let a letter fall that is worth catching: W a wider bat, S a slower ball, B two balls more, L a life. `bricks -l 3` starts at the third wall.
+- **`boxes`**: push every box to a marked place; it can be pushed, not pulled, and one at a time. The cursor keys, W A S D or the joystick walk, U takes a step back, R begins the room again, N and B go to the next room and to the one before, as far as you have come. 24 rooms; the number behind PUSH is the fewest pushes there can be. `boxes -l 12` begins with the twelfth.
+
+![boxes](img/boxes.png)
+
+P waits in the first two, and ESC ends each. The best scores, and the rooms reached, are kept in `~/.blocks`, `~/.bricks` and `~/.boxes`.
+
+**The CPC's own games.** `cpcrun` leaves LinCPC and starts a CPC program under the CPC's own firmware, from a disc or from the SD card. A reset, or the power switch, brings LinCPC back:
+
+```
+root@lincpc:/root# cpk install cpcrun
+cpc@lincpc:/home/cpc$ cpcrun -l /mnt/games/elite.dsk
+DISC.BAS
+ELITE.BIN
+cpc@lincpc:/home/cpc$ cpcrun /mnt/games/elite.dsk
+The files are saved and everything that runs here ends. A reset brings LinCPC back.
+Leave LinCPC? [y/N] y
+```
+
+| | |
+|---|---|
+| `cpcrun FILE.dsk [PROGRAM]` | a disc image on the SD card. Without a PROGRAM it is the one called DISC, else one in BASIC, else one in machine code |
+| `cpcrun -l FILE.dsk` | what is in the image |
+| `cpcrun FILE.sna` | a snapshot on the SD card, with the board's own `\|SNA` |
+| `cpcrun FILE.bas`, `cpcrun FILE.bin` | a program on the SD card |
+| `cpcrun -d [PROGRAM]` | the disc in drive A (`RUN"DISC"` if no PROGRAM is said). The files are saved first; then it asks for the disc |
+| `cpcrun -t 'LINE'` | any line of BASIC: `cpcrun -t '\|CPM'` |
+| `cpcrun` | to BASIC |
+| `-y`, `-n` | without asking; only show the line that BASIC would get |
+
+- What happens: the files are saved as by `sync`, the machine goes back to its firmware as at power-on, with all the memory a CPC has, and BASIC gets the line you would type, `\|CD,"/games/elite.dsk":RUN"DISC.BAS"`. Whatever ran in LinCPC has ended: save your texts first.
+- **Coming back** is an ordinary boot. An M4 Board remembers the directory it was in, and after a game from an image that is the image: an `AUTOEXEC.BAS` with `\|CD,"LINCPC.DSK"` would look for LinCPC in there. It has to say `\|CD,"/LINCPC.DSK"`; `cpcrun` tells you when it does not, and `cpcrun -a` puts the slash in.
+- An image works as far as the board's ROM can stand in for a drive: games that load their files through the firmware do, those with a loader of their own that drives the disc controller, or with a protected disc, want the real disc (`-d`). An image with no files in its directory is refused with that reason.
+- Without an M4 Board the files are saved to the disc in drive A, so LinCPC's own disc has to be in until `cpcrun` asks for the game's.
+- It is for whoever sits at the machine, or root: not over telnet or ssh as another user. Without a RAM expansion it needs an M4 Board, to run from the card: a plain 6128 has no memory for the program and its file (`reboot`, and `RUN"DISC"` by hand).
+- The snapshots have not been seen working: neither emulator used for the tests has that part of the board.
 
 **Let's Go for Vrouves** (Πάμε για βρούβες), the package `vrouves` on its own disc, `dist/lincpc-vrouves.dsk` (and on the network), is VrouvesCPC, a tower defence for the CPC written in Z80 assembly, ported to C# ([sdk/vrouves](../sdk/vrouves)):
 

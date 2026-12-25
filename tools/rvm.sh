@@ -33,11 +33,11 @@ prepare() {
         rm -rf "$RIG/sd/repo"
         cp -r "$ROOT/dist/repo" "$RIG/sd/repo"
     fi
-    # AUTOEXEC.BAS: 10 |CD,"LINCPC.DSK":RUN"LINCPC"  as a tokenised BASIC
+    # AUTOEXEC.BAS: 10 |CD,"/LINCPC.DSK":RUN"LINCPC"  as a tokenised BASIC
     # program with an AMSDOS header (what the M4 ROM expects to RUN at boot)
     python3 - "$RIG/sd/AUTOEXEC.BAS" <<'PY'
 import sys
-line = bytes([0x7C, 0x00]) + b"C" + bytes([ord("D") | 0x80]) + b',"LINCPC.DSK"' \
+line = bytes([0x7C, 0x00]) + b"C" + bytes([ord("D") | 0x80]) + b',"/LINCPC.DSK"' \
      + bytes([0x01, 0xCA]) + b'"LINCPC"' + b"\0"
 prog = bytes([len(line) + 4, 0, 10, 0]) + line + b"\0\0"
 h = bytearray(128)

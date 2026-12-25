@@ -122,23 +122,23 @@ cmd_edit:
         cp 3                            ; Ctrl+C
         jp z,.quit
         cp ' '
-        jp z,.pgdn
+        jr z,.pgdn
         or #20                          ; letters in either case
         cp 'q'
         jp z,.quit
         cp 'b'
-        jp z,.pgup
+        jr z,.pgup
         cp 'd'
-        jp z,.del
+        jr z,.del
         cp 'i'
-        jp z,.ins
+        jr z,.ins
         cp 'a'
-        jp z,.app
+        jr z,.app
         cp 'o'
-        jp z,.app
+        jr z,.app
         cp 'e'
         jp z,.edit
-        jp .key
+        jr .key
 .up     ld l,(iy+ED_CUR)
         ld h,(iy+ED_CUR+1)
         dec hl
@@ -745,46 +745,46 @@ ed_s_nowrite:   db "The file cannot be written.",0
 
 ; HL = the address of a variable of the private memory (ld hl,X / call ivar, shared)
 iv_ac_line: ld hl,AC_LINE
-        jp ivar
+        jr iv
 iv_ac_new: ld hl,AC_NEW
-        jp ivar
+        jr iv
 iv_ac_out: ld hl,AC_OUT
-        jp ivar
+        jr iv
 iv_ac_rd: ld hl,AC_RD
-        jp ivar
+        jr iv
 iv_ac_stat: ld hl,AC_STAT
-        jp ivar
+        jr iv
 iv_ac_x: ld hl,AC_X
-        jp ivar
+        jr iv
 iv_ed_lbuf: ld hl,ED_LBUF
-        jp ivar
+        jr iv
 iv_ed_name: ld hl,ED_NAME
-        jp ivar
+        jr iv
 iv_ed_tmp: ld hl,ED_TMP
-        jp ivar
+        jr iv
 iv_id_grp: ld hl,ID_GRP
-        jp ivar
+        jr iv
 iv_lg_grp: ld hl,LG_GRP
-        jp ivar
+        jr iv
 iv_lg_name: ld hl,LG_NAME
-        jp ivar
+iv:     jp ivar
 iv_lg_pass: ld hl,LG_PASS
-        jp ivar
+        jr iv
 iv_lg_pw: ld hl,LG_PW
-        jp ivar
+        jr iv
 iv_lg_sh: ld hl,LG_SH
-        jp ivar
+        jr iv
 iv_pwd_p1: ld hl,PWD_P1
-        jp ivar
+        jr iv
 iv_pwd_p2: ld hl,PWD_P2
-        jp ivar
+        jr iv
 iv_sh_cmd: ld hl,SH_CMD
-        jp ivar
+        jr iv
 iv_sh_gdir: ld hl,SH_GDIR
-        jp ivar
+        jr iv
 iv_sh_gent: ld hl,SH_GENT
-        jp ivar
+        jr iv
 iv_sh_line: ld hl,SH_LINE
-        jp ivar
+        jr iv
 iv_sh_vars: ld hl,SH_VARS
-        jp ivar
+        jr iv

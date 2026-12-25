@@ -16,6 +16,18 @@
  * use members that are declared further down, so its code is skipped and
  * read when the class is complete (the token file is read again from there).
  *
+ * References. One is a pointer in memory (a local, an argument, a field,
+ * what a function gives back) with TY_REF in its type; whatever names it
+ * reads the pointer and goes on with what is there (deref). What a function
+ * takes is kept in pt[], so that an argument for a reference goes there as
+ * its address; a value for a const reference is put into a nameless local.
+ *
+ * Several functions of one name. The second one and those after it have
+ * numbers behind those of the names, and oname[] says which name each has.
+ * Which of them a call means shows only when its arguments are read, so they
+ * are read twice: once without code, for their types (dry), and then from
+ * the "(" again.
+ *
  * This stage is larger than a RAM bank: tools/lcc.py makes a program in two
  * parts of it (see tools/mklx.py), with the functions in the order they have
  * here. What is called most is at the top.
@@ -27,10 +39,14 @@ enum { E_VAL, E_CON, E_GLOB, E_LOC, E_IND };    /* the value is: in HL, the cons
                                                    IX+ev, at the address in HL */
 enum { G_NONE, G_VAR, G_FUNC, G_CONST, G_CLASS };       /* what a name is */
 enum { TY_VOID, TY_CHAR, TY_INT, TY_BOOL, TY_UNS = 4, TY_PTR = 8, TY_PMASK = 56, TY_ARR = 64,
-       TY_OBJ = 128 };          /* (bool: a char that prints as a number; TY_OBJ: an object
-                                   of the class whose number is in the high byte) */
-enum { DEFINED = 1, USED = 2 };
-enum { NLOC = 48, NCASE = 64, NCLS = 16, NMEM = 112, NVT = 48, NDEF = 20, NINIT = 8 };
+       TY_OBJ = 128,            /* (bool: a char that prints as a number; TY_OBJ: an object
+                                   of the class whose number is in bits 8 to 11) */
+       TY_REF = 4096, TY_CREF = 8192 };         /* a reference to that, a const one (REF too) */
+enum { AR_LVAL = 4096, AR_NULL = 8192 };        /* an argument's type: a variable, the constant 0 */
+enum { PR_MORE = 256, PR_ANY = 512 };           /* how many parameters: and more (...), nobody said */
+enum { DEFINED = 1, USED = 2, OVER = 8 };      /* (OVER: there are others of its name) */
+enum { NLOC = 48, NCASE = 64, NCLS = 16, NMEM = 112, NVT = 48, NDEF = 20, NINIT = 8,
+       NPT = 320, NOVL = 40, NSIG = 12, NAST = 40 };
 enum { M_FUNC = 1, M_DEF = 2, M_VIRT = 4 };     /* a member: a function, with its code, virtual */
 enum { CTOR = -2, DTOR = -3 };  /* a class's constructor and destructor, as names of members */
 
@@ -46,7 +62,7 @@ int noemit;                     /* inside sizeof: no code */
 int nlab;                       /* labels given out */
 int nnames;
 char *gk, *gf;                  /* by name: what it is, DEFINED and USED */
-int *gt, *gv, *gs;              /* its type, its label or value, bytes of an array */
+int *gt, *gv, *gs;              /* its type, its label or value, bytes of an array (a function: its place in pt) */
 int lid[NLOC], lty[NLOC], lof[NLOC], lsz[NLOC];  /* the locals in sight */
 int nloc, frame;
 int brkl, contl, retlab, defl;    /* where break, continue, return and default go */
@@ -72,6 +88,15 @@ int mid[NMEM], mty[NMEM];       /* a member: its name and type, */
 int mof[NMEM], msz[NMEM];       /* its place in the object and its bytes (a function: its
                                    label and, if virtual, its place in the table) */
 char mk[NMEM];
+int mpr[NMEM];                  /* a function: its place in pt */
+/* ---- what functions take ---- */
+int pt[NPT];                    /* how many parameters, then their types; the same for all that take the same */
+int npt = 1;                    /* (0: nothing is known) */
+int sig[NSIG], nsig;            /* the types of the parameters that params() has read, how many */
+int oname[NOVL], novl;          /* the functions behind the names: which name they have */
+int ast[NAST], nast;            /* the types of the arguments that dry() has read */
+int rett;                       /* the type of the function being read */
+int cfile;                      /* the program is a .c file: f() says nothing about f's parameters */
 int dpos[NDEF], dline[NDEF], dm[NDEF];  /* functions written inside a class: read afterwards */
 int ginit[NINIT];               /* code that makes the objects outside functions */
 char prec[] = {1, 2, 6, 6, 7, 7, 7, 7, 3, 4, 5, 8, 8, 9, 9, 10, 10, 10};   /* from P_LOR on */
@@ -86,6 +111,7 @@ void scoped(int c);
 void call(int id);
 void construct(int c);
 int needs(int c);
+void newlocal(int id, int t, int sz);
 
 /* ---- errors ---- */
 void quit(void)
@@ -115,6 +141,8 @@ void rdname(int fd)             /* the next name of the names file to nbuf: leng
 void failn(char *msg, int id)
 {
     int fd = open(NAMFILE, O_RDONLY, 0);
+    if (id >= nnames)
+        id = oname[id - nnames];
     do
         rdname(fd);
     while (id--);
@@ -244,12 +272,12 @@ int isobj(int t)                /* an object itself: no pointer to one, no array
 
 int cls(int t)                  /* the class of an object type */
 {
-    return (t >> 8) & 255;
+    return (t >> 8) & 15;
 }
 
 int tsize(int t)
 {
-    if (t & TY_PMASK)
+    if (t & (TY_PMASK | TY_REF))
         return 2;
     if (t & TY_OBJ)
         return csz[cls(t)];
@@ -303,13 +331,24 @@ int basetype(void)
     return t == TY_INT ? t + u : t;
 }
 
-int typespec(void)              /* a type with its stars */
+int stars(int t)                /* the stars behind a type, and the & of a reference */
 {
-    int t = basetype();
     while (tk == P_MUL) {
         next();
         t = t + TY_PTR;
     }
+    if (tk == P_AND) {
+        next();
+        t = t | TY_REF | (isconst ? TY_CREF : 0);
+    }
+    return t;
+}
+
+int typespec(void)              /* a type with its stars */
+{
+    int t = stars(basetype());
+    if (t & TY_REF)
+        fail("a reference cannot be used here");
     return t;
 }
 
@@ -372,6 +411,17 @@ void rval(void)                 /* the value to HL */
     else if (ek == E_IND)
         emit(byte(et) ? I_LDINDC : I_LDIND);
     ek = E_VAL;
+}
+
+void deref(void)                /* what was read is a reference: on to what it stands for */
+{
+    int t = et;
+    if (t & TY_REF) {
+        et = TY_INT;
+        rval();
+        ek = E_IND;
+        et = t & ~(TY_REF | TY_CREF);
+    }
 }
 
 void lvalue(void)
@@ -482,7 +532,7 @@ void apply(int op, int lt, int lc, int lv)
     emit(io);
     ek = E_VAL;
     if (op <= P_GE)
-        et = TY_INT;
+        et = TY_BOOL;
     else if (op == P_ADD || op == P_SUB) {
         if (ls && rs) {         /* pointer - pointer: how many elements */
             et = TY_INT;
@@ -524,15 +574,222 @@ int strlit(int l)               /* the string(s) at the token as data with label
     return l;
 }
 
-void call(int id)               /* function id is called: the token is "(" */
+/* ---- arguments: references, and which function is meant ---- */
+int related(int a, int p)       /* is class a the class p, or one that extends it? */
 {
+    a = cls(a);
+    p = cls(p);
+    while (a >= 0 && a != p)
+        a = cbase[a];
+    return a >= 0;
+}
+
+int fits(int a, int p)          /* an argument of type a (with AR_) for a parameter of type p: how badly, -1: not */
+{
+    int ref = p & TY_REF;
+    int more = p & TY_CREF ? 1 : 0;     /* (a const reference: after one that is not) */
+    int t = a & ~(AR_LVAL | AR_NULL);
+    p = p & ~(TY_REF | TY_CREF);
+    if (t & TY_ARR) {
+        t = t - TY_ARR + TY_PTR;
+        a = t;
+    }
+    if (ref && !more && !(a & AR_LVAL))
+        return -1;
+    if (t == p)
+        return more;
+    if (isobj(t) || isobj(p))
+        return isobj(t) && isobj(p) && related(t, p) ? 8 : -1;
+    if (ref && !more)
+        return -1;
+    if (p & TY_PMASK) {
+        if (!(t & TY_PMASK))
+            return a & AR_NULL ? 8 : -1;
+        if (p == TY_VOID + TY_PTR)
+            return 9;
+        return (t & p & TY_OBJ) && (t & TY_PMASK) == TY_PTR && (p & TY_PMASK) == TY_PTR && related(t, p) ? 8 : -1;
+    }
+    if (t & TY_PMASK)
+        return p == TY_BOOL ? 12 : -1;
+    return more + (byte(t) && p == TY_INT ? 4 : 8);
+}
+
+int suits(int pr, int n)        /* the last n types of ast[] for the function at pr: how badly, -1: they do not */
+{
+    int i, k, s;
+    int want = pt[pr] & 255;
+    if (!pr || pt[pr] & PR_ANY)
+        return 100;
+    if (n < want || (n > want && !(pt[pr] & PR_MORE)))
+        return -1;
+    s = pt[pr] & PR_MORE ? 50 : 0;
+    for (i = 0; i < want; i++) {
+        k = fits(ast[nast - n + i], pt[pr + 1 + i]);
+        if (k < 0)
+            return -1;
+        s = s + k;
+    }
+    return s;
+}
+
+int dry(void)                   /* the arguments in brackets, only for their types (ast): how many. The "(" is
+                                   the token before and after */
+{
+    unsigned at = tpos;
+    int ln = line;
+    int held = pd;
     int n = 0;
-    int l = func(id);
+    int t;
+    noemit++;
     next();
     if (tk != P_RPAR)
         for (;;) {
             assign();
-            rval();
+            t = et;
+            if (ek >= E_GLOB)
+                t = t | AR_LVAL;
+            else if (ek == E_CON && !ev)
+                t = t | AR_NULL;
+            if (nast == NAST)
+                fail("too many arguments");
+            ast[nast++] = t;
+            n++;
+            if (tk != P_COMMA)
+                break;
+            next();
+        }
+    noemit--;
+    pd = held;
+    reread(ifd, at);
+    next();
+    line = ln;
+    return n;
+}
+
+int tmpl;                       /* label of a place that a value goes through on its way (refto), 0: none yet */
+int best, bests, best2;         /* the function that fits best, how badly, and is there another as good? */
+
+void weigh(int f, int pr, int n)
+{
+    int s = suits(pr, n);
+    if (s < 0)
+        return;
+    if (best >= 0 && s == bests)
+        best2 = 1;
+    if (best < 0 || s < bests) {
+        best = f;
+        bests = s;
+        best2 = 0;
+    }
+}
+
+void chosen(int id, int n)      /* all have been weighed */
+{
+    nast = nast - n;
+    if (best < 0)
+        failn("no function of this name takes these arguments: ", id);
+    if (best2)
+        failn("more than one function takes these arguments: ", id);
+}
+
+int other(int id, int f)        /* the function called id that comes after f, or 0 */
+{
+    for (f = f < nnames ? 0 : f - nnames + 1; f < novl; f++)
+        if (oname[f] == id)
+            return nnames + f;
+    return 0;
+}
+
+int which(int id)               /* function id is called, the token is "(": which of those of its name */
+{
+    int n, f;
+    if (gk[id] != G_FUNC || !(gf[id] & OVER))
+        return id;
+    n = dry();
+    best = -1;
+    for (f = id; f; f = other(id, f))
+        weigh(f, gs[f], n);
+    chosen(id, n);
+    return best;
+}
+
+int whichm(int m, int args)     /* the same for member m; args: there are some in brackets */
+{
+    int c, n, k;
+    for (c = 0; m < cm0[c] || m >= cm1[c]; c++)
+        ;
+    for (k = cm0[c]; k < cm1[c] && (k == m || mid[k] != mid[m]); k++)
+        ;
+    if (k == cm1[c])
+        return m;
+    n = args && tk == P_LPAR ? dry() : 0;
+    best = -1;
+    for (k = cm0[c]; k < cm1[c]; k++)
+        if (mid[k] == mid[m])
+            weigh(k, mpr[k], n);
+    if (mid[m] < 0 && (best < 0 || best2))
+        fail("no constructor, or more than one, takes these arguments");
+    chosen(mid[m], n);
+    return best;
+}
+
+void refto(int t)               /* the address of what was read, for a reference of type t, to HL */
+{
+    int a = et;
+    int p = t & ~(TY_REF | TY_CREF);
+    if (ek >= E_GLOB && (a == p || (isobj(a) && isobj(p) && related(a, p)))) {
+        addr();
+        return;
+    }
+    if (!(t & TY_CREF) || isobj(p) || isobj(a))
+        fail(isobj(p) ? "a reference needs an object of its class" : "a reference needs a variable of its type");
+    rval();                     /* a value: into a nameless local, and the address of that */
+    if (byte(p))
+        emit(I_ZEXT);
+    frame = frame + 2;
+    a = -frame;
+    if (a >= -128)
+        emitb(I_STL, a);
+    else {                      /* (too far from IX) */
+        if (!tmpl && !noemit) {
+            tmpl = nlab++;
+            ob(I_BSS);
+            ow(tmpl);
+            ow(2);
+        }
+        emitw(I_STG, tmpl);
+        emitw(I_LEAL, a);
+        emit(I_PUSH);
+        emitw(I_LDG, tmpl);
+        emit(I_STIND);
+    }
+    emitw(I_LEAL, a);
+    ek = E_VAL;
+}
+
+void arg(int pr, int i)         /* an argument, number i of the function at pr in pt: its value or address to HL */
+{
+    int p = 0;
+    assign();
+    if (pr && i < (pt[pr] & 255))
+        p = pt[pr + 1 + i];
+    if (p & TY_REF)
+        refto(p);
+    else
+        rval();
+}
+
+void call(int id)               /* function id is called: the token is "(" */
+{
+    int n = 0;
+    int l, pr;
+    id = which(id);
+    l = func(id);
+    pr = gk[id] == G_FUNC ? gs[id] : 0;
+    next();
+    if (tk != P_RPAR)
+        for (;;) {
+            arg(pr, n);
             n++;
             if (tk != P_COMMA)
                 break;
@@ -547,6 +804,7 @@ void call(int id)               /* function id is called: the token is "(" */
         emitb(I_DROP, n);
     ek = E_VAL;
     et = gk[id] == G_CLASS ? TY_INT : gt[id];
+    deref();
 }
 
 void primary(void)
@@ -555,7 +813,7 @@ void primary(void)
     if (tk == T_NUM || tk == K_TRUE || tk == K_FALSE) {
         ek = E_CON;
         ev = tk == T_NUM ? tv : tk == K_TRUE;
-        et = ct;
+        et = tk == T_NUM ? ct : TY_BOOL;
         next();
         return;
     }
@@ -607,6 +865,7 @@ void primary(void)
                 emitw(I_LEAL, ev);      /* too far from IX: through its address */
                 ek = E_IND;
             }
+            deref();
             return;
         }
     if (gk[id] == G_CLASS && tk == P_SCOPE) {
@@ -623,6 +882,7 @@ void primary(void)
             ek = E_IND;
             et = mty[n];
             es = msz[n];
+            deref();
         }
         return;
     }
@@ -691,6 +951,7 @@ void postfix(void)
                 ev = ev + mof[m];       /* a field of a local object is a local */
                 et = mty[m];
                 es = msz[m];
+                deref();
             } else {
                 addr();
                 if (mof[m])
@@ -698,6 +959,7 @@ void postfix(void)
                 ek = E_IND;
                 et = mty[m];
                 es = msz[m];
+                deref();
             }
         } else if (tk == P_LBRACK) {
             rval();
@@ -728,7 +990,7 @@ void unary(void)
         unary();
         if (ek == E_CON) {
             ev = (short)(op == P_SUB ? -ev : op == P_NOT ? !ev : op == P_COM ? ~ev : ev);
-            et = TY_INT;
+            et = op == P_NOT ? TY_BOOL : TY_INT;
         }
         else if (op != P_ADD) {
             rval();
@@ -736,7 +998,7 @@ void unary(void)
                 hold(I_NOT);
             else
                 emit(op == P_SUB ? I_NEG : I_COM);
-            et = TY_INT;
+            et = op == P_NOT ? TY_BOOL : TY_INT;
         }
     } else if (op == P_MUL) {
         next();
@@ -837,7 +1099,7 @@ void binary(int minp)           /* operators of precedence minp and up */
             rval();
             emitw(I_LABEL, lt);
             hold(I_BOOL);
-            et = TY_INT;
+            et = TY_BOOL;
             continue;
         }
         lc = ek == E_CON;
@@ -954,13 +1216,13 @@ int needs(int c)                /* making an object of class c takes code */
 void callm(int m, int c, int direct, int args)
 {
     int n = 1;
+    m = whichm(m, args);
     if (args && tk == P_LPAR) {
         next();
         if (tk != P_RPAR)
             for (;;) {
                 emit(I_PUSH);
-                assign();
-                rval();
+                arg(mpr[m], n - 1);
                 n++;
                 if (tk != P_COMMA)
                     break;
@@ -977,6 +1239,7 @@ void callm(int m, int c, int direct, int args)
     emitb(I_DROP, n);
     ek = E_VAL;
     et = mty[m];
+    deref();
 }
 
 void scoped(int c)              /* ::function(...) of class c for this object; the token is "::" */
@@ -1074,16 +1337,31 @@ void localdecl(void)
         return;
     }
     for (;;) {
-        t = base;
-        while (tk == P_MUL) {
-            next();
-            t = t + TY_PTR;
-        }
+        t = stars(base);
         if (tk != T_ID)
             fail("a name is expected here");
         id = tv;
         next();
         sz = tsize(t);
+        if (t & TY_REF) {       /* a reference: a pointer to what is behind the = */
+            newlocal(-1, TY_INT, 2);    /* (its name counts from the next statement on) */
+            k = frame;
+            need(P_ASSIGN);
+            if (k > 128) {
+                emitw(I_LEAL, -k);
+                emit(I_PUSH);
+            }
+            assign();
+            refto(t);
+            store(k > 128 ? E_IND : E_LOC, TY_INT, -k);
+            pd = 0;
+            lid[nloc - 1] = id;
+            lty[nloc - 1] = t;
+            if (tk != P_COMMA)
+                break;
+            next();
+            continue;
+        }
         if (tk == P_LBRACK) {
             next();
             sz = sz * constant();
@@ -1107,6 +1385,7 @@ void localdecl(void)
                 fail("give a local array or object its values with code");
             next();
             k = E_LOC;
+            sz = -frame;        /* (the value may need nameless locals: frame grows) */
             if (frame > 128) {
                 emitw(I_LEAL, -frame);
                 emit(I_PUSH);
@@ -1114,7 +1393,7 @@ void localdecl(void)
             }
             assign();
             rval();
-            store(k, t, -frame);
+            store(k, t, sz);
             pd = 0;
         }
         if (tk != P_COMMA)
@@ -1365,7 +1644,10 @@ void statement(void)
         d = 0;
         if (tk != P_SEMI) {
             expr();
-            rval();
+            if (rett & TY_REF)
+                refto(rett);
+            else
+                rval();
             if (i) {
                 emit(I_PUSH);   /* (the value waits on the stack) */
                 d = 1;
@@ -1417,17 +1699,19 @@ void statement(void)
 /* ---- functions ---- */
 void params(int off)            /* the parameters, from "(" to ")": locals from IX+off on */
 {
-    int pt, pid;
+    int ty, pid;
     next();
     nloc = 0;
+    nsig = tk == P_RPAR && cfile ? PR_ANY : 0;
     while (tk != P_RPAR) {
         if (tk == P_DOTS) {
             next();
+            nsig = nsig | PR_MORE;
             break;
         }
         if (!istype())
             fail("the type of a parameter is expected");
-        pt = typespec();
+        ty = stars(basetype());
         pid = -1;
         if (tk == T_ID) {
             pid = tv;
@@ -1438,12 +1722,15 @@ void params(int off)            /* the parameters, from "(" to ")": locals from 
             if (tk != P_RBRACK)
                 constant();
             need(P_RBRACK);
-            pt = pt + TY_PTR;
+            ty = ty + TY_PTR;
         }
-        if (isobj(pt))
-            fail("an object cannot be an argument: pass a pointer to it");
-        if (pt != TY_VOID) {    /* (void) is no parameter */
-            newlocal(pid, pt, 0);
+        if (isobj(ty) && !(ty & TY_REF))
+            fail("an object cannot be an argument: pass a reference or a pointer to it");
+        if (ty != TY_VOID) {    /* (void) is no parameter */
+            if (nsig == NSIG)
+                fail("too many parameters");
+            sig[nsig++] = ty;
+            newlocal(pid, ty, 0);
             lof[nloc - 1] = off;
             off = off + 2;
         }
@@ -1478,6 +1765,47 @@ void fend(void)
     nloc = 0;
 }
 
+int keepsig(void)               /* what params() has read goes to pt: where it is there */
+{
+    int i, p;
+    int n = nsig & 255;
+    for (p = 1; p < npt; p = p + 1 + (pt[p] & 255)) {   /* (another function takes the same?) */
+        if (pt[p] != nsig)
+            continue;
+        for (i = 0; i < n && pt[p + 1 + i] == sig[i]; i++)
+            ;
+        if (i == n)
+            return p;
+    }
+    if (npt + n + 1 > NPT)
+        fail("too many functions with different parameters");
+    pt[npt++] = nsig;
+    for (i = 0; i < n; i++)
+        pt[npt++] = sig[i];
+    return p;
+}
+
+int overload(int id)            /* a function called id that takes what params() has read: that one, or a new one */
+{
+    int s = keepsig();
+    int f;
+    for (f = id; f; f = other(id, f)) {
+        if (!gs[f] || (pt[gs[f]] & PR_ANY))     /* (nobody has said yet what it takes) */
+            gs[f] = s;
+        if (gs[f] == s || (nsig & PR_ANY))
+            return f;
+    }
+    if (novl == NOVL)
+        fail("too many functions with the name of another");
+    oname[novl] = id;
+    gf[id] = gf[id] | OVER;
+    id = nnames + novl++;
+    gk[id] = G_FUNC;
+    gv[id] = nlab++;
+    gs[id] = s;
+    return id;
+}
+
 void function(int id, int t)
 {
     int l, i;
@@ -1486,9 +1814,12 @@ void function(int id, int t)
         gv[id] = nlab++;
     } else if (gk[id] != G_FUNC)
         failn("declared twice: ", id);
+    params(4);
+    if (id != N_MAIN)
+        id = overload(id);
     gt[id] = t;
     l = gv[id];
-    params(4);
+    rett = t;
     if (tk == P_SEMI) {         /* only announced */
         next();
         nloc = 0;
@@ -1523,6 +1854,7 @@ void method(int m, int c)
     mk[m] = mk[m] | M_DEF;
     cur = c;
     params(6);
+    rett = mty[m];
     fbegin(mof[m]);
     b = cbase[c] >= 0 ? findmem(cbase[c], mid[m]) : -1;         /* the same of the class it extends */
     if (mid[m] == CTOR) {       /* : Base(arguments), field(value), ... */
@@ -1552,7 +1884,7 @@ void method(int m, int c)
         }
         while (id >= 0) {
             f = findmem(c, id);
-            if (f < 0 || (mk[f] & M_FUNC) || (mty[f] & TY_ARR) || isobj(mty[f]))
+            if (f < 0 || (mk[f] & M_FUNC) || (mty[f] & TY_ARR) || (isobj(mty[f]) && !(mty[f] & TY_REF)))
                 failn("not a field that can be given a value: ", id);
             emitb(I_LDL, 4);
             if (mof[f])
@@ -1560,9 +1892,14 @@ void method(int m, int c)
             emit(I_PUSH);
             need(P_LPAR);
             expr();
-            rval();
+            if (mty[f] & TY_REF) {
+                refto(mty[f]);
+                emit(I_STIND);
+            } else {
+                rval();
+                store(E_IND, mty[f], 0);
+            }
             need(P_RPAR);
-            store(E_IND, mty[f], 0);
             pd = 0;
             id = -1;
             if (tk == P_COMMA) {
@@ -1590,8 +1927,9 @@ void method(int m, int c)
 int addmem(int c, int id, int t, int kind)
 {
     int m;
+    int sg = kind & M_FUNC ? keepsig() : 0;
     for (m = cm0[c]; m < cm1[c]; m++)
-        if (mid[m] == id)
+        if (mid[m] == id && (!(kind & mk[m] & M_FUNC) || mpr[m] == sg))
             fail("a member is declared twice");
     if (nmem == NMEM)
         fail("too many members");
@@ -1602,7 +1940,18 @@ int addmem(int c, int id, int t, int kind)
     mk[m] = kind;
     mof[m] = 0;
     msz[m] = 0;
+    mpr[m] = sg;
     return m;
+}
+
+int findsig(int c, int id)      /* the member function of class c itself that is called id and takes what params() */
+{                               /* has read, or -1 */
+    int m;
+    int s = keepsig();
+    for (m = cm0[c]; m < cm1[c]; m++)
+        if (mid[m] == id && (mk[m] & M_FUNC) && mpr[m] == s)
+            return m;
+    return -1;
 }
 
 /* class Name [: public Base] { members };   The token is ":" or "{".
@@ -1669,19 +2018,22 @@ void classdef(int c)
         for (;;) {
             t = base;
             if (!id) {
-                while (tk == P_MUL) {
-                    next();
-                    t = t + TY_PTR;
-                }
+                t = stars(t);
                 if (tk != T_ID)
                     fail("a name is expected here");
                 id = tv;
                 next();
             }
             if (tk == P_LPAR) { /* a member function */
+                dpos[nd] = tpos;
+                dline[nd] = line;
+                params(6);
+                nloc = 0;
                 m = addmem(c, id, t, M_FUNC);
                 mof[m] = nlab++;
-                m2 = cbase[c] >= 0 ? findmem(cbase[c], id) : -1;
+                m2 = -1;        /* the same function of a class it extends */
+                for (i = cbase[c]; i >= 0 && m2 < 0; i = cbase[i])
+                    m2 = findsig(i, id);
                 if (m2 >= 0 && (mk[m2] & M_VIRT)) {     /* in place of the one it extends */
                     mk[m] = mk[m] | M_VIRT;
                     msz[m] = msz[m2];
@@ -1698,12 +2050,7 @@ void classdef(int c)
                 }
                 if (mk[m] & M_VIRT)
                     vt[cv0[c] + msz[m]] = mof[m];
-                dpos[nd] = tpos;
-                dline[nd] = line;
                 dm[nd] = m;
-                skipto(P_LPAR, P_RPAR);
-                if (tk == K_CONST)
-                    next();
                 if (tk == P_ASSIGN) {   /* = 0: a class that extends this one has the code */
                     next();
                     need(T_NUM);
@@ -1730,7 +2077,7 @@ void classdef(int c)
             if (virt)
                 fail("virtual is for functions");
             sz = tsize(t);
-            if (isobj(t) && (cls(t) == c || needs(cls(t))))
+            if (isobj(t) && !(t & TY_REF) && (cls(t) == c || needs(cls(t))))
                 fail("an object with a constructor cannot be a member");
             if (tk == P_LBRACK) {
                 next();
@@ -1784,11 +2131,18 @@ void classdef(int c)
 void defmember(int c, int id)   /* the code of member id of class c, written outside the
                                    class; the token is "(" */
 {
-    int m;
-    for (m = cm1[c]; m-- > cm0[c];)
-        if (mid[m] == id)
-            break;
-    if (m < cm0[c] || !(mk[m] & M_FUNC) || tk != P_LPAR)
+    int m = -1;
+    int ln = line;
+    unsigned at = tpos;
+    if (tk == P_LPAR) {         /* which of that name: by its parameters, and those are read again */
+        params(6);
+        nloc = 0;
+        m = findsig(c, id);
+        reread(ifd, at);
+        next();
+        line = ln;
+    }
+    if (m < 0)
         fail("the class has no such member function");
     method(m, c);
 }
@@ -2026,11 +2380,7 @@ void toplevel(void)
         return;
     }
     for (;;) {
-        t = base;
-        while (tk == P_MUL) {
-            next();
-            t = t + TY_PTR;
-        }
+        t = stars(base);
         if (tk != T_ID)
             fail("a declaration is expected here");
         id = tv;
@@ -2045,10 +2395,12 @@ void toplevel(void)
             defmember(c, id);
             return;
         }
-        if (tk == P_LPAR && !isobj(t)) {
+        if (tk == P_LPAR && (!isobj(t) || (t & TY_REF))) {
             function(id, t);
             return;
         }
+        if (t & TY_REF)
+            fail("a reference outside functions is not supported");
         globalvar(id, t, ext);
         if ((t & TY_OBJ) && !(t & TY_PMASK) && !(ext & 1))
             globalobj(id, cls(t));
@@ -2068,6 +2420,15 @@ void fname_(int l, char *s, int n)      /* I_FNAME: label l is the function s */
         putb(*s++);
 }
 
+void extern_(int l)             /* I_EXT: label l is what the library calls by the name in nbuf */
+{
+    int n;
+    putb(I_EXT);
+    put2(l);
+    for (n = 0; n <= nbuf[0]; n++)
+        putb(nbuf[n]);
+}
+
 int main(void)
 {
     int n, id;
@@ -2078,17 +2439,19 @@ int main(void)
         return 1;
     }
     nnames = get2();
-    gk = malloc(nnames);
-    gf = malloc(nnames);
-    gt = (int *)malloc(nnames * sizeof(int));
-    gv = (int *)malloc(nnames * sizeof(int));
-    gs = (int *)malloc(nnames * sizeof(int));
-    if (!gk || !gf || !gt || !gv || !gs || !malloc(1400)) {   /* (the last: room for the stack) */
+    n = nnames + NOVL;
+    gk = malloc(n);
+    gf = malloc(n);
+    gt = (int *)malloc(n * sizeof(int));
+    gv = (int *)malloc(n * sizeof(int));
+    gs = (int *)malloc(n * sizeof(int));
+    if (!gk || !gf || !gt || !gv || !gs || !malloc(1600)) {   /* (the last: room for the stack) */
         puts("cc: out of memory: too many names");
         quit();
     }
-    memset(gk, 0, nnames);
-    memset(gf, 0, nnames);
+    memset(gk, 0, n);
+    memset(gf, 0, n);
+    memset(gs, 0, n * sizeof(int));
     put2(0);                    /* the number of labels: known at the end */
     getb();                     /* T_OUT: the name of the program and its memory */
     putb(I_OUT);
@@ -2098,6 +2461,8 @@ int main(void)
         putb(getb());
     nlab = 1;
     next();
+    n = strlen(fname);
+    cfile = n > 2 && fname[n - 2] == '.' && (fname[n - 1] | 32) == 'c';
     while (tk != T_EOF)
         toplevel();
     if (!(gf[N_MAIN] & DEFINED))
@@ -2119,8 +2484,12 @@ int main(void)
     ifd = open(NAMFILE, O_RDONLY, 0);
     for (id = 0; id < nnames; id++) {
         rdname(ifd);
-        if (gk[id] == G_FUNC && (gf[id] & DEFINED))
-            fname_(gv[id], nbuf + 1, nbuf[0]);
+        for (n = id; gk[id] == G_FUNC && n; n = other(id, n)) {        /* (and the others of its name) */
+            if (gf[n] & DEFINED)
+                fname_(gv[n], nbuf + 1, nbuf[0]);
+            else if (n != id && (gf[n] & USED))
+                extern_(gv[n]);
+        }
         if (gf[id] & 4)
             for (n = 0; n < nmem; n++)
                 if (mid[n] == id && (mk[n] & M_DEF))
@@ -2130,12 +2499,8 @@ int main(void)
             n = gv[id];
         else if (gk[id] == G_CLASS)
             n = cfn[gv[id]];
-        if (n) {
-            putb(I_EXT);
-            put2(n);
-            for (n = 0; n <= nbuf[0]; n++)
-                putb(nbuf[n]);
-        }
+        if (n)
+            extern_(n);
     }
     close(ifd);
     putb(I_END);

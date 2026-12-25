@@ -7,7 +7,7 @@
 //      hellendb -h host [-P port] [-u user] [-p[password]] [-t] [database | -e "statement"]
 //                                                  a client: the statements go to a server (client.cpp)
 //
-// On LinCPC:  tools/lcc.py sdk/hellendb/hellendb.cpp -o HELLENDB --pages 40
+// On LinCPC:  tools/lcc.py sdk/hellendb/hellendb.cpp -o HELLENDB --pages 35
 // On Linux:   g++ -funsigned-char -o hellendb sdk/hellendb/hellendb.cpp
 //
 // This file is the whole program for the compiler: it takes the others in.
@@ -23,6 +23,7 @@
 #include "index.cpp"
 #include "sql.cpp"
 #include "exec.cpp"
+#include "alter.cpp"
 #include "proto.cpp"
 
 // ---- answers on the terminal ----

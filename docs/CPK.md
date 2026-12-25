@@ -106,7 +106,7 @@ The disk space is on the SD card when `/usr` is mounted there (as `/etc/fstab` h
 | `ram -s` | where they are, and why; the share of the time the save takes |
 | `ram -p N` | the save of `LINCPC.SAV` takes N per cent of the Z80's time, 1 to 100 (`ram -p`: what it is now) |
 
-**The save and the Z80's time** (plan item 153). The programs in RAM make `LINCPC.SAV` large, and the machine stood still while it was written (`sync`, and init's save now and then: the first after a boot, every 60 batches). With a RAM expansion the save sleeps between its writes: it takes a third of the time unless `ram -p N` says otherwise (`/etc/savecpu` keeps N, `ram -b` puts it in force at boot; 100: no pauses), and lasts as many times longer. Meanwhile everything else runs, but what would change the RAM file system (a write to a file there, `/tmp` included, a file made or removed, `mount`) waits for the save's end: the image is one moment of the tree. `shutdown` and `reboot` save at once, as does a machine without a RAM expansion, a save to a disc, and one while a swap file is in use.
+**The save and the Z80's time** (plan item 153). The programs in RAM make `LINCPC.SAV` large, and the machine stood still while it was written (`sync`, and init's save now and then: the first after a boot, every 60 batches). With a RAM expansion the save sleeps between its writes: it takes a third of the time unless `ram -p N` says otherwise (`/etc/savecpu` keeps N, `ram -b` puts it in force at boot; 100: no pauses), and lasts as many times longer. Meanwhile everything else runs, but what would change the RAM file system (a write to a file there, `/tmp` included, a file made or removed, `mount`) waits for the save's end: the image is one moment of the tree. `shutdown` and `reboot` save at once, as does a machine without a RAM expansion, and a save to a disc. A swap file in use does not stop the pauses any more, and the save gives way inside a large file too, at the end of each of its pages (plan item 219): a program that waits for a socket gets the board's answer within some 6/50 of a second, and a socket's time limit is counted in the time that really goes by (a limit of one second took up to fifteen while a swap file was in use).
 
 The choice is a file: `/etc/ram` for RAM; without it, the card (`noram` leaves `/etc/noram`, which says the same). `ram` and `noram` come with `cpk`: `cpk upgrade` brings them and adds the line of `ram -b` to an older `/etc/rc`. A machine whose programs went into RAM under cpk 1.7 or older without `ram` having been said gets them back on the card at the first boot with cpk 1.8: `ram -b` copies what is in RAM to the card's `/usr` and frees the memory (that boot takes as long as the copy). The copy reads each directory whole before it goes into the next (the M4 Board lists one directory at a time).
 
@@ -130,6 +130,7 @@ root@lincpc:/root# cpk -s /media/fd0 install code
 | `dist/lincpc-csc.dsk` | `csc`, the C# compiler (it needs `cc`, from the code disc) |
 | `dist/lincpc-hdb.dsk` | `hellendb` and `service` |
 | `dist/lincpc-games.dsk` | `snake` and `snakecs`, `comet` and `cometcs` (a game in Mode 0), and their sources to read; `vrouves2`, Let's Go for Vrouves in C++ (it needs `vrouves` from its disc first) |
+| `dist/lincpc-games2.dsk` | `blocks`, `bricks`, `boxes`: three games in Mode 0, and their sources to read; `cpcrun`, out of LinCPC into the CPC's own games |
 | `dist/lincpc-apps.dsk` | `editmd` and `editmdcs`, the Markdown editor in C++ and in C#, and `curl` (Linux's, over plain HTTP); `editmd.cpp` and `curl.cpp` to read |
 | `dist/lincpc-net.dsk` | `browse`, a web browser for FrogFind; `browse.cpp` to read; `mail`, email (MAIL.md) |
 | `dist/lincpc-src.dsk` | `src`, the sample sources into `/usr/src`, and the same files to copy one by one |
@@ -174,7 +175,7 @@ Anything that changes what is installed is for root (or `sudo cpk ...`); `list`,
 
 With an M4 Board the system is a package too, `base`: the kernel and the programs inside it (`/bin`, `/sbin`), which until now only a new boot disc or new ROMs could change.
 
-Its version is the system's release: what `uname -r` says, and neofetch after `OS:` and `Kernel:` (0.9.9 as this is written; one line of the sources, `src/release.asm`). After `cpk upgrade` and a reboot, `uname -r` says the new one; `kexec` says which system runs and which is on the card.
+Its version is the system's release: what `uname -r` says, and neofetch after `OS:` and `Kernel:` (0.9.10 as this is written; one line of the sources, `src/release.asm`). After `cpk upgrade` and a reboot, `uname -r` says the new one; `kexec` says which system runs and which is on the card.
 
 ```
 root@lincpc:/root# cpk update

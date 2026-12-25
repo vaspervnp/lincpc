@@ -1121,6 +1121,54 @@ long cs_fsize(char *path)               // the length of a file, -1 if there is 
 }
 #endif
 
+//@ cs_chunk:
+#ifdef CS_cs_chunk
+long cs_chunk(int fd, char which)       // The length of the next chunk of a body, from its line ("1a;more"); which: 1 for
+{                                       // the first, 2 for the others, which have the end of the line before in front.
+    long n = 0;                         // 0: that was all (the lines behind the last chunk are read too); -1: no such
+    char c, on = 1, digits = 0;         // line came (errno 0), or the read failed (errno says why)
+    int len;
+    errno = 0;
+    for (;;) {
+        if (read(fd, &c, 1) != 1)
+            return -1;
+        if (c == '\n') {
+            if (--which)
+                continue;
+            break;
+        }
+        if (which == 2 || c == '\r' || c == ' ')
+            continue;
+        if (c == ';')
+            on = 0;
+        if (!on)
+            continue;
+        if (c > '9')
+            c = (c | 32) - 'a' + 10;
+        else
+            c -= '0';
+        if (c > 15)
+            return -1;
+        n = (n << 4) + c;
+        digits = 1;
+    }
+    if (!digits)
+        return -1;
+    if (!n)
+        for (len = 0;;) {               // up to an empty line
+            if (read(fd, &c, 1) != 1)
+                return -1;
+            if (c == '\n') {
+                if (!len)
+                    break;
+                len = 0;
+            } else if (c != '\r')
+                len++;
+        }
+    return n;
+}
+#endif
+
 //@ cs_fdhead:
 #ifdef CS_cs_fdhead
 char *cs_fdhead(int fd, char *room)     // The head of what a server answers, from a descriptor: its first line and the

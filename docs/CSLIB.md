@@ -998,16 +998,18 @@ catch (TaskCanceledException) { Console.WriteLine("too slow"); }
 | `Task<HttpResponseMessage> GetAsync(string uri)`, `GetAsync(Uri)`, `GetAsync(string, CancellationToken)`, `GetAsync(string, HttpCompletionOption)` | |
 | `Task<string> GetStringAsync(string)`, `GetStringAsync(Uri)`, `GetStringAsync(string, CancellationToken)` | `HttpRequestException` for a status that is not 2xx |
 | `Task<byte[]> GetByteArrayAsync(string)`, `GetByteArrayAsync(Uri)` | the same |
-| `Task<Stream> GetStreamAsync(string)`, `GetStreamAsync(Uri)` | the connection itself: a body of any size, with nothing of it in memory |
+| `Task<Stream> GetStreamAsync(string)`, `GetStreamAsync(Uri)` | a stream that reads the connection: a body of any size, with nothing of it in memory |
 | `Task<HttpResponseMessage> PostAsync(string, HttpContent)`, `PostAsync(Uri, HttpContent)`, `PostAsync(string, HttpContent, CancellationToken)` | |
 | `PutAsync(string, HttpContent)`, `PutAsync(Uri, HttpContent)`, `DeleteAsync(string)`, `DeleteAsync(Uri)` | |
 | `Task<HttpResponseMessage> SendAsync(HttpRequestMessage)`, `SendAsync(request, CancellationToken)`, `SendAsync(request, HttpCompletionOption)` | |
 | `HttpResponseMessage Send(HttpRequestMessage)`, `Send(request, CancellationToken)` | |
 | `Dispose()` | |
 
-What it throws: `HttpRequestException` when there is no connection (with the system's message and the host), for `https://` ("https is not possible here: there is no TLS on this machine"), for an answer in chunks, for what is not HTTP, for an answer cut short; `TaskCanceledException` when the `Timeout` or a token's time runs out; `InvalidOperationException` for a relative address without a `BaseAddress`; `NotSupportedException` for a scheme other than `http`.
+What it throws: `HttpRequestException` when there is no connection (with the system's message and the host), for `https://` ("https is not possible here: there is no TLS on this machine"), for what is not HTTP, for an answer cut short; `TaskCanceledException` when the `Timeout` or a token's time runs out; `InvalidOperationException` for a relative address without a `BaseAddress`; `NotSupportedException` for a scheme other than `http`.
 
-**Differs.** A request goes as HTTP/1.0 with a `Host` line and `Connection: close`, one connection each. It follows redirections (301, 302, 303, 307, 308), ten at most. The `Timeout` is for the connection and for each wait for data, not for the request as a whole. The body stays on the connection until it is asked for; an answer whose body was not read is read into memory when its client sends the next request. An answer keeps 512 characters of headers. `HttpCompletionOption` is accepted and changes nothing (the body is fetched when it is asked for either way). Not there: kept connections, chunks, cookies, proxies, `HttpClientHandler` and handlers of one's own, `PatchAsync`. JSON over it is `System.Net.Http.Json`, below.
+**Connections.** Requests go as HTTP/1.1. The connection of one is kept for the next to the same server: one for each client, let go when it asks another server, is disposed of, or finds that the server has closed it (the request is then sent again over a new one). It is free once the body has been read to its end, whether the server gave its length or sent it in chunks. A client that waits long between its requests holds one of the M4 Board's four sockets meanwhile: `Dispose()` it, or set `DefaultRequestHeaders.ConnectionClose = true` for a connection each.
+
+**Differs.** It follows redirections (301, 302, 303, 307, 308), ten at most. The `Timeout` is for the connection and for each wait for data, not for the request as a whole. The body stays on the connection until it is asked for; an answer whose body was not read is read into memory when its client sends the next request. An answer keeps 512 characters of headers. `HttpCompletionOption` is accepted and changes nothing (the body is fetched when it is asked for either way). Not there: a request in chunks (a body whose length nobody knows is read into memory first), more than one kept connection, cookies, proxies, `HttpClientHandler` and handlers of one's own, `PatchAsync`. JSON over it is `System.Net.Http.Json`, below.
 
 | `HttpRequestMessage : IDisposable` | |
 |---|---|
@@ -1050,7 +1052,7 @@ What a request can carry: `StringContent(string)`, `(string, Encoding)`, `(strin
 | `foreach (var h in headers)` | `KeyValuePair<string, IEnumerable<string>>`, in the order they came |
 | `ToString()` | the lines |
 
-`HttpRequestHeaders : HttpHeaders`: `string Host` (get and set). `HttpResponseHeaders : HttpHeaders`: `Uri Location` (a whole address, or `null`). `HttpContentHeaders : HttpHeaders`: `MediaTypeHeaderValue ContentType`, `long? ContentLength` (get and set). `MediaTypeHeaderValue`: `(string mediaType)`, `(string mediaType, string charSet)`, `static Parse(string)`, `MediaType`, `CharSet`, `ToString()`. **Differs:** of the typed properties of headers there are these; the rest go by name.
+`HttpRequestHeaders : HttpHeaders`: `string Host`, `bool? ConnectionClose` (get and set). `HttpResponseHeaders : HttpHeaders`: `Uri Location` (a whole address, or `null`). `HttpContentHeaders : HttpHeaders`: `MediaTypeHeaderValue ContentType`, `long? ContentLength` (get and set). `MediaTypeHeaderValue`: `(string mediaType)`, `(string mediaType, string charSet)`, `static Parse(string)`, `MediaType`, `CharSet`, `ToString()`. **Differs:** of the typed properties of headers there are these; the rest go by name.
 
 ## 16. `LinCPC`
 

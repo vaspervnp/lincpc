@@ -100,11 +100,12 @@ cpc@lincpc:/home/cpc$ ./hello
 - Types: `char` (8 bits, unsigned), `int` and `short` (16 bits), `unsigned`, `bool`, pointers, arrays of one dimension, `enum`, `const int N = 5;`. No `long`, no `float`.
 - Functions with any number of arguments; a function that was not declared returns `int`.
 - Globals with initial values: numbers, strings, arrays, pointers.
-- Classes and structs with fields and member functions, a constructor with an initializer list and a destructor, `this`, one base class, `virtual` and `= 0`, `Base::f()`, `new T`, `new T[n]`, `delete`.
+- References (arguments, results, locals, fields) and several functions of one name.
+- Classes and structs with fields and member functions, constructors with initializer lists and a destructor, `this`, one base class, `virtual` and `= 0`, `Base::f()`, `new T`, `new T[n]`, `delete`.
 - `cout << ...` and `cin >> ...`.
 - The preprocessor: `#include`, `#define NAME text`, `#ifdef`, `#ifndef`, `#else`, `#endif`.
 
-**Not there**, besides what `lcc` lacks: `long` and `float`, `union`, arrays of arrays, initial values for local arrays and objects, `#if` and `#undef`; and of C++: references, objects passed or returned by value, overloading, operators, templates, static members. An array of objects gets no constructors. One program may have 16 classes and about 450 names.
+**Not there**, besides what `lcc` lacks: `long` and `float`, `union`, arrays of arrays, initial values for local arrays and objects, `#if` and `#undef`; and of C++: objects passed or returned by value, operators, templates, static members. An array of objects gets no constructors. One program may have 16 classes and about 500 names.
 
 **The library.** All of the C library is in every program `cc` makes (2.1K), with files, processes, the terminal, the system's information and the sockets. Not in it: `gfx.h`, `snd.h`, `desk.h` and `ptrace`. `/usr/include` has short headers: `stdio.h`, `string.h`, `stdlib.h`, `unistd.h` (with `fcntl.h` and `errno.h`) and `iostream`.
 
@@ -164,7 +165,7 @@ Everything else of the C library is reached with `[DllImport("libc")] static ext
 
 | | |
 |---|---|
-| size | 3.6K for one `WriteLine`, about 9K for a program that does something; `try` 3.4K, `long` 6K, `double` 14 to 25K, `decimal` 7.5 to 12K, `TcpClient` 13.6K, `HttpClient` 47K more |
+| size | 3.6K for one `WriteLine`, about 9K for a program that does something; `try` 3.4K, `long` 6K, `double` 14 to 25K, `decimal` 7.5 to 12K, `TcpClient` 13.6K, `HttpClient` 51K more |
 | speed | a loop step 0.3 ms (0.12 ms when the counter is proven to fit 16 bits, or is a `short`), a call 0.15 ms, a `new` 2.5 ms, a `double` division 20 ms; the primes below 2000 take 16 seconds, 13 in C++ |
 | memory | 24 pages unless `--pages` says more, 96 at most; a heap of 8 to 9K with 48 pages; collections of a hundred or two hundred entries |
 | program | up to 8 parts, as for `lcc`. Every C# program needs a RAM expansion |

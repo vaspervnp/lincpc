@@ -108,7 +108,7 @@ PACKAGES = {
               "cpk", "", lambda: [(os.path.join(ROOT, "sdk", "cpk", "linpk.txt"), "/usr/share/doc/linpk.txt", 0o644)],
               []),
     # (cc 1.1: programs larger than a bank, in several parts: plan item 217)
-    "cc": ("1.1", "The C and C++ compiler that runs on the CPC, with its library and headers",
+    "cc": ("1.2", "The C and C++ compiler that runs on the CPC, with its library and headers",
            "", "ram", cc_files, []),
     # (code 1.1, joe 1.1, fm 1.2, editmd 1.1: the cursor keys where their bytes come one at a time,
     #  in a Terminal window of the desktop, over telnet and over ssh: plan item 194)
@@ -121,7 +121,7 @@ PACKAGES = {
             "cc", "ram", lambda: prog(os.path.join(B, "csc", "CSC"), "/usr/bin/csc")
             + [(os.path.join(B, "csc", "csc.rt"), "/usr/lib/csc.rt", 0o644)], []),
     # (hellendb 1.5: indexes, LEFT JOIN, DISTINCT, AVG, HAVING: plan item 216)
-    "hellendb": ("1.5", "HellenDB, an SQL database that MySQL clients reach over the network, with an example",
+    "hellendb": ("1.6", "HellenDB, an SQL database that MySQL clients reach over the network, with an example",
                  "service", "ram", lambda: prog(os.path.join(B, "hdb", "HELLENDB"), "/usr/bin/hellendb")
                  + [(os.path.join(ROOT, "tests", "hdb", "shop.sql"), "/usr/share/hellendb/shop.sql", 0o644)], []),
     # (sshd --install puts it in /etc/svctab: service sshd start)
@@ -181,6 +181,18 @@ PACKAGES = {
     "cometcs": ("1.3", "Catch the stars, dodge the rocks: a game in Mode 0, in C#",
                 "", "ram", lambda: prog(os.path.join(B, "games", "COMETCS"), "/usr/bin/cometcs")
                 + [(os.path.join(ROOT, "sdk", "games", "cometcs.app"), "/usr/share/desk/apps/cometcs", 0o644)], []),
+    # (plan item 224: three games more, and out of LinCPC into the CPC's own)
+    "blocks": ("1.0", "Blocks: pieces of four squares fall into a well, and full rows go; a game in Mode 0",
+               "", "", lambda: prog(os.path.join(B, "games", "BLOCKS"), "/usr/bin/blocks")
+               + [(os.path.join(ROOT, "sdk", "games", "blocks.app"), "/usr/share/desk/apps/blocks", 0o644)], []),
+    "bricks": ("1.0", "Bricks: a ball, a bat (keys, joystick or mouse) and eight walls; a game in Mode 0",
+               "", "", lambda: prog(os.path.join(B, "games", "BRICKS"), "/usr/bin/bricks")
+               + [(os.path.join(ROOT, "sdk", "games", "bricks.app"), "/usr/share/desk/apps/bricks", 0o644)], []),
+    "boxes": ("1.0", "Boxes: push every box to its place, 24 rooms; a puzzle in Mode 0",
+              "", "", lambda: prog(os.path.join(B, "games", "BOXES"), "/usr/bin/boxes")
+              + [(os.path.join(ROOT, "sdk", "games", "boxes.app"), "/usr/share/desk/apps/boxes", 0o644)], []),
+    "cpcrun": ("1.0", "Out of LinCPC into a CPC game, from a disc or the SD card; a reset comes back (cpcrun)",
+               "", "", lambda: prog(os.path.join(B, "cpcrun", "CPCRUN"), "/usr/bin/cpcrun"), []),
     "vrouves": ("1.4", "Let's Go for Vrouves: a tower defence in the village of Zoniana, Crete, in C#",
                 "", "ram", vrouves, []),
     "vrouves2": ("1.2", "Let's Go for Vrouves in C++: the same game, smaller and faster (vrouves2)",
@@ -408,8 +420,9 @@ PACKAGES = {
                   lambda: prog(os.path.join(B, "WORKBNCH"), "/usr/bin/workbench")
                   + [(os.path.join(ROOT, "sdk", "hellendb", "workbench.app"), "/usr/share/desk/apps/workbench", 0o644)],
                   []),
-    # (1.1: fm.cpp and snake.cpp as they are since plan item 194; 1.2: fm.cpp of item 214)
-    "src": ("1.2", "The sample sources of the SDK, for cc, in /usr/src",
+    # (1.1: fm.cpp and snake.cpp as they are since plan item 194; 1.2: fm.cpp of item 214;
+    #  1.3: refs.c, over.c and over2.c, item 222)
+    "src": ("1.3", "The sample sources of the SDK, for cc, in /usr/src",
             "", "", srcs, []),
 }
 
@@ -421,7 +434,7 @@ GROUPS = [
     ("desktop", "The desktop and its accessories", "desk calculator deskpaint deskmusic zip"),
     ("office", "Office: texts, sheets, slides, calendar", "markdown spreadsheet document deskslides deskcal"),
     ("internet", "Internet: web, mail, IRC, ssh", "browse curl mail irc sshd mcp deskweb deskmail"),
-    ("games", "Games", "snake snakecs comet cometcs vrouves vrouves2 deskgames desksnake"),
+    ("games", "Games", "blocks bricks boxes snake snakecs comet cometcs vrouves vrouves2 cpcrun deskgames desksnake"),
     ("devel", "Programming: C, C++, C#, BASIC, SQL",
      "cc code csc superbasic desksb hellendb workbench hello src"),
     ("tools", "Tools for the console", "fm joe more neofetch service editmd editmdcs zip"),

@@ -74,7 +74,7 @@ cmd_init:
         SYS NR_SYNC
 .sleep  ld hl,HZ/2
         SYS NR_SLEEP                    ; the kernel wakes init early
-        jp .loop
+        jr .loop
 
 ; in_getty - A = terminal (0-5 tty1-6, 6-13 pts0-7), DE = uid of a session
 ; that needs no password (window opened from a running session) or #FFFF

@@ -41,6 +41,7 @@ const char *sqlstate(int code)          // the five characters that clients show
     case 1049: case 1059: case 1064: case 1066: case 1068: case 1075: case 1103: case 1118: case 1235:
     case 1305: return "42000";
     case 1050: return "42S01";
+    case 1090: return "42000";
     case 1051: case 1146: return "42S02";
     case 1054: return "42S22";
     case 1060: return "42S21";

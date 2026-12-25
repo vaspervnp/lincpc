@@ -36,6 +36,8 @@ int pf_isdir(const char *path)
 int pf_mkdir(const char *path) { return mkdir(path, 0755); }
 int pf_rmdir(const char *path) { return rmdir(path); }
 int pf_unlink(const char *path) { return unlink(path); }
+int pf_rename(const char *path, const char *to) { return rename(path, to); }
+void pf_tmp(char *path) { strcpy(path, "/tmp/.hdb"); }
 int pf_opendir(const char *path) { return opendir(path); }
 int pf_readdir(int d, char *name) { return readdir(d, name) > 0; }
 void pf_closedir(int d) { close(d); }

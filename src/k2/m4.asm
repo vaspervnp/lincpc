@@ -175,6 +175,9 @@ m4d_close:
 
 ; m4_cmd1 - a command with a one byte answer. HL = code, A = payload length
 ; out: A = the answer byte
+m4_cmdb:                                ; m4_cmdb: a command whose payload is one byte, A
+        ld (m4buf+3),a
+        ld a,1
 m4_cmd1:
         ld de,4                         ; [size][command][status]: no more is wanted
         call m4_cmdn
@@ -456,10 +459,8 @@ m4fs_open:
 
 ; m4f_close - A = board file handle
 m4f_close:
-        ld (m4buf+3),a
-        ld a,1
         ld hl,C_CLOSE
-        jp m4_cmd1
+        jp m4_cmdb
 
 ; m4d_close is implicit: the listing ends when readdir reaches the end, or
 ; when the next directory is opened after it was abandoned.
@@ -869,7 +870,8 @@ sock_nap:
         ret
 
 ; sock_wait - sock_nap for a wait that the socket's time limit ends: DE jiffies
-; are slept and taken off ns_left (jiffies still to wait, plus 1; 0: no limit).
+; are slept, and as many as went by meanwhile (more, when others had work: a save
+; of the system) are taken off ns_left (jiffies still to wait, plus 1; 0: no limit).
 ; CF=1: A = ETIMEDOUT when nothing is left, EINTR on a signal. A limit of 1
 ; means "do not wait at all".
 sock_wait:
@@ -881,13 +883,27 @@ sock_wait:
         ld a,h
         or l
         jr z,.up
-        or a
+        sbc hl,de                       ; (no longer than what is left)
+        jr nc,.nap
+        add hl,de
+        ex de,hl
+.nap    ld hl,(jiffies)
+        push hl
+        call sock_nap
+        pop de
+        ret c
+        ld hl,(jiffies)
+        sbc hl,de
+        ex de,hl
+        ld hl,(ns_left)
+        dec hl
         sbc hl,de
         jr nc,.keep
         ld hl,0
 .keep   inc hl
         ld (ns_left),hl
-        jr sock_nap
+        or a
+        ret
 .up     ld a,ETIMEDOUT
         scf
         ret
@@ -1025,10 +1041,8 @@ net_bind:
         ret
 
 net_listen:
-        ld (m4buf+3),a
-        ld a,1
         ld hl,C_NETLISTEN
-        call m4_cmd1
+        call m4_cmdb
         or a
         ret z
         jp m4_eio
@@ -1045,10 +1059,8 @@ net_accept:
         jr nz,.wait
         ld (hl),1
         ld a,(ns_sock)
-        ld (m4buf+3),a
-        ld a,1
         ld hl,C_NETACCEPT
-        call m4_cmd1
+        call m4_cmdb
         ld a,3                          ; (a nap that grows: 3 jiffies, then 6, 12, 24 - a
         ld (acc_nap),a                  ; server that waits for clients costs the desktop
 .wait   ld a,(ns_sock)                  ; and the others little; a client waits half a
@@ -1303,10 +1315,8 @@ sock_close:
         call acc_flag
         ld (hl),0
         ld a,(ns_sock)
-        ld (m4buf+3),a
-        ld a,1
         ld hl,C_NETCLOSE
-        jp m4_cmd1
+        jp m4_cmdb
 
 ; net_resolve - HL = user host name, DE = user buffer for the IPv4 address.
 ; DNS through the board (C_NETHOSTIP); the answer arrives in socket 0.
@@ -1472,10 +1482,8 @@ net_config:
         jr z,.addr
         jr nc,.inval
         ld (net_up),a
-        ld (m4buf+3),a
-        ld a,1
         ld hl,C_WIFIPOW
-        call m4_cmd1
+        call m4_cmdb
         xor a
         ret
 .inval  ld a,EINVAL

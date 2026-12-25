@@ -385,9 +385,26 @@ a = Canned("HTTP/1.1 302 Found\nLocation: http://other.example/new\nContent-Leng
 a.Content.Headers.ContentLength = 5;
 Console.WriteLine(a.StatusCode + " " + a.Headers.Location + " " + a.Headers.Location.Host + " " + a.Content.Headers.ContentLength + " " + a + " " + new HttpRequestMessage(HttpMethod.Put, "http://h/x"));
 a.Dispose();
-foreach (string bad in new[] { "<html>not http</html>\n", "HTTP/1.1 abc\n\n", "", "HTTP/1.1 200 OK\nTransfer-Encoding: chunked\n\n5\nhello\n0\n\n" })
+foreach (string bad in new[] { "<html>not http</html>\n", "HTTP/1.1 abc\n\n", "" })
     try { Canned(bad); }
     catch (HttpRequestException e) { Console.WriteLine(e.Message.Substring(0, 30)); }
+    catch (IOException e) { Console.WriteLine(e.Message); }
+// in chunks: sizes in hex, an extension, lines behind the last, and 100 Continue in front of it all
+string chunks = "HTTP/1.1 100 Continue\n\nHTTP/1.1 200 OK\nTransfer-Encoding: chunked\n\n5\nhello\n1;a=b\n,\n1C\n twenty-seven characters now\n0\nTrailer: x\n\n";
+a = Canned(chunks);
+Console.WriteLine(a.Content.Headers.ContentLength == null);
+Console.WriteLine(await a.Content.ReadAsStringAsync());
+a = Canned(chunks);
+using (var some = await a.Content.ReadAsStreamAsync())
+{
+    var part = new byte[40];
+    Console.WriteLine(some.Read(part, 0, 40) + " " + some.Read(part, 5, 35) + " " + some.Read(part, 6, 10) + " " + some.Read(part, 16, 24) + " " + some.Read(part, 34, 6) + " " + Encoding.ASCII.GetString(part, 0, 34));
+}
+foreach (string bad in new[] { "5\nhel", "5\nhello\n", "x\nhello\n0\n\n", "", "5\nhello\n0\nTrailer" })
+    try { Console.WriteLine(await Canned("HTTP/1.1 200 OK\nTransfer-Encoding: chunked\n\n" + bad).Content.ReadAsStringAsync()); }
+    catch (HttpRequestException e) { Console.Write(e.Message.Substring(0, 30) + (e.Message.Contains("at least 2 ") ? "! " : " ")); }
+a = Canned("HTTP/1.1 204 No Content\n\nHTTP/1.1");
+Console.WriteLine(a.StatusCode + " " + (await a.Content.ReadAsStringAsync()).Length);
 """, ['200 OK [OK] True text/plain; charset=utf-8 12',
       'a,b False True [hello, world] [hello, world]',
       'NotFound True 15',
@@ -400,8 +417,71 @@ foreach (string bad in new[] { "<html>not http</html>\n", "HTTP/1.1 abc\n\n", ""
       "Found http://other.example/new other.example 5 StatusCode: 302, ReasonPhrase: 'Found' Method: PUT, RequestUri: 'http://h/x'",
       'The server returned an invalid',
       'The server returned an invalid',
-      'The server returned an invalid',
-      'The server sent its answer in'], 0),
+      'The response ended prematurely. (ResponseEnded)',
+      'True', 'hello, twenty-seven characters now', '5 1 10 18 0 hello, twenty-seven characters now',
+      'The response ended prematurely! ' + 4 * 'The response ended prematurely ' + 'NoContent 0'], 0),
+    # one connection for several requests: what stands in for it is a file with several answers behind each other;
+    # each time the client makes a connection, cs_wire is asked for the next file
+    ('xkeep', r"""// pages: 48
+using System.Net;
+using System.Net.Sockets;
+using System.Text;
+
+static void Canned(string name, string text) => File.WriteAllText("/tmp/" + name, text.Replace("\n", "\r\n"));
+Canned("w1", "HTTP/1.1 200 OK\nContent-Length: 3\n\none"
+             + "HTTP/1.1 200 OK\nTransfer-Encoding: chunked\n\n2\ntw\n1\no\n0\n\n"
+             + "HTTP/1.1 204 No Content\n\n"
+             + "HTTP/1.1 302 Found\nLocation: /five\nContent-Length: 9\n\nelsewhere"
+             + "HTTP/1.1 200 OK\nContent-Length: 4\n\nfive"
+             + "HTTP/1.1 200 OK\nContent-Length: 6\n\nstream");
+Canned("w2", "HTTP/1.1 200 OK\nContent-Length: 5\nConnection: close\n\nagainHTTP/1.1 500 No\n\n");
+Canned("w3", "HTTP/1.0 200 OK\nContent-Length: 3\n\nold");
+Canned("w4", "HTTP/1.0 200 OK\nConnection: Keep-Alive\nContent-Length: 3\n\noldHTTP/1.1 200 OK\n\nto the end");
+Canned("w5", "HTTP/1.1 200 OK\nContent-Length: 5\n\nother");
+Canned("w6", "HTTP/1.1 200 OK\nContent-Length: 40\n\nnot read to its end by the one who askedHTTP/1.1 200 OK\nContent-Length: 2\n\nno");
+Canned("w7", "HTTP/1.1 200 OK\nContent-Length: 4\n\nlast");
+Canned("w8", "HTTP/1.1 200 OK\nContent-Length: 1\n\n8");
+Canned("w9", "HTTP/1.1 200 OK\nContent-Length: 1\n\n9");
+int made = 0;
+HttpClient.cs_sent = new NetworkStream(File.Create("/tmp/sent").cs_handle(), true);
+HttpClient.cs_wire = to => { made++; return new NetworkStream(File.OpenRead("/tmp/w" + made).cs_handle(), true); };
+
+var client = new HttpClient { BaseAddress = new Uri("http://a.ex/") };
+async Task Say(string page) { string s = await client.GetStringAsync(page); Console.WriteLine(s + " " + made); }
+await Say("1");
+await Say("2");
+Console.WriteLine((await client.GetAsync("3")).StatusCode + " " + made);
+await Say("4");                                             // (the redirect's body is read past, the connection kept)
+using (var s = await client.GetStreamAsync("6"))
+using (var r = new StreamReader(s))
+    Console.WriteLine(r.ReadToEnd() + " " + made);
+var again = await client.PostAsync("7", new StringContent("body"));     // that file has ended, as if the server had closed:
+Console.WriteLine(await again.Content.ReadAsStringAsync() + " " + made);        // the request goes out once more
+await Say("8");                                             // (Connection: close: a new one)
+await Say("9");                                             // (HTTP/1.0: a new one)
+await Say("10");                                            // (1.0, but kept)
+await Say("http://b.ex/");                                  // (another server)
+await client.GetAsync("11");                                // nobody reads it: into memory at the next request
+var half = await client.GetStreamAsync("12");
+half.ReadByte();
+half.Close();                                               // closed before its end: the connection goes with it
+await Say("13");
+client.DefaultRequestHeaders.ConnectionClose = true;
+Console.WriteLine(client.DefaultRequestHeaders.ConnectionClose + " " + new HttpRequestMessage().Headers.ConnectionClose.HasValue);
+var file = File.OpenRead("/tmp/w9");                        // a body from a file, sent twice: from where it began
+file.Position = 34;
+again = await client.PostAsync("14", new StreamContent(file));
+Console.WriteLine(await again.Content.ReadAsStringAsync() + " " + made);
+client.Dispose();
+string sent = File.ReadAllText("/tmp/sent").Replace("\r\n", "|");
+Console.WriteLine(sent.Substring(sent.IndexOf("POST /7")).Substring(0, 230));
+Console.WriteLine(sent.Substring(sent.IndexOf("POST /14")));
+""", ['one 1', 'two 1', 'NoContent 1', 'five 1', 'stream 1', 'again 2', 'old 3', 'old 4', 'to the end 4', 'other 5',
+      'last 7', 'True False', '8 8',
+      'POST /7 HTTP/1.1|Host: a.ex|Content-Type: text/plain; charset=utf-8|Content-Length: 4||body'
+      'POST /7 HTTP/1.1|Host: a.ex|Content-Type: text/plain; charset=utf-8|Content-Length: 4||body'
+      'GET /8 HTTP/1.1|Host: a.ex||GET /9 HTTP/1.1|Host',
+      2 * 'POST /14 HTTP/1.1|Host: a.ex|Connection: close|Content-Length: 5||||9'], 0),
     # HttpClient where there is no network: every way of asking, https, a token that called it off
     ('xhttpno', r"""// pages: 40
 using System.Net;
@@ -471,12 +551,12 @@ using System.Text;
 
 // whole requests without a network: what the client sends goes to a file, its answers come out of files
 static void Canned(string name, string text) => File.WriteAllText("/tmp/" + name, text.Replace("\n", "\r\n"));
-Canned("page", "HTTP/1.1 200 OK\nContent-Type: text/plain\nContent-Length: 5\n\nhello");
-Canned("moved", "HTTP/1.1 301 Moved\nLocation: http://b.ex:81/hop\nContent-Length: 0\n\n");
-Canned("hop", "HTTP/1.1 302 Found\nLocation: page?x=1\nContent-Length: 0\n\n");
-Canned("made", "HTTP/1.1 201 Created\nContent-Length: 2\n\nok");
-Canned("other", "HTTP/1.1 303 See Other\nLocation: /page\nContent-Length: 0\n\n");
-Canned("loop", "HTTP/1.1 302 Found\nLocation: /loop\nContent-Length: 0\n\n");
+Canned("page", "HTTP/1.1 200 OK\nConnection: close\nContent-Type: text/plain\nContent-Length: 5\n\nhello");
+Canned("moved", "HTTP/1.1 301 Moved\nConnection: close\nLocation: http://b.ex:81/hop\nContent-Length: 0\n\n");
+Canned("hop", "HTTP/1.1 302 Found\nConnection: close\nLocation: page?x=1\nContent-Length: 0\n\n");
+Canned("made", "HTTP/1.1 201 Created\nConnection: close\nContent-Length: 2\n\nok");
+Canned("other", "HTTP/1.1 303 See Other\nConnection: close\nLocation: /page\nContent-Length: 0\n\n");
+Canned("loop", "HTTP/1.1 302 Found\nConnection: close\nLocation: /loop\nContent-Length: 0\n\n");
 HttpClient.cs_sent = new NetworkStream(File.Create("/tmp/sent").cs_handle(), true);
 HttpClient.cs_wire = to => new NetworkStream(File.OpenRead("/tmp/" + (to.AbsolutePath == "/page" ? "page" : to.AbsolutePath == "/api" ? "made"
                                                                : to.AbsolutePath.Substring(1))).cs_handle(), true);
@@ -527,23 +607,21 @@ Sent(await client.GetStringAsync("http://a.ex/page") + " get");
 }
 {
     var r = await client.GetAsync("http://a.ex/loop");                  // a server that sends one round in circles
-    Console.WriteLine($"{r.StatusCode} after {(new FileInfo("/tmp/sent").Length - seen) / 70} requests");
+    Console.WriteLine($"{r.StatusCode} after {(new FileInfo("/tmp/sent").Length - seen) / 51} requests");
 }
-""", ['hello get: GET /page HTTP/1.0|Host: a.ex|Connection: close|User-Agent: t/1||',
-      '200 http://b.ex:81/page?x=1 hello moved: GET /moved HTTP/1.0|Host: a.ex:8080',
-      '|Connection: close|User-Agent: t/1||GET /hop HTTP/1.0|Host: b.ex:81|Connecti',
-      'on: close|User-Agent: t/1||GET /page?x=1 HTTP/1.0|Host: b.ex:81|Connection:',
-      'close|User-Agent: t/1||',
-      'Created ok post: POST /api HTTP/1.0|Host: a.ex|Connection: close|User-Agent:',
-      ' t/1|Content-Type: application/json; charset=utf-8|Content-Length: 7||{"n":1',
-      '}',
-      'put: PUT /api HTTP/1.0|Host: a.ex|Connection: close|User-Agent: t/1|Content-',
-      'Length: 11||from a file',
-      '5 0 head: HEAD /page?q=a%20b HTTP/1.0|Connection: close|Accept: text/plain|U',
-      'ser-Agent: mine|Host: named.ex||',
-      'OK /page form: POST /other HTTP/1.0|Host: a.ex|Connection: close|User-Agent:',
-      ' t/1|Content-Type: application/x-www-form-urlencoded|Content-Length: 13||a=1',
-      '+2&b=x%26yGET /page HTTP/1.0|Host: a.ex|Connection: close|User-Agent: t/1||',
+""", ['hello get: GET /page HTTP/1.1|Host: a.ex|User-Agent: t/1||',
+      '200 http://b.ex:81/page?x=1 hello moved: GET /moved HTTP/1.1|Host: a.ex:8080',
+      '|User-Agent: t/1||GET /hop HTTP/1.1|Host: b.ex:81|User-Agent: t/1||GET /page',
+      '?x=1 HTTP/1.1|Host: b.ex:81|User-Agent: t/1||',
+      'Created ok post: POST /api HTTP/1.1|Host: a.ex|User-Agent: t/1|Content-Type:',
+      ' application/json; charset=utf-8|Content-Length: 7||{"n":1}',
+      'put: PUT /api HTTP/1.1|Host: a.ex|User-Agent: t/1|Content-Length: 11||from a',
+      ' file',
+      '5 0 head: HEAD /page?q=a%20b HTTP/1.1|Accept: text/plain|User-Agent: mine|Ho',
+      'st: named.ex||',
+      'OK /page form: POST /other HTTP/1.1|Host: a.ex|User-Agent: t/1|Content-Type:',
+      ' application/x-www-form-urlencoded|Content-Length: 13||a=1+2&b=x%26yGET /pag',
+      'e HTTP/1.1|Host: a.ex|User-Agent: t/1||',
       'Found after 11 requests'], 0),
     # JSON over HTTP (System.Net.Http.Json), its requests and answers in files as above
     ('xjson', r"""// pages: 60
@@ -552,7 +630,7 @@ using System.Net.Sockets;
 using System.Text;
 
 static void Canned(string name, string body)
-    => File.WriteAllText("/tmp/" + name, "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: " + body.Length + "\r\n\r\n" + body);
+    => File.WriteAllText("/tmp/" + name, "HTTP/1.1 200 OK\r\nConnection: close\r\nContent-Type: application/json\r\nContent-Length: " + body.Length + "\r\n\r\n" + body);
 Canned("who", "{ \"id\": 7, \"Name\": \"Ada\", \"tags\": [\"a\", \"b\"] }");
 Canned("all", "[{\"id\":1},{\"id\":2,\"name\":\"Bob\"}]");
 HttpClient.cs_sent = new NetworkStream(File.Create("/tmp/sent").cs_handle(), true);
@@ -578,10 +656,10 @@ class Person
     public string[] Tags { get; set; }
 }
 """, ['7 Ada 2', '2 Bob True', '200 Ada',
-      'POST /who HTTP/1.0|Host: a.ex|Connection: close|Content-Type: application/js',
-      'on; charset=utf-8|Content-Length: 34||{"id":9,"name":"New","tags":["x"]}PUT',
-      '/who HTTP/1.0|Host: a.ex|Connection: close|Content-Type: application/json; c',
-      'harset=utf-8|Content-Length: 33||{"id":2,"name":"Bob","tags":null}'], 0),
+      'POST /who HTTP/1.1|Host: a.ex|Content-Type: application/json; charset=utf-8|',
+      'Content-Length: 34||{"id":9,"name":"New","tags":["x"]}PUT /who HTTP/1.1|Host',
+      ': a.ex|Content-Type: application/json; charset=utf-8|Content-Length: 33||{"i',
+      'd":2,"name":"Bob","tags":null}'], 0),
     # time limits and UDP where there is no network: what is kept, checked and refused
     ('xlimits', r"""// pages: 40
 using System.Net;

@@ -438,7 +438,7 @@ static void agg_step(void)              // the rows at hand count for all of the
 
 static char g_dbname[NAMELEN + 1];
 
-static const char *the_db(void)         // the database the statement is about, or 0
+const char *the_db(void)         // the database the statement is about, or 0
 {
     if (g_st.dblen) {
         if (name_ok(g_st.db, g_st.dblen, g_dbname) < 0)
@@ -456,7 +456,7 @@ static const char *the_db(void)         // the database the statement is about, 
     return g_dbname;
 }
 
-static int open_tables(void)
+int open_tables(void)
 {
     char name[NAMELEN + 1];
     const char *db = the_db();
@@ -635,7 +635,7 @@ static void heading(void)
     g_out->columns_end();
 }
 
-static void heads(const char *h, int n) // the columns of an answer: n names, each ended by a 0
+void heads(const char *h, int n) // the columns of an answer: n names, each ended by a 0
 {
     g_out->begin(n);
     while (n--) {
@@ -1290,7 +1290,7 @@ static void names(const char *dir, int dirs, const char *head)  // what a direct
             strcpy(path, dir);
             strcat(path, "/");
             strcat(path, name);
-            if (name[0] == '.' || pf_isdir(path) != dirs || unlike(name))
+            if (strchr("#+-.", name[0]) || pf_isdir(path) != dirs || unlike(name))      // (store.cpp's own files)
                 continue;
             for (i = n; i > 0 && strcmp(name, list + (i - 1) * 16) < 0; i--)
                 memcpy(list + i * 16, list + (i - 1) * 16, 16);
@@ -1431,10 +1431,8 @@ static int index_named(Table *t)        // the column whose index has the statem
 static void do_index(void)              // CREATE INDEX, DROP INDEX, SHOW INDEX
 {
     Table *t = &g_tab[0];
-    Value v;
     char *row, *other;
     char h[132];
-    unsigned s;
     int c, flag;
     if (open_tables() < 0)
         return;
@@ -1485,15 +1483,8 @@ static void do_index(void)              // CREATE INDEX, DROP INDEX, SHOW INDEX
         if (g_st.full) {                // UNIQUE: is it?
             row = arena_get(t->rowsize);
             other = arena_get(t->rowsize);
-            for (s = 0; s < t->nslots && !g_errno; s++) {
-                if (tb_fetch(t, s, row) < 0 || !row[0])
-                    continue;
-                row_get(t, row, c, &v);
-                if (v.type != V_NULL && ix_find(t, c, &v, s, other) > 0)
-                    duplicate(t, c, &v);
-            }
-            if (g_errno)                // (the file has one too many now, and is made again when it is wanted)
-                return;
+            if (ix_unique(t, c, row, other) < 0)        // (the file has one too many now, and is made again when
+                return;                                 // it is wanted)
         }
     }
     if (tb_flags(t, c) < 0)
@@ -1532,12 +1523,9 @@ static void do_tables(void)             // CREATE TABLE, DROP TABLE, SHOW TABLES
             fail(1050, "Table '%s' already exists", name);
         else if (!there && tb_create(db, name, &g_tab[0]) == 0)
             index_names(db, name);
-    } else if (there) {
-        pf_unlink(path);
-        strcpy(g_tab[0].name, name);
-        g_tab[0].db = db;
-        ix_unlink_file(&g_tab[0]);
-    } else if (!g_st.ifexists) {
+    } else if (there)
+        tb_move(db, name, 0);
+    else if (!g_st.ifexists) {
         strcpy(path, db);
         strcat(path, ".");
         strcat(path, name);
@@ -1584,7 +1572,7 @@ static void do_databases(void)          // CREATE DATABASE, DROP DATABASE, USE
             strcat(file, table);
             if (pf_unlink(file) < 0)
                 break;
-            n += table[0] != '.';       // (an index file goes with its table)
+            n += !strchr("#+-.", table[0]);     // (what is beside a table goes with it)
             d = -1;
         }
         if (d >= 0)
@@ -1760,6 +1748,9 @@ void execute(Out *out)
     case S_DROP_INDEX: do_index(); break;
     case S_SET_PASSWORD:
     case S_DROP_USER: do_users(); break;
+    case S_ALTER:
+    case S_RENAME: do_alter(out); break;
+    case S_SHOW_CREATE: do_show_create(out); break;
     default: out->ok(0, 0); break;
     }
     ix_close();

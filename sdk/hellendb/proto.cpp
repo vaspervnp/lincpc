@@ -5,6 +5,12 @@
 // Everything travels in packets: 3 bytes of length, a number that counts up
 // within one question and its answer, then the bytes. Several clients are
 // served at a time, a packet and its answer at a time (serve, below).
+//
+// Prepared statements (MySQL Workbench changes the rows of its grid with them)
+// wait in files, one each: 2 bytes how many ? there are, 2 for the type of each
+// (MAXPAR places), then the text. To be done, a statement is put together
+// with its values written in it, and goes the way of any other; only its
+// rows travel in another form.
 #include "hdb.h"
 
 enum { PKMAX = 400, OBUF = 128 };
@@ -18,6 +24,11 @@ static int g_seq;
 static char g_obuf[OBUF];               // what goes to the client, collected
 static int g_on;
 static char *g_name;                    // who logged in (20 characters)
+static const char *g_tail;              // of the packet: what does not go through g_pk (a long string at its end),
+static int g_tailn;                     // and how much of it
+static int g_bin;                       // rows in the binary form: 1 + the column that comes next
+static char g_type[MAXSEL];             // of the columns,
+static int g_ncols;                     // and how many there are
 
 static void flush(void)
 {
@@ -29,6 +40,7 @@ static void flush(void)
 static void pk_start(void)
 {
     g_pn = 4;
+    g_tailn = 0;
 }
 
 static void pk_byte(int b)
@@ -67,19 +79,16 @@ static void pk_num(u32 v)               // a number in as few bytes as it needs
 static void pk_str(const char *p, int n)        // a string with its length in front
 {
     pk_num(n);
-    pk_bytes(p, n);
+    if (n > PKMAX - g_pn) {             // (the last of its packet)
+        g_tail = p;
+        g_tailn = n;
+    } else
+        pk_bytes(p, n);
 }
 
-static void pk_send(void)
+static void out(const char *p, int n)
 {
-    int n = g_pn - 4;
     int k;
-    const char *p = g_pk;
-    g_pk[0] = n & 255;
-    g_pk[1] = (n >> 8) & 255;
-    g_pk[2] = 0;
-    g_pk[3] = g_seq++;
-    n = g_pn;
     while (n > 0) {
         if (g_on == OBUF)
             flush();
@@ -90,6 +99,29 @@ static void pk_send(void)
         g_on += k;
         p += k;
         n -= k;
+    }
+}
+
+static void pk_send(void)
+{
+    int n = g_pn - 4 + g_tailn;
+    g_pk[0] = n & 255;
+    g_pk[1] = (n >> 8) & 255;
+    g_pk[2] = 0;
+    g_pk[3] = g_seq++;
+    out(g_pk, g_pn);
+    out(g_tail, g_tailn);
+    g_tailn = 0;
+}
+
+static void row_start(void)
+{
+    int i;
+    pk_start();
+    if (g_bin) {                        // a 0, and a bit for every column that is NULL (from the third on)
+        g_bin = 1;
+        for (i = 0; i < 1 + (g_ncols + 9) / 8; i++)
+            pk_byte(0);
     }
 }
 
@@ -125,11 +157,15 @@ public:
         flush();
     }
     void begin(int ncols) {
+        g_ncols = 0;
         pk_start();
         pk_num(ncols);
         pk_send();
     }
     void column(const char *name, int len, int type, int width) {
+        if (g_ncols < MAXSEL)
+            g_type[g_ncols] = type;
+        g_ncols++;
         pk_start();
         pk_str("def", 3);
         pk_str(g_db, strlen(g_db));
@@ -149,12 +185,21 @@ public:
     }
     void columns_end() {
         eof();
-        pk_start();
+        row_start();
     }
     void cell(const Value *v) {
         char num[12];
-        if (v->type == V_NULL)
+        int c = g_bin - 1;
+        if (g_bin)
+            g_bin++;
+        if (v->type == V_NULL && c >= 0)
+            g_pk[5 + (c + 2) / 8] |= 1 << ((c + 2) & 7);
+        else if (v->type == V_NULL)
             pk_byte(251);
+        else if (c >= 0 && c < MAXSEL && g_type[c] == V_INT) {
+            put32(num, to_num(v));
+            pk_bytes(num, 4);
+        }
         else if (v->type == V_INT)
             pk_str(num, fmt_num(v->num, num));
         else
@@ -162,7 +207,7 @@ public:
     }
     void row_end() {
         pk_send();
-        pk_start();
+        row_start();
     }
     void end() {
         eof();
@@ -309,6 +354,233 @@ static int login(NetOut *out)           // 0: the client may ask
     return 0;
 }
 
+// ---- prepared statements ----
+enum { MAXPAR = 16, MAXSTMT = 16, PARHEAD = 2 + 2 * MAXPAR };
+
+static unsigned *g_open;                // of the client: a bit for each of its statements
+static int g_no;                        // which client it is
+
+static void st_path(char *path, int id) // the file of statement id, 1 to MAXSTMT
+{
+    char *p;
+    pf_tmp(path);
+    p = path + strlen(path);
+    *p++ = '.';
+    *p++ = 'a' + g_no;
+    *p++ = 'a' + id;
+    *p = 0;
+}
+
+static void st_close(int id)
+{
+    char path[PATHLEN];
+    if (id < 1 || id > MAXSTMT || !(*g_open & (1u << (id - 1))))
+        return;
+    *g_open &= ~(1u << (id - 1));
+    st_path(path, id);
+    pf_unlink(path);
+}
+
+static int in_text(int q, const char *p)        // the quote that is open behind the character at p, if it was q
+{
+    if (q)
+        return *p == q ? 0 : q;         // ('' ends one and begins the next)
+    return *p == '\'' || *p == '"' || *p == '`' ? *p : 0;
+}
+
+static void st_prepare(NetOut *out, int n)      // the statement is in g_sqlbuf + 1, n characters
+{
+    char head[PARHEAD];
+    char path[PATHLEN];
+    const char *p;
+    int fd, i;
+    int id = 1;
+    int q = 0;
+    int pars = 0;
+    while (id <= MAXSTMT && (*g_open & (1u << (id - 1))))
+        id++;
+    if (id > MAXSTMT) {
+        fail(1461, "Can't create more than max_prepared_stmt_count statements (current value: 16)", 0);
+        return;
+    }
+    for (p = g_sqlbuf + 1; *p; p++) {
+        if (q && q != '`' && *p == '\\' && p[1]) {
+            p++;
+            continue;
+        }
+        q = in_text(q, p);
+        if (!q && *p == '?')
+            pars++;
+    }
+    if (pars > MAXPAR) {
+        unsupported("more than 16 parameters in a statement");
+        return;
+    }
+    memset(head, 0, PARHEAD);
+    put16(head, pars);
+    st_path(path, id);
+    fd = pf_open(path, PF_CREATE);
+    if (fd < 0 || pf_write(fd, head, PARHEAD) != PARHEAD || pf_write(fd, g_sqlbuf + 1, n) != n)
+        fail(1021, "Disk full writing '%s'", path);
+    if (fd >= 0)
+        pf_close(fd);
+    *g_open |= 1u << (id - 1);
+    g_params = 1;
+    if (!g_errno)
+        parse(g_sqlbuf + 1);            // is it one?
+    g_params = 0;
+    if (g_errno) {
+        st_close(id);
+        return;
+    }
+    pk_start();
+    pk_byte(0);
+    pk_16(id);
+    pk_16(0);
+    pk_16(0);                           // the columns of its answer: they come with the answer (as MariaDB has it
+    pk_16(pars);                        // for SHOW)
+    pk_byte(0);
+    pk_16(0);
+    pk_send();
+    for (i = 0; i < pars; i++)
+        out->column("?", 1, V_STR, 64);
+    if (pars)
+        eof();
+    flush();
+}
+
+static const char *literal(char *o, char **end, int type, const char *p)        // a value of that type at p, written as
+{                                       // SQL has it at o: what is behind it at p, 0 for an error. end: of o; then where
+    i32 v = 0;                          // the text ends
+    int n, k;
+    char *max = *end;
+    type &= 0x80FF;                     // (0x8000: unsigned)
+    switch (type & 255) {
+    case 1:
+        v = p[0];
+        if (!(type & 0x8000) && v > 127)
+            v -= 256;
+        p++;
+        break;
+    case 2:
+        v = (i32)get16(p);
+        if (!(type & 0x8000) && v > 32767)
+            v -= 65536;
+        p += 2;
+        break;
+    case 3:
+    case 8:
+        v = get32(p);
+        n = v < 0 ? 255 : 0;
+        if ((type & 0x8000) && v < 0)
+            type = 0;
+        p += 4;
+        if ((type & 255) == 8) {
+            for (k = 0; k < 4; k++)
+                if (*p++ != n)
+                    type = 0;
+        }
+        if (!type) {
+            unsupported("numbers that are not 32 bit integers");
+            return 0;
+        }
+        break;
+    case 246: case 249: case 250: case 251: case 252: case 253: case 254: case 15:
+        n = *p++;
+        if (n == 252) {
+            n = get16(p);
+            p += 2;
+        }
+        if (o + n + 2 < max)
+            *o++ = '\'';
+        while (n-- > 0) {
+            k = *p++;
+            if (k == '\'' || k == '\\' || k == 0) {
+                if (o < max)
+                    *o++ = '\\';
+                if (!k)
+                    k = '0';
+            }
+            if (o < max)
+                *o++ = k;
+        }
+        if (o < max)
+            *o++ = '\'';
+        *end = o;
+        return p;
+    default:
+        unsupported("parameters of that type");
+        return 0;
+    }
+    if (o + 14 < max) {
+        k = (u32)v == 0x80000000;       // (the smallest number of all has to go as a string: a - and what is behind
+        if (k)                          // it are two things in a statement)
+            *o++ = '\'';
+        o += fmt_num(v, o);
+        if (k)
+            *o++ = '\'';
+    } else
+        o = max;
+    *end = o;
+    return p;
+}
+
+static int st_text(int n)               // the request to do one is in g_sqlbuf, n bytes: its values go to the
+{                                       // statement's memory, and the text is put together where they were
+    char head[PARHEAD];
+    char path[PATHLEN];
+    char b[34];
+    const char *val, *nulls;
+    char *o, *e;
+    int id = get16(g_sqlbuf + 1);
+    int q = 0;
+    int esc = 0;
+    int par = 0;
+    int fd, i, k, pars;
+    st_path(path, id);
+    if (n < 10 || id < 1 || id > MAXSTMT || !(*g_open & (1u << (id - 1))) || (fd = pf_open(path, PF_RDWR)) < 0)
+        return fail(1243, "Unknown prepared statement handler given to EXECUTE", 0);
+    memcpy(g_arena, g_sqlbuf, n);
+    pf_read(fd, head, PARHEAD);
+    pars = get16(head);
+    nulls = g_arena + 10;
+    val = nulls + (pars + 7) / 8;
+    if (pars > MAXPAR)
+        unsupported("parameters sent in pieces");
+    else if (pars && *val++) {          // the types come with the values the first time, and are kept
+        memcpy(head + 2, val, 2 * pars);
+        val += 2 * pars;
+        pf_seek(fd, 0);
+        pf_write(fd, head, PARHEAD);
+    }
+    pf_seek(fd, PARHEAD);
+    o = g_sqlbuf;
+    while (!g_errno && (k = pf_read(fd, b, 32)) > 0)
+        for (i = 0; i < k && !g_errno; i++) {
+            e = g_sqlbuf + SQLMAX;
+            if (!esc)
+                q = in_text(q, b + i);
+            esc = !esc && q && q != '`' && b[i] == '\\';
+            if (q || b[i] != '?')
+                e = o < e ? (*o = b[i], o + 1) : o;
+            else {
+                if (nulls[par >> 3] & (1 << (par & 7))) {
+                    if (o + 4 < e)
+                        memcpy(o, "NULL", 4);
+                    e = o + 4;
+                } else
+                    val = literal(o, &e, get16(head + 2 + 2 * par), val);
+                par++;
+            }
+            o = e;
+            if (o >= g_sqlbuf + SQLMAX)
+                fail(1153, "Got a packet bigger than 'max_allowed_packet' bytes", 0);
+        }
+    pf_close(fd);
+    *o = 0;
+    return g_errno ? -1 : 0;
+}
+
 static int request(NetOut *out)         // a packet from the client, answered: -1 when the client has gone
 {
     int n = pk_read(g_sqlbuf, SQLMAX);
@@ -343,6 +615,28 @@ static int request(NetOut *out)         // a packet from the client, answered: -
     case 14:                            // ping
         out->ok(0, 0);
         break;
+    case 22:                            // a statement to be prepared, one to be done, one that is not wanted any more
+        st_prepare(out, n - 1);         // (that has no answer)
+        if (g_errno)
+            out->error(g_errno, g_errmsg);
+        break;
+    case 23:
+        if (st_text(n) < 0)
+            out->error(g_errno, g_errmsg);
+        else {
+            g_bin = 1;
+            run(g_sqlbuf, out);
+            g_bin = 0;
+        }
+        break;
+    case 24:                            // a value in pieces: not known here, and no answer
+        break;
+    case 25:
+        st_close(get16(g_sqlbuf + 1));
+        break;
+    case 26:                            // forget what was sent for it: nothing is kept
+        out->ok(0, 0);
+        break;
     default:
         fail(1047, "Unknown command", 0);
         out->error(g_errno, g_errmsg);
@@ -368,6 +662,7 @@ enum { NCONN = 16 };
 struct Conn {
     int fd;                             // -1: a free place
     int in;                             // logged in
+    unsigned open;                      // its prepared statements
     u32 insert_id;                      // its g_insert_id while another is answered
     char db[NAMELEN + 1];               // what g_db and g_name point to while it is answered
     char name[20];
@@ -419,10 +714,14 @@ void serve(int port)
             g_db = c->db;
             g_user = g_name = c->name;
             g_insert_id = c->insert_id;
+            g_open = &c->open;
+            g_no = c - g_cn;
             n = c->in ? request(&out) : login(&out);
             c->insert_id = g_insert_id;
             c->in = 1;
             if (n < 0) {
+                for (n = 1; n <= MAXSTMT; n++)
+                    st_close(n);
                 pf_hangup(c->fd);
                 c->fd = -1;
             }

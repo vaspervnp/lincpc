@@ -6,20 +6,23 @@
 // System.Net.Http is a namespace every file of a .NET program sees, so lcs brings this library in
 // when a program names HttpClient (or another of its classes): no using line is needed.
 //
-// What it does: GET, POST, PUT, DELETE and HEAD over a connection of its own for each request
-// (System.Net.Sockets.TcpClient), headers both ways, redirects, a time limit (Timeout, 100 seconds
-// unless set, and a CancellationToken's), the answer as a string, as bytes or as a stream.
+// What it does: GET, POST, PUT, DELETE and HEAD in HTTP/1.1, headers both ways, redirects, a time
+// limit (Timeout, 100 seconds unless set, and a CancellationToken's), the answer as a string, as bytes
+// or as a stream, whether the server says its length, sends it in chunks or ends it by closing.
 //
 // What it cannot do, and says so with an HttpRequestException: https. There is no TLS on this
 // machine, and the M4 Board's own does not reach programs.
 //
-// What is different underneath. A request is sent as HTTP/1.0 with a Host line, which every web
-// server answers and which keeps the answer simple: the body is what follows the headers until the
-// server closes. The body stays on the connection until somebody asks for it: ReadAsStringAsync and
-// ReadAsByteArrayAsync read it into memory then (a program here has a few K of that), and
-// ReadAsStreamAsync or GetStreamAsync hand over the connection itself, which is how something larger
-// than memory is fetched: copy it to a FileStream. An answer nobody has read is read into memory when
-// the same client sends its next request, so one client holds one connection at the most.
+// What is different underneath. The body stays on the connection until somebody asks for it:
+// ReadAsStringAsync and ReadAsByteArrayAsync read it into memory then (a program here has a few K of
+// that), and ReadAsStreamAsync or GetStreamAsync hand over a stream that reads the connection, which
+// is how something larger than memory is fetched: copy it to a FileStream. An answer nobody has read
+// is read into memory when the same client sends its next request.
+//
+// The connection is kept for the next request to the same server (a socket of the M4 Board is one of
+// four): one for each client, let go when it asks another server, when it is disposed of, or when the
+// server closes it. A request over a kept connection that turns out to be closed is sent again over a
+// new one. DefaultRequestHeaders.ConnectionClose = true: a connection for each request.
 using System;
 using System.Collections.Generic;
 using System.IO;
@@ -205,6 +208,19 @@ namespace System.Net.Http.Headers
             get => cs_first("Host");
             set => cs_set("Host", value);
         }
+
+        // true: the server is to close the connection behind its answer
+        public bool? ConnectionClose
+        {
+            get
+            {
+                string say = cs_first("Connection");
+                if (say == null)
+                    return null;
+                return say.Equals("close", StringComparison.OrdinalIgnoreCase);
+            }
+            set => cs_set("Connection", value == true ? "close" : null);
+        }
     }
 
     public class HttpResponseHeaders : HttpHeaders
@@ -341,6 +357,7 @@ namespace System.Net.Http
         public virtual int cs_size() { return cs_bytes().Length; }                      // its length, -1 if nobody knows yet
         public virtual void cs_send(Stream to) { byte[] all = cs_bytes(); to.Write(all, 0, all.Length); }
         public virtual Stream cs_stream() { return null; }      // what it can still be read from, if it has not been
+        public virtual bool cs_again() { return true; }         // can it be sent a second time? (made ready for that)
         public virtual void Dispose() { }
 
         public Task<byte[]> ReadAsByteArrayAsync() => Task.FromResult(cs_bytes());
@@ -353,8 +370,8 @@ namespace System.Net.Http
             return Task.FromResult(set == "iso-8859-1" || set == "latin1" || set == "us-ascii" ? cs_Http.cs_fromchars(all) : cs_Http.cs_utf8(all));
         }
 
-        // The body as a stream. For an answer that has not been read this is the connection itself:
-        // nothing is kept in memory, and closing the stream closes the connection.
+        // The body as a stream. For an answer that has not been read this reads the connection: nothing
+        // is kept in memory. Closed before its end it closes the connection.
         public Task<Stream> ReadAsStreamAsync()
         {
             Stream live = cs_stream();
@@ -449,12 +466,22 @@ namespace System.Net.Http
     {
         Stream content;
         byte[] all;
+        int start;                      // where the body begins in it
 
         public StreamContent(Stream content)
         {
             if (content == null)
                 throw new ArgumentNullException("content");
             this.content = content;
+            if (content.CanSeek)
+                start = (int)content.Position;
+        }
+
+        public override bool cs_again()
+        {
+            if (all == null && content.CanSeek)
+                content.Position = start;
+            return all != null || content.CanSeek;
         }
 
         public override byte[] cs_bytes()
@@ -481,23 +508,109 @@ namespace System.Net.Http
         public override void Dispose() { content.Close(); }
     }
 
+    // The body of an answer as it comes over the connection: so many bytes, or in chunks, or (when the
+    // server says neither) all there is until it closes. At its end the connection goes back to the client.
+    public class cs_Flow : Stream
+    {
+        NetworkStream line;             // null once the body has ended or the stream is closed
+        int left;                       // of the body, or of the chunk at hand; -1: until the server closes
+        byte chunks;                    // 0 none, 1 the first is to come, 2 the others
+        bool closed;
+        HttpClient owner;               // who takes the connection back, and whose it is; null: it is closed then
+        string place;
+
+        public cs_Flow(NetworkStream line, int length, bool inChunks)
+        {
+            this.line = line;
+            left = inChunks ? 0 : length;
+            chunks = (byte)(inChunks ? 1 : 0);
+        }
+
+        public void cs_owner(HttpClient owner, string place)
+        {
+            this.owner = owner;
+            this.place = place;
+            if (left == 0 && chunks == 0)
+                End();                  // (nothing to read: the connection is free at once)
+        }
+
+        public void cs_limit(int milliseconds)
+        {
+            if (line != null)
+                line.ReadTimeout = milliseconds;
+        }
+
+        void End()
+        {
+            NetworkStream was = line;
+            line = null;
+            if (owner != null && left == 0)
+                owner.cs_back(was, place);
+            else
+                was.Close();
+        }
+
+        public override bool CanRead => !closed;
+        public override bool CanWrite => false;
+        public override void Flush() { }
+        public override void Write(byte[] buffer, int offset, int count) { throw new NotSupportedException("The stream does not support writing."); }
+
+        public override int Read(byte[] buffer, int offset, int count)
+        {
+            if (closed)
+                throw new ObjectDisposedException("System.Net.Http.HttpBaseStream");
+            if (line == null || count == 0)
+                return 0;
+            if (left == 0 && chunks > 0)
+            {
+                left = cs_Http.cs_chunk(line.cs_handle(), chunks);
+                chunks = 2;
+                if (left < 0)
+                {
+                    if (cs_Http.cs_errno() != 0)
+                        line.cs_failed();
+                    Close();
+                    throw new HttpRequestException("The response ended prematurely.");
+                }
+            }
+            int n = left == 0 ? 0 : line.Read(buffer, offset, left > 0 && left < count ? left : count);
+            if (n == 0 && left > 0)
+            {
+                Close();
+                throw new HttpRequestException("The response ended prematurely, with at least " + left + " additional bytes expected.");
+            }
+            if (left > 0)
+                left -= n;
+            if (n == 0 || (left == 0 && chunks == 0))
+                End();
+            return n;
+        }
+
+        public override void Close()
+        {
+            closed = true;
+            if (line != null)
+                line.Close();
+            line = null;
+        }
+    }
+
     // The body of an answer: on its connection until it is asked for.
     public class cs_Body : HttpContent
     {
-        NetworkStream stream;           // null once it is in memory, or given away, or closed
+        cs_Flow stream;                 // null once it is in memory, or given away, or closed
         int length;                     // what Content-Length said, -1 if it said nothing
         int wait;                       // the longest a read of it may wait: the client's Timeout
         byte[] all;
         bool given;
 
-        public cs_Body(NetworkStream stream, int length, int wait)
+        public cs_Body(int wait) { this.wait = wait; }
+
+        public void cs_expect(cs_Flow stream, int length)
         {
             this.stream = stream;
             this.length = length;
-            this.wait = wait;
         }
-
-        public void cs_expect(int length) { this.length = length; }
 
         public override byte[] cs_bytes()
         {
@@ -505,7 +618,7 @@ namespace System.Net.Http
             {
                 if (stream == null)
                     throw new InvalidOperationException(given ? "The body went out as a stream and is not here any more." : "The answer is closed.");
-                stream.ReadTimeout = wait;
+                stream.cs_limit(wait);
                 try
                 {
                     all = cs_Http.Rest(stream, length);
@@ -541,9 +654,12 @@ namespace System.Net.Http
                 cs_bytes();
         }
 
+        // (nobody wants it: a short one is read all the same, so that the connection can stay)
         public override void Dispose()
         {
-            if (stream != null)
+            if (stream != null && length >= 0 && length <= 512)
+                cs_bytes();
+            else if (stream != null)
                 stream.Close();
             stream = null;
         }
@@ -584,6 +700,9 @@ namespace System.Net.Http
         public HttpRequestMessage RequestMessage { get; set; }
         public HttpResponseHeaders Headers { get; private set; }
 
+        public cs_Flow cs_flow;         // what its body comes through,
+        public bool cs_lasts;           // and whether the connection stays when that has ended
+
         public HttpResponseMessage() : this(HttpStatusCode.OK) { }
 
         public HttpResponseMessage(HttpStatusCode statusCode)
@@ -609,6 +728,7 @@ namespace System.Net.Http
     public static class cs_Http
     {
         [DllImport("libc")] public static extern string cs_fdhead(short fd, char[] room);
+        [DllImport("libc")] public static extern int cs_chunk(short fd, byte which);
         [DllImport("libc")] public static extern string cs_utf8(byte[] bytes);
         [DllImport("libc")] public static extern string cs_fromchars(byte[] bytes);
         [DllImport("libc")] public static extern short cs_writeat(short fd, string text, ushort at, ushort count);
@@ -680,6 +800,9 @@ namespace System.Net.Http
 
         HttpRequestHeaders defaults;
         cs_Body open;                   // the body of the last answer, while it is still on its connection
+        NetworkStream idle;             // the connection of the request before, if it can take another,
+        string idleTo;                  // and to which server
+        bool gone;                      // disposed of: no connection is kept
 
         Uri home;
         TimeSpan patience;
@@ -714,9 +837,48 @@ namespace System.Net.Http
 
         public void Dispose()
         {
+            gone = true;
             if (open != null)
                 open.Dispose();
             open = null;
+            if (idle != null)
+                idle.Close();
+            idle = null;
+        }
+
+        // an answer has been read to its end: its connection is free
+        public void cs_back(NetworkStream line, string to)
+        {
+            if (gone || idle != null)
+            {
+                line.Close();
+                return;
+            }
+            idle = line;
+            idleTo = to;
+        }
+
+        // the connection that is kept, if it leads there and is still good
+        NetworkStream Kept(string to)
+        {
+            NetworkStream line = idle;
+            idle = null;
+            if (line == null)
+                return null;
+            short fd = line.cs_handle();
+            if (idleTo == to && cs_Net.sockavail(fd) <= 0 && cs_Net.ioctl(fd, 0, 0) <= 0)
+                return line;            // (else the server has closed it, or says what nobody has asked)
+            line.Close();
+            return null;
+        }
+
+        static NetworkStream Connect(Uri address, int wait)
+        {
+            if (cs_wire != null)
+                return cs_wire(address);
+            var connection = new TcpClient();
+            connection.cs_connect(address.Host, address.Port, wait);
+            return connection.GetStream();
         }
 
         // ---- the requests, as .NET names them
@@ -820,44 +982,35 @@ namespace System.Net.Http
             if (token)
                 wait = left;
             HttpContent body = request.Content;
-            for (int hop = 0; ; hop++)
+            for (int hop = 0; ; )
             {
                 if (address.Scheme == "https")
                     throw new HttpRequestException("https is not possible here: there is no TLS on this machine (" + address + "). An http:// address works.");
                 if (address.Scheme != "http")
                     throw new NotSupportedException("The '" + address.Scheme + "' scheme is not supported.");
-                var connection = new TcpClient();
+                NetworkStream stream = Kept(address.Authority);
+                bool kept = stream != null;
                 HttpResponseMessage answer;
                 try
                 {
-                    NetworkStream stream;
-                    if (cs_wire != null)
-                    {
-                        Ask(cs_sent, method, address, request, body);
-                        stream = cs_wire(address);
-                    }
-                    else
-                    {
-                        connection.cs_connect(address.Host, address.Port, wait);
-                        stream = connection.GetStream();
-                        if (wait >= 0)
-                            stream.WriteTimeout = wait;
-                        Ask(stream, method, address, request, body);
-                    }
+                    stream ??= Connect(address, wait);
+                    stream.WriteTimeout = wait < 0 ? -1 : wait;
+                    Ask(cs_wire != null ? cs_sent : stream, method, address, request, body);
                     answer = cs_answer(stream, method == HttpMethod.Head, wait);
                 }
-                catch (SocketException e)
+                catch (SocketException e)               // (no connection)
                 {
-                    connection.Close();
                     if (e.ErrorCode == 42 && wait >= 0)
                         throw Late(e, token);
                     throw new HttpRequestException(e.Message + " (" + address.Authority + ")", e);
                 }
                 catch (IOException e)
                 {
-                    connection.Close();
+                    stream.Close();
                     if (e.InnerException is SocketException s && s.ErrorCode == 42)
                         throw Late(e, token);
+                    if (kept && (body == null || body.cs_again()))
+                        continue;                           // the server had given it up: once more, over a new one
                     throw new HttpRequestException("An error occurred while sending the request.", e);
                 }
                 answer.RequestMessage = request;
@@ -866,7 +1019,9 @@ namespace System.Net.Http
                 string to = answer.Headers.cs_first("Location");
                 if (to != null && hop < 10 && (code == 301 || code == 302 || code == 303 || code == 307 || code == 308))
                 {
+                    answer.cs_flow.cs_owner(answer.cs_lasts ? this : null, address.Authority);
                     answer.Dispose();                       // the server points elsewhere: ask there
+                    hop++;
                     address = new Uri(address, to);
                     if (code == 303 || ((code == 301 || code == 302) && method == HttpMethod.Post))
                     {
@@ -876,6 +1031,7 @@ namespace System.Net.Http
                     continue;
                 }
                 open = (cs_Body)answer.Content;
+                answer.cs_flow.cs_owner(answer.cs_lasts ? this : null, address.Authority);
                 return answer;
             }
         }
@@ -893,10 +1049,9 @@ namespace System.Net.Http
         void Ask(NetworkStream stream, HttpMethod method, Uri address, HttpRequestMessage request, HttpContent body)
         {
             short fd = stream.cs_handle();
-            Line(fd, method.Method.ToUpper() + " " + address.PathAndQuery + " HTTP/1.0");
+            Line(fd, method.Method.ToUpper() + " " + address.PathAndQuery + " HTTP/1.1");
             if (!request.Headers.Contains("Host") && !DefaultRequestHeaders.Contains("Host"))
                 Line(fd, "Host: " + address.Authority);
-            Line(fd, "Connection: close");
             HttpRequestHeaders usual = DefaultRequestHeaders;
             for (int at = usual.cs_line(0); at >= 0; at = usual.cs_line(usual.cs_after(at)))
                 if (!request.Headers.Contains(usual.cs_nameat(at)))
@@ -944,32 +1099,51 @@ namespace System.Net.Http
         {
             short fd = stream.cs_handle();
             cs_Net.Limit(fd, wait);
-            string head = cs_Http.cs_fdhead(fd, cs_Http.Room());
-            bool late = head == null && cs_Http.cs_errno() == 42;
+            string head;
+            int first, end, code;
+            do                                              // (100 Continue and its like: the answer is still to come)
+            {
+                head = cs_Http.cs_fdhead(fd, cs_Http.Room());
+                bool late = head == null && cs_Http.cs_errno() == 42;
+                if (late || head == null)
+                    cs_Net.Limit(fd, -1);
+                if (late)
+                    throw new IOException("Unable to read data from the transport connection: Connection timed out.",
+                                          new SocketException(42, "Connection timed out"));
+                if (head == null)
+                    throw new IOException("The response ended prematurely. (ResponseEnded)");
+                // "HTTP/1.1 200 OK"
+                first = head.IndexOf(' ');
+                end = head.IndexOf('\n');
+                code = 0;
+                if (first < 0 || !head.StartsWith("HTTP/") || end < first + 4 || !int.TryParse(head.Substring(first + 1, 3), out code))
+                    throw new HttpRequestException("The server returned an invalid or unrecognized response.");
+            } while (code >= 100 && code < 200);
             cs_Net.Limit(fd, -1);
-            if (late)
-                throw new IOException("Unable to read data from the transport connection: Connection timed out.",
-                                      new SocketException(42, "Connection timed out"));
-            // "HTTP/1.1 200 OK"
-            int first = head == null ? -1 : head.IndexOf(' ');
-            int end = head == null ? -1 : head.IndexOf('\n');
-            int code = 0;
-            if (first < 0 || !head.StartsWith("HTTP/") || end < first + 4 || !int.TryParse(head.Substring(first + 1, 3), out code))
-                throw new HttpRequestException("The server returned an invalid or unrecognized response.");
             var answer = new HttpResponseMessage((HttpStatusCode)code);
             answer.ReasonPhrase = end > first + 5 ? head.Substring(first + 5, end - first - 5) : "";
             string lines = head.Substring(end + 1);
             answer.Headers.cs_share(lines, 2);
-            if ("chunked".Equals(answer.Headers.cs_first("Transfer-Encoding"), StringComparison.OrdinalIgnoreCase))
-                throw new HttpRequestException("The server sent its answer in chunks, which a request of HTTP/1.0 does not allow, and which is not read here.");
-            var body = new cs_Body(stream, 0, wait);
+            bool chunks = "chunked".Equals(answer.Headers.cs_first("Transfer-Encoding"), StringComparison.OrdinalIgnoreCase);
+            string say = answer.Headers.cs_first("Connection") ?? "";
+            var body = new cs_Body(wait);
             body.Headers.cs_share(lines, 1);
             int length = -1;
             string size = body.Headers.cs_first("Content-Length");
             if (size != null && !int.TryParse(size, out length))
                 length = -1;
-            body.cs_expect(nobody ? 0 : length);
+            if (nobody || code == 204 || code == 304)
+            {
+                chunks = false;
+                length = 0;
+            }
+            answer.cs_flow = new cs_Flow(stream, length, chunks);
+            body.cs_expect(answer.cs_flow, chunks ? -1 : length);
             answer.Content = body;
+            // the connection stays when the server lets it (from HTTP/1.1 on unless it says otherwise) and one
+            // can tell where the body ends
+            answer.cs_lasts = (chunks || length >= 0) && (head.StartsWith("HTTP/1.0") ? say.Equals("keep-alive", StringComparison.OrdinalIgnoreCase)
+                                                                                     : !say.Equals("close", StringComparison.OrdinalIgnoreCase));
             return answer;
         }
     }

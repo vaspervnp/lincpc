@@ -12,11 +12,12 @@
 ; these pages to the pool, and saves as before). sv_setup, at the boot, puts
 ; sync and reboot's gates into sys_table; a save puts in the others while it
 ; is written (sv_gates). fs_walk comes to sv_pause at the end of every page
-; of a file it has written (sv_idle <> 0).
+; of a file it has written and before every file and directory (sv_idle <> 0).
 ;
 ;   - only what goes through sync() to an SD card: shutdown and reboot save
 ;     at once (sv_fast), and a disc as it always did
-;   - not while a swap file is in use: its pages leave memory under the walk
+;   - with a swap file in use pages leave memory under the walk: after a
+;     pause within a file fs_walk finds its page again from the first one
 ;   - a signal for the saving process ends the pauses, not the save
 ;   - what waits: open for writing, mkdir, unlink, rmdir, rename, chmod, chown
 ;     of a path on the RAM file system (/tmp too: it has the same inodes and
@@ -112,16 +113,15 @@ sv_fast:        db 0                    ; no pauses: the machine is going down
 sv_t0:          db 0                    ; the jiffy the work began
 sv_keep:        ds PATHMAX              ; kpath1 while the save sleeps
 
-; sv_pause - from fs_walk, a page of a file written: asleep sv_idle jiffies
-; once sv_work have gone by. The walk's own state is in its variables but for
+; sv_pause - from fs_walk (fs_rest), a page of a file written, or a record: asleep
+; sv_idle jiffies once sv_work have gone by. The walk's own state is in its variables but for
 ; the path so far, in kpath1, which every other system call uses.
 sv_pause:
         ld a,(sv_busy)
         or a
         ret z
         ld a,(sv_fast)
-        ld hl,sw_on
-        or (hl)
+        or a
         ret nz
         ld a,(jiffies)
         ld hl,sv_t0

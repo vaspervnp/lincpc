@@ -17,7 +17,7 @@
 #    make test-service    service: list, start, stop, restart, refusals; and as cc builds it
 #    make test-cs    lcs, the C# compiler: programs through .NET 10 and through LinCPC must write the same
 #    make test-hdb   HellenDB built with g++: its answers against SQLite's, its refusals, logins
-#    make test-hdb-cpc   the same SQL scripts through HellenDB inside LinCPC (576K emulator)
+#    make test-hdb-cpc   the same SQL scripts through HellenDB inside LinCPC (1MB emulator)
 #    make test-snake the snake games, played through their keys (and snake.cpp as cc builds it)
 #    make test-code  code, the editor for projects: its text, its keys, cc builds, rbuild and tools/rbuildd.py
 #    make test-csc   csc, the C# compiler on the CPC: programs through .NET and through csc and cc must write the same
@@ -193,7 +193,7 @@ $(APPDSK): $(APPS) tools/mkrepo.py
 # ---- 1c. cc: the C compiler that runs on the CPC ---------------------------------
 # Its three stages (sdk/cc/cc0.c, cc1.c, cc2.c) are C that tools/lcc.py turns
 # into the LX programs CC, CC1 and CC2. CC1, the parser, is larger than a bank:
-# it is a program in two parts, and its data needs 44 pages of private memory. tools/mklib.py links the C library
+# it is a program in two parts, and its data needs 52 pages of private memory. tools/mklib.py links the C library
 # once into LIBC.LIB, which the last stage puts in front of every program (LIBCP.LIB: of every part of one
 # that is larger than a bank).
 # These and the compiler's own small headers are the package cc (tools/mkrepo.py),
@@ -202,7 +202,7 @@ CCDISC := $(BUILD)/cc/disc
 $(CCDISC)/CC: sdk/include/lincpc.inc $(SDKSRC) tools/mklib.py tools/cpmtext.py
 	@mkdir -p $(CCDISC)
 	@rm -f $(CCDISC)/CC
-	$(PYTHON) tools/lcc.py sdk/cc/cc1.c -o $(CCDISC)/CC1 --pages 44
+	$(PYTHON) tools/lcc.py sdk/cc/cc1.c -o $(CCDISC)/CC1 --pages 52
 	$(PYTHON) tools/lcc.py sdk/cc/cc2.c -o $(CCDISC)/CC2 --pages 44
 	$(PYTHON) tools/mklib.py -o $(CCDISC)/LIBC.LIB
 	$(PYTHON) tools/mklib.py --parts -o $(CCDISC)/LIBCP.LIB
@@ -268,7 +268,7 @@ HDBDSK  := $(DIST)/lincpc-hdb.dsk
 HDBSQL  := tests/hdb/shop.sql
 $(HDBPROG): sdk/include/lincpc.inc $(SDKSRC) $(HDBSRC)
 	@mkdir -p $(BUILD)/hdb
-	$(PYTHON) tools/lcc.py sdk/hellendb/hellendb.cpp -o $(HDBPROG) --pages 33
+	$(PYTHON) tools/lcc.py sdk/hellendb/hellendb.cpp -o $(HDBPROG) --pages 35
 hdb: $(HDBDSK)
 $(HDBDSK): $(HDBPROG) $(BUILD)/SERVICE $(HDBSQL) tools/mkrepo.py
 	@mkdir -p $(DIST)
@@ -325,6 +325,37 @@ $(GAMEDSK): $(GAMES) tools/mkrepo.py
 	$(IDSK) $(GAMEDSK) -n
 	for f in $(BUILD)/gamesdisc/*; do case $$f in *.map) continue;; esac; $(IDSK) $(GAMEDSK) -i $$f -t 2 >/dev/null || exit 1; done
 	$(IDSK) $(GAMEDSK) -l
+
+# Three games more, and cpcrun, which leaves LinCPC for the CPC's own software (plan item 224): sdk/games,
+# sdk/cpcrun. A second games disc has them. (The rooms of boxes: sdk/games/boxes/make.py, five minutes; in git.)
+GAME2DSK := $(DIST)/lincpc-games2.dsk
+GAMES2   := $(BUILD)/games/BLOCKS $(BUILD)/games/BRICKS $(BUILD)/games/BOXES $(BUILD)/cpcrun/CPCRUN
+sprites: sdk/games/boxes/tiles.h
+sdk/games/boxes/tiles.h: sdk/games/boxes/tiles.png tools/mksprite.py
+	$(PYTHON) tools/mksprite.py $< --mode 0 --pens 0,2,14,15,24,6,26,16,18,3 --no-mask --frame 8x16 -o $@
+$(BUILD)/games/BLOCKS: sdk/include/lincpc.inc $(SDKSRC) sdk/games/blocks.cpp sdk/games/play.h
+	@mkdir -p $(BUILD)/games
+	$(PYTHON) tools/lcc.py sdk/games/blocks.cpp -o $@ --pages 9
+$(BUILD)/games/BRICKS: sdk/include/lincpc.inc $(SDKSRC) sdk/games/bricks.cpp sdk/games/play.h
+	@mkdir -p $(BUILD)/games
+	$(PYTHON) tools/lcc.py sdk/games/bricks.cpp -o $@ --pages 9
+$(BUILD)/games/BOXES: sdk/include/lincpc.inc $(SDKSRC) sdk/games/boxes.cpp sdk/games/play.h sdk/games/boxes/tiles.h sdk/games/boxes/rooms.h
+	@mkdir -p $(BUILD)/games
+	$(PYTHON) tools/lcc.py sdk/games/boxes.cpp -o $@ --pages 11
+$(BUILD)/cpcrun/go.h: sdk/cpcrun/go.asm tools/mkblob.py
+	@mkdir -p $(BUILD)/cpcrun
+	$(PYTHON) tools/mkblob.py sdk/cpcrun/go.asm $@ go
+$(BUILD)/cpcrun/CPCRUN: sdk/include/lincpc.inc $(SDKSRC) sdk/cpcrun/cpcrun.cpp $(BUILD)/cpcrun/go.h
+	$(PYTHON) tools/lcc.py sdk/cpcrun/cpcrun.cpp -o $@ -I $(BUILD)/cpcrun --pages 16
+games: $(GAME2DSK)
+$(GAME2DSK): $(GAMES2) $(wildcard sdk/games/*.app) tools/mkrepo.py
+	@mkdir -p $(DIST)
+	$(PYTHON) tools/mkrepo.py --disc $(BUILD)/games2disc blocks bricks boxes cpcrun --raw sdk/games/blocks.cpp \
+		sdk/games/bricks.cpp sdk/games/boxes.cpp sdk/games/play.h
+	rm -f $@
+	$(IDSK) $@ -n
+	for f in $(BUILD)/games2disc/*; do case $$f in *.map) continue;; esac; $(IDSK) $@ -i $$f -t 2 >/dev/null || exit 1; done
+	$(IDSK) $@ -l
 
 # Let's Go for Vrouves, the user's tower defence for the CPC (VrouvesCPC) in C# (plan item 47):
 # sdk/vrouves, its data made from VrouvesCPC by tools/vrouves.py (in git: it builds without
@@ -641,7 +672,7 @@ $(BUILD)/kexec/KEXEC: sdk/include/lincpc.inc $(SDKSRC) sdk/kexec/kexec.cpp $(BUI
 REPO := $(DIST)/repo/0.9.0
 repo: $(REPO)/INDEX
 $(REPO)/INDEX: $(BUILD)/LCLOW.BIN $(BUILD)/kexec/KEXEC $(BUILD)/cpk/CPK $(BUILD)/cpk/RAM $(BUILD)/cpk/NORAM $(CCDISC)/CC $(CODEPRG) $(BUILD)/csc/CSC $(BUILD)/csc/csc.rt $(HDBPROG) \
-               $(BUILD)/SERVICE $(BUILD)/MORE $(BUILD)/FM $(BUILD)/NEOFETCH $(BUILD)/HELLO $(GAMES) $(APPS) $(NETAPPS) $(SRCFILES) $(HDBSQL) tools/mkrepo.py \
+               $(BUILD)/SERVICE $(BUILD)/MORE $(BUILD)/FM $(BUILD)/NEOFETCH $(BUILD)/HELLO $(GAMES) $(GAMES2) $(wildcard sdk/games/*.app) $(APPS) $(NETAPPS) $(SRCFILES) $(HDBSQL) tools/mkrepo.py \
                $(BUILD)/games/VROUVES $(wildcard sdk/vrouves/data/*.DAT) \
                $(BUILD)/lang/LANG $(BUILD)/lang/kmod.bin $(LANGPK) $(DESKPRG) $(wildcard sdk/desk/apps/*) \
                $(BUILD)/WORKBNCH sdk/hellendb/workbench.app $(BUILD)/sshd/SSHD $(BUILD)/desk/DESKMD sdk/desk/markdown.app \
@@ -748,8 +779,8 @@ test-cs: $(DSK) $(BUILD)/cpcemu576/libcpcheadless.so
 # from its disc inside the emulator and given the same scripts.
 test-hdb:
 	$(PYTHON) tests/hdb.py
-test-hdb-cpc: $(DSK) $(HDBDSK) $(BUILD)/cpcemu576/libcpcheadless.so
-	CPCEMU_DIR=$(BUILD)/cpcemu576 $(PYTHON) tests/hdb.py --cpc
+test-hdb-cpc: $(DSK) $(HDBDSK) $(BUILD)/cpcemu1m/libcpcheadless.so
+	CPCEMU_DIR=$(BUILD)/cpcemu1m $(PYTHON) tests/hdb.py --cpc
 
 # The snake game, both of them: the test looks at the screen and steers the
 # snake to its food, into itself and into the wall; then the C++ one once
@@ -966,6 +997,25 @@ test-svboot: $(DSK) $(BUILD)/cpk/RAM
 test-savepace: $(DSK)
 	$(PYTHON) tests/savepace.py $(EMU1984)
 
+# The network meanwhile (plan item 219): how long an answer and a time limit take while sync
+# writes, with a swap file too; and the image when pages come and go under the save
+test-savenet: $(DSK)
+	$(PYTHON) tests/savenet.py $(EMU1984)
+
+# C#'s HttpClient against a server on this PC, .NET beside LinCPC in 1984 (plan item 221)
+test-webcs: $(DSK)
+	$(PYTHON) tests/webcs.py $(EMU1984)
+
+# blocks, bricks and boxes, played by a program that looks at the screen (plan item 224)
+test-games: $(DSK) $(GAMES2) $(BUILD)/cpcemu576/libcpcheadless.so
+	CPCEMU_DIR=$(BUILD)/cpcemu576 $(PYTHON) tests/games.py
+
+# cpcrun: out to a BASIC program and back; the second with an M4 Board, in 1984
+test-cpcrun: $(DSK) $(BUILD)/cpcrun/CPCRUN $(BUILD)/cpcemu576/libcpcheadless.so
+	CPCEMU_DIR=$(BUILD)/cpcemu576 $(PYTHON) tests/cpcrun.py
+test-cpcrun1984: $(DSK) $(BUILD)/cpcrun/CPCRUN
+	$(PYTHON) tests/cpcrun1984.py $(EMU1984)
+
 # The system upgraded by cpk (plan item 149): package base and kexec, in 1984 with its M4 Board
 test-kexec: all
 	$(PYTHON) tests/kexec.py $(EMU1984)
@@ -1089,5 +1139,5 @@ clean:
 	rm -f $(BUILD)/*.BIN $(BUILD)/*.sym $(BUILD)/*.cpr $(BUILD)/*.rom $(BUILD)/*.bin
 	rm -rf $(DIST)
 
-.PHONY: mcp test-mcp test-deskcs test-charts test-chess all dsk rom src hdb games apps sprites hellendb check test test-gif test-keep test-paint test-music test-deskgames test-slides test-zip test-deskcal test-webpic test-deskmode test-winsize test-sb test-sbdesk test-sh test-savepace test-ramusr test-cpkcache test-ldcard test-svboot test-csspeed test-sdk test-parts test-cc test-cc-native test-fm \ test-irc test-joe test-desklogin test-sbwin test-deskedit test-deskplay test-termkeys
+.PHONY: mcp test-mcp test-deskcs test-charts test-chess all dsk rom src hdb games apps sprites hellendb check test test-gif test-keep test-paint test-music test-deskgames test-slides test-zip test-deskcal test-webpic test-deskmode test-winsize test-sb test-sbdesk test-sh test-savepace test-savenet test-webcs test-games test-cpcrun test-cpcrun1984 test-ramusr test-cpkcache test-ldcard test-svboot test-csspeed test-sdk test-parts test-cc test-cc-native test-fm \ test-irc test-joe test-desklogin test-sbwin test-deskedit test-deskplay test-termkeys
 	test-hdb test-hdb-cpc test-neofetch test-service test-cs test-snake test-code test-csc test-where test-areas test-trace test-cdb test-gfx test-snd test-romboot test-crypto test-sshd test-autosave test-kexec sshd sshd-pc test-vrouves test-editmd test-curl test-browse test-mail test-desk test-xlsx test-docx test-lang test-pccs pc-vrouves pc-comet lang desk code csc net sdk clean rvm win1984 mailbridge-setup

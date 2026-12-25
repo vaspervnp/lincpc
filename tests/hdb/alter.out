@@ -1,0 +1,74 @@
+Table	Create Table
+p	CREATE TABLE `p` (
+  `id` int(11) NOT NULL AUTO_INCREMENT,
+  `name` varchar(10) NOT NULL,
+  `age` int(11) DEFAULT NULL,
+  PRIMARY KEY (`id`),
+  KEY `byage` (`age`)
+) ENGINE=MyISAM AUTO_INCREMENT=4 DEFAULT CHARSET=latin1
+Table	Create Table
+p	CREATE TABLE `p` (
+  `age` varchar(5) DEFAULT NULL,
+  `id` int(11) NOT NULL AUTO_INCREMENT,
+  `name` varchar(10) NOT NULL,
+  `city` varchar(8) NOT NULL,
+  PRIMARY KEY (`id`),
+  UNIQUE KEY `u` (`name`),
+  KEY `byage` (`age`)
+) ENGINE=MyISAM AUTO_INCREMENT=4 DEFAULT CHARSET=latin1
+age	id	name	city
+3	1	ann	
+4	2	bob	
+NULL	3	cy	
+id	select_type	table	type	possible_keys	key	key_len	ref	rows	Extra
+1	SIMPLE	p	const	u	u	NULL	const	3	Using where
+age	id	nm
+3	1	ann
+4	2	bob
+NULL	50	dee
+ERROR 1406 (22001): Data too long for column 'nm' at row 1
+ERROR 1091 (42000): Can't DROP COLUMN 'nope'; check that it exists
+ERROR 1064 (42000): You have an error in your SQL syntax; check the manual that corresponds to your HellenDB server version for the right syntax to use near 'foo;' at line 1
+ERROR 1075 (42000): Incorrect table definition; there can be only one auto column and it must be defined as a key
+ERROR 1054 (42S22): Unknown column 'n' in 'p'
+Table	Create Table
+q	CREATE TABLE `q` (
+  `age` int(11) DEFAULT NULL,
+  `id` int(11) NOT NULL AUTO_INCREMENT,
+  `nm` varchar(12) NOT NULL,
+  PRIMARY KEY (`id`),
+  UNIQUE KEY `u` (`nm`),
+  KEY `byage` (`age`)
+) ENGINE=MyISAM AUTO_INCREMENT=51 DEFAULT CHARSET=latin1
+Table	Non_unique	Key_name	Seq_in_index	Column_name	Collation	Cardinality	Sub_part	Packed	Null	Index_type	Comment	Index_comment
+q	0	PRIMARY	1	id	A	4	NULL	NULL		HASH		
+q	1	byage	1	age	A	4	NULL	NULL	YES	HASH		
+q	0	u	1	nm	A	4	NULL	NULL		HASH		
+Tables_in_al
+q
+count(*)	min(id)	max(id)	sum(id)
+280	1	280	39340
+id	a
+5	e
+id	a
+253	n
+254	o
+255	p
+id	a
+277	r
+id	a
+256	q
+257	r
+258	s
+259	t
+261	bbbbbbbbbbbbb
+277	r
+278	here
+279	t
+280	u
+sum(b)	count(*)	max(id)
+0	279	280
+b	id	a
+0	278	here
+Tables_in_al
+q

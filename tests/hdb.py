@@ -31,6 +31,7 @@ bad = 0
 
 
 def check(what, ok, detail=""):
+    detail = detail if isinstance(detail, str) else repr(detail)
     global bad
     if ok:
         print("ok:   %s" % what)
@@ -158,6 +159,82 @@ class Client:
                     row.append(int(text) if types[i] == 3 else text)
                     p += n
             rows.append(tuple(row))
+
+    def prepare(self, sql):
+        """-> the statement's number and how many ? it has"""
+        self.send(b"\x16" + sql.encode("latin1"))
+        r = self.packet()
+        if r[0] == 0xFF:
+            raise Refused(struct.unpack("<H", r[1:3])[0], r[9:].decode())
+        sid, ncols, npars = struct.unpack("<IHH", r[1:9])
+        assert ncols == 0 and len(r) == 12
+        for _ in range(npars):
+            assert self.packet()[:4] == b"\x03def"
+        if npars:
+            assert self.packet()[0] == 0xFE
+        return sid, npars
+
+    def execute(self, sid, pars=(), types=True):
+        """a prepared statement done, its values and its rows in the binary form: as query() has them"""
+        body = struct.pack("<BIBI", 0x17, sid, 0, 1)
+        if pars:
+            nulls = bytearray((len(pars) + 7) // 8)
+            kinds, vals = b"", b""
+            for i, v in enumerate(pars):
+                if v is None:
+                    nulls[i // 8] |= 1 << i % 8
+                    kinds += struct.pack("<H", 6)
+                elif isinstance(v, int):
+                    k, f = {0: (1, "<b"), 1: (2, "<h"), 2: (3, "<i"), 3: (8, "<q")}[
+                        0 if -128 <= v < 128 else 1 if -32768 <= v < 32768 else 2 if i % 2 else 3]
+                    kinds += struct.pack("<H", k)
+                    vals += struct.pack(f, v)
+                else:
+                    b = v.encode("latin1")
+                    kinds += struct.pack("<H", 253)
+                    vals += (bytes([len(b)]) if len(b) < 251 else struct.pack("<BH", 252, len(b))) + b
+            body += bytes(nulls) + (b"\1" + kinds if types else b"\0") + vals
+        self.send(body)
+        r = self.packet()
+        if r[0] == 0xFF:
+            raise Refused(struct.unpack("<H", r[1:3])[0], r[9:].decode())
+        if r[0] == 0:
+            affected, p = self.lenenc(r, 1)
+            return ("ok", affected, self.lenenc(r, p)[0])
+        ncols = self.lenenc(r, 0)[0]
+        names, types = [], []
+        for _ in range(ncols):
+            c = self.packet()
+            p, parts = 0, []
+            for _ in range(6):
+                n, p = self.lenenc(c, p)
+                parts.append(c[p:p + n])
+                p += n
+            names.append(parts[4].decode())
+            types.append(c[p + 7])
+        assert self.packet()[0] == 0xFE
+        rows = []
+        while True:
+            r = self.packet()
+            if r[0] == 0xFE and len(r) < 9:
+                return ("rows", names, rows)
+            assert r[0] == 0
+            p, row = 1 + (ncols + 9) // 8, []
+            for i in range(ncols):
+                if r[1 + (i + 2) // 8] & 1 << (i + 2) % 8:
+                    row.append(None)
+                elif types[i] == 3:
+                    row.append(struct.unpack("<i", r[p:p + 4])[0])
+                    p += 4
+                else:
+                    n, p = self.lenenc(r, p)
+                    row.append(r[p:p + n].decode("latin1"))
+                    p += n
+            assert p == len(r)
+            rows.append(tuple(row))
+
+    def close_stmt(self, sid):
+        self.send(struct.pack("<BI", 0x19, sid))    # (there is no answer)
 
     def close(self):
         try:
@@ -527,6 +604,270 @@ def indexes(c):
     c.query("drop table a")
     check("a table takes its index file with it", r[0] == "ok" and not os.path.exists(os.path.join(c.data, "t", ".a"))
           and ("a",) not in c.query("show tables")[2])
+
+
+# ---- ALTER TABLE, SHOW CREATE TABLE ----
+
+def alter(c):
+    """What ALTER TABLE makes of a table, step by step; then a table changed at random beside a model of it."""
+    create = lambda t="p": c.query("show create table %s" % t)[2][0][1].split("\n")[1:-1]
+    rows = lambda q="select * from p": c.query(q)[2]
+
+    def refused(code, sql):
+        before = (create(), rows())
+        try:
+            c.query(sql)
+        except Refused as e:
+            if e.code == code and (create(), rows()) == before:
+                return True
+            print("      %s: %d %s" % (sql, e.code, e.text))
+        return False
+    c.query("create table p (id int primary key auto_increment, name varchar(10) not null, age int, key byage (age))")
+    c.query("insert into p (name, age) values ('ann', 3), ('bob', 4), ('cy', null)")
+    check("SHOW CREATE TABLE", c.query("show create table t.p") == ("rows", ["Table", "Create Table"], [("p",
+          "CREATE TABLE `p` (\n  `id` int(11) NOT NULL AUTO_INCREMENT,\n  `name` varchar(10) NOT NULL,\n"
+          "  `age` int(11) DEFAULT NULL,\n  PRIMARY KEY (`id`),\n  KEY `byage` (`age`)\n"
+          ") ENGINE=MyISAM AUTO_INCREMENT=4 DEFAULT CHARSET=latin1")]), c.query("show create table t.p"))
+    r = c.query("ALTER TABLE `t`.`p` \nADD COLUMN `city` VARCHAR(8) NOT NULL AFTER `name`,\n"
+                "ADD UNIQUE INDEX `u` (`name` ASC) VISIBLE,\nMODIFY age varchar(5) first;")
+    check("columns added, moved, of another type, and a UNIQUE index, in one statement", r[:2] == ("ok", 3)
+          and create() == ["  `age` varchar(5) DEFAULT NULL,", "  `id` int(11) NOT NULL AUTO_INCREMENT,",
+                           "  `name` varchar(10) NOT NULL,", "  `city` varchar(8) NOT NULL,", "  PRIMARY KEY (`id`),",
+                           "  UNIQUE KEY `u` (`name`),", "  KEY `byage` (`age`)"]
+          and rows() == [("3", 1, "ann", ""), ("4", 2, "bob", ""), (None, 3, "cy", "")], (create(), rows()))
+    check("... and the indexes find the rows", rows("select id from p where name = 'BOB'") == [(2,)]
+          and rows("select id from p where age = '3'") == [(1,)]
+          and rows("explain select id from p where age = '3'")[0][3:6:2] == ("ref", "byage"))
+    r = c.query("alter table p change column name nm varchar(12) not null, drop column city, auto_increment = 50, "
+                "change age age int")
+    c.query("insert into p (nm) values ('dee')")
+    check("CHANGE, DROP COLUMN, AUTO_INCREMENT = 50", r[:2] == ("ok", 3) and rows() == [
+        (3, 1, "ann"), (4, 2, "bob"), (None, 3, "cy"), (None, 50, "dee")], rows())
+    check("what is wrong is refused, and changes nothing", all([
+        refused(1406, "alter table p modify nm varchar(2)"), refused(1048, "alter table p modify age int not null"),
+        refused(1366, "alter table p modify nm int"), refused(1075, "alter table p drop primary key"),
+        refused(1062, "alter table p add x int not null, add unique (x)"), refused(1054, "alter table p modify nope int"),
+        refused(1054, "alter table p add x int after nope"), refused(1060, "alter table p add nm int"),
+        refused(1060, "alter table p rename column nm to id"), refused(1091, "alter table p drop nope"),
+        refused(1091, "alter table p drop index nope"), refused(1072, "alter table p add index i (nope)"),
+        refused(1064, "alter table p foo"), refused(1064, "alter table p add x int, foo"), refused(1064, "alter table p"),
+        refused(1050, "alter table p rename to people"), refused(1235, "alter table p add x float"),
+        refused(1235, "alter table p add constraint f foreign key (id) references q (id)"),
+        refused(1068, "alter table p add x int primary key"), refused(1118, "alter table p add x varchar(250), add y varchar(250)"),
+        refused(1235, "alter table p add index (age)")]))
+    c.query("alter table p modify id int not null, drop primary key, drop index u, add primary key (nm), add unique (id)")
+    check("another primary key", create()[3:] == ["  PRIMARY KEY (`nm`),", "  UNIQUE KEY `id` (`id`),",
+          "  KEY `byage` (`age`)"] and rows("explain select * from p where nm = 'cy'")[0][5] == "PRIMARY", create())
+    c.query("alter table p add n int not null auto_increment unique")
+    check("a counter added: the rows get their numbers", [r[3] for r in rows()] == [1, 2, 3, 4], rows())
+    c.query("alter table p rename column n to m, rename index byage to z, rename to p2")
+    c.query("rename table p2 to p3")
+    check("columns, indexes and the table with other names", create("p3") == [
+        "  `age` int(11) DEFAULT NULL,", "  `id` int(11) NOT NULL,", "  `nm` varchar(12) NOT NULL,",
+        "  `m` int(11) NOT NULL AUTO_INCREMENT,", "  PRIMARY KEY (`nm`),", "  UNIQUE KEY `id` (`id`),",
+        "  UNIQUE KEY `n` (`m`),", "  KEY `z` (`age`)"] and "p3" in [x[0] for x in c.query("show tables")[2]]
+        and not [x for x in c.query("show tables")[2] if x[0] in ("p", "p2") or x[0][0] in "#+-."], create("p3"))
+    c.query("delete from p3 where m > 2")
+    c.query("alter table p3 auto_increment = 1")
+    c.query("insert into p3 (id, nm) values (7, 'eve')")
+    check("AUTO_INCREMENT = 1: as low as the rows let it be", [r[3] for r in rows("select * from p3")] == [1, 2, 3]
+          and c.query("drop table p3")[0] == "ok" and not [f for f in os.listdir(os.path.join(c.data, "t")) if "p" == f.lstrip(".#")[:1]
+                                                           and "people" not in f], os.listdir(os.path.join(c.data, "t")))
+    # at random: a model in Python, a list of columns (name, type, NOT NULL, index) and rows
+    rnd = random.Random(220)
+    cols, data, nr, wrong = [["c0", "int", False, None]], [], 1, 0
+    c.query("create table m (c0 int)")
+    for step in range(250):
+        what = rnd.random()
+        k = rnd.randrange(len(cols))
+        try:
+            if what < 0.4 or not data:
+                new = [[None if not x[2] and rnd.random() < 0.3 else rnd.randrange(50) if x[1] == "int"
+                        else str(rnd.randrange(50)) for x in cols] for _ in range(rnd.randrange(1, 1 + 60 // max(len(cols), 12)))]
+                c.query("insert into m values " + ", ".join("(%s)" % ", ".join(
+                    "null" if v is None else repr(v) for v in r) for r in new))
+                data += new
+            elif what < 0.6 and len(cols) < 15:
+                kind, nn = rnd.choice(["int", "varchar(%d)" % rnd.randrange(2, 12)]), rnd.random() < 0.4
+                at = rnd.randrange(-1, len(cols))
+                c.query("alter table m add c%d %s%s %s" % (nr, kind, " not null" if nn else "",
+                                                          "first" if at < 0 else "after " + cols[at][0]))
+                cols.insert(at + 1, ["c%d" % nr, kind, nn, None])
+                for r in data:
+                    r.insert(at + 1, None if not nn else 0 if kind == "int" else "")
+                nr += 1
+            elif what < 0.7 and len(cols) > 1:
+                c.query("alter table m drop column " + cols[k][0])
+                del cols[k]
+                for r in data:
+                    del r[k]
+            elif what < 0.8:            # another type, and another place
+                kind = "int" if cols[k][1] != "int" and all(r[k] != "" for r in data) else "varchar(%d)" % rnd.randrange(2, 20)
+                at = rnd.randrange(len(cols))
+                c.query("alter table m change %s c%d %s%s%s" % (cols[k][0], nr, kind, " not null" if cols[k][2] else "",
+                                                               "" if at == k else " after " + cols[at][0]))
+                order = list(range(len(cols)))
+                if at != k:
+                    order.remove(k)
+                    order.insert(order.index(at) + 1, k)
+                cols[k][:2] = ["c%d" % nr, kind]
+                for r in data:
+                    r[k] = None if r[k] is None else int(r[k]) if kind == "int" else str(r[k])
+                cols = [cols[i] for i in order]
+                data = [[r[i] for i in order] for r in data]
+                nr += 1
+            elif what < 0.9:
+                if cols[k][3]:
+                    c.query("alter table m drop index %s" % cols[k][3])
+                    cols[k][3] = None
+                else:
+                    c.query("alter table m add index i%d (%s)" % (nr, cols[k][0]))
+                    cols[k][3] = "i%d" % nr
+                    nr += 1
+            else:
+                v = data[rnd.randrange(len(data))][k]
+                n = c.query("delete from m where %s %s" % (cols[k][0], "is null" if v is None else "= %r" % v))[1]
+                was = len(data)
+                data = [r for r in data if r[k] != v]
+                wrong += n != was - len(data)
+        except Refused as e:
+            wrong += 1
+            print("FAIL: step %d: %s" % (step, e.text))
+            break
+        key = lambda r: [(x is None, str(x)) for x in r]
+        got = sorted(map(list, c.query("select * from m")[2]), key=key)
+        if got != sorted(data, key=key):
+            wrong += 1
+            print("FAIL: step %d: %r\n      %r" % (step, got[:5], sorted(data, key=key)[:5]))
+        want = {x[3]: x[0] for x in cols if x[3]}
+        if {r[2]: r[4] for r in c.query("show index from m")[2]} != want:
+            wrong += 1
+            print("FAIL: step %d: the indexes %r" % (step, want))
+        for x in range(len(cols)):      # (what an index finds)
+            if cols[x][3] and data:
+                v = data[0][x]
+                if v is not None and c.query("select count(*) from m where %s = %r" % (cols[x][0], v))[2] != [
+                        (sum(r[x] == v for r in data),)]:
+                    wrong += 1
+                    print("FAIL: step %d: found by %s" % (step, cols[x][0]))
+        if wrong > 3:
+            break
+    check("250 changes at random, half of them of the definition: rows, order and indexes as they must be", wrong == 0)
+    c.query("drop table m")
+
+
+# ---- tables of more than 64K ----
+
+def large(c):
+    """A table in several files, its indexes too: against SQLite."""
+    rnd = random.Random(64)
+    lite = sqlite3.connect(":memory:")
+    lite.execute("create table a (id integer primary key autoincrement, k int, s varchar(40) collate nocase)")
+    c.query("create table big (id int primary key auto_increment, k int, s varchar(40), key (k), key (s))")
+    t0 = time.time()
+    for i in range(0, 9000, 10):
+        vals = ", ".join("(%d, '%s')" % (rnd.randrange(700), "x" * rnd.randrange(20) + str(rnd.randrange(3000))) for _ in range(10))
+        c.query("insert into big (k, s) values " + vals)
+        lite.execute("insert into a (k, s) values " + vals)
+    d = os.path.join(c.data, "t")
+    files = sorted(f for f in os.listdir(d) if "big" in f)
+    check("9000 rows, 468K, and as many places in the indexes: files of 64K at most (%.1f s)" % (time.time() - t0),
+          files == ["+%dbig" % i for i in range(1, 8)] + ["-1big", ".big", "big"]
+          and all(os.path.getsize(os.path.join(d, f)) < 65536 for f in files), files)
+
+    def same(q, sort=True):
+        a, b = c.query(q % "big")[2], [tuple(r) for r in lite.execute(q % "a").fetchall()]
+        return (sorted(a, key=repr) if sort else a) == (sorted(b, key=repr) if sort else b)
+    ok = same("select count(*), min(id), max(id), sum(k) from %s") and same("select id, k, s from %s where id > 8980")
+    for i in range(300):
+        ok = ok and same("select id, k, s from %%s where id = %d" % rnd.randrange(9100))
+        ok = ok and same("select id from %%s where k = %d" % rnd.randrange(700))
+    check("... every way of asking finds what SQLite finds", ok)
+    for i in range(400):
+        q = rnd.choice(["update %%s set k = %d where k = %d" % (rnd.randrange(700), rnd.randrange(700)),
+                        "delete from %%s where k = %d" % rnd.randrange(700), "delete from %%s where id = %d" % rnd.randrange(9000),
+                        "update %%s set s = 'z%d' where id = %d" % (i, rnd.randrange(9000)),
+                        "insert into %%s (k, s) values (%d, 'new%d')" % (rnd.randrange(700), i)])
+        c.query(q % "big")
+        lite.execute(q % "a")
+        ok = ok and same("select id, k, s from %%s where k = %d" % rnd.randrange(700))
+        ok = ok and same("select id, k from %%s where s = 'z%d'" % rnd.randrange(i + 1))
+    check("... and after 400 changes", ok and same("select id, k, s from %s"))
+    c.query("alter table big add column n int not null after id, drop index k, add index (n)")
+    lite.execute("alter table a add n int not null default 0")
+    check("ALTER TABLE of it", same("select id, n, k, s from %s"))
+    c.query("alter table big rename to bigger")
+    r = c.query("select count(*) from bigger")[2]
+    check("... renamed, and dropped: no file is left", r == lite.execute("select count(*) from a").fetchall()
+          and c.query("drop table bigger")[0] == "ok" and not [f for f in os.listdir(d) if "big" in f], os.listdir(d))
+
+
+# ---- prepared statements ----
+
+def prepared(c, port):
+    """Every query again as a prepared statement, whose rows come in the binary form; values for ?; and the grid of
+    MySQL Workbench, which writes its changes so (backend/wbpublic/sqlide/recordset_cdbc_storage.cpp)."""
+    wrong = 0
+    for q in QUERIES + ["show databases", "describe people", "show index from people", "show create table people"]:
+        sid, n = c.prepare(q)
+        a, b = c.query(q), c.execute(sid)
+        c.close_stmt(sid)
+        if n or a[:2] != b[:2] or [tuple(map(str, r)) for r in a[2]] != [tuple(map(str, r)) for r in b[2]]:
+            wrong += 1
+            print("FAIL: %s\n      %r\n      %r" % (q, a, b))
+    check("%d questions prepared and done: the same answers" % (len(QUERIES) + 4), wrong == 0)
+    c.query("create table pr (id int primary key auto_increment, n int, s varchar(255))")
+    ins, n = c.prepare("insert into pr (n, s) values (?, ?)")
+    vals = [(5, "five"), (-1, "it's"), (None, "a\\b\"c?"), (70000, None), (-2147483648, "\u00e4 ? x"), (200, "y" * 255)]
+    got = [c.execute(ins, v, types=i != 1)[1:] for i, v in enumerate(vals) if i != 1]
+    got.insert(1, c.execute(ins, vals[1], types=True)[1:])
+    sel, m = c.prepare("select n, s from pr where n = ? or (? is null and n is null) order by id limit ?")
+    check("values for ?: numbers, strings with quotes, NULL", (n, m) == (2, 3) and sorted(c.query("select n, s from pr")[2], key=repr)
+          == sorted(vals, key=repr) and c.execute(sel, (5, 1, 9))[2] == [(5, "five")]
+          and c.execute(sel, (1, None, 9))[2] == [(None, "a\\b\"c?")], c.query("select * from pr"))
+
+    def refused(code, f):
+        try:
+            f()
+        except Refused as e:
+            return e.code == code
+        return False
+    check("what is no statement is refused when it is prepared, and a ? where nothing is", refused(1064, lambda: c.prepare("selec ?"))
+          and refused(1064, lambda: c.query("select ?")) and refused(1243, lambda: c.execute(99)) and c.query("select 1")[2] == [(1,)])
+    c.close_stmt(ins)
+    more = [c.prepare("select %d" % i)[0] for i in range(15)]
+    check("sixteen at a time, no more", refused(1461, lambda: c.prepare("select 99"))
+          and [c.execute(s)[2] for s in more] == [[(i,)] for i in range(15)])
+    left = lambda: [f for f in os.listdir("/tmp") if f.startswith(".hdb%d." % c.srv.p.pid)]
+    two = Client(port)
+    two.query("use t")
+    s2 = two.prepare("select count(*) from pr")[0]
+    ok = two.execute(s2)[2] == [(6,)] and len(left()) == 17
+    two.close()
+    time.sleep(0.3)
+    for s in more + [sel]:
+        c.close_stmt(s)
+    c.query("select 1")
+    check("they go with their client, and leave no file", ok and left() == [], left())
+
+    def grid(sql):                      # what Workbench does with each statement of Apply
+        sid = c.prepare(sql)[0]
+        r = c.execute(sid)
+        c.close_stmt(sid)
+        return r[1]
+    ix = c.query("SHOW INDEX FROM `t`.`pr`")
+    key = [r[ix[1].index("Column_name")] for r in ix[2] if r[ix[1].index("Key_name")] == "PRIMARY"]
+    c.query("SET autocommit=0")
+    done = [grid(q) for q in ("UPDATE `t`.`pr` SET `n` = '55', `s` = 'FIVE' WHERE (`id` = '1')",
+                              "UPDATE `t`.`pr` SET `s` = NULL WHERE (`id` = '2')",
+                              "INSERT INTO `t`.`pr` (`n`, `s`) VALUES ('8', 'eight')",
+                              "DELETE FROM `t`.`pr` WHERE (`id` = '3')")]
+    c.query("COMMIT")
+    c.query("SET autocommit=1")
+    now = c.query("select * from pr where id < 4 or id > 6 order by id")[2]
+    check("the grid of MySQL Workbench: its key, and a row changed, added, taken away", key == ["id"] and done == [1, 1, 1, 1]
+          and now == [(1, 55, "FIVE"), (2, None, None), (7, 8, "eight")], (key, done, now))
+    c.query("drop table pr")
 
 
 # ---- 2. what must be refused ----
@@ -960,8 +1301,12 @@ def main():
         try:
             c = Client(srv.port)
             c.data = data
+            c.srv = srv
             answers(c, exe)
             indexes(c)
+            alter(c)
+            prepared(c, srv.port)
+            large(c)
             refusals(c, srv.port)
             logins(srv.port)
             workbench(srv.port)

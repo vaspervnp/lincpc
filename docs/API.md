@@ -432,7 +432,7 @@ On a socket:
 | request | in | out |
 |---|---|---|
 | any other number (0) | | A = the socket's state (0 open, 1 connecting, 2 sending, 3 closed by the peer, 4 accepting, 5 looking up, `#F0` and up an error); HL = bytes waiting to be read |
-| `SIOCSTIMEO` 16 | HL = jiffies `connect`, `accept` and `read` may wait (1: not at all; 0: no limit) | after it they fail with `ETIMEDOUT` |
+| `SIOCSTIMEO` 16 | HL = jiffies `connect`, `accept` and `read` may wait (1: not at all; 0: no limit) | after it they fail with `ETIMEDOUT` (time as the clock counts it, also while the system saves) |
 | `SIOCSWTIMEO` 17 | C = how long `write` may wait, in units of 16 jiffies (0: no limit) | |
 
 **Line flags** (bit numbers in `TL_`): `TL_ICANON` 0 the kernel edits a line (DEL, Ctrl+U, Ctrl+D); `TL_ECHO` 1 typed characters are echoed; `TL_ISIG` 2 Ctrl+C sends `SIGINT`, Ctrl+Z `SIGTSTP` to the foreground group; `TL_MASK` 3 echo `*` for each character (passwords); `TL_NDELAY` 4 a read that finds nothing returns 0 at once. `COOKED` (7) is canonical, echo and signals: what a terminal starts with. As values for `TIOCSFLAGS` / `ttymode` these are bits: `1 << TL_ECHO` and so on (`ttymode(0, 16)` is raw, no echo, no wait).

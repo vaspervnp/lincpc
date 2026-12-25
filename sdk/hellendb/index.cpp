@@ -1,6 +1,7 @@
 // index.cpp - indexes: which rows hold a value, found without reading the table
 //
-// The indexes of a table are in one file beside it, ".table". Every column
+// The indexes of a table are in one file beside it, ".table" (and what of it
+// does not fit in 64K in "-1table", "-2table" ...: places of rows). Every column
 // that is a primary key, UNIQUE or has an index of its own has one there:
 //
 //   +0   "HDX1"   +4 a bit for every such column   +6 rows, +8 free rows of the
@@ -22,6 +23,10 @@
 enum { IXHDR = 16, IXBASE = 16 + MAXCOLS * COLNAME, BUCKETS = 128 };
 
 static int g_ix = -1;                   // the file that is open: one at a time, a process has 8 on LinCPC
+static int g_ixseg;                     // which of the table's index files it is,
+static int g_at;                        // and in which the place is that ix_head or ix_rec has just given
+static const char *g_ixdb;
+static unsigned g_ixper0, g_ixper;      // the rows that the first one has places for, and every other
 static char g_ixname[NAMELEN + 1];      // for which table
 static int g_ixk;                       // how many indexes are in it
 static int g_ixbad;                     // a write went wrong: the file stays marked
@@ -40,18 +45,16 @@ static int ix_no(Table *t, int c)       // which of the file's it is
     return n;
 }
 
-unsigned ix_room(Table *t)              // the rows that the file has room for
+static unsigned per0(int k)             // rows in the first file, with k indexes
 {
-    int k = ix_no(t, t->ncols);
-    return k ? (0xFFFF - IXBASE - k * 2 * BUCKETS) / (4 * k) : 0xFFFF;
+    return (0xFFFF - IXBASE - k * 2 * BUCKETS) / (4 * k);
 }
 
-static void ix_path(Table *t, char *out)
+unsigned ix_room(Table *t)              // the rows that the files have room for
 {
-    char name[NAMELEN + 2];
-    name[0] = '.';
-    strcpy(name + 1, t->name);
-    db_path(out, t->db, name);
+    int k = ix_no(t, t->ncols);
+    u32 n = k ? (u32)per0(k) + (u32)(0xFFFF / (4 * k)) * (MAXSEG - 1) : NOSLOT;
+    return n >= NOSLOT ? NOSLOT - 1 : (unsigned)n;
 }
 
 static int ix_error(Table *t)
@@ -60,14 +63,31 @@ static int ix_error(Table *t)
     return fail(1034, "Incorrect key file for table '%s'; try to repair it", t->name);
 }
 
+static int ix_file(int seg, int how)    // that file is open
+{
+    char path[PATHLEN];
+    ix_close();
+    seg_path(path, g_ixdb, g_ixname, 1, seg);
+    g_ix = pf_open(path, how);
+    g_ixseg = seg;
+    return g_ix < 0 ? -1 : 0;
+}
+
+static int ix_seek(unsigned pos)        // to a place in file g_at
+{
+    if (g_ixseg != g_at && ix_file(g_at, PF_RDWR) < 0 && (ix_file(g_at, PF_CREATE) < 0 || ix_file(g_at, PF_RDWR) < 0))
+        return -1;
+    return pf_seek(g_ix, pos);
+}
+
 static int ix_rd(unsigned pos, char *p, int n)
 {
-    return pf_seek(g_ix, pos) < 0 || pf_read(g_ix, p, n) != n ? -1 : 0;
+    return ix_seek(pos) < 0 || pf_read(g_ix, p, n) != n ? -1 : 0;
 }
 
 static int ix_wr(unsigned pos, const char *p, int n)
 {
-    if (pf_seek(g_ix, pos) < 0 || pf_write(g_ix, p, n) != n) {
+    if (ix_seek(pos) < 0 || pf_write(g_ix, p, n) != n) {
         g_ixbad = 1;
         return -1;
     }
@@ -76,11 +96,21 @@ static int ix_wr(unsigned pos, const char *p, int n)
 
 static unsigned ix_rec(unsigned slot, int no)   // where that row's place in that index is
 {
-    return IXBASE + g_ixk * 2 * BUCKETS + slot * (4 * g_ixk) + 4 * no;
+    unsigned base = 4 * no;
+    g_at = 0;
+    if (slot < g_ixper0)
+        base += IXBASE + g_ixk * 2 * BUCKETS;
+    else {
+        slot -= g_ixper0;
+        g_at = 1 + slot / g_ixper;
+        slot %= g_ixper;
+    }
+    return base + slot * (4 * g_ixk);
 }
 
 static unsigned ix_head(int no, unsigned h)     // where the chain of that hash begins
 {
+    g_at = 0;
     return IXBASE + (no * BUCKETS + (h & (BUCKETS - 1))) * 2;
 }
 
@@ -112,6 +142,7 @@ static int ix_link(unsigned slot, int no, unsigned h)   // the row joins its cha
     char b[4];
     unsigned n;
     unsigned p = ix_head(no, h);
+    int f;
     for (;;) {
         if (ix_rd(p, b, 2) < 0)
             return -1;
@@ -120,10 +151,12 @@ static int ix_link(unsigned slot, int no, unsigned h)   // the row joins its cha
             break;
         p = ix_rec(n - 1, no);          // (a place begins with the next of its chain, as a head does)
     }
+    f = g_at;
     put16(b + 2, h);
     if (ix_wr(ix_rec(slot, no), b, 4) < 0)
         return -1;
     put16(b, slot + 1);
+    g_at = f;
     return ix_wr(p, b, 2);
 }
 
@@ -132,6 +165,7 @@ static int ix_unlink(unsigned slot, int no, unsigned h)
     char b[2];
     unsigned n;
     unsigned p = ix_head(no, h);
+    int f;
     for (;;) {
         if (ix_rd(p, b, 2) < 0)
             return -1;
@@ -142,8 +176,10 @@ static int ix_unlink(unsigned slot, int no, unsigned h)
             break;
         p = ix_rec(n - 1, no);
     }
+    f = g_at;
     if (ix_rd(ix_rec(slot, no), b, 2) < 0)
         return -1;
+    g_at = f;
     return ix_wr(p, b, 2);
 }
 
@@ -161,6 +197,7 @@ static int ix_mark(Table *t, int changing)      // the front of the file: what t
     put16(h + 6, t->nslots);
     put16(h + 8, t->nfree);
     h[10] = changing;
+    g_at = 0;
     return ix_wr(0, h, IXHDR);
 }
 
@@ -188,15 +225,20 @@ static int zeros(unsigned n)            // n of them, from where the file stands
 static int ix_make(Table *t)            // all of them again: from the last row to the first, so that each
 {                                       // joins its chain in front
     Value v;
-    unsigned s;
+    unsigned s, n;
     int c, no;
     int save = g_atop;
     char *row = arena_get(t->rowsize);
     if (!row)
         return -1;
-    if (ix_mark(t, 1) < 0 || pf_seek(g_ix, IXBASE) < 0
-        || zeros(g_ixk * 2 * BUCKETS + t->nslots * (4 * g_ixk)) < 0)
+    n = t->nslots < g_ixper0 ? t->nslots : g_ixper0;
+    if (ix_mark(t, 1) < 0 || pf_seek(g_ix, IXBASE) < 0 || zeros(g_ixk * 2 * BUCKETS + n * (4 * g_ixk)) < 0)
         return ix_error(t);
+    for (s = n; s < t->nslots; s += n) {        // (the places in the files behind the first)
+        n = t->nslots - s < g_ixper ? t->nslots - s : g_ixper;
+        if (ix_seek(ix_rec(s, 0)) < 0 || zeros(n * (4 * g_ixk)) < 0)
+            return ix_error(t);
+    }
     for (s = t->nslots; s-- > 0; ) {
         if (tb_fetch(t, s, row) < 0)
             return -1;
@@ -218,7 +260,6 @@ static int ix_make(Table *t)            // all of them again: from the last row 
 
 int ix_open(Table *t)                   // the indexes of t at hand: 0, or -1 (none, or an error that is set)
 {
-    char path[PATHLEN];
     char h[IXHDR], w[IXHDR];
     int c;
     unsigned mask = 0;
@@ -233,21 +274,16 @@ int ix_open(Table *t)                   // the indexes of t at hand: 0, or -1 (n
     if (!mask)
         return -1;
     g_ixk = ix_no(t, t->ncols);
+    g_ixper0 = per0(g_ixk);
+    g_ixper = 0xFFFF / (4 * g_ixk);
     g_ixbad = 0;
+    g_ixdb = t->db;
     strcpy(g_ixname, t->name);
-    ix_path(t, path);
-    g_ix = pf_open(path, PF_RDWR);
-    if (g_ix < 0 || pf_read(g_ix, h, IXHDR) != IXHDR || memcmp(h, "HDX1", 4) != 0) {
-        ix_close();                     // none yet
-        g_ix = pf_open(path, PF_CREATE);
-        if (g_ix < 0 || zeros(IXBASE) < 0) {
+    if (ix_file(0, PF_RDWR) < 0 || pf_read(g_ix, h, IXHDR) != IXHDR || memcmp(h, "HDX1", 4) != 0) {
+        if (ix_file(0, PF_CREATE) < 0 || zeros(IXBASE) < 0 || ix_file(0, PF_RDWR) < 0) {        // none yet
             ix_close();
-            return fail(1016, "Can't open file: '%s'", path);
+            return fail(1016, "Can't open file: '%s'", t->name);
         }
-        ix_close();
-        g_ix = pf_open(path, PF_RDWR);
-        if (g_ix < 0)
-            return fail(1016, "Can't open file: '%s'", path);
         return ix_make(t);
     }
     memset(w, 0, IXHDR);
@@ -281,7 +317,7 @@ int ix_put(Table *t, unsigned slot, const char *old, const char *nw)    // the r
     int no = 0;
     if (g_ix < 0)
         return 0;
-    if (!old && (pf_seek(g_ix, ix_rec(slot, 0)) < 0 || zeros(4 * g_ixk) < 0))
+    if (!old && (ix_seek(ix_rec(slot, 0)) < 0 || zeros(4 * g_ixk) < 0))
         return ix_error(t);
     for (c = 0; c < t->ncols; c++) {
         if (!ix_has(t, c))
@@ -380,6 +416,7 @@ int ix_name(Table *t, int c, char *name)        // what the index of column c is
     }
     if (ix_open(t) < 0)
         return -1;
+    g_at = 0;
     if (ix_rd(IXHDR + c * COLNAME, name, COLNAME) < 0)
         return ix_error(t);
     name[COLNAME - 1] = 0;
@@ -395,13 +432,30 @@ int ix_rename(Table *t, int c, const char *p, int n)    // it gets a name of n c
         return -1;
     memset(name, 0, COLNAME);
     memcpy(name, p, n >= COLNAME ? COLNAME - 1 : n);
+    g_at = 0;
     return ix_wr(IXHDR + c * COLNAME, name, COLNAME) < 0 ? ix_error(t) : 0;
 }
 
 void ix_unlink_file(Table *t)           // the table has no indexes any more, or goes itself
 {
     char path[PATHLEN];
+    int seg = 0;
     ix_close();
-    ix_path(t, path);
-    pf_unlink(path);
+    do
+        seg_path(path, t->db, t->name, 1, seg);
+    while (pf_unlink(path) == 0 && ++seg < MAXSEG);
+}
+
+int ix_unique(Table *t, int c, char *row, char *other)
+{
+    Value v;
+    unsigned s;
+    for (s = 0; s < t->nslots && !g_errno; s++) {
+        if (tb_fetch(t, s, row) < 0 || !row[0])
+            continue;
+        row_get(t, row, c, &v);
+        if (v.type != V_NULL && ix_find(t, c, &v, s, other) > 0)
+            duplicate(t, c, &v);
+    }
+    return g_errno ? -1 : 0;
 }

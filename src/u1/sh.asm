@@ -1007,11 +1007,11 @@ sh_setvar:
         sbc hl,de
         ld a,h
         or a
-        jr nz,.fits
+        jp nz,.fits
         ld a,l
         cp c
-        jr nc,.fits
-        ld hl,sh_s_envfull
+        jp nc,.fits
+.full   ld hl,sh_s_envfull
         jp eputs
 .fits   ld l,(iy+SH_VN)
         ld h,(iy+SH_VN+1)
@@ -1481,7 +1481,7 @@ sh_editline:
 sh_edkey:
         ld a,(iy+SH_TF)
         and #3F
-        jp z,sh_getkey
+        jr z,sh_getkey
         call iv_sh_cmd
         ld e,a
         ld d,0
@@ -1493,7 +1493,7 @@ sh_edkey:
         or a
         ret nz
         ld (iy+SH_TF),a
-        jp sh_getkey
+        jr sh_getkey
 
 ; sh_getkey - A = the next key, also left in SH_KEY. A terminal sends the
 ; cursor keys and CLR as ESC [ A B D C 3: they come back as K_UP K_DOWN
@@ -1572,35 +1572,44 @@ sh_addhist:
 ;-----------------------------------------------------------------------------
 ; parsing
 ;-----------------------------------------------------------------------------
-; sh_scan - HL = text, C = character to find outside quotes
-; out: NZ and HL at the character, or Z and HL at the terminating NUL
-sh_scan:
-        ld b,0
-.loop   ld a,(hl)
+; sh_q - HL = text: A = its next character outside quotes and brackets (those of $((1 & 2))), HL
+; behind it. Z: the text has ended, and HL is at its NUL. Takes B.
+sh_q:   ld a,(hl)
         or a
         ret z
-        ld e,a
-        ld a,b
-        or a
-        jr z,.plain
-        cp e
-        jr nz,.next
-        ld b,0
-        jr .next
-.plain  ld a,e
+        inc hl
+        cp '('
+        jr z,.par
         cp '"'
         jr z,.open
         cp 39
-        jr z,.open
+        ret nz
+.open   ld b,a
+.in     ld a,(hl)
+        or a
+        ret z
+        inc hl
+        cp b
+        jr nz,.in
+        jr sh_q
+.par    call sh_q
+        ret z
+        cp ')'
+        jr nz,.par
+        jr sh_q
+
+; sh_scan - HL = text, C = character to find outside quotes
+; out: NZ and HL at the character, or Z and HL at the terminating NUL. Keeps DE.
+sh_scan:
+        call sh_q
+        ret z
         cp c
-        jr nz,.next
+        jr nz,sh_scan
+        dec hl
         or a
         ret
-.open   ld b,a
-.next   inc hl
-        jr .loop
 
-; sh_run_line - HL = command line: pipelines joined by ; && ||
+; sh_run_line - HL = command line: pipelines joined by ; & && ||
 sh_run_line:
         ld (iy+SH_OP),1
 .seg    call sh_skipsp
@@ -1637,57 +1646,45 @@ sh_run_line:
         ret z
         jr .seg
 
-; sh_sep - HL = command line: cut it at the first ; && or || outside quotes.
-; out: HL = what follows (0: nothing), A = 1 ; 2 && 3 ||
-sh_sep: ld b,0
-.loop   ld a,(hl)
-        or a
+; sh_sep - HL = command line: cut it at the first ; & && or || outside quotes, and SH_BG = 1 if that
+; was a &. out: HL = what follows (0: nothing), A = 1 ; or & 2 && 3 ||
+sh_sep: ld (iy+SH_BG),0
+.loop   call sh_q
+        ld c,1
         jr z,.none
-        ld e,a
-        ld a,b
-        or a
-        jr z,.plain
-        cp e
-        jr nz,.next
-        ld b,0
-        jr .next
-.plain  ld a,e
-        cp '"'
-        jr z,.open
-        cp 39
-        jr z,.open
         cp ';'
-        jr z,.semi
+        jr z,.cut
         cp '&'
         jr z,.amp
         cp '|'
-        jr nz,.next
-        inc hl
-        ld a,(hl)
-        dec hl
-        cp '|'
-        jr nz,.next
-        ld a,3
+        jr nz,.loop
+        cp (hl)
+        jr nz,.loop
+        inc c
         jr .two
-.amp    inc hl
-        ld a,(hl)
+.amp    cp (hl)
+        jr z,.two
         dec hl
-        cp '&'
-        jr nz,.next
-        ld a,2
-.two    ld (hl),0
+        dec hl
+        ld a,(hl)
         inc hl
+        inc hl
+        cp '>'                          ; (2>&1, which is not done here, is no reason to cut)
+        jr z,.loop
+        ld (iy+SH_BG),c
+        jr .cut
+.two    inc c
+        call .cut
         inc hl
         ret
-.semi   ld (hl),0
+.cut    dec hl
+        ld (hl),0
         inc hl
-        ld a,1
+        ld a,c
         ret
-.open   ld b,a
-.next   inc hl
-        jr .loop
-.none   ld hl,0
-        ld a,1
+.none   ld h,a
+        ld l,a
+        ld a,c
         ret
 
 ; sh_emit - append A to the command being built
@@ -1698,13 +1695,18 @@ sh_emit:
         inc (iy+SH_ROOM)
         pop hl
         ret
-.ok     ld l,(iy+SH_DP)
-        ld h,(iy+SH_DP+1)
+.ok     call sh_getdp
         ld (hl),a
         inc hl
+        call sh_setdp
+        pop hl
+        ret
+sh_getdp:  ld l,(iy+SH_DP)                 ; where the next character goes
+        ld h,(iy+SH_DP+1)
+        ret
+sh_setdp:
         ld (iy+SH_DP),l
         ld (iy+SH_DP+1),h
-        pop hl
         ret
 sh_emits:                               ; append string DE
         ld a,(de)
@@ -1715,7 +1717,8 @@ sh_emits:                               ; append string DE
         jr sh_emits
 
 ; sh_expand - HL = one stage of a pipeline -> SH_CMD with $NAME, $?, $$ and
-; ~ replaced. Nothing is replaced between single quotes.
+; ~ replaced. Nothing is replaced between single quotes. If there is no room for
+; all of it that is said, SH_CMD is empty and $? is 1.
 sh_expand:
         push hl
         call iv_sh_cmd
@@ -1860,10 +1863,15 @@ sh_expand:
         pop bc
         pop hl
         jp .loop
-.end    ld l,(iy+SH_DP)
-        ld h,(iy+SH_DP+1)
+.end    call sh_getdp
         ld (hl),0
-        ret
+        ld a,(iy+SH_ROOM)
+        dec a
+        ret nz
+        call iv_sh_cmd                  ; it is too long: cut short it would be another command
+        ld (hl),a
+        call sh_b_false
+        jp sh_setvar.full
 
 ; sh_glob - HL = the start of a word. If its last path component has * or ?
 ; and names in that directory fit, they are emitted (with the directory as
@@ -1880,17 +1888,17 @@ sh_glob:
         call sh_wend
         jr z,.scanned
         cp '"'
-        jp z,.no
+        jr z,.no
         cp 39
-        jp z,.no
+        jr z,.no
         cp '$'
-        jp z,.no
+        jr z,.no
         inc hl
         cp '/'
         jr nz,.wild
         ld a,b                          ; a wildcard in a directory's name:
         or a                            ; not done
-        jp nz,.no
+        jr nz,.no
         ld e,l
         ld d,h
         jr .scan
@@ -1900,25 +1908,29 @@ sh_glob:
         jr nz,.scan
 .is     inc b
         jr .scan
+.no     call sh_getgs
+        scf
+        ret
 .scanned
         ld a,b
         or a
-        jp z,.no
+        jr z,.no
         ld (iy+SH_GE),l
         ld (iy+SH_GE+1),h
         ld (iy+SH_GP),e
         ld (iy+SH_GP+1),d
         call sh_gpath                    ; the directory to search
-        jp c,.no
+        jr c,.no
         ld b,O_RDONLY
         SYS NR_OPEN
-        jp c,.no
+        jr c,.no
         ld (iy+SH_GFD),a
-        ld (iy+SH_GN),0
+        call sh_getdp
+        push hl                         ; the first of the names that fit goes here
 .next   call iv_sh_gent
         ld a,(iy+SH_GFD)
         SYS NR_READDIR
-        jr c,.done
+        jp c,.done
         or a
         jr z,.done
         call iv_sh_gent
@@ -1932,40 +1944,85 @@ sh_glob:
         jr nz,.next
 .try    call sh_match
         jr nz,.next
-        ld a,(iy+SH_GN)
-        or a
-        ld a,' '
-        call nz,sh_emit
-        inc (iy+SH_GN)
-        ld l,(iy+SH_GS)
-        ld h,(iy+SH_GS+1)
+        call sh_getdp
+        push hl                         ; the word, and a space, behind those that are there
+        call sh_getgs
 .pre    ld a,l
         cp (iy+SH_GP)
-        jr nz,.pc
-        ld a,h
-        cp (iy+SH_GP+1)
         jr z,.nm
-.pc     ld a,(hl)
+        ld a,(hl)
         call sh_emit
         inc hl
         jr .pre
 .nm     call iv_sh_gent
         ex de,hl
         call sh_emits
-        jr .next
+        ld a,' '
+        call sh_emit
+        pop de
+        pop hl
+        push hl
+        ld a,(iy+SH_ROOM)               ; (no room for all of it: the command will not run)
+        dec a
+        jr z,.done
+.cmp    ld a,l                          ; HL = one of the words, DE = the new one: which is first?
+        cp e
+        jr z,.next
+        push de
+        push hl
+.same   ld a,(de)
+        cp (hl)
+        inc hl
+        inc de
+        jr z,.same
+        pop bc
+        pop de
+        jr c,.here
+        dec hl
+.word   ld a,(hl)
+        inc hl
+        cp ' '
+        jr nz,.word
+        jr .cmp
+.here   ld a,(de)                       ; it goes in front of that one, at BC: a character at a time,
+        push de                         ; the words behind it one place up
+        push bc
+        ld h,d
+        ld l,e
+        or a
+        sbc hl,bc
+        ld b,h
+        ld c,l
+        ld h,d
+        ld l,e
+        dec hl
+        lddr
+        pop bc
+        pop de
+        ld (bc),a
+        inc bc
+        inc de
+        cp ' '
+        jr nz,.here
+        jp .next
 .done   ld a,(iy+SH_GFD)
         SYS NR_CLOSE
-        ld a,(iy+SH_GN)
-        or a
-        jr z,.no
+        pop de
+        call sh_getdp
+        ld a,l
+        cp e
+        jp z,.no                        ; (none)
+        dec hl
+        call sh_setdp                   ; the last space goes
         ld l,(iy+SH_GE)
         ld h,(iy+SH_GE+1)
         ld (iy+SH_GW),0
         or a
         ret
-.no     ld l,(iy+SH_GS)
+
+sh_getgs:
+        ld l,(iy+SH_GS)                 ; the start of the word
         ld h,(iy+SH_GS+1)
-        scf
         ret
 
 ; sh_gpath - the directory of the word at SH_GS whose last component starts at
@@ -1978,8 +2035,7 @@ sh_gpath:
         ex de,hl                        ; DE = buffer, HL = pattern start
         ld c,l
         ld b,h
-        ld l,(iy+SH_GS)
-        ld h,(iy+SH_GS+1)
+        call sh_getgs
         ld a,46
 .dir    push af
         ld a,l
@@ -2165,10 +2221,9 @@ sh_redir:
         ret
 
 ;-----------------------------------------------------------------------------
-; sh_pipeline - HL = "cmd | cmd | ... [&]"
+; sh_pipeline - HL = "cmd | cmd | ...", SH_BG = 1: in the background
 ;-----------------------------------------------------------------------------
 sh_pipeline:
-        ld (iy+SH_BG),0
         ld (iy+SH_CUR),l
         ld (iy+SH_CUR+1),h
         call strlen
@@ -2180,20 +2235,14 @@ sh_pipeline:
         dec bc
         ld a,(hl)
         cp ' '
-        jr z,.cut
-        cp '&'
         jr nz,.trimmed
-        ld (iy+SH_BG),1
-.cut    ld (hl),0
+        ld (hl),0
         jr .trim
 .trimmed
-        ld l,(iy+SH_CUR)
-        ld h,(iy+SH_CUR+1)
+        call sh_getcur
         ld d,1
 .split  ld c,'|'
-        push de
         call sh_scan
-        pop de
         jr z,.counted
         ld (hl),0
         inc hl
@@ -2209,8 +2258,7 @@ sh_pipeline:
         ld (iy+SH_LEFT),a
         dec a
         jr nz,.job
-        ld l,(iy+SH_CUR)                ; one command: perhaps a builtin
-        ld h,(iy+SH_CUR+1)
+        call sh_getcur                  ; one command: perhaps a builtin
         call sh_expand
         call iv_sh_cmd
         call sh_builtin
@@ -2221,8 +2269,7 @@ sh_pipeline:
         jp eputs
 .slot   ld (iy+SH_PREV),#FF
         call sh_cooked
-.stage  ld l,(iy+SH_CUR)
-        ld h,(iy+SH_CUR+1)
+.stage  call sh_getcur
         push hl
         call sh_expand
         pop hl
@@ -2256,7 +2303,7 @@ sh_pipeline:
         dec a
         jr z,.last
         SYS NR_PIPE
-        jp c,.abort2
+        jr c,.abort2
         ld (iy+SH_PREV),a
         ld a,(iy+SH_ROUT)
         cp #FF
@@ -2338,6 +2385,11 @@ sh_pipeline:
         ld (iy+SH_STAT),0
         ret
 
+sh_getcur:
+        ld l,(iy+SH_CUR)                ; the stage to look at
+        ld h,(iy+SH_CUR+1)
+        ret
+
 sh_closeif:
         cp #FF
         ret z
@@ -2413,8 +2465,7 @@ sh_newjob:
         ld bc,JB_NAME
         add hl,bc
         ex de,hl
-        ld l,(iy+SH_CUR)
-        ld h,(iy+SH_CUR+1)
+        call sh_getcur
         ld b,JB_SIZE-JB_NAME-1
         call ap_strn
         or a
@@ -2897,6 +2948,7 @@ sh_b_dot:
         push hl
         call sh_source
         pop hl
+.said                                   ; CF=1: A = errno, about HL
         jr nc,.ok
         ld (iy+SH_STAT),1
         call perror
@@ -2909,7 +2961,7 @@ sh_b_cd:
         ld de,sh_n_home
         ld b,4
         call sh_find
-        jr c,.ok
+        jr c,sh_b_dot.ok
         ld de,5
         add hl,de
         ex de,hl
@@ -2918,11 +2970,7 @@ sh_b_cd:
         SYS NR_CHDIR
         pop hl
         ld (iy+SH_STAT),0
-        jr nc,.ok
-        ld (iy+SH_STAT),1
-        call perror
-.ok     or a
-        ret
+        jr sh_b_dot.said
 
 sh_b_exit:
         call sh_skipsp

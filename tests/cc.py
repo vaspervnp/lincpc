@@ -119,6 +119,40 @@ def host_compile(stages, src, out, work, options=()):
     return None
 
 
+# what must be refused, and how: checked with the stages on the PC
+MISTAKES = [
+    ("void f(int &a) { }\nint main() { f(3); }", "a reference needs a variable of its type"),
+    ("void f(int &a) { }\nint main() { char c; f(c); }", "a reference needs a variable of its type"),
+    ("int main() { int &r; }", "this is not expected here"),
+    ("int g;\nint &r = g;\nint main() { }", "a reference outside functions is not supported"),
+    ("struct P { int x; };\nvoid f(P p) { }\nint main() { }", "an object cannot be an argument: pass a reference or a pointer to it"),
+    ("struct P { int x; };\nstruct Q { int x; };\nvoid f(const P &p) { }\nint main() { Q q; f(q); }", "a reference needs an object of its class"),
+    ("void f(int a) { }\nvoid f(char *s) { }\nstruct P { int x; };\nint main() { P p; f(p); }", "no function of this name takes these arguments: f"),
+    ("void f(int a) { }\nvoid f(char *s) { }\nint main() { f(1, 2); }", "no function of this name takes these arguments: f"),
+    ("void f(int a, char b) { }\nvoid f(char a, int b) { }\nint main() { f('a', 'b'); }", "more than one function takes these arguments: f"),
+    ("void f(int a) { }\nvoid f(int b) { }\nint main() { }", "defined twice: f"),
+    ("class C { public: int g(int a) { return a; } int g(int b) { return 1; } };\nint main() { }", "a member is declared twice"),
+    ("class C { public: int g(int a); };\nint C::g(char *s) { return 1; }\nint main() { }", "the class has no such member function"),
+    ("class C { public: C(int a) { } C(char *s) { } };\nint main() { C c; }", "no constructor, or more than one, takes these arguments"),
+    ("int &f() { return 5; }\nint main() { }", "a reference needs a variable of its type"),
+    ("int main() { undefined = 5; }", "not declared: undefined"),
+]
+
+
+def mistakes(stages, tmp):
+    wrong = 0
+    os.makedirs(os.path.join(tmp, "src"), exist_ok=True)
+    for text, want in MISTAKES:
+        src = os.path.join(tmp, "src", "no.cpp")
+        open(src, "w").write(text + "\n")
+        said = host_compile(stages, src, os.path.join(tmp, "no"), tmp)
+        if said is None or want not in said:
+            wrong += 1
+            print("   %r\n   should give: %s\n   and gave:    %s" % (text, want, said))
+    print("%s: %d mistakes are refused, each with its reason" % ("FAIL" if wrong else "ok  ", len(MISTAKES)))
+    return wrong == 0
+
+
 def login(dsk):
     import cpctest
     s = cpctest.LinCPC(dsk=dsk)
@@ -191,7 +225,7 @@ def check(s, n, want, keys, frames=3000):
 def main():
     args = sys.argv[1:]
     native = "--native" in args
-    names = [a for a in args if not a.startswith("-")] or \
+    names = [a for a in args if not a.startswith("-") and a != "mistakes"] or \
         sorted(os.path.splitext(os.path.basename(p))[0] for p in glob.glob(os.path.join(TESTS, "*.c"))) + ["big"]
     os.makedirs(BUILD, exist_ok=True)
     dsk = os.path.join(BUILD, "cc-native.dsk" if native else "cc.dsk")      # (the two may run at once)
@@ -226,6 +260,8 @@ def main():
                     return 1
                 print("built %s: %d bytes" % (n, os.path.getsize(out)))
                 put(out)
+            if len(sys.argv) < 2 or "mistakes" in sys.argv:
+                bad += not mistakes(stages, tmp)
             s = login(dsk)
             for n in names:
                 if n == "big":

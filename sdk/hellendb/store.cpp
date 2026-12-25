@@ -10,7 +10,9 @@
 //   one first; a string its length and then as many bytes as it may have.
 //
 // A file is 64K at most, which is what LinCPC's RAM file system holds and
-// what an unsigned int counts there.
+// what an unsigned int counts there. The rows that do not fit in the first
+// are in "+1name", "+2name" ... (16 files at most), which hold nothing but
+// rows; no table has such a name. One of them is open at a time.
 #include "hdb.h"
 
 enum { HDR = 16, COLREC = 20, ROWHEAD = 3 };
@@ -48,6 +50,37 @@ void db_path(char *out, const char *db, const char *table)
     }
 }
 
+void seg_path(char *out, const char *db, const char *name, int index, int seg)
+{
+    char file[NAMELEN + 3];
+    char *p = file;
+    if (index || seg)
+        *p++ = !seg ? '.' : index ? '-' : '+';
+    if (seg)
+        *p++ = seg < 10 ? '0' + seg : 'a' - 10 + seg;
+    strcpy(p, name);
+    db_path(out, db, file);
+}
+
+int tb_move(const char *db, const char *name, const char *to)
+{
+    char path[PATHLEN], path2[PATHLEN];
+    unsigned size;
+    int index, seg;
+    int r = 0;
+    for (index = 0; index < 2; index++)
+        for (seg = 0; seg < MAXSEG; seg++) {
+            seg_path(path, db, name, index, seg);
+            if (pf_size(path, &size) < 0)
+                break;
+            if (to)
+                seg_path(path2, db, to, index, seg);
+            if ((to ? pf_rename(path, path2) : pf_unlink(path)) < 0)
+                r = -1;
+        }
+    return r;
+}
+
 int db_exists(const char *db)
 {
     char path[PATHLEN];
@@ -58,6 +91,7 @@ int db_exists(const char *db)
 static int layout(Table *t)             // where the columns are in a row: -1 if it is too long
 {
     int c;
+    u32 most;
     int off = ROWHEAD;
     for (c = 0; c < t->ncols; c++) {
         t->col[c].off = off;
@@ -67,7 +101,10 @@ static int layout(Table *t)             // where the columns are in a row: -1 if
     t->hdr = HDR + COLREC * t->ncols;
     if (off > MAXROW)
         return fail(1118, "Row size too large. The maximum row size of a HellenDB table is 300 bytes", 0);
-    t->maxslots = (0xFFFF - t->hdr) / off;
+    t->per0 = (0xFFFF - t->hdr) / off;
+    t->per = 0xFFFF / off;
+    most = (u32)t->per0 + (u32)t->per * (MAXSEG - 1);
+    t->maxslots = most > NOSLOT - 1 ? NOSLOT - 1 : (unsigned)most;
     if (t->maxslots > ix_room(t))
         t->maxslots = ix_room(t);
     return 0;
@@ -78,9 +115,26 @@ static int io_error(Table *t)
     return fail(1030, "Got an error from the file of table '%s'", t->name);
 }
 
+static int use(Table *t, int seg, int make)     // that file of the table is open
+{
+    char path[PATHLEN];
+    if (t->fd >= 0 && t->seg == seg)
+        return 0;
+    tb_close(t);
+    seg_path(path, t->db, t->name, 0, seg);
+    if (make && (t->fd = pf_open(path, PF_CREATE)) >= 0)
+        tb_close(t);
+    t->fd = pf_open(path, PF_RDWR);
+    t->seg = seg;
+    t->fpos = NOSLOT;
+    return t->fd < 0 ? io_error(t) : 0;
+}
+
 int tb_sync(Table *t)
 {
     char h[HDR];
+    if (use(t, 0, 0) < 0)
+        return -1;
     memset(h, 0, HDR);
     memcpy(h, "HDB1", 4);
     h[4] = t->ncols;
@@ -93,11 +147,27 @@ int tb_sync(Table *t)
     return 0;
 }
 
+int tb_columns(Table *t)
+{
+    char rec[COLREC];
+    int c;
+    if (tb_sync(t) < 0)                 // (they are behind the header)
+        return -1;
+    for (c = 0; c < t->ncols; c++) {
+        memset(rec, 0, COLREC);
+        strcpy(rec, t->col[c].name);
+        rec[16] = t->col[c].type;
+        rec[17] = t->col[c].len;
+        rec[18] = t->col[c].flags;
+        if (pf_write(t->fd, rec, COLREC) != COLREC)
+            return io_error(t);
+    }
+    return 0;
+}
+
 int tb_create(const char *db, const char *name, Table *t)
 {
     char path[PATHLEN];
-    char rec[COLREC];
-    int c;
     if (layout(t) < 0)
         return -1;
     strcpy(t->name, name);
@@ -107,18 +177,10 @@ int tb_create(const char *db, const char *name, Table *t)
     t->fd = pf_open(path, PF_CREATE);
     if (t->fd < 0)
         return fail(1005, "Can't create table '%s'", name);
+    t->seg = 0;
     t->autoinc = 1;
     t->nfree = 0;
-    tb_sync(t);
-    for (c = 0; c < t->ncols; c++) {
-        memset(rec, 0, COLREC);
-        strcpy(rec, t->col[c].name);
-        rec[16] = t->col[c].type;
-        rec[17] = t->col[c].len;
-        rec[18] = t->col[c].flags;
-        if (pf_write(t->fd, rec, COLREC) != COLREC)
-            io_error(t);
-    }
+    tb_columns(t);
     tb_close(t);
     if (g_errno) {
         pf_unlink(path);
@@ -131,9 +193,10 @@ int tb_open(Table *t, const char *db, const char *name)
 {
     char path[PATHLEN];
     char rec[COLREC];
-    unsigned size;
+    unsigned size, n;
     int c;
     t->fd = -1;
+    t->seg = 0;
     strcpy(t->name, name);
     t->db = db;
     t->chain = 0;
@@ -161,7 +224,17 @@ int tb_open(Table *t, const char *db, const char *name)
     }
     if (layout(t) < 0)
         return -1;
-    t->nslots = (size - t->hdr) / t->rowsize;
+    t->nslots = n = (size - t->hdr) / t->rowsize;
+    if (n == t->per0)                   // the first file is full: are there others?
+        for (c = 1; c < MAXSEG; c++) {
+            seg_path(path, db, name, 0, c);
+            if (pf_size(path, &size) < 0)
+                break;
+            n = size / t->rowsize;
+            t->nslots += n;
+            if (n < t->per)
+                break;
+        }
     t->pos = 0;
     t->fpos = 0;
     return 0;
@@ -170,6 +243,8 @@ int tb_open(Table *t, const char *db, const char *name)
 int tb_flags(Table *t, int c)
 {
     char f = t->col[c].flags;
+    if (use(t, 0, 0) < 0)
+        return -1;
     t->fpos = NOSLOT;
     if (pf_seek(t->fd, HDR + COLREC * c + 18) < 0 || pf_write(t->fd, &f, 1) != 1)
         return io_error(t);
@@ -185,7 +260,16 @@ void tb_close(Table *t)
 
 static int at(Table *t, unsigned slot)  // the file stands at that row
 {
-    if (t->fpos != slot && pf_seek(t->fd, t->hdr + slot * t->rowsize) < 0)
+    unsigned n = slot;
+    int seg = 0;
+    if (n >= t->per0) {
+        n -= t->per0;
+        seg = 1 + n / t->per;
+        n %= t->per;
+    }
+    if (seg != t->seg && use(t, seg, slot == t->nslots && !n) < 0)
+        return -1;
+    if (t->fpos != slot && pf_seek(t->fd, (seg ? 0 : t->hdr) + n * t->rowsize) < 0)
         return io_error(t);
     t->fpos = slot;
     return 0;
