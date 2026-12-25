@@ -1,0 +1,103 @@
+[
+  {
+    "name": "screenshot",
+    "title": "Take a screenshot",
+    "description": "A picture of the CPC's screen as it is now, 640 x 400 in every mode; a sentence before it says what the screen shows. It takes a few seconds. For a text console read_screen is much quicker.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "wait_ms": {"type": "integer", "minimum": 0, "maximum": 9999, "description": "How long to wait first, in milliseconds, for something to finish"}
+      }
+    },
+    "annotations": {"readOnlyHint": true, "openWorldHint": false}
+  },
+  {
+    "name": "read_screen",
+    "title": "Read a console's text",
+    "description": "The text on a console, 80 columns by 24 rows, and where its cursor is. Not for the desktop or a game: those need screenshot.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "console": {"type": "integer", "minimum": 1, "maximum": 6, "description": "tty1 to tty6; without it the one on the screen"},
+        "wait_ms": {"type": "integer", "minimum": 0, "maximum": 9999, "description": "How long to wait first, in milliseconds"}
+      }
+    },
+    "annotations": {"readOnlyHint": true, "openWorldHint": false}
+  },
+  {
+    "name": "type_text",
+    "title": "Type a text",
+    "description": "Types a text on the CPC's keyboard, for whatever has the keys: the shell of the console on the screen, or the active window of the desktop. A newline is RETURN, so a command needs one at its end to run. Any character can be typed, also Greek. For single keys, CTRL and the cursor keys use press_key.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "text": {"type": "string", "description": "The text, up to about 1500 bytes"}
+      },
+      "required": ["text"]
+    },
+    "annotations": {"readOnlyHint": false, "destructiveHint": true, "openWorldHint": false}
+  },
+  {
+    "name": "press_key",
+    "title": "Press a key",
+    "description": "Presses one key, also with shift, ctrl or copy held: \"return\", \"esc\", \"ctrl+c\", \"shift+a\", \"copy+return\". The names: return, esc, tab, del, clr, space, up, down, left, right, copy, enter, caps, f0 to f9 (the keypad), joy_up, joy_down, joy_left, joy_right, joy_fire; any other key is its character. ctrl+f1 to ctrl+f6 show the consoles tty1 to tty6. On the desktop the cursor keys also move the pointer.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "key": {"type": "string", "description": "The key"},
+        "times": {"type": "integer", "minimum": 1, "maximum": 100, "description": "How often (1)"},
+        "hold_ms": {"type": "integer", "minimum": 20, "maximum": 9999, "description": "How long it is held down, in milliseconds (60): for games"}
+      },
+      "required": ["key"]
+    },
+    "annotations": {"readOnlyHint": false, "destructiveHint": true, "openWorldHint": false}
+  },
+  {
+    "name": "move_mouse",
+    "title": "Move the mouse",
+    "description": "Moves the pointer to a place in screenshot's picture (x and y), or by a distance (dx and dy). On the desktop and in programs that use the mouse.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "x": {"type": "integer", "minimum": 0, "maximum": 639, "description": "Across, from the left"},
+        "y": {"type": "integer", "minimum": 0, "maximum": 399, "description": "Down, from the top"},
+        "dx": {"type": "integer", "minimum": -2000, "maximum": 2000, "description": "Instead of a place: to the right"},
+        "dy": {"type": "integer", "minimum": -2000, "maximum": 2000, "description": "Instead of a place: down"}
+      }
+    },
+    "annotations": {"readOnlyHint": false, "destructiveHint": false, "openWorldHint": false}
+  },
+  {
+    "name": "click",
+    "title": "Click",
+    "description": "Moves the pointer to a place in screenshot's picture and clicks there.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "x": {"type": "integer", "minimum": 0, "maximum": 639, "description": "Across, from the left"},
+        "y": {"type": "integer", "minimum": 0, "maximum": 399, "description": "Down, from the top"},
+        "button": {"type": "string", "enum": ["left", "right"], "description": "Which button (left)"},
+        "times": {"type": "integer", "minimum": 1, "maximum": 5, "description": "2: a double click (1)"}
+      },
+      "required": ["x", "y"]
+    },
+    "annotations": {"readOnlyHint": false, "destructiveHint": true, "openWorldHint": false}
+  },
+  {
+    "name": "drag",
+    "title": "Drag",
+    "description": "Presses a mouse button at one place of screenshot's picture, moves the pointer to another and lets go there: to move a window by its title, to select text, to draw.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "from_x": {"type": "integer", "minimum": 0, "maximum": 639, "description": "Where it begins: across"},
+        "from_y": {"type": "integer", "minimum": 0, "maximum": 399, "description": "Where it begins: down"},
+        "to_x": {"type": "integer", "minimum": 0, "maximum": 639, "description": "Where it ends: across"},
+        "to_y": {"type": "integer", "minimum": 0, "maximum": 399, "description": "Where it ends: down"},
+        "button": {"type": "string", "enum": ["left", "right"], "description": "Which button (left)"}
+      },
+      "required": ["from_x", "from_y", "to_x", "to_y"]
+    },
+    "annotations": {"readOnlyHint": false, "destructiveHint": true, "openWorldHint": false}
+  }
+]

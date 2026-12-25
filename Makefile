@@ -29,6 +29,7 @@
 #    make test-gfx   a program takes the screen in Mode 1 and 0, draws, loses it and gets it back, gives it back
 #    make test-crypto  X25519, SHA-256, ChaCha20, Poly1305, AES, GHASH: right, and how long they take
 #    make test-sshd  the SSH server against OpenSSH (and Bitvise): on the PC; EMU1984=... also on LinCPC in 1984
+#    make test-mcp   mcpd, the MCP server: the protocol, the pictures, keys and mouse; EMU1984=... also over the network
 #    make test-autosave  init's automatic save, in 1984 (EMU1984=...)
 #    make test-ramusr  the programs on the SD card or in RAM: ram, noram, in 1984 (EMU1984=...)
 #    make test-cpkcache  cpk's downloads on the SD card, not in the saved system, in 1984 (EMU1984=...)
@@ -652,7 +653,7 @@ $(REPO)/INDEX: $(BUILD)/LCLOW.BIN $(BUILD)/kexec/KEXEC $(BUILD)/cpk/CPK $(BUILD)
                $(BUILD)/ZIP $(BUILD)/UNZIP $(BUILD)/desk/DESKZIP $(BUILD)/desk/DESKSLID $(BUILD)/desk/SLIDES \
                $(BUILD)/desk/DESKCAL $(BUILD)/desk/CALWATCH sdk/desk/calendar.auto \
                $(foreach a,music solitaire mines chess zip slides calendar,sdk/desk/$(a).app) \
-               $(BUILD)/MAIL \
+               $(BUILD)/MAIL $(BUILD)/mcp/MCPD $(BUILD)/mcp/tools.json \
                $(BUILD)/sb/SB $(BUILD)/sb/SBSPRITE $(BUILD)/desk/DESKSB $(BUILD)/desk/CALCULAT sdk/desk/calculator.app sdk/desk/sbedit.app $(BUILD)/sb/help.txt $(BUILD)/sb/HELP.HLP $(BUILD)/desk/SBHELP sdk/desk/sbhelp.app $(wildcard sdk/sb/examples/*)
 	$(PYTHON) tools/mkrepo.py --repo $(REPO)
 
@@ -915,6 +916,26 @@ $(BUILD)/sshd-pc: $(SSHDSRC)
 		-I sdk/crypto sdk/sshd/sshd.cpp -o $@ -lutil
 test-sshd: $(BUILD)/sshd-pc
 	$(PYTHON) tests/sshd.py $(EMU1984)
+
+# mcpd, the MCP server (sdk/mcp, docs/MCP.md, plan item 218): a client such as Claude sees the screen, types
+# and moves the mouse. The same source for this PC (build/mcp/mcpd-pc), where the protocol and the pictures are
+# tested; then LinCPC in the headless emulator, by MCP's stdio; with EMU1984=<the 1985 fork's Windows build>
+# also over the network, in 1984 with its M4 Board.
+$(BUILD)/mcp/tools.json: sdk/mcp/tools.json
+	@mkdir -p $(BUILD)/mcp
+	$(PYTHON) -c "import json, sys; json.dump(json.load(open('$<')), open('$@', 'w'), separators=(',', ':'))"
+$(BUILD)/mcp/MCPD: sdk/include/lincpc.inc $(SDKSRC) $(wildcard sdk/mcp/*)
+	@mkdir -p $(BUILD)/mcp
+	$(PYTHON) tools/lcc.py sdk/mcp/mcpd.cpp -o $@ --pages 20
+$(BUILD)/mcp/mcpd-pc: $(wildcard sdk/mcp/*)
+	@mkdir -p $(BUILD)/mcp
+	g++ -std=c++11 -funsigned-char -g -fsanitize=address,undefined -Wall -Wno-parentheses -Wno-unused-function \
+		-Wno-char-subscripts -Wno-sign-compare -o $@ sdk/mcp/mcpd.cpp
+mcp: $(BUILD)/mcp/MCPD $(BUILD)/mcp/tools.json
+test-mcp: mcp $(BUILD)/mcp/mcpd-pc $(DSK) $(DESKPRG) $(BUILD)/desk/kmod.bin $(BUILD)/lang/LANG $(BUILD)/cpcemu1m/libcpcheadless.so
+	$(PYTHON) tests/mcp.py pc
+	CPCEMU_DIR=$(BUILD)/cpcemu1m $(PYTHON) tests/mcp.py headless
+	$(if $(EMU1984),$(PYTHON) tests/mcp.py $(EMU1984))
 # init's automatic save (plan item 113): not while the root file system keeps changing (an
 # install), once it stopped, and after a minute of changes all the same. In 1984 with its M4
 # (EMU1984=<the 1985 fork's Windows build>, some 5 minutes): the SD card is a folder to watch.
@@ -1068,5 +1089,5 @@ clean:
 	rm -f $(BUILD)/*.BIN $(BUILD)/*.sym $(BUILD)/*.cpr $(BUILD)/*.rom $(BUILD)/*.bin
 	rm -rf $(DIST)
 
-.PHONY: test-deskcs test-charts test-chess all dsk rom src hdb games apps sprites hellendb check test test-gif test-keep test-paint test-music test-deskgames test-slides test-zip test-deskcal test-webpic test-deskmode test-winsize test-sb test-sbdesk test-sh test-savepace test-ramusr test-cpkcache test-ldcard test-svboot test-csspeed test-sdk test-parts test-cc test-cc-native test-fm \ test-irc test-joe test-desklogin test-sbwin test-deskedit test-deskplay test-termkeys
+.PHONY: mcp test-mcp test-deskcs test-charts test-chess all dsk rom src hdb games apps sprites hellendb check test test-gif test-keep test-paint test-music test-deskgames test-slides test-zip test-deskcal test-webpic test-deskmode test-winsize test-sb test-sbdesk test-sh test-savepace test-ramusr test-cpkcache test-ldcard test-svboot test-csspeed test-sdk test-parts test-cc test-cc-native test-fm \ test-irc test-joe test-desklogin test-sbwin test-deskedit test-deskplay test-termkeys
 	test-hdb test-hdb-cpc test-neofetch test-service test-cs test-snake test-code test-csc test-where test-areas test-trace test-cdb test-gfx test-snd test-romboot test-crypto test-sshd test-autosave test-kexec sshd sshd-pc test-vrouves test-editmd test-curl test-browse test-mail test-desk test-xlsx test-docx test-lang test-pccs pc-vrouves pc-comet lang desk code csc net sdk clean rvm win1984 mailbridge-setup

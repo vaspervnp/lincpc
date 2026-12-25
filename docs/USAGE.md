@@ -360,6 +360,8 @@ root@lincpc:/root#
 
 The session is the same as telnet's: a login on its own terminal, 80x24. Once in, a key and its echo take a fraction of a second, and output comes at about a kilobyte a second. One session at a time; while one runs, nobody else can connect, and after it the next exchange is prepared first. sshd takes only a password (no keys of the user's), and no commands after the address (`ssh host ls`): a shell only.
 
+**An AI client at the keyboard.** The package `mcp` (`cpk install mcp`; a RAM expansion, base 0.9.9) is a server of the Model Context Protocol: a client such as Claude on your PC takes screenshots of the CPC, types and moves the mouse. It is off until `service mcp start`, and every request needs the secret that `mcpd -k` shows. Whoever has it can do what you can do at the keyboard, and nothing is encrypted. [MCP.md](MCP.md) says how to connect a client, what its tools are and how long they take.
+
 ## 10. ROM boot (SYMBiFACE II)
 
 Insert `dist/lincpc-rom.dsk` (or enter it on the M4's SD card) and type `RUN"ROMINST"`. It writes `LINCPC.ROM` and the four code ROMs into slots 1–5, and the three ROMs of `cpk` into slots 8, 9 and 10 (6 is the M4's, 7 AMSDOS'). After a reset the CPC announces ` LinCPC 0.9 ROM - type |LINCPC to boot`, and `|LINCPC` starts the system without touching a disc. On other ROM boards, load the eight files from `dist/rom/` into any free slots with the board's own tools; if a code ROM is missing, `|LINCPC` stops with a red border.

@@ -16,6 +16,7 @@ A preemptive, multi-user, Linux-like operating system for the **Amstrad CPC 6128
 - Services: `service name start|stop|status` runs a program without a terminal and finds it again; `/etc/svctab` lists them, `/etc/rc` starts them at boot. `service` is a C++ program of the SDK, on the boot disc (it needs a RAM expansion).
 - Swap: with an M4 Board, file data that does not fit in RAM goes to a file on the SD card and comes back when it is read, so files can be larger than memory.
 - TCP/IP through the M4 Board: `ifconfig`, `ping`, `nc`, `wget`, and `telnetd`: log in from a PC with any telnet client. A socket can be given a time limit for connecting, accepting, reading and writing.
+- **An AI at the keyboard**: `mcpd`, a server of the Model Context Protocol. A client such as Claude takes screenshots of the CPC, types, moves the mouse and clicks, on the consoles, on the desktop and in games ([docs/MCP.md](docs/MCP.md)).
 - SYMBiFACE II: real-time clock, 512K RAM, PS/2 mouse. Without a clock it asks for the date at boot and accepts nothing before **11/12/2026**.
 - RAM expansions from 64K to 4MB are found at boot (dk'tronics scheme, ports `#7Fxx` down to `#78xx`).
 - `cpk`: packages, like `apt-get`. `cpk install code` fetches the editor and the compiler it needs over the M4's network (from `lincpc.revive8bit.com`, or from your PC with `tools/cpkd.py`), or from the extra discs, which are repositories; `remove`, `upgrade`, `list`, `search`, `show`. Each package is checked (size and CRC-32) before any of it is in place ([docs/CPK.md](docs/CPK.md)).

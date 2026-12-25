@@ -59,7 +59,7 @@ Before each name: `[*]` installed, `[o]` an older version is, `[+]` to be instal
 root@lincpc:/root# cpk group
 @desktop    The desktop and its accessories (5 packages, 1 installed)
 @office     Office: texts, sheets, slides, calendar (5 packages, 0 installed)
-@internet   Internet: web, mail, IRC, ssh (7 packages, 0 installed)
+@internet   Internet: web, mail, IRC, ssh (8 packages, 0 installed)
 @games      Games (8 packages, 0 installed)
 @devel      Programming: C, C++, C#, BASIC, SQL (9 packages, 0 installed)
 @tools      Tools for the console (8 packages, 0 installed)
@@ -174,7 +174,7 @@ Anything that changes what is installed is for root (or `sudo cpk ...`); `list`,
 
 With an M4 Board the system is a package too, `base`: the kernel and the programs inside it (`/bin`, `/sbin`), which until now only a new boot disc or new ROMs could change.
 
-Its version is the system's release: what `uname -r` says, and neofetch after `OS:` and `Kernel:` (0.9.8 as this is written; one line of the sources, `src/release.asm`). After `cpk upgrade` and a reboot, `uname -r` says the new one; `kexec` says which system runs and which is on the card.
+Its version is the system's release: what `uname -r` says, and neofetch after `OS:` and `Kernel:` (0.9.9 as this is written; one line of the sources, `src/release.asm`). After `cpk upgrade` and a reboot, `uname -r` says the new one; `kexec` says which system runs and which is on the card.
 
 ```
 root@lincpc:/root# cpk update

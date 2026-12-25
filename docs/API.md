@@ -653,6 +653,29 @@ Sockets are the M4 Board's: four TCP sockets for the whole system. A socket is a
 
 The screen comes back by itself when the holder ends or calls exec. Drawing is not a system call: section 18.
 
+**For a program of root's that does not hold the screen** (since base 0.9.9, with a RAM expansion; `EPERM` for anyone but root, `EINVAL` on a plain 6128 or an older system). `mcpd` looks at the screen and plays the keyboard and the mouse with these ([MCP.md](MCP.md)); C: `int gfx_sys(int op, const void *p, int de, int c)` (`unistd.h`). Buffers must lie in the program's private memory (`#8000` up).
+
+| request | |
+|---|---|
+| `GFX_LOOK` 32 | HL = 16 bytes: eight addresses of the kernel's, below |
+| `GFX_READ` 33 | HL = 80 bytes to fill, DE = a page (D = the number of its bank in the kernel's list, E = the page in it, 0–63), C = where in the page they begin. Bank 0 is the screen's 16K, 1 and 2 the kernel's; a terminal's cells are in the bank its entry names |
+| `GFX_TYPE` 34 | C = a character for the terminal that has the keyboard, as if typed: through its line discipline, past the layout. It is lost if the queue is full (64) |
+| `GFX_POINT` 35 | HL = the mouse's counts across (+ right), DE = up (−128 to 127), C = the buttons: what the mouse's bottom half finds at the next tick. Wait until the byte at `mouse_evt` is 0 before the next one |
+| `GFX_PUSH` 36 | HL = 10 bytes, the matrix of keys that are to seem held down (`GFX_KEYS` gives them with the real ones, until the next call); C = the key pressed now, 0–79 (line × 8 + bit; 255: none), E = its modifiers (1 SHIFT, 2 CTRL, 4 COPY). It goes the way of a real key: layout, CAPS LOCK, the hot keys, `GFX_PRESS` |
+
+The addresses `GFX_LOOK` gives, a word each. The first six are in LOW, which every program sees; the last two in kernel bank 1 (`GFX_READ`: D = 1).
+
+| | what begins there |
+|---|---|
+| 0 | what the screen shows (0–5 the consoles, 6–9 the desktops), the last console, the last desktop, the terminal that has the keyboard (255: none) |
+| 1 | the text screen's scroll offset (2), the high byte of its address, its bank (0: at `#C000`), 2 bytes of the kernel's, the program that holds the screen (0: none), **1 while its picture is shown**, 1 byte, its console, its mode, its scroll offset (2), its 17 inks as the gate array has them (`#40`–`#5F`) |
+| 2 | the 14 terminals, 32 bytes each (section 15, but for the bank and the address of their cells) |
+| 3 | the language module: its bank (0: none), its address in the window (2), 1 if terminals have second bytes, its first page (2) |
+| 4 | the queue of pressed keys: where the next goes in, where the next comes out (equal: none waits) |
+| 5 | the mouse: 1 while counts wait (`mouse_evt`), 2 bytes, across, up, the buttons; 1 if the text desktops' pointer is shown, 1 byte, its column, its row |
+| 6 | (bank 1) counts that the holder of the screen has not taken yet: across (2), up (2), the buttons, those pressed since its last `GFX_MOUSE` |
+| 7 | (bank 1) a counter of the `GFX_KEYS` calls, from the first `GFX_PUSH` on |
+
 ### 59 snd
 
 | | |
@@ -850,7 +873,7 @@ Note that `O_RDONLY` is 1, not 0.
 | `SI_MEM` 0 | | 12 bytes: `+0` RAM in K (2), `+2` pool pages (2), `+4` free pool pages (2), `+6` RAM banks, `+7` free pages of process memory (of 127 with more than 5 banks, of 64 without), `+8` processes, `+9` pages of the swap map (0: no swap), `+10` swap slots in use (2) |
 | `SI_PROC` 1 | slot 0–23 | the 64-byte process entry (section 15); state 0 is a free slot |
 | `SI_TERM` 2 | terminal 0–13 | the 32-byte terminal entry (section 15) |
-| `SI_UNAME` 3 | | four NUL-terminated texts: `LinCPC`, the release (`0.9.8`: package base's version, src/release.asm), `#1 PREEMPT Z80 Mode-2`, `z80` |
+| `SI_UNAME` 3 | | four NUL-terminated texts: `LinCPC`, the release (`0.9.9`: package base's version, src/release.asm), `#1 PREEMPT Z80 Mode-2`, `z80` |
 | `SI_BANK` 4 | bank 0 up to the number of banks − 1 | 3 bytes: the bank byte (Gate Array value), its owner, its free pages |
 | `SI_MOUNT` 5 | slot 0–7 | the 32-byte mount entry (section 15); words 0 at `+0`: a free slot |
 | `SI_HW` 6 | | 5 bytes: `+0` the M4 Board's ROM slot + 1 (0: no board), `+1` 1 if the SYMBiFACE II clock answered, `+2` 1 if the mouse is on, `+3` the clock's source (as in `time`), `+4` the boot device (0 disc, 1 ROM) |

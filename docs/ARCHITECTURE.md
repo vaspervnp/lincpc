@@ -107,6 +107,8 @@ The consoles and desktops are in Mode 2. Row 0 is the status bar: what is on scr
 
 **Game modes.** A program may take the whole screen in Mode 0, 1 or 2 (system call 58, `gfx`, `k2/gfx.asm`; [GAMES.md](GAMES.md)). The gate array's mode register is written from a variable, `ga_mode` (`#8C` + mode, ROM bits cleared where a ROM is paged in: `m4_rom_copy`), so nothing sets Mode 2 behind a game's back. `GFX_OPEN` is for the foreground process group of the console on the screen. To make that true from the first instruction, the shell spawns a foreground job with bit 2 of `spawn`'s flags, which gives the new group the terminal before the child runs (as `TIOCSPGRP` does; the shell's own `TIOCSPGRP` came after the child had started). The console then stops being `TF_VISIBLE`: output goes to its cells only, `softirq` leaves the status bar alone while `gfx_shown` is set, and the console does not echo. `disp_switch` calls `gx_hide` first (Mode 2, the consoles' two pens), and coming back to the holder's console calls `gx_back`: its mode and pens, a blank screen, `gfx_lost` set and the holder woken from `GFX_WAIT`. `do_exit` and `exec_go` call `gfx_gone`, and the screen comes back with the console's text. The drawing routines run in user mode, in LOW (`low/ulib.asm`), behind a table of jumps at `#0068`, after the NMI's `RETN`. `ugx_ok` lets them draw only for the holder (its slot is `gfx_owner`) while `gfx_shown` is set. With a RAM expansion they map base page 1 into the window around each line. A program of one part keeps its data in the window too (section 2), so for an address there each line goes through a buffer of 160 bytes on the program's stack, in HIGH. Preemption in the middle is harmless: the context switch keeps the window's bank.
 
+**Another hand on the keyboard.** Five more requests of call 58 (`k2/gfxmore.asm`, `k1/gfxpush.asm`, with a RAM expansion only) let a program of root's look at the screen it does not hold and put keys and mouse counts in where the interrupt puts the real ones: `mcpd`, the MCP server, stands on them ([MCP.md](MCP.md); [API.md](API.md), section 10). A key goes into the queue of the 50 Hz scan and its bottom half does the rest; what is held down lies in a second matrix that `GFX_KEYS` joins to the real one, from the first `GFX_PUSH` on (which puts the address of the longer routine into `sys_gfx`); counts go into `mouse_dx` and `mouse_dy`. `GFX_LOOK` hands out addresses instead of answers: LOW is in every program's window, so what is there need not be copied.
+
 **Mouse.** The SYMBiFACE II PS/2 mouse (port `#FD10`) is polled in the bottom half; the pointer is an inverted character cell, shown on desktops only.
 
 ## 4. File systems
@@ -161,15 +163,15 @@ The files of the seed are dated when the clock has been set; restored files keep
 
 The kernel then clears its variables, takes the font, programs the hardware, finds the RAM, builds the page pool, creates tty1, probes the RTC and the M4, restores the root file system from the store or unpacks the seed, mounts `/dev /proc /bin /sbin /tmp`, settles the date and executes `/sbin/init`. The code that only this start runs (`k1/boot.asm`, `k2/boot.asm`: `kinit`, the probes, the date prompt, unpacking and restoring the root file system, the boot messages) sits at the end of the two kernel banks, behind their data, and `kmain` gives its whole pages to the pool just before that `exec`: on a 6128 without a RAM expansion that is 11 pages more for files and programs. Nothing may call it afterwards.
 
-**What takes its place** (plan item 214). With a RAM expansion those pages do not go to the pool: seven of them take user mode code that no bank has room for, the shell's arithmetic (`u1/shx.asm`, at #7900 of bank 1) and its loops at the prompt (`u1/shloop.asm`, #7A00 of bank 2). It comes with the seed, in the pages behind it (`SEED_PAGES` to `INITRD_PAGES` of `LCROOT.BIN`), goes with it to the pool when the screen moves, and at the end of the boot `sx_move` (`k1/sxmove.asm`, which runs where it lies) copies it to its two places. A plain 6128 never reserves those pages. The shell reaches it through `sh_x`, which asks `nbanks` first; `ucall` in LOW is the call between banks for user mode that keeps everything on the caller's stack (`RST #10` uses cells of the kernel, `RST #20` the far stack of a program in parts). A boot disc's loader has room for the seed up to #A300, and the boot ROM for 26 pages of it: that is all there is.
+**What takes its place** (plan item 214). With a RAM expansion those pages do not go to the pool: seven of them take code that no bank has room for: user mode code of the shell's, its arithmetic (`u1/shx.asm`, at #7900 of bank 1; behind it `k1/gfxpush.asm`, a part of what `mcpd` asks of the kernel) and its loops at the prompt (`u1/shloop.asm`, #7A00 of bank 2). It comes with the seed, in the pages behind it (`SEED_PAGES` to `INITRD_PAGES` of `LCROOT.BIN`), goes with it to the pool when the screen moves, and at the end of the boot `sx_move` (`k1/sxmove.asm`, which runs where it lies) copies it to its two places. A plain 6128 never reserves those pages. The shell reaches it through `sh_x`, which asks `nbanks` first; `ucall` in LOW is the call between banks for user mode that keeps everything on the caller's stack (`RST #10` uses cells of the kernel, `RST #20` the far stack of a program in parts). A boot disc's loader has room for the seed up to #A300, and the boot ROM for 26 pages of it: that is all there is.
 
 ## 8. Source map
 
 ```
 src/defs.asm        constants, structure offsets, macros
 src/low/            kernel core: core page term kbd lib ulib data
-src/k1/             init proc vfs swap exec file progs data boot sxmove
-src/k2/             clock disp m4 fdc cpmfs store procfs data
+src/k1/             init proc vfs swap exec file progs data boot sxmove gfxpush
+src/k2/             clock disp m4 fdc cpmfs store procfs data; gfx gfxmore (in user bank 1)
 src/u1/             init crypt login sh account edit; shx shloop (see 7)
 src/u2/             file proc sys net telnetd
 src/rootfs.asm      seed image manifest (files under rootfs/)
@@ -183,6 +185,7 @@ sdk/                include/ lib/ examples/: what programs in files are built wi
 sdk/cs/             csrt.cpp: what a C# program stands on (heap, garbage collector, strings, List<T>, exceptions),
                     csnum.cpp (long, double), csdec.cpp (decimal), prelude.cs (the library that is written in C#)
 sdk/hellendb/       HellenDB, the database: one source for LinCPC and for Linux
+sdk/mcp/            mcpd, the MCP server: one source for LinCPC and, for its tests, for Linux
 tests/smoke.lcs     scripted test for the headless emulator
 tests/sdk.py        compiles tests/sdk/*.cpp and runs them inside LinCPC
 tests/hdb.py        HellenDB against SQLite and MariaDB's error numbers; --cpc: inside LinCPC

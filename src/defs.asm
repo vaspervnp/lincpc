@@ -382,6 +382,11 @@ GFX_SCROLL      equ 5           ; HL = start of the picture (CRTC, 0-2047)
 GFX_STATE       equ 6           ; BC = 0 shown, 1 away, 2 not the caller's
 GFX_PRESS       equ 7           ; HL = 10 bytes: the keys pressed since the last time (k1/proc.asm)
 GFX_MOUSE       equ 8           ; -> HL = mouse counts across (+ right), DE = up, since the last time; C = buttons, B = down since
+GFX_LOOK        equ 32          ; root, with a RAM expansion (k2/gfxmore.asm): HL = 16 bytes, the kernel's addresses
+GFX_READ        equ 33          ; HL = 80 bytes from DE = a page, C = the offset in it
+GFX_TYPE        equ 34          ; C = a character, as if typed
+GFX_POINT       equ 35          ; HL = mouse counts across, DE = up (-128 to 127), C = buttons, as if the mouse had
+GFX_PUSH        equ 36          ; HL = 10 bytes, the keys held down; C = the one pressed now (255: none), E = its modifiers
 GFX_BLIT        equ #0068       ; LOW routines a program calls (user mode):
 GFX_BLITM       equ #006B       ;   HL = source, DE = screen offset,
 GFX_SAVE        equ #006E       ;   B = width in bytes, C = height in lines

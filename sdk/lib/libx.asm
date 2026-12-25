@@ -18,6 +18,851 @@ ifndef LX_V
 LX_V equ 0
 endif
 
+;---- pictures sent as PNG (mcpd's screenshots, sdk/mcp/shot.cpp: plan item 218). In assembler because every
+; byte of a screen goes through here: a console full of text took 20 s with this in C++.
+; The state, which the program keeps: +0 where the next byte goes  +2 bits that make no byte yet, +3 how many
+; +4 so many bytes of the line above are owed  +6 bytes of the picture for one of the screen (1, 2, 4)  +7 the least run
+; of bytes that are as above which is worth a match, +8 of one byte again and again  +9 the code of that distance
+; +10 the code of a line's distance, +11 its extra bits, +12 how many  +13 the line, +15 the one above  +17 +19 Adler's
+; sums a and b  +21 the line's first part: its length, the sum of its bytes (2), of the sums on the way (3)  +27 its
+; second part (Mode 0: else the length is 0)  +33 to +37 scratch
+ifused _png_line                        ; int png_line(char *st)   a line of 80 bytes, deflated against the one
+_png_line:                              ;   above: 1, or 0: it is the same
+        call __png_in
+        ld (ix+33),0
+        ld l,(ix+13)
+        ld h,(ix+14)
+        ld e,(ix+15)
+        ld d,(ix+16)
+        ld c,80
+.next   ld a,(de)
+        cp (hl)
+        jr nz,.diff
+        push hl
+        push de
+        ld b,0                          ; B bytes that are as above
+.eq     inc b
+        inc hl
+        inc de
+        dec c
+        jr z,.far                       ; to the end of the line: more follows, its second copy
+        ld a,(de)
+        cp (hl)
+        jr z,.eq
+        ld a,(ix+4)
+        or (ix+5)
+        jr nz,.far                      ; (a match is open)
+        ld a,b
+        cp (ix+7)
+        jr nc,.far
+        add a,c                         ; too few: as if they were not
+        ld c,a
+        pop de
+        pop hl
+.diff   ld (ix+33),1
+        ld a,(ix+4)
+        or (ix+5)
+        call nz,__png_owed
+        ld a,(hl)
+        ld (ix+34),a
+        call __png_byte
+        inc hl
+        inc de
+        dec c
+        jr z,.end
+        ld a,(ix+34)                    ; the same byte again?
+        ld b,0
+.run    cp (hl)
+        jr nz,.ran
+        inc b
+        inc hl
+        inc de
+        dec c
+        jr nz,.run
+.ran    ld a,b
+        cp (ix+8)
+        jr c,.few
+        push hl
+        push de
+        push bc
+        call __png_times
+        ld a,(ix+9)
+        ld de,0
+        call __png_copy
+        pop bc
+        pop de
+        pop hl
+        jr .more
+.few    or a
+        jr z,.more
+        add a,c                         ; not worth it: back to them
+        ld c,a
+.back   dec hl
+        dec de
+        djnz .back
+.more   ld a,c
+        or a
+        jr nz,.next
+.end    ld l,(ix+33)
+        ld h,0
+        jp __png_out
+.far    pop af
+        pop af
+        push hl
+        call __png_times
+        ld a,l
+        add a,(ix+4)
+        ld (ix+4),a
+        ld a,h
+        adc a,(ix+5)
+        ld (ix+5),a
+        pop hl
+        jr .more
+endif
+ifused _png_flush                       ; void png_flush(char *st)   what is owed of the line above
+_png_flush:
+        call __png_in
+        ld a,(ix+4)
+        or (ix+5)
+        call nz,__png_owed
+        jp __png_out
+endif
+ifused _png_put                         ; void png_put(char *st, int bits, int n)   n bits (9 at most), the lowest first
+_png_put:
+        call __png_in
+        ld hl,6
+        add hl,sp
+        ld c,(hl)
+        inc hl
+        ld b,(hl)
+        inc hl
+        ld a,(hl)
+        call __png_bits
+        jp __png_out
+endif
+ifused _png_sums                        ; void png_sums(char *st)   the sums of the line's bytes, for png_adler
+_png_sums:
+        call __png_in
+        ld l,(ix+13)
+        ld h,(ix+14)
+        push hl
+        exx
+        pop de                          ; DE' = the line (the bits' registers of __png_in are not wanted here, nor
+        ld bc,__png_a1                  ; stored again), BC' = what a byte of it becomes
+        exx
+        ld a,(ix+6)
+        cp 4
+        jr z,.halves
+        ld b,80
+        call .part
+        ld a,80
+        bit 1,(ix+6)
+        jr z,.len
+        add a,a
+.len    inc a                           ; (and the 0 in front of it)
+        ld (ix+21),a
+        ld (ix+27),0
+        jr .out
+.halves exx                             ; Mode 0: 320 bytes may add up to more than 16 bits hold
+        ld bc,__png_a0
+        exx
+        ld b,40
+        call .part
+        ld (ix+21),161
+        ld a,(ix+22)
+        ld (ix+28),a
+        ld a,(ix+23)
+        ld (ix+29),a
+        ld a,(ix+24)
+        ld (ix+30),a
+        ld a,(ix+25)
+        ld (ix+31),a
+        ld a,(ix+26)
+        ld (ix+32),a
+        ld b,40
+        call .part
+        ld b,5                          ; the two change places: the first half was done first
+        push ix
+        pop hl
+        ld de,22
+        add hl,de
+        push hl
+        ld de,6
+        add hl,de
+        pop de
+.swap   ld a,(de)
+        ld c,(hl)
+        ld (hl),a
+        ld a,c
+        ld (de),a
+        inc hl
+        inc de
+        djnz .swap
+        ld (ix+27),160
+.out    pop ix
+        ret
+.part   ld hl,0                         ; B bytes of the screen: DE = the sum, CHL that of the sums on the way
+        ld d,h
+        ld e,h
+        ld c,h
+        ld a,(ix+6)
+        dec a
+        jr z,.p1
+        dec a
+        jr z,.p2
+.p4     exx
+        ld a,(de)
+        inc de
+        ld l,a
+        ld h,0
+        add hl,bc
+        ld a,(hl)
+        exx
+        call .add
+        call .add
+        exx
+        inc h
+        ld a,(hl)
+        exx
+        call .add
+        call .add
+        djnz .p4
+        jr .done
+.p2     exx
+        ld a,(de)
+        inc de
+        ld l,a
+        ld h,0
+        add hl,bc
+        ld a,(hl)
+        exx
+        add a,e
+        ld e,a
+        jr nc,.p21
+        inc d
+.p21    add hl,de
+        jr nc,.p22
+        inc c
+.p22    exx
+        inc h
+        ld a,(hl)
+        exx
+        add a,e
+        ld e,a
+        jr nc,.p23
+        inc d
+.p23    add hl,de
+        jr nc,.p24
+        inc c
+.p24    djnz .p2
+        jr .done
+.p1     exx
+        ld a,(de)
+        inc de
+        exx
+        add a,e
+        ld e,a
+        jr nc,.p11
+        inc d
+.p11    add hl,de
+        jr nc,.p12
+        inc c
+.p12    djnz .p1
+.done   ld (ix+22),e
+        ld (ix+23),d
+        ld (ix+24),l
+        ld (ix+25),h
+        ld (ix+26),c
+        ret
+.add    push af
+        add a,e
+        ld e,a
+        jr nc,.a1
+        inc d
+.a1     add hl,de
+        jr nc,.a2
+        inc c
+.a2     pop af
+        ret
+endif
+ifused _png_adler                       ; void png_adler(char *st)   Adler's sums go on over the line, twice
+_png_adler:
+        call __png_in
+        ld b,2
+.twice  push bc
+        push ix
+        pop hl
+        ld de,21
+        add hl,de
+        call .part
+        call .part
+        pop bc
+        djnz .twice
+        pop ix
+        ret
+.part   ld a,(hl)                       ; HL = a part: b += length x a + the sum of sums, a += the sum
+        inc hl
+        or a
+        jr nz,.some
+        ld de,5
+        add hl,de
+        ret
+.some   push hl
+        ld e,(ix+17)
+        ld d,(ix+18)
+        ld hl,0
+        ld c,h
+        ld b,8
+.mul    add hl,hl
+        rl c
+        rla
+        jr nc,.m0
+        add hl,de
+        jr nc,.m0
+        inc c
+.m0     djnz .mul
+        ld e,(ix+19)
+        ld d,(ix+20)
+        add hl,de
+        jr nc,.b0
+        inc c
+.b0     ex de,hl                        ; CDE
+        pop hl
+        push hl
+        inc hl
+        inc hl
+        ld a,(hl)
+        inc hl
+        add a,e
+        ld e,a
+        ld a,(hl)
+        inc hl
+        adc a,d
+        ld d,a
+        ld a,(hl)
+        adc a,c
+        ld l,a                          ; modulo 65521: 65536 is 15
+        ld h,0
+        ld b,h
+        ld c,l
+        add hl,hl
+        add hl,hl
+        add hl,hl
+        add hl,hl
+        or a
+        sbc hl,bc
+        call .mod
+        ld (ix+19),l
+        ld (ix+20),h
+        pop hl
+        ld e,(hl)
+        inc hl
+        ld d,(hl)
+        inc hl
+        inc hl
+        inc hl
+        inc hl
+        push hl
+        ld l,(ix+17)
+        ld h,(ix+18)
+        call .mod
+        ld (ix+17),l
+        ld (ix+18),h
+        pop hl
+        ret
+.mod    add hl,de                       ; HL + DE
+        jr nc,.sm
+        ld de,15
+        add hl,de
+.sm     ld a,h
+        inc a
+        ret nz
+        ld a,l
+        sub #F1
+        ret c
+        ld l,a
+        ld h,0
+        ret
+endif
+ifused __png_byte                       ; the literals of the screen's byte A. Keeps BC, DE, HL
+__png_byte:
+        push hl
+        push bc
+        ld l,a
+        ld h,0
+        ld a,(ix+6)
+        dec a
+        jr nz,.two
+        ld a,l
+        call __png_lit
+        jr .done
+.two    ld bc,__png_a1
+        dec a
+        jr z,.ab
+        ld bc,__png_a0
+        add hl,bc
+        ld a,(hl)
+        call __png_lit
+        ld a,(hl)
+        call __png_lit
+        inc h
+        ld a,(hl)
+        call __png_lit
+        jr .last
+.ab     add hl,bc
+        ld a,(hl)
+        call __png_lit
+        inc h
+.last   ld a,(hl)
+        call __png_lit
+.done   pop bc
+        pop hl
+        ret
+endif
+ifused __png_lit                        ; a literal: deflate's fixed code, 8 bits, from 144 up 9. Keeps BC, DE, HL
+__png_lit:
+        push hl
+        push bc
+        ld bc,__png_rev
+        ld h,0
+        ld l,a
+        cp 144
+        jr nc,.nine
+        add a,#30
+        ld l,a
+        add hl,bc
+        ld c,(hl)
+        ld b,0
+        ld a,8
+        jr .put
+.nine   add hl,bc
+        ld a,(hl)
+        ld b,0
+        scf
+        rla
+        rl b
+        ld c,a
+        ld a,9
+.put    call __png_bits
+        pop bc
+        pop hl
+        ret
+endif
+ifused __png_owed                       ; what is owed of the line above: a match so far back. Keeps BC, DE, HL
+__png_owed:
+        push hl
+        push de
+        push bc
+        ld l,(ix+4)
+        ld h,(ix+5)
+        ld (ix+4),0
+        ld (ix+5),0
+        ld a,(ix+10)
+        ld e,(ix+11)
+        ld d,(ix+12)
+        call __png_copy
+        pop bc
+        pop de
+        pop hl
+        ret
+endif
+ifused __png_copy                       ; a match of HL bytes (3 up), A = the distance's code, E = its extra bits, D = how many
+__png_copy:
+        ld (ix+35),a
+        ld (ix+36),e
+        ld (ix+37),d
+.more   ld a,h                          ; 256 at a time, and never one or two left over
+        or a
+        ld de,0
+        jr z,.last
+        ld de,256
+        dec a
+        jr nz,.full
+        ld a,l
+        dec a                           ; (257 or 258: 253 of them)
+        cp 2
+        jr nc,.full
+        ld de,253
+.full   or a
+        sbc hl,de
+        ex de,hl
+.last   push de                         ; DE = what is left, L = how many now (0: 256)
+        ld a,l
+        sub 3
+        ld l,a                          ; length - 3, 0 to 253
+        ld b,0                          ; B = its extra bits
+.ex     cp 8
+        jr c,.code
+        srl a
+        inc b
+        jr .ex
+.code   ld c,a
+        ld a,b
+        add a,a
+        add a,a
+        add a,c
+        inc a                           ; the code, less 256
+        push hl
+        push bc
+        ld bc,__png_rev
+        ld h,0
+        cp 24
+        jr nc,.long
+        ld l,a
+        add hl,bc
+        ld a,(hl)
+        srl a
+        ld c,a
+        ld a,7
+        jr .len
+.long   add a,#C0-24
+        ld l,a
+        add hl,bc
+        ld c,(hl)
+        ld a,8
+.len    ld b,0
+        call __png_bits
+        pop bc
+        pop hl
+        ld a,b
+        or a
+        jr z,.dist
+        ld c,b
+        xor a
+.mask   scf
+        rla
+        djnz .mask
+        and l
+        ld l,c
+        ld c,a
+        ld a,l
+        call __png_bits
+.dist   ld b,0
+        ld c,(ix+35)
+        ld a,5
+        call __png_bits
+        ld a,(ix+37)
+        or a
+        jr z,.next
+        ld c,(ix+36)
+        call __png_bits
+.next   pop hl
+        ld a,h
+        or l
+        jr nz,.more
+        ret
+endif
+ifused __png_times                      ; HL = B bytes of the screen as bytes of the picture
+__png_times:
+        ld l,b
+        ld h,0
+        ld a,(ix+6)
+.more   rra
+        ret c
+        add hl,hl
+        jr .more
+endif
+ifused __png_bits                       ; A bits of BC (9 at most), the lowest first. Keeps BC, DE, HL
+__png_bits:
+        push bc
+        exx                             ; HL' where the next byte goes, E' the bits that wait, D' how many
+        pop bc
+        push hl
+        ld h,b
+        ld l,c
+        ld b,d
+        inc b
+        jr .in
+.shift  add hl,hl
+.in     djnz .shift
+        add a,d
+        ld d,a
+        ld a,l
+        or e
+        ld e,a
+        ld b,h
+        pop hl
+        ld a,d
+        sub 8
+        jr c,.out
+        ld (hl),e
+        inc hl
+        ld e,b
+        ld d,a
+        sub 8
+        jr c,.out
+        ld (hl),e
+        inc hl
+        ld e,0
+        ld d,a
+.out    exx
+        ret
+endif
+ifused __png_in                         ; the state (the first argument) in IX, the caller's IX on the stack
+__png_in:
+        pop hl
+        push ix
+        push hl
+        ld hl,6
+        add hl,sp
+        ld a,(hl)
+        inc hl
+        ld h,(hl)
+        ld l,a
+        push hl
+        pop ix
+        exx
+        ld l,(ix+0)
+        ld h,(ix+1)
+        ld e,(ix+2)
+        ld d,(ix+3)
+        exx
+        ret
+endif
+ifused __png_out                        ; and back (jp): the bits are stored, HL is what the function gives
+__png_out:
+        exx
+        ld (ix+0),l
+        ld (ix+1),h
+        ld (ix+2),e
+        ld (ix+3),d
+        exx
+        pop ix
+        ret
+endif
+ifused __png_rev                        ; tables of 256: a byte's bits the other way round, and what a byte of the screen is in the picture: Mode 1, two bytes (each
+__png_rev:                              ; dot twice, two bits a dot), Mode 0, two that both come twice (four bits a dot)
+v=0
+        repeat 256
+        db (((v>>0)&1)<<7)|(((v>>1)&1)<<6)|(((v>>2)&1)<<5)|(((v>>3)&1)<<4)|(((v>>4)&1)<<3)|(((v>>5)&1)<<2)|(((v>>6)&1)<<1)|(((v>>7)&1))
+v=v+1
+        rend
+__png_a1:
+v=0
+        repeat 256
+        db (((v>>7)&1)<<6)|(((v>>3)&1)<<7)|(((v>>7)&1)<<4)|(((v>>3)&1)<<5)|(((v>>6)&1)<<2)|(((v>>2)&1)<<3)|(((v>>6)&1))|(((v>>2)&1)<<1)
+v=v+1
+        rend
+v=0
+        repeat 256
+        db (((v>>5)&1)<<6)|(((v>>1)&1)<<7)|(((v>>5)&1)<<4)|(((v>>1)&1)<<5)|(((v>>4)&1)<<2)|(((v>>0)&1)<<3)|(((v>>4)&1))|(((v>>0)&1)<<1)
+v=v+1
+        rend
+__png_a0:
+v=0
+        repeat 256
+        db (((v>>7)&1)<<4)|(((v>>3)&1)<<5)|(((v>>5)&1)<<6)|(((v>>1)&1)<<7)|(((v>>7)&1))|(((v>>3)&1)<<1)|(((v>>5)&1)<<2)|(((v>>1)&1)<<3)
+v=v+1
+        rend
+v=0
+        repeat 256
+        db (((v>>6)&1)<<4)|(((v>>2)&1)<<5)|(((v>>4)&1)<<6)|(((v>>0)&1)<<7)|(((v>>6)&1))|(((v>>2)&1)<<1)|(((v>>4)&1)<<2)|(((v>>0)&1)<<3)
+v=v+1
+        rend
+endif
+ifused _crc32                           ; void crc32(const char *p, int n, char *crc)   four bytes, the lowest first, as
+_crc32:                                 ;   they go on (they begin as FF FF FF FF and end inverted). Two small tables
+        push ix                         ;   instead of a large one: 95 us a byte
+        ld ix,4
+        add ix,sp
+        ld l,(ix+4)
+        ld h,(ix+5)
+        push hl
+        ld e,(ix+0)
+        ld d,(ix+1)
+        ld c,(ix+2)
+        ld b,(ix+3)
+        push de
+        ld e,(hl)
+        inc hl
+        ld d,(hl)
+        inc hl
+        push de
+        ld e,(hl)
+        inc hl
+        ld d,(hl)
+        exx
+        pop hl                          ; DEHL' ... in the other set: DE high, HL low
+        exx
+        push de
+        exx
+        pop de
+        exx
+        pop de                          ; DE = the bytes, BC = how many
+.next   ld a,b
+        or c
+        jr z,.done
+        dec bc
+        ld a,(de)
+        inc de
+        exx
+        xor l
+        ld l,h
+        ld h,e
+        ld e,d
+        ld d,0
+        exx
+        push bc
+        ld b,a
+        and #F0                         ; (x 4 / 16: the second table's place is a quarter of it)
+        rrca
+        rrca
+        ld c,a
+        ld a,b
+        ld b,0
+        ld hl,.high
+        add hl,bc
+        call .xor
+        and 15
+        add a,a
+        add a,a
+        ld c,a
+        ld hl,.low
+        add hl,bc
+        call .xor
+        pop bc
+        jr .next
+.xor    push af
+        ld a,(hl)
+        inc hl
+        exx
+        xor l
+        ld l,a
+        exx
+        ld a,(hl)
+        inc hl
+        exx
+        xor h
+        ld h,a
+        exx
+        ld a,(hl)
+        inc hl
+        exx
+        xor e
+        ld e,a
+        exx
+        ld a,(hl)
+        exx
+        xor d
+        ld d,a
+        exx
+        pop af
+        ret
+.done   pop hl
+        exx
+        push de
+        push hl
+        exx
+        pop de
+        ld (hl),e
+        inc hl
+        ld (hl),d
+        inc hl
+        pop de
+        ld (hl),e
+        inc hl
+        ld (hl),d
+        pop ix
+        ret
+.low
+        db #00,#00,#00,#00,#96,#30,#07,#77,#2C,#61,#0E,#EE,#BA,#51,#09,#99
+        db #19,#C4,#6D,#07,#8F,#F4,#6A,#70,#35,#A5,#63,#E9,#A3,#95,#64,#9E
+        db #32,#88,#DB,#0E,#A4,#B8,#DC,#79,#1E,#E9,#D5,#E0,#88,#D9,#D2,#97
+        db #2B,#4C,#B6,#09,#BD,#7C,#B1,#7E,#07,#2D,#B8,#E7,#91,#1D,#BF,#90
+.high
+        db #00,#00,#00,#00,#64,#10,#B7,#1D,#C8,#20,#6E,#3B,#AC,#30,#D9,#26
+        db #90,#41,#DC,#76,#F4,#51,#6B,#6B,#58,#61,#B2,#4D,#3C,#71,#05,#50
+        db #20,#83,#B8,#ED,#44,#93,#0F,#F0,#E8,#A3,#D6,#D6,#8C,#B3,#61,#CB
+        db #B0,#C2,#64,#9B,#D4,#D2,#D3,#86,#78,#E2,#0A,#A0,#1C,#F2,#BD,#BD
+endif
+ifused _base64                          ; void base64(const char *p, int threes, char *to)   three bytes, four characters
+_base64:
+        push ix
+        ld ix,4
+        add ix,sp
+        ld l,(ix+0)
+        ld h,(ix+1)
+        ld b,(ix+2)
+        ld e,(ix+4)
+        ld d,(ix+5)
+        push de
+        pop ix                          ; IX = where to
+.next   ld a,(hl)
+        rrca
+        rrca
+        call .put
+        ld a,(hl)
+        inc hl
+        and 3
+        ld c,a
+        ld a,(hl)
+        rrca
+        rrca
+        rrca
+        rrca
+        push af
+        and 15
+        sla c
+        sla c
+        sla c
+        sla c
+        or c
+        call .put
+        pop af                          ; (the second byte, its halves changed)
+        and #F0
+        rrca
+        rrca
+        ld c,a
+        inc hl
+        ld a,(hl)
+        rlca
+        rlca
+        and 3
+        or c
+        call .put
+        ld a,(hl)
+        inc hl
+        call .put
+        djnz .next
+        pop ix
+        ret
+.put    and 63
+        ld de,.abc
+        add a,e
+        ld e,a
+        jr nc,.nc
+        inc d
+.nc     ld a,(de)
+        ld (ix+0),a
+        inc ix
+        ret
+.abc    db "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/"
+endif
+
+ifused _gfx_sys                         ; int gfx_sys(int op, const void *p, int de, int c)   system call 58 with
+_gfx_sys:                               ;   all its registers, for the requests of root's (GFX_LOOK to GFX_PUSH, unistd.h): 0, or -1
+        ld hl,2
+        add hl,sp
+        ld a,(hl)
+        inc hl
+        inc hl
+        ld e,(hl)
+        inc hl
+        ld d,(hl)
+        inc hl
+        push de
+        ld e,(hl)
+        inc hl
+        ld d,(hl)
+        inc hl
+        ld c,(hl)
+        pop hl
+        SYS NR_GFX
+        jp c,__err
+        ld hl,0
+        ret
+endif
+
 ifused _memrun                          ; int memrun(const char *s, int n, int lo, int hi)
 _memrun:                                ;   how many of the n bytes from s, one after the other, are
         ld hl,2                         ;   lo to hi (unsigned): runs of plain text found at once

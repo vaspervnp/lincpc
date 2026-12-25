@@ -131,6 +131,10 @@ PACKAGES = {
     "sshd": ("1.3", "An SSH server: log in with ssh or Bitvise over the network (a login takes a minute and a half)",
              "service", "ram", lambda: prog(os.path.join(B, "sshd", "SSHD"), "/usr/bin/sshd"),
              ['X "/usr/bin/sshd --install"']),
+    # (plan item 218; mcpd --install puts it in /etc/svctab and makes its secret, /etc/mcp.conf)
+    "mcp": ("1.0", "An MCP server: an AI client such as Claude sees the screen, types and moves the mouse (needs base 0.9.9)",
+            "service", "ram", lambda: prog(os.path.join(B, "mcp", "MCPD"), "/usr/bin/mcpd")
+            + [(os.path.join(B, "mcp", "tools.json"), "/usr/share/mcp/tools.json", 0o644)], ['X "/usr/bin/mcpd --install"']),
     "service": ("1.0", "Starts, stops and lists services (/etc/svctab)",
                 "", "ram", lambda: prog(os.path.join(B, "SERVICE"), "/usr/bin/service"), []),
     # (fm 1.3: entries marked, directories copied, moved and deleted with all that is in them: item 214)
@@ -416,7 +420,7 @@ PACKAGES = {
 GROUPS = [
     ("desktop", "The desktop and its accessories", "desk calculator deskpaint deskmusic zip"),
     ("office", "Office: texts, sheets, slides, calendar", "markdown spreadsheet document deskslides deskcal"),
-    ("internet", "Internet: web, mail, IRC, ssh", "browse curl mail irc sshd deskweb deskmail"),
+    ("internet", "Internet: web, mail, IRC, ssh", "browse curl mail irc sshd mcp deskweb deskmail"),
     ("games", "Games", "snake snakecs comet cometcs vrouves vrouves2 deskgames desksnake"),
     ("devel", "Programming: C, C++, C#, BASIC, SQL",
      "cc code csc superbasic desksb hellendb workbench hello src"),

@@ -30,6 +30,7 @@ SX_AT   equ WIN_BASE+SEED_PAGES*256
 SY_AT   equ SX_AT+SX_PAGES*256
         org SX_BASE,SX_AT                        ; (they run at SX_BASE and SY_BASE, once there)
         include "u1/shx.asm"
+        include "k1/gfxpush.asm"                 ; (kernel code)
 sx_size equ $-SX_BASE
         org SX_AT+sx_size                        ; (and this where the seed is)
         include "k1/sxmove.asm"
@@ -98,6 +99,7 @@ k2_end:
         align 256                               ; for a RAM expansion only: a plain 6128 gives
 u1_tab:                                         ; these pages to the pool
         include "u1/tab.asm"
+        include "k2/gfxmore.asm"                ; kernel code: the screen, keys and mouse for mcpd
 u1_end:
         print "U1 bytes: ",u1_end-WIN_BASE
         assert u1_end <= CODE_LIMIT, "user bank 1 is full"

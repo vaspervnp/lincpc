@@ -142,7 +142,7 @@ $ dotnet run hello.cs              (the same program on the PC)
 
 **Numbers.** As in .NET: `int` 32 bits, `long` 64, `short` 16, `byte` 8, `float` and `double` by IEEE 754, `decimal` of 128 bits. `char` is 8 bits (a byte of the CPC, not UTF-16), and an enum is 16 bits.
 
-**Memory.** A garbage collector: mark and sweep over the heap of the program's private memory, with the stack looked at conservatively. Blocks do not move, so free memory can be in pieces. A struct, a tuple and a boxed number are blocks of the heap too.
+**Memory.** A garbage collector: mark and sweep over the heap of the program's private memory, with the stack looked at conservatively. Blocks stay where they are until a new one finds no room although enough bytes are free, in pieces; then they move together, all but those that a word on the stack points into. A struct, a tuple and a boxed number are blocks of the heap too.
 
 **The library** that every program sees: `Console` (with keys as pressed, colours as inverse video, the cursor), `string`, `StringBuilder`, `Math`, `List`, `Dictionary`, `HashSet`, `Stack`, `Queue`, LINQ, files and directories, `FileStream`, `Encoding`, `Random`, `DateTime`, `TimeSpan`, `Stopwatch`, `Environment`, `Process`, `Task`, cancellation tokens, `Uri`, and .NET's exceptions. Most of it is C# in `sdk/cs/prelude.cs`, of which a program gets only the classes it names and the methods it calls.
 

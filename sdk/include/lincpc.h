@@ -142,6 +142,11 @@
 #define GFX_STATE       6       /* BC = 0 shown, 1 away, 2 not the caller's */
 #define GFX_PRESS       7       /* HL = 10 bytes: the keys pressed since the last time (k1/proc.asm) */
 #define GFX_MOUSE       8       /* -> HL = mouse counts across (+ right), DE = up, since the last time; C = buttons, B = down since */
+#define GFX_LOOK        32      /* root, with a RAM expansion (k2/gfxmore.asm): HL = 16 bytes, the kernel's addresses */
+#define GFX_READ        33      /* HL = 80 bytes from DE = a page, C = the offset in it */
+#define GFX_TYPE        34      /* C = a character, as if typed */
+#define GFX_POINT       35      /* HL = mouse counts across, DE = up (-128 to 127), C = buttons, as if the mouse had */
+#define GFX_PUSH        36      /* HL = 10 bytes, the keys held down; C = the one pressed now (255: none), E = its modifiers */
 #define GFX_BLIT        104     /* LOW routines a program calls (user mode): */
 #define GFX_BLITM       107     /* HL = source, DE = screen offset, */
 #define GFX_SAVE        110     /* B = width in bytes, C = height in lines */

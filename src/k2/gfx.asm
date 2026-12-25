@@ -20,32 +20,28 @@
 ; out: BC = the answer; CF=1 A = errno
 sys_gfx:
         ld (gx_hl),hl
-        ld b,a
+        ld b,a                          ; B = the request (gx_mine keeps it)
         ld a,c
         ld (gx_c),a
         ld a,b
         or a
         jr z,gx_open                    ; GFX_OPEN
-        push af
         call gx_mine
+        ld a,b
         jr z,.mine
-        pop af
         cp GFX_STATE
+        jr nz,gx_inval                  ; the rest: only for the holder
         ld bc,2
-        ld a,0
-        ret z
-        ld a,EINVAL                     ; the rest: only for the holder
-        scf
+        xor a
         ret
-.mine   pop af
-        dec a
+.mine   dec a
         jp z,gx_close
         dec a
         jp z,gx_inks
         dec a
         jp z,gx_wait
         dec a
-        jp z,gx_keys
+.keys   jp z,gx_keys                    ; (k2/gfxmore.asm puts its own here)
         dec a
         jp z,gx_scroll
         dec a
@@ -53,12 +49,17 @@ sys_gfx:
         dec a
         jr z,.press
         dec a
-        jr nz,.inval
+        jr nz,gx_inval
         FARCALL gx_mouse                ; GFX_MOUSE: in bank 2 (k2/disp.asm)
         ret
 .press  FARCALL gx_press                ; GFX_PRESS: in bank 1 (bank 2 has no room)
         ret
-.inval  ld a,EINVAL
+; gx_inval - no such request here; from GFX_LOOK up they are k2/gfxmore.asm's (a RAM expansion)
+gx_inval:
+        ld a,(nbanks)
+        cp 6
+        jp nc,gx_more
+gx_bad: ld a,EINVAL
         scf
         ret
 
@@ -77,18 +78,19 @@ gx_slot:
         pop hl
         ret
 
-; gx_mine - Z if the current process holds the screen
+; gx_mine - Z if the current process holds the screen. Keeps BC, DE, HL.
 gx_mine:
         call gx_slot
-        ld b,a
-        ld a,(gfx_owner)
-        cp b
+        push hl
+        ld hl,gfx_owner
+        cp (hl)
+        pop hl
         ret
 
 gx_open:
         ld a,(gx_c)
         cp 3
-        jr nc,.inval
+        jr nc,gx_bad
         call gx_mine
         jr z,.again                     ; another mode, the same holder
         ld a,(gfx_owner)
@@ -132,9 +134,6 @@ gx_open:
         ld (gfx_lost),a
         call gx_show
         jp gx_ok
-.inval  ld a,EINVAL
-        scf
-        ret
 .notty  ld a,ENOTTY
         scf
         ret
@@ -291,9 +290,7 @@ gx_wait:
         ret c                           ; EINTR
         call gx_mine
         jr z,.away
-        ld a,EINVAL
-        scf
-        ret
+        jp gx_bad
 .here   ld hl,1                         ; one frame
         call sys_sleep
         ret c
@@ -314,7 +311,7 @@ gx_keys:
         inc hl
         inc de
         djnz .key
-        ld hl,kbuf
+.out    ld hl,kbuf
         ld de,(gx_hl)
         ld bc,10
         call uto
