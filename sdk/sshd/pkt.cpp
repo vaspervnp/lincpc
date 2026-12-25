@@ -11,6 +11,9 @@ unsigned char *g_rx, *g_tx;
 int g_rxn;
 int g_pend;                             // the bytes of the last packet, still at the front of g_rx
 
+long g_tcry, g_tsend, g_tfill;          // (sshd -d: fiftieths spent sealing, sending, reading)
+long g_nout;                            // packets sent
+
 void consume()                          // the packet that g_in shows is done with
 {
     if (g_pend) {
@@ -36,7 +39,7 @@ int pkt_init()
     // what the server sends (a screen at a time) by the fast table; what the client sends (keys)
     // by the small one: 9K less memory
     g_txd.g8 = 1;
-    g_txd.gt = page_of(4624);
+    g_txd.gt = page_of(4640);
     g_rxd.gt = (unsigned char *)malloc(304);
     if (!g_rx || !g_tx || !g_rxd.gt || !g_txd.gt) {
         printf("sshd: memory: rx %d tx %d gt %d %d\n", g_rx != 0, g_tx != 0, g_rxd.gt != 0, g_txd.gt != 0);
@@ -71,17 +74,10 @@ void gmul(struct Dir *d, unsigned char *x)
 
 void gcm_ctr(struct Dir *d, unsigned char *p, int n)    // p ^= the key stream (n: whole blocks)
 {
-    unsigned char cb[16], ks[16];
-    long ctr = 2;
-    int i, k;
+    unsigned char cb[16];
     memcpy(cb, d->iv, 12);
-    for (i = 0; i < n; i += 16) {
-        put32(cb + 12, ctr);
-        ctr++;
-        aes128_block(d->rk, cb, ks);
-        for (k = 0; k < 16; k++)
-            p[i + k] = p[i + k] ^ ks[k];
-    }
+    put32(cb + 12, 2);
+    aes128_ctr(d->rk, cb, p, n);        // (block after block in the library: plan item 211)
 }
 
 // x = the tag of the packet: GHASH of the 4 bytes of its length and of c (n bytes, whole
@@ -95,11 +91,14 @@ void gcm_tag(struct Dir *d, unsigned char *aad, unsigned char *c, int n, unsigne
     for (k = 0; k < 4; k++)
         x[k] = aad[k];
     gmul(d, x);
-    for (i = 0; i < n; i += 16) {
-        for (k = 0; k < 16; k++)
-            x[k] = x[k] ^ c[i + k];
-        gmul(d, x);
-    }
+    if (d->g8)
+        ghash8_blocks(x, c, n, d->gt);
+    else
+        for (i = 0; i < n; i += 16) {
+            for (k = 0; k < 16; k++)
+                x[k] = x[k] ^ c[i + k];
+            gmul(d, x);
+        }
     x[7] = x[7] ^ 32;                   // the lengths in bits: 32 of additional data, n * 8
     x[13] = x[13] ^ (unsigned char)(bits >> 16);
     x[14] = x[14] ^ (unsigned char)(bits >> 8);
@@ -107,9 +106,7 @@ void gcm_tag(struct Dir *d, unsigned char *aad, unsigned char *c, int n, unsigne
     gmul(d, x);
     memcpy(cb, d->iv, 12);
     put32(cb + 12, 1);
-    aes128_block(d->rk, cb, cb);
-    for (k = 0; k < 16; k++)
-        x[k] = x[k] ^ cb[k];
+    aes128_ctr(d->rk, cb, x, 16);       // x ^= E(K, IV || 1)
 }
 
 void iv_next(struct Dir *d)
@@ -123,8 +120,10 @@ void iv_next(struct Dir *d)
 int pkt_fill()
 {
     int n;
+    long t = pf_ticks();
     consume();
     n = pf_recv(g_sock, g_rx + g_rxn, RXMAX + 36 - g_rxn);
+    g_tfill += pf_ticks() - t;
     if (n > 0)
         g_rxn += n;
     return n < 0 ? -1 : n > 0;
@@ -197,6 +196,7 @@ extern int g_end;                       // (chan.cpp) the connection is over
 int pkt_send()
 {
     int n = g_on, pad, len;
+    long t = pf_ticks();
     if (g_txd.on)
         pad = 16 - (1 + n) % 16;
     else
@@ -214,7 +214,12 @@ int pkt_send()
         len += 16;
     }
     g_txd.seq++;
-    if (pf_send(g_sock, g_tx, 4 + len) < 0) {
+    g_nout++;
+    g_tcry += pf_ticks() - t;
+    t = pf_ticks();
+    n = pf_send(g_sock, g_tx, 4 + len);
+    g_tsend += pf_ticks() - t;
+    if (n < 0) {
         // the packet is not all out, and its sequence number and nonce are spent: what came
         // after it would reach the client with a wrong tag; the connection ends here
         if (!g_end)

@@ -333,7 +333,7 @@ The session is an ordinary one on its own terminal (`pts/N`, 80x24): the shell's
 root@lincpc:/root# service sshd start
 ```
 
-At its first start it makes its host key, `/etc/ssh/hostkey` (root's alone), and writes its fingerprint to its log (`/var/log/sshd.log` under `service`): compare it with what `ssh` shows the first time. Before each client it prepares what the key exchange can have ready. On a CPC these take minutes, which sshd spends while nobody waits: about 3.5 for the host key, once, and about 6 before each client. A login itself takes about 2.5 minutes, nearly all of it one multiplication on the curve that cannot be done in advance. OpenSSH waits that long by itself; in Bitvise set the key exchange's time limit above 5 minutes. Then:
+At its first start it makes its host key, `/etc/ssh/hostkey` (root's alone), and writes its fingerprint to its log (`/var/log/sshd.log` under `service`): compare it with what `ssh` shows the first time. Before each client it prepares what the key exchange can have ready. On a CPC these take minutes, which sshd spends while nobody waits: about 2 for the host key, once, and about 3.5 before each client. A login itself takes about a minute and a half (84 s measured; 2.5 minutes until sshd 1.3), nearly all of it one multiplication on the curve that cannot be done in advance. OpenSSH waits that long by itself; in Bitvise set the key exchange's time limit above 5 minutes. Then:
 
 ```
 pc$ ssh root@192.168.1.50
@@ -347,7 +347,7 @@ The session is the same as telnet's: a login on its own terminal, 80x24. Once in
 
 Insert `dist/lincpc-rom.dsk` (or enter it on the M4's SD card) and type `RUN"ROMINST"`. It writes `LINCPC.ROM` and the four code ROMs into slots 1–5, and the three ROMs of `cpk` into slots 8, 9 and 10 (6 is the M4's, 7 AMSDOS'). After a reset the CPC announces ` LinCPC 0.9 ROM - type |LINCPC to boot`, and `|LINCPC` starts the system without touching a disc. On other ROM boards, load the eight files from `dist/rom/` into any free slots with the board's own tools; if a code ROM is missing, `|LINCPC` stops with a red border.
 
-**cpk from the ROMs.** The package manager is 35K, too much beside the kernel in the boot ROM, so it has three ROMs of its own, `LCP1.ROM`, `LCP2.ROM` and `LCP3.ROM` (two until cpk 1.6), found by their signatures in any slot. At boot `/etc/rc` runs `/etc/cpkrom -b`: when `/usr/bin/cpk` is not there, it writes it from the ROMs (system call 62 reads a ROM, 128 bytes at a time), so `cpk update` works at the first login. With an M4 Board `/usr` is the SD card and this happens once; without one, `/usr/bin/cpk` is in RAM and is written at every boot. `/etc/cpkrom` by hand writes it again (after `cpk` was removed, say). A system without the three ROMs (a disc boot, or a ROM board with only the five) has no use for `cpkrom`: it deletes itself at the first boot and gives its memory back.
+**cpk from the ROMs.** The package manager is 48K, too much beside the kernel in the boot ROM, so it has three ROMs of its own, `LCP1.ROM`, `LCP2.ROM` and `LCP3.ROM` (two until cpk 1.6), found by their signatures in any slot. At boot `/etc/rc` runs `/etc/cpkrom -b`: when `/usr/bin/cpk` is not there, it writes it from the ROMs (system call 62 reads a ROM, 128 bytes at a time), so `cpk update` works at the first login. With an M4 Board `/usr` is the SD card and this happens once; without one, `/usr/bin/cpk` is in RAM and is written at every boot. `/etc/cpkrom` by hand writes it again (after `cpk` was removed, say). A system without the three ROMs (a disc boot, or a ROM board with only the five) has no use for `cpkrom`: it deletes itself at the first boot and gives its memory back.
 
 ## 11. Discs
 
@@ -543,7 +543,7 @@ HellenDB answers a part of MariaDB's SQL, at the keyboard and over the network. 
 
 ```
 root@lincpc:/root# cpk install hellendb              (or from its disc: cpk -s /media/fd0 install hellendb)
-2 to install: service 1.0 hellendb 1.3
+2 to install: service 1.0 hellendb 1.4
 root@lincpc:/root# hellendb
 HellenDB 10.6.0-HellenDB-0.1. Statements end with ;  quit leaves.
 
@@ -684,11 +684,15 @@ The software that is not part of the system image comes as packages: `cc`, `code
 ```
 root@lincpc:/root# mount /mnt; cp /mnt/cpk /usr/bin/cpk; chmod 755 /usr/bin/cpk
 root@lincpc:/root# cpk update                        (the list of packages, from lincpc.revive8bit.com)
+root@lincpc:/root# cpk                               (a menu: groups of packages, to choose from)
 root@lincpc:/root# cpk install code
+root@lincpc:/root# cpk install @games                (all the games; cpk group lists the groups)
 root@lincpc:/root# cpk -s /media/fd0 install csc     (from the disc in the drive instead)
 root@lincpc:/root# cpk list --installed
 root@lincpc:/root# cpk remove csc
 ```
+
+In the menu SPACE chooses a package, or a whole group, `r` says that it is to go, RETURN opens a group, `g` does what was chosen, `q` leaves ([CPK.md](CPK.md) has the other keys).
 
 `cpk list` says after each package's name and version what its programs are: `(terminal)`, `(desktop)` for those of the desktop ([DESKTOP.md](DESKTOP.md)), or `(desktop, terminal)`; nothing for a package without programs, such as a language pack. `cpk show NAME` has a `Programs:` line with each program and its kind:
 

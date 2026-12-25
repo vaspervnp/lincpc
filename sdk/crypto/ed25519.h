@@ -18,8 +18,9 @@
 
    Points are in extended coordinates (X, Y, Z, T with x = X/Z, y = Y/Z, xy = T/Z), the formulas
    of Hisil, Wong, Carter and Dawson (2008) for a = -1: an addition is 9 products, a doubling 4
-   products and 4 squares. Scalars mod L = 2^252 + 27742317777372353535851937790883648493 as in
-   TweetNaCl, byte by byte in 32-bit longs. */
+   products and 4 squares. Scalars mod L = 2^252 + 27742317777372353535851937790883648493 are
+   bytes, reduced by the products of fe_mulw (sc_reduce; TweetNaCl's way with 32-bit longs took
+   5 s a signature on a CPC). */
 #ifndef ED25519_H
 #define ED25519_H
 #include "x25519.h"
@@ -38,8 +39,6 @@ fe ed_bx = {0xD51A, 0x8F25, 0x2D60, 0xC956, 0xA7B2, 0x9525, 0xC760, 0x692C,     
             0xDC5C, 0xFDD6, 0xE231, 0xC0A4, 0x53FE, 0xCD6E, 0x36D3, 0x2169};
 fe ed_by = {0x6658, 0x6666, 0x6666, 0x6666, 0x6666, 0x6666, 0x6666, 0x6666,     /* 4/5 */
             0x6666, 0x6666, 0x6666, 0x6666, 0x6666, 0x6666, 0x6666, 0x6666};
-long ed_L[32] = {0xed, 0xd3, 0xf5, 0x5c, 0x1a, 0x63, 0x12, 0x58, 0xd6, 0x9c, 0xf7, 0xa2, 0xde, 0xf9, 0xde, 0x14,
-                 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0x10};
 
 /* r = p + q (r may be p or q) */
 void ge_add(struct ge *r, struct ge *p, struct ge *q)
@@ -123,47 +122,56 @@ void ge_pack(unsigned char *out, struct ge *p)
     out[31] = out[31] ^ ((xb[0] & 1) << 7);
 }
 
-/* r = x mod L, x 64 limbs (TweetNaCl's modL, with the carries spread first so that every limb is a
-   byte and nothing passes 32 bits) */
-void sc_modl(unsigned char *r, long *x)
+/* numbers mod L in bytes, little endian. 2^256 = 16 (L - c) = -16c (mod L), and 16c has 129 bits:
+   a number of 512 bits is folded onto its low 256 bits twice, then once more at 2^252 with c,
+   by products of fe_mulw; a multiple of L added first keeps every step above 0 */
+unsigned char ed_c16[32] = {0xd0, 0x3e, 0x5d, 0xcf, 0xa5, 0x31, 0x26, 0x81, 0x65, 0xcd, 0x79, 0x2f, 0xea, 0x9d,
+                            0xef, 0x4d, 0x01};                              /* 16c */
+unsigned char ed_c[32] = {0xed, 0xd3, 0xf5, 0x5c, 0x1a, 0x63, 0x12, 0x58, 0xd6, 0x9c, 0xf7, 0xa2, 0xde, 0xf9,
+                          0xde, 0x14};                                      /* c = L - 2^252 */
+unsigned char ed_k1[49] = {0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0xa0, 0x7d, 0xba, 0x9e, 0x4b, 0x63,
+                           0x4c, 0x02, 0xcb, 0x9a, 0xf3, 0x5e, 0xd4, 0x3b, 0xdf, 0x9b, 0x02, 0, 0, 0, 0, 0, 0,
+                           0, 0, 0, 0, 0, 0, 0, 0, 0, 0x02};                /* 2^133 L */
+unsigned char ed_k2[33] = {0, 0xed, 0xd3, 0xf5, 0x5c, 0x1a, 0x63, 0x12, 0x58, 0xd6, 0x9c, 0xf7, 0xa2, 0xde,
+                           0xf9, 0xde, 0x14, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0x10};   /* 2^8 L */
+unsigned char ed_lb[32] = {0xed, 0xd3, 0xf5, 0x5c, 0x1a, 0x63, 0x12, 0x58, 0xd6, 0x9c, 0xf7, 0xa2, 0xde, 0xf9,
+                           0xde, 0x14, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0x10};          /* L */
+unsigned char ed_zero[32];
+
+/* r = x + k - p over n bytes (x has nx of them; r may be x): 1, or 0 when it is below 0 */
+int sc_addsub(unsigned char *r, unsigned char *x, int nx, unsigned char *k, unsigned char *p, int n)
 {
-    long carry;
-    int i, j;
-    for (i = 0; i < 63; i++) {
-        x[i + 1] = x[i + 1] + (x[i] >> 8);
-        x[i] = x[i] & 255;
+    unsigned t, cy = 1;                 /* (the carry plus 1: -1, 0 or 1 is 0, 1 or 2) */
+    int i;
+    for (i = 0; i < n; i++) {
+        t = (i < nx ? x[i] : 0) + k[i] + 255 + cy - p[i];
+        r[i] = (unsigned char)t;
+        cy = t >> 8;
     }
-    for (i = 63; i >= 32; i--) {
-        carry = 0;
-        for (j = i - 32; j < i - 12; j++) {
-            x[j] = x[j] + carry - 16 * x[i] * ed_L[j - (i - 32)];
-            carry = (x[j] + 128) >> 8;
-            x[j] = x[j] - carry * 256;
-        }
-        x[j] = x[j] + carry;
-        x[i] = 0;
-    }
-    carry = 0;
-    for (j = 0; j < 32; j++) {
-        x[j] = x[j] + carry - (x[31] >> 4) * ed_L[j];
-        carry = x[j] >> 8;
-        x[j] = x[j] & 255;
-    }
-    for (j = 0; j < 32; j++)
-        x[j] = x[j] - carry * ed_L[j];
-    for (i = 0; i < 32; i++) {
-        x[i + 1] = x[i + 1] + (x[i] >> 8);
-        r[i] = x[i] & 255;
-    }
+    return cy;
 }
 
-void sc_reduce(unsigned char *r, unsigned char *h)     /* r = h mod L, h 64 bytes */
+void sc_reduce(unsigned char *r, unsigned char *x)     /* r = x mod L, x 64 bytes */
 {
-    long x[64];
+    unsigned char p[64], y[49], b[32];
     int i;
-    for (i = 0; i < 64; i++)
-        x[i] = h[i];
-    sc_modl(r, x);
+    fe_mulw(p, ed_c16, x + 32);
+    sc_addsub(y, x, 32, ed_k1, p, 49);  /* y = x mod 2^256 + 2^133 L - 16c (x >> 256): below 2^387 */
+    for (i = 0; i < 32; i++)
+        b[i] = i < 17 ? y[32 + i] : 0;
+    fe_mulw(p, ed_c16, b);
+    sc_addsub(y, y, 32, ed_k2, p, 33);  /* the same with 2^8 L: below 2^262 */
+    b[0] = (y[31] >> 4) | (y[32] << 4);
+    b[1] = y[32] >> 4;
+    b[2] = 0;
+    for (i = 3; i < 32; i++)
+        b[i] = 0;
+    y[31] = y[31] & 15;
+    fe_mulw(p, b, ed_c);                /* (the short one first) */
+    sc_addsub(y, y, 32, ed_lb, p, 32);  /* y mod 2^252 + L - c (y >> 252): below 2L */
+    if (!sc_addsub(r, y, 32, ed_zero, ed_lb, 32))
+        for (i = 0; i < 32; i++)        /* (below L already) */
+            r[i] = y[i];
 }
 
 void ed_hash(unsigned char *out, unsigned char *a, unsigned char *b, unsigned char *m, unsigned n)
@@ -209,19 +217,20 @@ void ed25519_nonce(unsigned char *r, unsigned char *R, unsigned char *rnd)
 void ed25519_finish(unsigned char *sig, unsigned char *R, unsigned char *r, unsigned char *m, unsigned n,
                     unsigned char *a, unsigned char *pub)
 {
-    unsigned char h[64], k[32];
-    long x[64];
-    int i, j;
+    unsigned char h[64], k[32], x[64];
+    unsigned c = 0;
+    int i;
     ed_hash(h, R, pub, m, n);
     sc_reduce(k, h);
-    for (i = 0; i < 64; i++)
-        x[i] = i < 32 ? r[i] : 0;
-    for (i = 0; i < 32; i++)
-        for (j = 0; j < 32; j++)
-            x[i + j] = x[i + j] + (long)k[i] * a[j];
+    fe_mulw(x, k, a);
+    for (i = 0; i < 64; i++) {          /* + r: below 2^512 */
+        c = c + x[i] + (i < 32 ? r[i] : 0);
+        x[i] = (unsigned char)c;
+        c = c >> 8;
+    }
     for (i = 0; i < 32; i++)
         sig[i] = R[i];
-    sc_modl(sig + 32, x);
+    sc_reduce(sig + 32, x);
 }
 
 /* RFC 8032's signature: the nonce from the prefix and the message */

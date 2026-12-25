@@ -6,8 +6,10 @@
        ghash_mul(x, h);                 // x = x * h in GF(2^128), as GCM defines it
        ghash_table(tab, h);             // or: 304 bytes for h, once a key,
        ghash_mul4(x, tab);              // and x = x * h by them, 4 bits at a time (Shoup)
-       ghash_table8(tab8, h);           // or 4624 bytes at the start of a page,
+       ghash_table8(tab8, h);           // or 4640 bytes at the start of a page,
        ghash_mul8(x, tab8);             // 8 bits at a time: twice as fast again
+       aes128_ctr(rk, cb, p, n);        // p ^= the key stream from the counter block cb (GCM)
+       ghash8_blocks(x, c, n, tab8);    // x = (x ^ a block of c) * h, block after block
 
    Everything is bytes: what a Z80 is quick at, unlike ChaCha20's and Poly1305's 32-bit words.
    With AES_ASM defined, a block is the C library's _aes128_blka and ghash_mul4 its _ghash_mula
@@ -21,6 +23,8 @@ unsigned char *aes_sbox;
 void aes128_blka(unsigned char *rk, unsigned char *in, unsigned char *out, unsigned char *tab);
 void ghash_mula(unsigned char *x, unsigned char *tab);
 void ghash_mul8a(unsigned char *x, unsigned char *tab);
+void aes128_ctra(unsigned char *rk, unsigned char *cb, unsigned char *p, int n, unsigned char *tab);
+void ghash8_blocksa(unsigned char *x, unsigned char *c, int n, unsigned char *tab);
 #else
 unsigned char aes_sbox[256];
 #endif
@@ -194,9 +198,10 @@ void ghash_mul4(unsigned char *x, unsigned char *tab)
 #endif
 }
 
-/* 8 bits at a time: tab at the start of a page, 4624 bytes: M[n] = n * h for the 256 bytes n
+/* 8 bits at a time: tab at the start of a page, 4640 bytes: M[n] = n * h for the 256 bytes n
    (pages 0-15), the reduction of the byte a shift by 8 drops (its high bytes in page 16, low bytes
-   in page 17: each bit k of it folds 0xE100 >> (7 - k) in), Z */
+   in page 17: each bit k of it folds 0xE100 >> (7 - k) in), Z (32 bytes: in the library Z moves
+   down a byte instead of its bytes moving up) */
 void ghash_table8(unsigned char *tab, unsigned char *h)
 {
     int i, j, k;
@@ -242,6 +247,43 @@ void ghash_mul8(unsigned char *x, unsigned char *tab)
     }
     for (k = 0; k < 16; k++)
         x[k] = z[k];
+#endif
+}
+
+/* p ^= E(K, cb), E(K, cb + 1) ...: n bytes in whole blocks; the last 4 bytes of cb count up, big
+   endian, as GCM's counter does (and are left one past the last block) */
+void aes128_ctr(unsigned char *rk, unsigned char *cb, unsigned char *p, int n)
+{
+#ifdef AES_ASM
+    if (n > 0)
+        aes128_ctra(rk, cb, p, n, aes_sbox);
+#else
+    unsigned char ks[16];
+    int i, k;
+    for (i = 0; i < n; i += 16) {
+        aes128_block(rk, cb, ks);
+        for (k = 0; k < 16; k++)
+            p[i + k] = p[i + k] ^ ks[k];
+        for (k = 15; k >= 12; k--)
+            if (++cb[k])
+                break;
+    }
+#endif
+}
+
+/* for each block of c (n bytes, whole blocks): x ^= it, x = x * H by the table of ghash_table8 */
+void ghash8_blocks(unsigned char *x, unsigned char *c, int n, unsigned char *tab)
+{
+#ifdef AES_ASM
+    if (n > 0)
+        ghash8_blocksa(x, c, n, tab);
+#else
+    int i, k;
+    for (i = 0; i < n; i += 16) {
+        for (k = 0; k < 16; k++)
+            x[k] = x[k] ^ c[i + k];
+        ghash_mul8(x, tab);
+    }
 #endif
 }
 

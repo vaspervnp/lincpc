@@ -1,10 +1,10 @@
 # SSH on the CPC — a study (plan item 23)
 
-Status: built, 2026-12-16. `sshd` (`sdk/sshd`, the package `sshd`) logs OpenSSH in to LinCPC: in 1984 with the M4 Board, `ssh root@...` gets the shell of a login after a key exchange of 159 s on the CPC, and runs commands there (`make test-sshd`, section 8). This page began as the study, done 2026-12-13, of whether it could be done; the cryptography it rests on is `sdk/crypto` (`make test-crypto`).
+Status: built, 2026-12-16. `sshd` (`sdk/sshd`, the package `sshd`) logs OpenSSH in to LinCPC: in 1984 with the M4 Board, `ssh root@...` gets the shell of a login after a key exchange of 84 s on the CPC (159 s until plan item 211, 2026-12-25: section 9), and runs commands there (`make test-sshd`, section 8). This page began as the study, done 2026-12-13, of whether it could be done; the cryptography it rests on is `sdk/crypto` (`make test-crypto`).
 
 The question: can a 4 MHz Z80 with no multiply instruction do the cryptography that today's SSH clients insist on, quickly enough for Bitvise or OpenSSH to log in to LinCPC? The user decided on 2026-12-11 that the CPC does the cryptography itself, with no gateway on a PC, and that a login taking a few minutes is acceptable. So the question is how many minutes, and what can bring that down.
 
-**The answer, in short.** Yes. Logging in takes **about 2½ minutes**, measured piece by piece: the field arithmetic and the hashes are in assembly now (section 4). Almost all of it is one Curve25519 multiplication that cannot be done in advance. Once logged in, typing is fine: a keystroke and its echo cost under a tenth of a second. Output comes at about 1 KB a second, so `ls -l` of a full directory takes a couple of seconds. Neither client gives up during the wait by default: OpenSSH waits for ever, and Bitvise has had a configurable timeout since 9.65 whose default still has to be read in the client itself. The data cipher should be **AES-128-GCM**, not ChaCha20-Poly1305 as the plan assumed. Bitvise leaves ChaCha20 off by default, and on a Z80 AES-GCM comes out about twice as fast anyway (section 3).
+**The answer, in short.** Yes. Logging in takes **about a minute and a half** (2½ minutes until plan item 211), measured piece by piece: the field arithmetic and the hashes are in assembly now (sections 4 and 9). Almost all of it is one Curve25519 multiplication that cannot be done in advance. Once logged in, typing is fine: a keystroke and its echo cost under a tenth of a second. Output comes at about 0.8 KB a second (measured, section 9), so `ls -l` of a full directory takes a couple of seconds. Neither client gives up during the wait by default: OpenSSH waits for ever, and Bitvise has had a configurable timeout since 9.65 whose default still has to be read in the client itself. The data cipher should be **AES-128-GCM**, not ChaCha20-Poly1305 as the plan assumed. Bitvise leaves ChaCha20 off by default, and on a Z80 AES-GCM comes out about twice as fast anyway (section 3).
 
 ## 1. What a login costs
 
@@ -23,13 +23,13 @@ What can be done **before** a client calls, while the CPC waits:
 
 What is left **on the critical path**, between the client's Q_C and the server's answer:
 
-| step | in C++ | now (section 4 done) |
-|---|---|---|
-| X25519(d, Q_C) | 956 s | 147 s (224 s before section 4's items 1 to 3) |
-| exchange hash, about 40 SHA-256 blocks | 32 s | 3.3 s |
-| Ed25519: SHA-512, 2 blocks, and S mod L | 6.5 s and the arithmetic | 0.5 s and the arithmetic (about 1 s, estimate) |
-| key derivation, about 8 SHA-256 blocks | 6.4 s | 0.7 s |
-| **total** | **about 17 minutes** | **about 2.5 minutes** (4.4 before section 4) |
+| step | in C++ | section 4 done | now (section 9) |
+|---|---|---|---|
+| X25519(d, Q_C) | 956 s | 147 s (224 s before section 4's items 1 to 3) | 82 s |
+| exchange hash, about 40 SHA-256 blocks | 32 s | 3.3 s | 3.3 s |
+| Ed25519: SHA-512, 2 blocks, and S mod L | 6.5 s and the arithmetic | 0.5 s and the arithmetic (5.8 s, measured) | 0.64 s |
+| key derivation, about 8 SHA-256 blocks | 6.4 s | 0.7 s | 0.7 s |
+| **total** | **about 17 minutes** | **about 2.5 minutes** (159 s measured in 1984) | **84 s** (measured in 1984) |
 
 ## 2. What was measured
 
@@ -52,7 +52,7 @@ The library is `sdk/crypto`: `x25519.h` (the field in sixteen 16-bit limbs, the 
 
 **Why C++ is slow here.** lcc does 32-bit arithmetic through library calls: a 32×32 multiplication, a shift loop for every rotation, a call for every add. ChaCha20, Poly1305 and SHA-256 are nothing but 32-bit operations. AES and GHASH work on bytes, which an assembly version handles directly, so their C++ times tell little about what they would cost in assembly (section 3).
 
-**How fe_mul does it in assembly.** It works on bytes: 32 × 32 = 1024 byte products, each from a table of quarter squares (x·y = q[x+y] − q[|x−y|], q[n] = ⌊n²/4⌋, 1K built once on a page boundary). There is no multiply loop. The two numbers are first copied to a work page, the page after the table, so that their pointers move within one page. Products are summed column by column in a 24-bit register sum (product scanning), with the two operand pointers in the alternate register set and the bookkeeping of the columns in registers. Then the top 32 bytes fold onto the bottom times 38, since 2^256 ≡ 38. That is about 66 µs per byte product, all included (the inner loop alone is about 50 µs; LinCPC's interrupts take about 14%). fe_mul skips the top bytes of its first number that are 0, so a24 · e is 96 byte products. fe_sqr makes each cross product a[i]·a[j], i < j, once and doubles the column: 528 byte products. Products are 98% of an X25519: 255 ladder steps of 10 (4 squares, one by a24, 5 others), plus 265 for the inversion (254 squares).
+**How fe_mul did it in assembly, until plan item 211** (section 9 has the way that replaced it). It worked on bytes: 32 × 32 = 1024 byte products, each from a table of quarter squares (x·y = q[x+y] − q[|x−y|], q[n] = ⌊n²/4⌋, 1K built once on a page boundary). There is no multiply loop. The two numbers are first copied to a work page, the page after the table, so that their pointers move within one page. Products are summed column by column in a 24-bit register sum (product scanning), with the two operand pointers in the alternate register set and the bookkeeping of the columns in registers. Then the top 32 bytes fold onto the bottom times 38, since 2^256 ≡ 38. That is about 66 µs per byte product, all included (the inner loop alone is about 50 µs; LinCPC's interrupts take about 14%). fe_mul skips the top bytes of its first number that are 0, so a24 · e is 96 byte products. fe_sqr makes each cross product a[i]·a[j], i < j, once and doubles the column: 528 byte products. Products are 98% of an X25519: 255 ladder steps of 10 (4 squares, one by a24, 5 others), plus 265 for the inversion (254 squares).
 
 ## 3. Once logged in: typing and output
 
@@ -103,8 +103,46 @@ That leaves 147 s (measured) for the multiplication that cannot be done in advan
 
 - **What it speaks**: curve25519-sha256 (and its @libssh.org name) with `kex-strict-s-v00@openssh.com`, an ssh-ed25519 host key, aes128-gcm@openssh.com both ways (GHASH by the 8-bit table for what the server sends, the 4-bit one for the client's keys: 9K less memory), password login against `/etc/shadow` with login's `$S$` hash (Speck in C++, `auth.cpp`; a locked account has `!` before its hash), one session channel with a terminal: getty on a remote terminal with the uid, which runs `login -f`, as telnetd does. LF goes out as CR LF; the `~` of the Delete key's `ESC [ 3 ~` is dropped (the consoles' Delete is `ESC [ 3`). No public keys of users, no `exec` (`ssh host cmd`), no second key exchange, one client at a time.
 - **Ahead of a client**: the host key (`/etc/ssh/hostkey`: the seed and the public key, 0600) is made at the first start; before each client the ephemeral X25519 key and the Ed25519 nonce with its R are prepared (`prepare`). Randomness: a 32-byte pool stirred with SHA-256 from the jiffies, how far a loop gets between interrupts, the uptime and the pid, over `/etc/ssh/random_seed`, which carries it across resets.
-- **Measured in 1984** (the 1985 fork at 4MB, real CPC speed): the host key and the first preparation together about 10 minutes (the preparation 359 s), then the login: the key exchange 159 s (X25519 of the client's key, the hash, the signature from the prepared nonce), the password a few seconds, the shell at once.
-- **Tested** (`make test-sshd`, `EMU1984=...` for the CPC): on the PC against OpenSSH 10.2 in seconds (the algorithms, the fingerprint, a login, a wrong password, a locked account, 20000 lines through the window, a client with no cipher in common); in 1984 a login as root, commands and their output, `exit` with status 0, the fingerprint in the log the one `ssh` saw, the key root's alone. 1984 listens on the PC's own loopback, which WSL reaches through a PowerShell relay (the test is its own ssh `ProxyCommand`).
+- **Measured in 1984** (the 1985 fork at 4MB, real CPC speed): the host key and the first preparation together about 5 minutes (the host key 106 s, the preparation 196 s; 10 minutes and 359 s until plan item 211), then the login: the key exchange 84 s (159 s; X25519 of the client's key, the hash, the signature from the prepared nonce), the password a few seconds, the shell at once. `cat` of 8K: section 9.
+- **Tested** (`make test-sshd`, `EMU1984=...` for the CPC): on the PC against OpenSSH 10.2 in seconds (the algorithms, the fingerprint, a login, a wrong password, a locked account, 20000 lines through the window, a client with no cipher in common); in 1984 a login as root, commands and their output, 8K through `cat`, timed, `exit` with status 0, the fingerprint in the log the one `ssh` saw, the key root's alone. 1984 listens on the PC's own loopback, which WSL reaches through a PowerShell relay (the test is its own ssh `ProxyCommand`).
+
+## 9. Faster still (plan item 211, 2026-12-25)
+
+Measured in `tests/crypto.py` (the 576K emulator, at the speed of a 6128) and in 1984 (`make test-sshd EMU1984=...`, which now also times 8K through `cat`). `sshd -d` ends a session with a line of where its time went: sealing the packets, sending them, reading the client, the terminal, naps.
+
+| | before | now |
+|---|---|---|
+| fe_mul | 68.3 ms | **30.1 ms** |
+| fe_mulx: a product with the multiples of the one before | | **24.6 ms** |
+| fe_sqr | 40.2 ms | **30.1 ms** |
+| fe_mul by a24 | 13.3 ms | 11.3 ms |
+| X25519 | 148 s | **82 s** |
+| Ed25519: the signature with a prepared nonce | 6.3 s | **0.64 s** |
+| Ed25519: the nonce, prepared while idle; the host key, once | 197 s; 202 s | 103 s; 106 s |
+| AES-128, a block | 10 ms | **6 ms** |
+| GHASH by the 8-bit table | 7 ms | **4 ms** |
+| a block of a packet sealed: AES-CTR and GHASH | 21 to 26 ms | **9.2 ms** |
+| in 1984: the key exchange | 159 s | **84 s** |
+| in 1984: the preparation before a client | 359 s | 194 s |
+| in 1984: 8K through `cat` | 14.9 s, 548 bytes a second | 11.5 to 12.6 s in five runs, 650 to 710 |
+
+**A product by multiples.** `fe_mul` no longer multiplies bytes. It makes the multiples v·b for v = 1 to 15 first (33 bytes each, 14 additions, in four pages), and then a·b is the sum of those multiples, one for each nibble of a, put in at its byte: two additions of 33 bytes for each byte of a, the high nibbles first, the sum times 16 (`RLD` along it), then the low nibbles. An addition is `ld a,(de) : adc a,(hl) : ld (hl),a : inc e : inc l`, 8 µs a byte, about the least a Z80 can spend; a sum's top byte needs no carry passed on, since no earlier addition reached it. 14 + 64 additions instead of 1024 byte products: 30 ms instead of 68. A square is the same work as a product now, 30 ms instead of 40 (it was the half of the byte products that a square needs).
+
+**The multiples kept.** In a ladder step `d·a` comes right after `a²`, `c·b` after `b²`, and `z2·e` after `a24·e`: `fe_mulx(r, a)` multiplies by the b of the product before, whose multiples are still there. 3 of a step's 10 products skip their 14 additions: 82 s instead of 86.
+
+**Numbers mod L.** The signature's S = r + k·a mod L was TweetNaCl's way, products and carries in 32-bit longs that lcc makes with library calls: 5 s. Now `fe_mulw` gives the whole 64-byte product of the same routine, and `sc_reduce` folds a number of 512 bits onto its low 256 twice, by 2^256 = −16c (mod L), then once at 2^252 by c, with a multiple of L added first so that nothing goes below 0: three products and a few additions of bytes, 0.13 s (checked against Python for 40,000 numbers before it was written in C++, and in `tests/crypto.py` for 2^512 − 1 and three more).
+
+**AES in one pass a round.** A round now goes a column at a time: the four bytes that ShiftRows brings to it, each with the round key before it and through the S-box into B, C, D, E, then MixColumns from those registers into the next state, which the next round reads (two states, one after the other). The round key after a round is added by the round that follows. 6 ms a block instead of 10.
+
+**GHASH without moving Z.** Shoup's 8-bit way shifts Z by a byte for every byte of x: that was an `LDDR` of 15 bytes. Z now lies in 32 bytes and starts one byte lower instead. 4 ms instead of 7.
+
+**A packet's blocks in the library.** sshd's loops over a packet's blocks were C++: a counter put into the block, AES, 16 bytes XORed, 16 more XORed for GHASH: as long again as the cryptography. `aes128_ctr` and `ghash8_blocks` (`aes.h`) take all of a packet's blocks in the library: 9.2 ms a block instead of 21 to 26.
+
+**A session.** A packet takes up to 512 bytes of the terminal's output (it was 128, all that a pseudo-terminal holds): after each 128, sshd gives way (`msleep(0)`, the kernel's yield) and the writer may fill it again. While output goes out, the client's socket is looked at every fourth packet instead of every time. Measured: 8K through `cat` in 11.5 to 12.6 s instead of 14.9. The test's session (a few commands, then the 8K), as `sshd -d` told it: sealing 7.5 s, the terminal and the writer's turns 3.4 s, sending 0.8 s, reading the client 0.1 s, naps while nothing came 4.1 s. (Giving way instead of a nap right after output was tried too, and was slower.)
+
+**The end of a session.** A client's last close did not always come: in 1984 `ssh` ends its `ProxyCommand` as it leaves, and what it still had to send could go with it, nor did the board then say that the connection had ended. `sshd -1` stayed in the session for minutes. Once sshd has closed the channel itself (the shell has ended), it waits 5 s at most for the client's close; the test now waits for the first sshd to end before Bitvise calls (it ended 2 s after its client).
+
+**What is left.** X25519 is now 98% products, and a product is 70% additions of 33 bytes, at 8 µs a byte; the 14 additions for the multiples are 17% (signed nibbles, −8 to 7, would halve them, at the cost of a recoding and of signs in the sum), the reduction mod p 7% (a table of 38x, 512 bytes, would save about a third of it). The exchange hash, 3.3 s, is the largest thing beside X25519 on a login's path. For the output: the sealing is about two thirds of the time; a pseudo-terminal of more than 128 bytes would let a packet fill without the writer's turns, but that is the kernel's, the base system.
 
 ## Sources
 

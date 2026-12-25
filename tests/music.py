@@ -484,16 +484,18 @@ def cpc(songs, shots):
     got = ear.listen(700)
     m = heard(got, want["island"], shifts=100)
     check("> Song: 14 seconds as the song says, while the window follows it", m[0] < 20, lambda: (m[0], m[1], m[2][:8]))
-    pos = var("g_pos")
-    row = next((int(bytes(v & 127 for v in r[6:8])) for r in rig.grid(M)[1:17] if r[6] & 128), -99)
-    k = m[1] + 700
-    at = (k // 6 // 32, k // 6 % 32)
-    check("the row that is heard is the one that shows, a few frames late at most", (pos * 32 + row) - (at[0] * 32 + at[1]) in (-3, -2, -1, 0, 1),
-          (pos, row, at))
+    k, late = m[1] + 700, []            # (at eight moments: while the pattern scrolls or the next one is drawn the
+    for _ in range(8):                  # window is seven rows late, or more, and one moment alone may be such a one)
+        row = next((int(bytes(v & 127 for v in r[6:8])) for r in rig.grid(M)[1:17] if r[6] & 128), -99)
+        late.append(var("g_pos") * 32 + row - k // 6)
+        ear.listen(17)
+        k += 17
+    check("the row that is heard is the one that shows, a few frames late at most", sum(v in (-3, -2, -1, 0, 1) for v in late) >= 5, late)
     rig.shot("plays")
     rig.cell(M, 12, 31)
     s.frames(10)
     check("Stop: silence", ear.quiet() and not any(r[6] & 128 for r in rig.grid(M)[1:17]))
+    pos = var("g_pos")
     s.type(" ")
     one = model(b[:5] + bytes([1, 0]) + b[7:272] + bytes([o[pos]]) + b[281:], 900)
     got = ear.listen(450)

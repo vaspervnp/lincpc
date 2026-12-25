@@ -80,12 +80,15 @@ RELEASE = re.search(r'db "([^"]+)"', open(os.path.join(os.path.dirname(os.path.d
                                                      "src", "release.asm")).read()).group(1)
 
 PACKAGES = {
+    # (2026-12-25, plan item 213: the library's memcmp takes two bytes at a time. Every program that has it is a
+    #  new file, so 23 packages went up by one with nothing else new in them)
     # (ram and noram with it, plan item 117: the programs in RAM when ram says so; X: /etc/rc runs ram -b.
     # 1.5: 1.4's X line was not in quotes, and installing it moved /usr to RAM at once;
     # 1.6: progress as apt-get shows it, plan item 124;
     # 1.8: the programs on the card unless ram says RAM; the download cache never in the RAM file
-    # system, where it was saved with the system, plan item 167)
-    "cpk": ("1.8", "The package manager: installs, upgrades and removes the packages of LinCPC (cpk ram noram)",
+    # system, where it was saved with the system, plan item 167;
+    # 1.9: the groups of packages, @games, and the menu of cpk alone, plan item 210)
+    "cpk": ("1.9", "The package manager: installs, upgrades and removes the packages of LinCPC (cpk ram noram)",
             "", "", lambda: prog(os.path.join(B, "cpk", "CPK"), "/usr/bin/cpk")
             + prog(os.path.join(B, "cpk", "RAM"), "/usr/bin/ram") + prog(os.path.join(B, "cpk", "NORAM"), "/usr/bin/noram"),
             ['X "/usr/bin/ram -i"']),
@@ -107,21 +110,22 @@ PACKAGES = {
            "", "ram", cc_files, []),
     # (code 1.1, joe 1.1, fm 1.2, editmd 1.1: the cursor keys where their bytes come one at a time,
     #  in a Terminal window of the desktop, over telnet and over ssh: plan item 194)
-    "code": ("1.1", "An editor for C++ and C# projects that builds, runs and debugs them (codemk rbuild where cdb)",
+    "code": ("1.2", "An editor for C++ and C# projects that builds, runs and debugs them (codemk rbuild where cdb)",
              "cc", "ram", lambda: sum((prog(os.path.join(B, "code", p), "/usr/bin/" + p.lower())
                                        for p in ("CODE", "CODEMK", "RBUILD", "WHERE", "CDB")), []), []),
     # (1.1: the first line of what it writes for cc says so again: a comment in a string went missing on
     #  the way through lcc.py)
-    "csc": ("1.1", "The C# compiler that runs on the CPC, and its runtime",
+    "csc": ("1.2", "The C# compiler that runs on the CPC, and its runtime",
             "cc", "ram", lambda: prog(os.path.join(B, "csc", "CSC"), "/usr/bin/csc")
             + [(os.path.join(B, "csc", "csc.rt"), "/usr/lib/csc.rt", 0o644)], []),
-    "hellendb": ("1.3", "HellenDB, an SQL database that MySQL clients reach over the network, with an example",
+    "hellendb": ("1.4", "HellenDB, an SQL database that MySQL clients reach over the network, with an example",
                  "service", "ram", lambda: prog(os.path.join(B, "hdb", "HELLENDB"), "/usr/bin/hellendb")
                  + [(os.path.join(ROOT, "tests", "hdb", "shop.sql"), "/usr/share/hellendb/shop.sql", 0o644)], []),
     # (sshd --install puts it in /etc/svctab: service sshd start)
     # (1.2: built again; 1.1's file was from before the startup code of a program in parts kept
     # rerun()'s 46 bytes to the programs that call it: plan item 176)
-    "sshd": ("1.2", "An SSH server: log in with ssh or Bitvise over the network (a login takes some minutes)",
+    # (sshd 1.3: a login in a minute and a half, output faster: plan item 211)
+    "sshd": ("1.3", "An SSH server: log in with ssh or Bitvise over the network (a login takes a minute and a half)",
              "service", "ram", lambda: prog(os.path.join(B, "sshd", "SSHD"), "/usr/bin/sshd"),
              ['X "/usr/bin/sshd --install"']),
     "service": ("1.0", "Starts, stops and lists services (/etc/svctab)",
@@ -132,19 +136,19 @@ PACKAGES = {
                  "", "ram", lambda: prog(os.path.join(B, "NEOFETCH"), "/usr/bin/neofetch"), []),
     "more": ("1.0", "A screen at a time: ps | more, more FILE",
              "", "", lambda: prog(os.path.join(B, "MORE"), "/usr/bin/more"), []),
-    "editmd": ("1.1", "A Markdown editor, after V-OS's MARKDOWN: the text, and the page it makes, in C++",
+    "editmd": ("1.2", "A Markdown editor, after V-OS's MARKDOWN: the text, and the page it makes, in C++",
                "", "ram", lambda: prog(os.path.join(B, "EDITMD"), "/usr/bin/editmd"), []),
-    "editmdcs": ("1.0", "A Markdown editor, after V-OS's MARKDOWN: the text, and the page it makes, in C#",
+    "editmdcs": ("1.1", "A Markdown editor, after V-OS's MARKDOWN: the text, and the page it makes, in C#",
                  "", "ram", lambda: prog(os.path.join(B, "EDITMDCS"), "/usr/bin/editmdcs"), []),
-    "curl": ("1.0", "curl, as Linux has it, over plain HTTP: -o -O -L -d -H -X -T -i -I -f -w ...",
+    "curl": ("1.1", "curl, as Linux has it, over plain HTTP: -o -O -L -d -H -X -T -i -I -f -w ...",
              "", "ram", lambda: prog(os.path.join(B, "CURL"), "/usr/bin/curl"), []),
     "browse": ("1.3", "A web browser: searches with FrogFind, and reads any page through its reader",
                "", "ram", lambda: prog(os.path.join(B, "BROWSE"), "/usr/bin/browse"), []),
     # (the X line in quotes: cpk runs it as sh -c LINE, and sh -c takes one word)
-    "mail": ("1.4", "Email: between the users of this system, and a real mailbox over IMAP and SMTP (with mailbridge)",
+    "mail": ("1.5", "Email: between the users of this system, and a real mailbox over IMAP and SMTP (with mailbridge)",
              "", "ram", lambda: prog(os.path.join(B, "MAIL"), "/usr/bin/mail"), ['X "/usr/bin/mail --setup"']),
     # (plan item 181; its entry in the start menu runs it in a Terminal window: the desktop is not needed)
-    "irc": ("1.0", "IRC: chat on a server's channels, a line at a time; in a console, over telnet or in a Terminal window",
+    "irc": ("1.1", "IRC: chat on a server's channels, a line at a time; in a console, over telnet or in a Terminal window",
             "", "ram", lambda: prog(os.path.join(B, "IRC"), "/usr/bin/irc")
             + [(os.path.join(ROOT, "sdk", "examples", "irc.app"), "/usr/share/desk/apps/irc", 0o644)], []),
     # (plan item 184)
@@ -157,7 +161,7 @@ PACKAGES = {
     #  their bytes come one at a time: plan item 194)
     "snake": ("1.2", "The snake game, in C++",
               "", "", lambda: prog(os.path.join(B, "games", "SNAKE"), "/usr/bin/snake"), []),
-    "snakecs": ("1.2", "The snake game, in C#",
+    "snakecs": ("1.3", "The snake game, in C#",
                 "", "ram", lambda: prog(os.path.join(B, "games", "SNAKECS"), "/usr/bin/snakecs"), []),
     # (1.2, comet, cometcs, vrouves and vrouves2: an entry in the desktop's start menu, under Games,
     #  that starts the game on the whole screen ("=command", desk 2.31): plan item 192)
@@ -167,7 +171,7 @@ PACKAGES = {
     "cometcs": ("1.2", "Catch the stars, dodge the rocks: a game in Mode 0, in C#",
                 "", "ram", lambda: prog(os.path.join(B, "games", "COMETCS"), "/usr/bin/cometcs")
                 + [(os.path.join(ROOT, "sdk", "games", "cometcs.app"), "/usr/share/desk/apps/cometcs", 0o644)], []),
-    "vrouves": ("1.2", "Let's Go for Vrouves: a tower defence in the village of Zoniana, Crete, in C#",
+    "vrouves": ("1.3", "Let's Go for Vrouves: a tower defence in the village of Zoniana, Crete, in C#",
                 "", "ram", vrouves, []),
     "vrouves2": ("1.2", "Let's Go for Vrouves in C++: the same game, smaller and faster (vrouves2)",
                  "vrouves", "ram", lambda: prog(os.path.join(B, "games", "VROUVES2"), "/usr/bin/vrouves2")
@@ -227,8 +231,9 @@ PACKAGES = {
     # (2.34: the right button told to a program, seven icons, what starts with the desktop
     #  (/usr/share/desk/auto), Zip in Files, more files opened by the program for them: plan items
     #  202 to 205; pictures, titles and scroll bars drawn faster: plan item 208)
-    "desk": ("2.34", "A graphical desktop for 1MB of RAM and more: startx, windows, a start menu, Terminal, Files, Notepad, Apps (desk)",
-             "", "ram", lambda: prog(os.path.join(B, "desk", "DESK"), "/usr/bin/desk")
+    # (2.35: Apps has room for 72 packages; it had 40, and the last eight of 48 were not in its list)
+    "desk": ("2.35", "A graphical desktop for 1MB of RAM and more: startx, windows, a start menu, Terminal, Files, Notepad, Apps (desk)",
+             "", "ram 1024", lambda: prog(os.path.join(B, "desk", "DESK"), "/usr/bin/desk")
              + prog(os.path.join(B, "desk", "STARTX"), "/usr/bin/startx")
              + prog(os.path.join(B, "desk", "DESKLOGIN"), "/usr/bin/desklogin")
              + prog(os.path.join(B, "desk", "DESKHI"), "/usr/bin/deskhello")
@@ -245,14 +250,14 @@ PACKAGES = {
              + [(os.path.join(ROOT, "sdk", "desk", "apps", f), "/usr/share/desk/apps/" + f, 0o644)
                 for f in sorted(os.listdir(os.path.join(ROOT, "sdk", "desk", "apps")))],
              ['X "/usr/bin/desk -k"']),
-    "markdown": ("1.16", "Markdown: .md files written on the desktop, and their page shown as it reads (deskmd)",
+    "markdown": ("1.17", "Markdown: .md files written on the desktop, and their page shown as it reads (deskmd)",
                  "desk", "ram",
                  lambda: prog(os.path.join(B, "desk", "DESKMD"), "/usr/bin/deskmd")
                  + [(os.path.join(ROOT, "sdk", "desk", "markdown.app"), "/usr/share/desk/apps/markdown", 0o644)],
                  []),
     # (1.11: charts of its cells, pictures that lie over them; saved in the workbook. It wants desk 2.34:
-    #  plan item 207)
-    "spreadsheet": ("1.11", "Spreadsheet: a sheet of cells, formulas and charts on the desktop, opened and saved as "
+    #  plan item 207. 1.12: a sheet that scrolls builds only the rows that came in, plan item 212)
+    "spreadsheet": ("1.12", "Spreadsheet: a sheet of cells, formulas and charts on the desktop, opened and saved as "
                     ".xlsx (deskcalc); xlsx, the cells of a workbook as lines of text and back",
                     "desk", "ram",
                     lambda: prog(os.path.join(B, "desk", "DESKCALC"), "/usr/bin/deskcalc")
@@ -268,7 +273,7 @@ PACKAGES = {
     # Paint (plan item 199); it wants desk 2.33, whose pictures it draws in
     # (1.1: the picture's own colours on the whole screen, scrview: plan item 200)
     # (1.2: it draws with the faster rectangle of plan item 208)
-    "deskpaint": ("1.2", "Paint: pictures drawn on the desktop in Mode 0, 1 or 2, with colours and dither patterns, "
+    "deskpaint": ("1.3", "Paint: pictures drawn on the desktop in Mode 0, 1 or 2, with colours and dither patterns, "
                   "kept as .scr screens (deskpaint, scrview)",
                   "desk", "ram",
                   lambda: prog(os.path.join(B, "desk", "DESKPNT"), "/usr/bin/deskpaint")
@@ -277,7 +282,7 @@ PACKAGES = {
                   []),
     # (markdown 1.13, document 1.7: the text and the page as wide and as long as the window, plan item 172)
     # (1.11: docx reads its zip with the faster inflate that Zip has: plan item 203)
-    "document": ("1.11", "Document: documents (.docx) on the desktop, written as Markdown, shown as they read "
+    "document": ("1.12", "Document: documents (.docx) on the desktop, written as Markdown, shown as they read "
                  "(deskdoc); docx, a document as Markdown and back",
                  "desk", "ram",
                  lambda: prog(os.path.join(B, "desk", "DESKDOC"), "/usr/bin/deskdoc")
@@ -285,7 +290,7 @@ PACKAGES = {
                  + [(os.path.join(ROOT, "sdk", "desk", "docedit.app"), "/usr/share/desk/apps/document", 0o644)],
                  []),
     # Music, the games, zip, presentations, the calendar (plan items 201 to 206); they want desk 2.34
-    "deskmusic": ("1.0", "Music: tunes for the AY chip written on the desktop, three voices and drums, exported for "
+    "deskmusic": ("1.1", "Music: tunes for the AY chip written on the desktop, three voices and drums, exported for "
                   "C++ and SuperBASIC (deskmusic); play plays them at the console",
                   "desk", "ram",
                   lambda: prog(os.path.join(B, "desk", "DESKMUS"), "/usr/bin/deskmusic")
@@ -294,7 +299,7 @@ PACKAGES = {
                      for f in sorted(os.listdir(os.path.join(ROOT, "sdk", "music")))]
                   + [(os.path.join(ROOT, "sdk", "desk", "music.app"), "/usr/share/desk/apps/music", 0o644)],
                   []),
-    "deskgames": ("1.0", "Games of the desktop: Solitaire, Mines and Chess against the program or for two "
+    "deskgames": ("1.1", "Games of the desktop: Solitaire, Mines and Chess against the program or for two "
                   "(desksol, deskmines, deskchess)",
                   "desk", "ram",
                   lambda: prog(os.path.join(B, "desk", "DESKSOL"), "/usr/bin/desksol")
@@ -303,7 +308,7 @@ PACKAGES = {
                   + [(os.path.join(ROOT, "sdk", "desk", f + ".app"), "/usr/share/desk/apps/" + f, 0o644)
                      for f in ("solitaire", "mines", "chess")],
                   []),
-    "zip": ("1.0", "zip and unzip: files and directories in one file, as every PC has them; on the desktop "
+    "zip": ("1.1", "zip and unzip: files and directories in one file, as every PC has them; on the desktop "
             "Zip, and a button of Files (deskzip)",
             "", "ram",
             lambda: prog(os.path.join(B, "ZIP"), "/usr/bin/zip")
@@ -311,14 +316,14 @@ PACKAGES = {
             + prog(os.path.join(B, "desk", "DESKZIP"), "/usr/bin/deskzip")
             + [(os.path.join(ROOT, "sdk", "desk", "zip.app"), "/usr/share/desk/apps/zip", 0o644)],
             []),
-    "deskslides": ("1.0", "Slides: a presentation on the whole screen from a Markdown file, with pictures of Paint's "
+    "deskslides": ("1.1", "Slides: a presentation on the whole screen from a Markdown file, with pictures of Paint's "
                    "(deskslides, slides)",
                    "desk", "ram",
                    lambda: prog(os.path.join(B, "desk", "DESKSLID"), "/usr/bin/deskslides")
                    + prog(os.path.join(B, "desk", "SLIDES"), "/usr/bin/slides")
                    + [(os.path.join(ROOT, "sdk", "desk", "slides.app"), "/usr/share/desk/apps/slides", 0o644)],
                    []),
-    "deskcal": ("1.0", "Calendar: days, hours and what comes every week, month or year; a window and a sound "
+    "deskcal": ("1.1", "Calendar: days, hours and what comes every week, month or year; a window and a sound "
                 "remind of them (deskcal, calwatch)",
                 "desk", "ram",
                 lambda: prog(os.path.join(B, "desk", "DESKCAL"), "/usr/bin/deskcal")
@@ -326,7 +331,7 @@ PACKAGES = {
                 + [(os.path.join(ROOT, "sdk", "desk", "calendar.app"), "/usr/share/desk/apps/calendar", 0o644),
                    (os.path.join(ROOT, "sdk", "desk", "calendar.auto"), "/usr/share/desk/auto/calendar", 0o644)],
                 []),
-    "deskmail": ("1.14", "Mail: email on the desktop, local and IMAP, over mail (deskmail)",
+    "deskmail": ("1.15", "Mail: email on the desktop, local and IMAP, over mail (deskmail)",
                  "mail desk", "ram",
                  lambda: prog(os.path.join(B, "desk", "DESKMAIL"), "/usr/bin/deskmail")
                  + [(os.path.join(ROOT, "sdk", "desk", "mail.app"), "/usr/share/desk/apps/mail", 0o644)],
@@ -339,7 +344,7 @@ PACKAGES = {
     # screen; it wants desk 2.22: plan items 171 and 177)
     # (2.5: a picture is shown in the page, under its link, and scrolls with it; it wants desk 2.28:
     # plan item 182)
-    "deskweb": ("2.5", "Web: a browser on the desktop for FrogFind, its pages kept for Back, GIF pictures in colour (deskweb, gifpic)",
+    "deskweb": ("2.6", "Web: a browser on the desktop for FrogFind, its pages kept for Back, GIF pictures in colour (deskweb, gifpic)",
                 "desk", "ram",
                 lambda: prog(os.path.join(B, "desk", "DESKWEB"), "/usr/bin/deskweb")
                 + prog(os.path.join(B, "desk", "GIFPIC"), "/usr/bin/gifpic")
@@ -354,7 +359,7 @@ PACKAGES = {
     #  memory between its starts, lcc --keep, which base 0.9.7 does: plan item 198. It runs on
     #  an older base as before)
     # (1.7: gmusic begins its three voices together: plan item 201)
-    "superbasic": ("1.7", "SuperBASIC, a BASIC for games: sb runs a program (text, a screen of its own with pictures, "
+    "superbasic": ("1.8", "SuperBASIC, a BASIC for games: sb runs a program (text, a screen of its own with pictures, "
                    "sprites, tiles and sound, or windows on the desktop), sbsprite draws its sprites in Mode 0, 1 or 2",
                    "", "ram",
                    lambda: prog(os.path.join(B, "sb", "SB"), "/usr/bin/sb")
@@ -371,7 +376,7 @@ PACKAGES = {
     # (1.7: Run gives a program that draws the whole screen: plan item 195; 1.8: Check looks for
     #  its answer seldom: plan item 196; 1.9: it does not look at all, the check's script wakes it:
     #  plan item 197)
-    "desksb": ("1.9", "SuperBASIC on the desktop: an editor with words completed with TAB, Run and Check "
+    "desksb": ("1.10", "SuperBASIC on the desktop: an editor with words completed with TAB, Run and Check "
                "(desksb), and its help, a book of pages by subject with links and a search (sbhelp)",
                "superbasic desk", "ram",
                lambda: prog(os.path.join(B, "desk", "DESKSB"), "/usr/bin/desksb")
@@ -387,7 +392,7 @@ PACKAGES = {
                   lambda: prog(os.path.join(B, "desk", "DESKSNAKE"), "/usr/bin/desksnake")
                   + [(os.path.join(ROOT, "sdk", "desk", "snake.app"), "/usr/share/desk/apps/snake", 0o644)],
                   []),
-    "workbench": ("1.3", "HellenDB Workbench: the databases of HellenDB on the desktop, their tables, SQL (workbench)",
+    "workbench": ("1.4", "HellenDB Workbench: the databases of HellenDB on the desktop, their tables, SQL (workbench)",
                   "hellendb desk", "ram",
                   lambda: prog(os.path.join(B, "WORKBNCH"), "/usr/bin/workbench")
                   + [(os.path.join(ROOT, "sdk", "hellendb", "workbench.app"), "/usr/share/desk/apps/workbench", 0o644)],
@@ -398,8 +403,35 @@ PACKAGES = {
 }
 
 
+# The groups of cpk 1.9 (plan item 210: cpk install @games, and the menu of cpk alone): name, title, its
+# packages. INDEX has them as a T line each in its first block ("T games Games") and a G line in the
+# block of every package ("G desktop tools"); an older cpk passes over both. A package may be in two.
+GROUPS = [
+    ("desktop", "The desktop and its accessories", "desk calculator deskpaint deskmusic zip"),
+    ("office", "Office: texts, sheets, slides, calendar", "markdown spreadsheet document deskslides deskcal"),
+    ("internet", "Internet: web, mail, IRC, ssh", "browse curl mail irc sshd deskweb deskmail"),
+    ("games", "Games", "snake snakecs comet cometcs vrouves vrouves2 deskgames desksnake"),
+    ("devel", "Programming: C, C++, C#, BASIC, SQL",
+     "cc code csc superbasic desksb hellendb workbench hello src"),
+    ("tools", "Tools for the console", "fm joe more neofetch service editmd editmdcs zip"),
+    ("languages", "Languages of the console", "lang lang-el lang-we lang-ce"),
+]
+NO_GROUP = {"cpk", "base", "linpk"}     # (the system's own)
+
+
+def groups(name):
+    return [g for g, _, members in GROUPS if name in members.split()]
+
+
+def wants(name):
+    """Q's words of the machine, and the K of RAM without which the package is of no use (M in INDEX)."""
+    words = PACKAGES[name][3].split()
+    return " ".join(w for w in words if not w.isdigit()), next((w for w in words if w.isdigit()), "")
+
+
 def control(name):
-    ver, desc, needs, machine, _, extra = PACKAGES[name]
+    ver, desc, needs, _, _, extra = PACKAGES[name]
+    machine = wants(name)[0]
     lines = ["P " + name, "V " + ver, "D " + desc]
     if needs:
         lines.append("N " + needs)
@@ -496,13 +528,20 @@ def kind(name):
     return "desk" if any(k == "desk" for _, k in programs(name)) else "term"
 
 
-def block(name, data, inst, files):
-    ver, desc, needs, machine, _, _ = PACKAGES[name]
+def block(name, data, inst, files, first=()):
+    """its lines in INDEX; first: the packages of all of it, when this is the first one"""
+    ver, desc, needs = PACKAGES[name][:3]
+    machine, ram = wants(name)
     lines = ["P " + name, "V " + ver, "D " + desc]
     if needs:
         lines.append("N " + needs)
     if machine:
         lines.append("Q " + machine)
+    if ram:
+        lines.append("M " + ram)
+    if groups(name):
+        lines.append("G " + " ".join(groups(name)))
+    lines += ["T %s %s" % (g, title) for g, title, _ in GROUPS if any(g in groups(p) for p in first)]
     lines += ["K " + kind(name)] + ["B %s %s" % p for p in programs(name)]
     lines += ["S %d" % len(data), "I %d" % inst, "H " + crc(data), "F " + " ".join(files)]
     return "\n".join(lines) + "\n"
@@ -516,13 +555,22 @@ def main():
         clean(os.path.join(d, "pkgs"))
         blocks = []
         for name in PACKAGES:
+            if not groups(name) and name not in NO_GROUP:
+                sys.exit("mkrepo: %s is in none of the GROUPS (nor in NO_GROUP)" % name)
+        if len(PACKAGES) > 72:
+            sys.exit("mkrepo: more packages than Apps (NP, sdk/desk/appman.cpp) and cpk (NITEM) have room for")
+        for g, _, members in GROUPS:
+            for name in members.split():
+                if name not in PACKAGES:
+                    sys.exit("mkrepo: group %s: no package %s" % (g, name))
+        for name in PACKAGES:
             data, inst = build(name)
             files = []
             for i, piece in enumerate(pieces(data)):
                 f = "pkgs/%s_%s%s" % (name, PACKAGES[name][0], suffix(i))
                 open(os.path.join(d, f), "wb").write(piece)
                 files.append(f)
-            blocks.append(block(name, data, inst, files))
+            blocks.append(block(name, data, inst, files, () if blocks else PACKAGES))
         write_index(d, blocks, "INDEX.sum")
         print("mkrepo: %d packages in %s" % (len(blocks), d))
         return
@@ -541,7 +589,7 @@ def main():
             f = name.upper() + suffix(i).upper()
             open(os.path.join(d, f), "wb").write(piece)
             files.append(f.lower())
-        blocks.append(block(name, data, inst, files))
+        blocks.append(block(name, data, inst, files, () if blocks else names))
     write_index(d, blocks, "INDEX.SUM", record)
     for f in raw:
         n = os.path.basename(f)

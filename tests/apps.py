@@ -41,7 +41,7 @@ def build():
                  ["tools/mkicons.py", "build/apps/icons.h"]):
         subprocess.run([py] + args, cwd=ROOT, check=True, stdout=subprocess.DEVNULL)
     for src, out, pages in (("sdk/desk/desk.cpp", "DESK", "86"), ("sdk/desk/startx.cpp", "STARTX", "4"),
-                            ("sdk/desk/appman.cpp", "DESKAPPS", "25")):
+                            ("sdk/desk/appman.cpp", "DESKAPPS", "37")):
         subprocess.run([py, "tools/lcc.py", src, "-o", os.path.join(BUILD, out), "-I", "build/apps",
                         "--pages", pages, "--file-max", "65408"], cwd=ROOT, check=True, stdout=subprocess.DEVNULL)
 
@@ -370,6 +370,7 @@ def main():
     desc = grid_text(LX, TOP + 100, 70) + grid_text(LX, TOP + 107, 70)
     check("its whole description under the list, on two lines", "has an entry in the start menu" in desc
           or "has an entry in the start" in desc, lambda: desc)
+    s.frames(10)                        # (the row is drawn a line after another: all of it)
     progs = grid_text(LX, TOP + 114, 70)
     ram = s.screen_ram()
     picon = [ram[at(LX + x, TOP + 114 + r)] for r in range(7) for x in (0, 1)]

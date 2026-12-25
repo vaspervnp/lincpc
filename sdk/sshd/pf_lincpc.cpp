@@ -99,6 +99,11 @@ void pf_nap()
     msleep(20);
 }
 
+void pf_yield()
+{
+    msleep(0);                          // (the kernel's yield)
+}
+
 long pf_ticks()
 {
     return jiffies();

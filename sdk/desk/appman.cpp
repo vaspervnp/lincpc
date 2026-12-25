@@ -30,7 +30,7 @@
 // The window's size is the user's (plan item 172): the list has the rows that fit above the
 // package's lines, the status and cpk's output (12 as Apps comes, g_rows; 13 on the whole
 // desktop); a row is 70 columns as ever.
-enum { NP = 40, COLS = 70, ROWS = 13, R0 = 12, OUTR = 4, INFOR = 4 };
+enum { NP = 72, COLS = 70, ROWS = 13, R0 = 12, OUTR = 4, INFOR = 4 };
 int g_rows = R0, g_cols = COLS;         // (g_cols: fewer in a narrower window, a desktop of 40
                                         // columns, plan item 174: every grid is that wide then)
 struct App {

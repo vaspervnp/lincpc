@@ -54,7 +54,7 @@ struct Dir {
     unsigned char rk[176];              // AES round keys
     unsigned char iv[12];               // 4 fixed bytes, then the 64-bit count of packets
     int g8;                             // gt is GHASH's table of 8 bits, else of 4 (ghash_table)
-    unsigned char *gt;                  // the table of H: 4624 bytes at the start of a page, or 304
+    unsigned char *gt;                  // the table of H: 4640 bytes at the start of a page, or 304
 };
 
 // ---- the platform (pf_lincpc.cpp, pf_linux.cpp) ----
@@ -67,6 +67,7 @@ int pf_recv(int c, unsigned char *buf, int n);  // what has come, at once: bytes
 int pf_send(int c, unsigned char *buf, int n);  // all of it: 0, or -1
 void pf_hangup(int c);
 void pf_nap();                          // a moment (20 ms), when nothing is to be done
+void pf_yield();                        // the other programs' turn, and back at once
 long pf_ticks();                        // fiftieths of a second, for the log
 void pf_stir(unsigned char *pool);      // what is unpredictable here, into the 32-byte pool
 int pf_shell(int uid);                  // a terminal session of that user: 0, or -1

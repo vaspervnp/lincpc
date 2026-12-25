@@ -27,6 +27,48 @@ root@lincpc:/root# chmod 755 /usr/bin/cpk
 
 With an M4 Board `/usr` is the SD card's (`/etc/rc` mounts it at boot), so `cpk` and every package installed afterwards stay on the card. Without one, take it from the boot disc (`mount /media/fd0`, `cp /media/fd0/cpk /usr/bin/cpk`): `/usr/bin` is in RAM then, and LinCPC saves it with the rest of the root file system ([USAGE.md](USAGE.md), section 12, with `sync` to the disc), so it survives a reset once saved.
 
+## The menu, and packages in groups
+
+`cpk` alone, on a console, in a Terminal window of the desktop or over telnet and ssh, is a menu (cpk 1.9, plan item 210). It shows the packages in groups, and all of them together as the last line; the first time it fetches the list of packages itself.
+
+```
+root@lincpc:/root# cpk
+```
+
+![cpk's menu: the groups, all the games chosen](img/cpk-menu.png)
+
+![Inside a group: what is installed, what will be](img/cpk-group.png)
+
+| key | what it does |
+|---|---|
+| the cursor's up and down, `f` and `b` | a line, a screen on and back |
+| SPACE | to be installed: a package, or on a group all of it; once more: not |
+| `r` | to be removed, the same way (`cpk` and `base` stay when all the packages are meant) |
+| RETURN, the cursor's right | opens a group; on a package: all about it (`cpk show`) |
+| the cursor's left, ESC | back to the groups |
+| `g` | does it: what `cpk remove` and `cpk install` would say and ask, then the menu again |
+| `u` | chooses everything that has a newer version (`g` brings it: `cpk upgrade`) |
+| `l` | fetches the lists of packages again (`cpk update`) |
+| `q` | leaves; with something chosen it asks first |
+
+Before each name: `[*]` installed, `[o]` an older version is, `[+]` to be installed, `[-]` to be removed. A package that this machine cannot use says what it needs instead, and is not counted: another board, or more memory (the desktop and all that is for it want 1MB). The line under the list says how many packages were chosen, how many more they need, and how much there is to read. Everybody may look; only root changes anything (`sudo cpk`). From a disc: `cpk -s /media/fd0`.
+
+**On the command line** `@` and a group's name stand for all its packages:
+
+```
+root@lincpc:/root# cpk group
+@desktop    The desktop and its accessories (5 packages, 1 installed)
+@office     Office: texts, sheets, slides, calendar (5 packages, 0 installed)
+@internet   Internet: web, mail, IRC, ssh (7 packages, 0 installed)
+@games      Games (8 packages, 0 installed)
+@devel      Programming: C, C++, C#, BASIC, SQL (9 packages, 0 installed)
+@tools      Tools for the console (8 packages, 0 installed)
+@languages  Languages of the console (4 packages, 0 installed)
+root@lincpc:/root# cpk install @games
+```
+
+`cpk install @games` installs what is not there yet, brings what is there to its newest version, and takes along what they need. What the machine cannot use is left out, and named; asked for by its own name it is installed all the same if only the memory is short. `cpk remove @games` removes what is installed of the group (not what came along for it), and refuses as ever when a package outside it needs one. `cpk list @games` and `cpk group games` say what is in it. Without the `@` a group's name will do as well, unless a package has it.
+
 ## Over the network (M4 Board)
 
 ```
@@ -99,14 +141,17 @@ A package that another one needs is taken from the same source; if it is install
 ## Every command
 
 ```
+cpk                           the menu (above)
 cpk update                    fetch the list of packages of every source
-cpk install NAME ...          install them, and what they need
-cpk remove NAME ...           take their files away again
+cpk install NAME ...          install them, and what they need; @GROUP is all of a group
+cpk remove NAME ...           take their files away again; @GROUP here too
 cpk remove --purge NAME ...   and their configuration files
 cpk upgrade                   newer versions of everything installed
 cpk list                      every package of every source, and which are installed
 cpk list WORD                 only those whose name or description has WORD (in any case): list fm
 cpk list --installed [WORD]   only what is installed
+cpk list @GROUP               only the packages of a group
+cpk group [NAME]              the groups, or what is in one
 cpk search WORD               the same as list WORD
 cpk show NAME                 everything about one package
 cpk clean                     empty the download cache
@@ -178,4 +223,4 @@ root@lincpc:/root# cpk update
 
 ## Making packages
 
-The packages and what goes into each are the table `PACKAGES` in `tools/mkrepo.py`. A new package is a line there: its name, version, description, what it needs (other packages; `ram`, `m4`, `sf2` of the machine), its files and where they go, and any control lines (`C` a configuration file, `X` a command for `sh` after installing, `Y` one before removing). Raise the version for `cpk upgrade` to see it. `make repo` and the disc rules of the Makefile build the rest.
+The packages and what goes into each are the table `PACKAGES` in `tools/mkrepo.py`. A new package is a line there: its name, version, description, what it needs (other packages; `ram`, `m4`, `sf2` of the machine), its files and where they go, and any control lines (`C` a configuration file, `X` a command for `sh` after installing, `Y` one before removing). A number among the words of the machine is the K of RAM without which the package is of no use (`"ram 1024"`: the desktop's). The groups are the table `GROUPS` beside it, a line each: name, title, packages; `make repo` stops at a package that is in none. Raise the version for `cpk upgrade` to see it. `make repo` and the disc rules of the Makefile build the rest.

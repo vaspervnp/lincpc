@@ -3,8 +3,8 @@
 
     CPCEMU_DIR=build/cpcemu576 python3 tests/romboot.py      (or: make test-romboot)
 
-Our emulator copies (tools/cpcemu576.sh) have a ROM board: dist/rom's seven ROMs go
-into slots 1-5, 8 and 9, as ROMINST.BAS puts them, and |LINCPC boots. /etc/rc runs
+Our emulator copies (tools/cpcemu576.sh) have a ROM board: dist/rom's eight ROMs go
+into slots 1-5 and 8 to 10, as ROMINST.BAS puts them, and |LINCPC boots. /etc/rc runs
 /etc/cpkrom -b, which writes /usr/bin/cpk from LCP1 to LCP3 (system call 62); it must
 be the very program of the boot disc, and it must run. Then the same without the
 cpk ROMs (cpkrom quiet, and gone; /usr/bin/cpk not there), and a boot from the disc,
@@ -77,7 +77,7 @@ def main():
         check("/etc/rc wrote /usr/bin/cpk from the ROMs, %d bytes, rwxr-xr-x" % len(cpk),
               any(str(len(cpk)) in l and l.startswith("-rwxr-xr-x") for l in line), s)
         check("/etc/cpkrom stays on a machine with the ROMs", any(l.endswith("cpkrom") for l in r), s)
-        r = rows(s, "cpk")
+        r = rows(s, "cpk -h")          # (alone it is a menu)
         check("cpk runs", any("usage" in l.lower() or "cpk" in l and "install" in l for l in r), s)
         r = rows(s, "rm /usr/bin/cpk; /etc/cpkrom")
         check("cpkrom by hand says where it wrote", any("cpkrom: /usr/bin/cpk from the ROMs" in l for l in r), s)

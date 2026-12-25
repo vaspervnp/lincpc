@@ -4,7 +4,7 @@
 // Two scalar multiplications are minutes each on a CPC and do not depend on the client, so they
 // are made before one calls (prepare): the ephemeral key pair, and the nonce of the signature
 // with its point R (ed25519.h). On the path of a login is the one that cannot be prepared,
-// X25519 of the client's key (about 2.5 minutes), then hashes and a little arithmetic.
+// X25519 of the client's key (about 1.5 minutes), then hashes and a little arithmetic.
 #include "sshd.h"
 
 unsigned char g_sid[32];
@@ -68,7 +68,7 @@ int host_key(const char *path)
         memcpy(g_ha, h, 32);
         memcpy(g_hpub, k + 32, 32);
     } else {
-        say("no host key: making one (on a CPC about 3.5 minutes, once)");
+        say("no host key: making one (on a CPC about 2 minutes, once)");
         rnd_bytes(k, 32);
         ed25519_key(g_ha, pre, g_hpub, k);
         memcpy(k + 32, g_hpub, 32);
@@ -94,7 +94,7 @@ void prepare()
     long t;
     if (g_ready)
         return;
-    say("preparing the next key exchange (on a CPC about 6 minutes)");
+    say("preparing the next key exchange (on a CPC about 3.5 minutes)");
     t = pf_ticks();
     rnd_bytes(g_eph, 32);
     x25519(g_qs, g_eph, x25519_base);
@@ -279,7 +279,7 @@ int kex()
     q = in_str(&qn);
     if (!q || qn != 32)
         return fail("the client's key is not 32 bytes");
-    say("key exchange: X25519 (on a CPC about 2.5 minutes)");
+    say("key exchange: X25519 (on a CPC about 1.5 minutes)");
     t = pf_ticks();
     x25519(k, g_eph, q);
     for (i = 0; i < 32 && !k[i]; i++)

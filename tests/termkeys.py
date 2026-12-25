@@ -11,6 +11,7 @@ counted alone and "[C" went into the text. On the 1MB emulator, with the desktop
   - joe in a Terminal window: right twice and a letter: the letter is after the second letter of
     the line, and no bracket is in it; down and a letter: on the second line;
   - fm in a Terminal window: down moves its bar and does not leave it (ESC alone leaves fm);
+  - cpk's menu in a Terminal window (plan item 210): down goes down, right opens a group, left leaves it;
   - joe on the console, as before.
 
 It wants the 1MB emulator: CPCEMU_DIR=build/cpcemu1m. SHOTS: a prefix for pictures of the screen.
@@ -37,18 +38,21 @@ def check(what, ok, show=None):
 
 def main():
     import cpctest
-    from cpctest import K_RIGHT, K_DOWN
+    from cpctest import K_RIGHT, K_DOWN, K_LEFT
     import cc as cctest
     import deskprof
     os.makedirs(BUILD, exist_ok=True)
     shots = sys.argv[1] if len(sys.argv) > 1 else None
     files = {"DESKMOD": "desk/kmod.bin", "DESK": "desk/DESK", "STARTX": "desk/STARTX", "DESK.1": "desk/DESK.1",
-             "DESKTERM": "desk/DESKTERM", "JOE": "joe/JOE", "FM": "FM"}
+             "DESKTERM": "desk/DESKTERM", "JOE": "joe/JOE", "FM": "FM", "CPK": "cpk/CPK"}
     for name, path in files.items():
         shutil.copy(os.path.join(ROOT, "build", path), os.path.join(BUILD, name))
     b = TEXT.encode()
     open(os.path.join(BUILD, "T.TXT"), "wb").write(b + b"\x1a" * (-len(b) % 128))
-    discs = [("tk1.dsk", ("DESKMOD", "DESK", "STARTX", "DESKTERM", "T.TXT")), ("tk2.dsk", ("DESK.1", "JOE", "FM"))]
+    b = (b"P one\nV 1.0\nD The first package\nG first\nT first First group\nT second Second group\nS 10\nI 10\nH 0\nF one.lpk\n\n"
+         b"P two\nV 2.0\nD The other package\nG second\nS 10\nI 10\nH 0\nF two.lpk\n")
+    open(os.path.join(BUILD, "I.TXT"), "wb").write(b + b"\x1a" * (-len(b) % 128))
+    discs = [("tk1.dsk", ("DESKMOD", "DESK", "STARTX", "DESKTERM", "T.TXT", "I.TXT")), ("tk2.dsk", ("DESK.1", "JOE", "FM", "CPK"))]
     for k, (name, names) in enumerate(discs):
         d = os.path.join(BUILD, name)
         if k == 0:
@@ -59,7 +63,7 @@ def main():
                 os.remove(d)
             subprocess.run(["iDSK", name, "-n"], cwd=BUILD, check=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
         for f in names:
-            subprocess.run(["iDSK", name, "-i", f, "-t", "0" if f == "T.TXT" else "2"], cwd=BUILD, check=True,
+            subprocess.run(["iDSK", name, "-i", f, "-t", "0" if f.endswith(".TXT") else "2"], cwd=BUILD, check=True,
                            stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
         if cpctest.disc_free(d)[0] < 0:
             sys.exit("FAIL: the test disc %s is full" % d)
@@ -70,8 +74,9 @@ def main():
     for c in ["mkdir /usr/lib; mkdir /usr/lib/desk", "cp /media/fd0/deskmod /usr/lib/desk/kmod.bin",
               "cp /media/fd0/desk /usr/bin/desk", "cp /media/fd0/startx /usr/bin/startx",
               "cp /media/fd0/deskterm /usr/bin/deskterm", "cp /media/fd0/t.txt /root/t.txt; cp /root/t.txt /root/u.txt",
-              "disc2", "cp /media/fd0/desk.1 /usr/bin/desk.1", "cp /media/fd0/joe /usr/bin/joe", "cp /media/fd0/fm /usr/bin/fm",
-              "chmod 755 /usr/bin/desk* /usr/bin/startx /usr/bin/joe /usr/bin/fm"]:
+              "mkdir /root/r; cp /media/fd0/i.txt /root/r/INDEX",
+              "disc2", "cp /media/fd0/cpk /usr/bin/cpk", "cp /media/fd0/desk.1 /usr/bin/desk.1", "cp /media/fd0/joe /usr/bin/joe", "cp /media/fd0/fm /usr/bin/fm",
+              "chmod 755 /usr/bin/desk* /usr/bin/startx /usr/bin/joe /usr/bin/fm /usr/bin/cpk"]:
         if c.startswith("disc"):
             cctest.swap(s, os.path.join(BUILD, discs[int(c[4]) - 1][0]))
         elif not until(s, c, "i", 6000) and not c.startswith("mkdir"):
@@ -260,6 +265,19 @@ def main():
     check("down: fm is still there (an ESC alone would have left it)", "fm" in procs() and any("t.txt" in l for l in screen()),
           lambda: (procs(), screen()[:6]))
     shot("fm")
+    tty2("deskterm /usr/bin/cpk -s /root/r &")
+    away()
+    line = lambda t: next((l for l in screen() if t in l), "")
+    check("cpk's menu in a Terminal window", wait(lambda: "Second group" in line("Second")), lambda: (procs(), screen()))
+    s.press(K_DOWN)
+    s.frames(100)
+    s.press(K_RIGHT)
+    check("down, right: the second group's package", wait(lambda: "The other package" in line("two"), 40), screen)
+    shot("cpk")
+    s.press(K_LEFT)
+    check("left: the groups again", wait(lambda: "First group" in line("First"), 40), screen)
+    s.type("q")
+    check("Q: it ends", wait(lambda: "cpk" not in procs(), 40), procs)
     print("termkeys: %d failed" % bad if bad else "termkeys: all passed")
     return 1 if bad else 0
 

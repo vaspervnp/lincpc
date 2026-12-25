@@ -59,6 +59,11 @@ D An editor for C++ and C# projects, with builds and the line where a program fa
 N where                         what it needs (other packages), on one line
 Q ram m4                        what it needs of the machine: ram (a RAM expansion), m4 (an
                                 M4 Board), sf2 (a SYMBiFACE II)
+M 1024                          the K of RAM without which it is of no use (plan item 210: a group,
+                                and the menu, leave it out on a smaller machine; its own name does not)
+G devel tools                   the groups it is in
+T devel Programming: C, C++     in the first block only: a group's name and its title, a line for each
+                                group that INDEX has packages of, in the order the menu shows them
 K term                          its kind as a whole: desk if any of its programs is the
                                 desktop's, else term (for the Apps of desk 1.4, which knew no
                                 B lines)
@@ -144,7 +149,7 @@ Y service hellendb stop    what to run before it is removed
 
 ## 8. cpk on the CPC
 
-- **C++ with the SDK** (the rule of plan.md, 2026-12-12), built by `tools/lcc.py`. **Built:** 29K in two parts, 32 pages of private memory (its tables and the largest step, unpacking, need 6K of stack and data; with fewer pages the stack ran into the data, which on a Z80 overwrites the system: it runs with `stackguard()` since).
+- **C++ with the SDK** (the rule of plan.md, 2026-12-12), built by `tools/lcc.py`. **Built:** 48.8K in three parts, 60 pages of private memory (29K and 32 until the groups and the menu of 1.9: the packages of INDEX are a table in memory, 80 of them at most; its three ROMs hold 49,104 bytes, 278 more than it has; its tables and the largest step, unpacking, need 14K of stack and data; with fewer pages the stack ran into the data, which on a Z80 overwrites the system: it runs with `stackguard()` since).
 - **HTTP/1.0 GET** over the socket calls of `unistd.h` (`resolve`, `connect`, `read`), with `Host:` and `Connection: close`. It follows a redirect to another `http://` address and refuses `https://`. It is written once as `sdk/include/http.h`, so other C++ programs get it too (C# has `HttpClient`).
 - **Streaming:** the socket goes straight into a file in the cache, 128 bytes at a time. Unpacking reads the file back the same way, with the CRC-32 worked out as the bytes pass. Nothing larger than one buffer is ever in memory.
 - **Replacing itself:** `cpk install cpk` writes `/usr/bin/cpk.new`, and the running copy renames it into place as its last step. That is safe, because a loaded program runs from its own pages and not from the file.

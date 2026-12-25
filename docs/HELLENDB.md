@@ -27,7 +27,7 @@ HellenDB is the package `hellendb` for `cpk` ([CPK.md](CPK.md)), on the network 
 
 ```
 root@lincpc:/root# cpk install hellendb              (or from its disc: cpk -s /media/fd0 install hellendb)
-2 to install: service 1.0 hellendb 1.3
+2 to install: service 1.0 hellendb 1.4
 ```
 
 It puts `hellendb` in `/usr/bin` (67K, more than a file of LinCPC holds: `hellendb` and `hellendb.1` beside it), and the example `/usr/share/hellendb/shop.sql`. It brings the package `service`, the command that starts it as a service. `/usr/bin` is part of what LinCPC saves, so this is done once.

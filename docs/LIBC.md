@@ -191,7 +191,7 @@ printf("%ld bytes, %.1f%% free\n", total, free * 100.0 / total);   /* lcc only *
 | `char *strchr(const char *s, int c)` | *both.* The first byte `c` in `s` (also the 0 at its end, for `c` = 0), or `NULL`. |
 | `char *memcpy(char *to, const char *from, int n)` | *both.* `n` bytes (`ldir`, 21 T-states a byte); returns `to`. The two must not overlap with `to` above `from`. |
 | `char *memmove(char *to, const char *from, int n)` | *both.* The same; they may overlap. |
-| `int memcmp(const char *a, const char *b, int n)` | *both.* −1, 0 or 1, over `n` bytes. |
+| `int memcmp(const char *a, const char *b, int n)` | *both.* −1, 0 or 1, over `n` bytes. In `lcc`'s programs two bytes at a time, 11.5 µs a byte (80 bytes that are the same: 1.2 ms with the call); in `cc`'s 19 µs, a shorter loop, since `cc` puts the whole library in every program (`lcc.py --lib-define LX_CMP1` chooses it too). |
 | `char *memset(char *to, int c, int n)` | *both.* `n` bytes of `c`; returns `to`. |
 | `char *memchr(const char *s, int c, int n)` | *both.* The first byte `c` of the `n` (`cpir`, 21 T-states a byte), or `NULL`. |
 | `char *strerror_r(int err, char *buf, int size)` | *both.* The system's text for an error number into `buf`, from the kernel (`sysinfo(SI_STRERR)`); returns `buf`. `size` is not checked: give 40 bytes. |
@@ -703,10 +703,10 @@ Names that begin with two underscores (`__mul`, `__div`, `__enter`, `__leave`, `
 | | |
 |---|---|
 | `SHA_ASM` | a block of SHA-256 is `sha256_blka`, about 13 times faster; of SHA-512 `sha512_blka` |
-| `FE_MUL_ASM` | the field's `fe_mul`, `fe_sqr`, `fe_add`, `fe_sub` are `fe_mula`, `fe_sqra`, `fe_adda`, `fe_suba`: a table of quarter squares (1K) instead of 16-bit multiplications |
-| `AES_ASM` | a block of AES-128 is `aes128_blka`, `ghash_mul4` is `ghash_mula`, `ghash_mul8` is `ghash_mul8a` |
+| `FE_MUL_ASM` | the field's `fe_mul`, `fe_sqr`, `fe_add`, `fe_sub`, `fe_mulx`, `fe_mulw` are `fe_mula`, `fe_sqra`, `fe_adda`, `fe_suba`, `fe_mulxa`, `fe_mulwa`: a product is the sum of multiples of one number (5 pages) instead of 16-bit multiplications |
+| `AES_ASM` | a block of AES-128 is `aes128_blka`, `ghash_mul4` is `ghash_mula`, `ghash_mul8` is `ghash_mul8a`, and `aes128_ctr` and `ghash8_blocks` take their blocks one after the other in the library (`aes128_ctra`, `ghash8_blocksa`) |
 
-Everything is bytes in memory: keys, digests and messages are `unsigned char *`, lengths `unsigned` (a message below 64K per call; the hashes count up to 512M in all). A digest buffer must be as long as the digest. `tests/crypto.py` checks each against Python's `cryptography` and times it on the CPC. Costs: an X25519 scalar multiplication is 1287 `fe_mul`, 1274 `fe_sqr` and 255 short `fe_mul`, about 147 seconds with `FE_MUL_ASM` (plan item 23).
+Everything is bytes in memory: keys, digests and messages are `unsigned char *`, lengths `unsigned` (a message below 64K per call; the hashes count up to 512M in all). A digest buffer must be as long as the digest. `tests/crypto.py` checks each against Python's `cryptography` and times it on the CPC. Costs: an X25519 scalar multiplication is 1287 `fe_mul` (765 of them `fe_mulx`), 1274 `fe_sqr` and 255 short `fe_mul`, about 82 seconds with `FE_MUL_ASM` (147 until plan item 211); a block of AES-GCM as `aes128_ctr` and `ghash8_blocks` seal it 9 ms.
 
 ### sha256.h
 
@@ -761,10 +761,12 @@ AES-128 and GHASH, the parts of AES-GCM (`aes128-gcm@openssh.com`).
 | `void aes128_block(unsigned char *rk, unsigned char *in, unsigned char *out)` | encrypts one block of 16 bytes |
 | `void ghash_mul(unsigned char *x, unsigned char *h)` | `x = x · h` in GCM's GF(2^128), bit by bit |
 | `void ghash_table(unsigned char *tab, unsigned char *h)`, `void ghash_mul4(unsigned char *x, unsigned char *tab)` | a table of 304 bytes for `h`, once a key, and the product by it 4 bits at a time (Shoup) |
-| `void ghash_table8(unsigned char *tab, unsigned char *h)`, `void ghash_mul8(unsigned char *x, unsigned char *tab)` | a table of 4624 bytes that starts on a page boundary (an address with 0 as its low byte), 8 bits at a time: twice as fast again |
+| `void ghash_table8(unsigned char *tab, unsigned char *h)`, `void ghash_mul8(unsigned char *x, unsigned char *tab)` | a table of 4640 bytes that starts on a page boundary (an address with 0 as its low byte), 8 bits at a time: three times as fast again |
+| `void aes128_ctr(unsigned char *rk, unsigned char *cb, unsigned char *p, int n)` | `p ^=` the key stream of the counter block `cb`, `n` bytes in whole blocks; the last 4 bytes of `cb` count up, big endian (GCM's counter) |
+| `void ghash8_blocks(unsigned char *x, unsigned char *c, int n, unsigned char *tab)` | for each block of `c` (`n` bytes, whole blocks): `x ^=` it, `x = x · h` by the table of `ghash_table8` |
 | `void aes_init()`, `unsigned char aes_xt(unsigned char x)`, `void ghash_half(unsigned char *r, unsigned char *v)`, `unsigned ghash_last4[16]` | the S-box, x · 2 in GF(2^8), a shift right in GF(2^128), the reduction words of the 4-bit table |
 | `aes_sbox` | the S-box: an array of 256 bytes, or with `AES_ASM` a pointer to it in `aes_tabs` (767 bytes: the S-box on a page boundary and x · 2 in the next page) |
-| `aes128_blka`, `ghash_mula`, `ghash_mul8a` | with `AES_ASM`: the library's routines, `(rk, in, out, tab)`, `(x, tab)`, `(x, tab)` |
+| `aes128_blka`, `aes128_ctra`, `ghash_mula`, `ghash_mul8a`, `ghash8_blocksa` | with `AES_ASM`: the library's routines, `(rk, in, out, tab)`, `(rk, cb, p, n, tab)`, `(x, tab)`, `(x, tab)`, `(x, c, n, tab)` |
 
 ### x25519.h
 
@@ -775,15 +777,17 @@ Curve25519 Diffie-Hellman (RFC 7748). A number of the field (mod p = 2^255 − 1
 | `void x25519(unsigned char *out, unsigned char *scalar, unsigned char *point)` | `out = scalar · point`, all 32 bytes, little endian. `x25519(shared, my_secret, their_public)`; `x25519(my_public, my_secret, x25519_base)` |
 | `unsigned char x25519_base[32]` | the base point, 9 |
 | `typedef unsigned fe[16]`, `fe x25519_a24` | the field's numbers; 121665 |
-| `void fe_init()` | builds the table of `FE_MUL_ASM` once (nothing without it) |
+| `void fe_init()` | finds the pages of `FE_MUL_ASM` once (nothing without it) |
 | `void fe_copy(unsigned *r, unsigned *a)`, `void fe_set(unsigned *r, unsigned v)` | |
 | `void fe_add(unsigned *r, unsigned *a, unsigned *b)`, `void fe_sub(unsigned *r, unsigned *a, unsigned *b)` | mod p |
 | `void fe_mul(unsigned *r, unsigned *a, unsigned *b)`, `void fe_sqr(unsigned *r, unsigned *a)` | mod p; with `FE_MUL_ASM` put a short number first (it skips its zero bytes) |
+| `void fe_mulx(unsigned *r, unsigned *a)` | `r = a · b` mod p with the `b` of the product before (of a square: its `a`): with `FE_MUL_ASM` its multiples are still there, a fifth less work |
+| `void fe_mulw(unsigned char *r, unsigned char *a, unsigned char *b)` | the whole product of two numbers of 32 bytes: 64 bytes at `r` (apart from `a` and `b`), not mod p; for numbers mod L |
 | `void fe_sqn(unsigned *r, unsigned *a, int n)` | `a` to the power 2^n |
 | `void fe_inv(unsigned *r, unsigned *a)` | 1 / `a` |
 | `void fe_pack(unsigned char *out, unsigned *a)`, `void fe_unpack(unsigned *r, unsigned char *in)` | fully reduced, as 32 bytes, and back |
 | `void fe_cswap(unsigned *a, unsigned *b, int bit)` | swaps when `bit` is 1, with the same work either way |
-| `fe_adda`, `fe_suba`, `fe_mula`, `fe_sqra`, `unsigned char fe_qtab[1407]`, `unsigned char fe_qpage` | with `FE_MUL_ASM`: the library's routines, the table and the page it starts on |
+| `fe_adda`, `fe_suba`, `fe_mula`, `fe_sqra`, `fe_mulxa`, `fe_mulwa`, `unsigned char fe_qtab[1535]`, `unsigned char fe_qpage` | with `FE_MUL_ASM`: the library's routines, their 5 pages (15 multiples, the sum) and the page they start on |
 
 ### ed25519.h
 
@@ -796,9 +800,9 @@ Ed25519 signatures (RFC 8032), for an SSH host key. Includes `x25519.h` and `sha
 | `void ed25519_nonce(unsigned char *r, unsigned char *R, unsigned char *rnd)` | prepares a nonce from 64 random bytes: `r` = `rnd` mod L, `R` = r·B packed. Minutes of work, done ahead |
 | `void ed25519_finish(unsigned char *sig, unsigned char *R, unsigned char *r, unsigned char *m, unsigned n, unsigned char *a, unsigned char *pub)` | the signature with a prepared nonce: two SHA-512s and a product mod L. As good as RFC 8032's when `r` is secret and used once |
 | `struct ge`, `void ge_add(struct ge *r, struct ge *p, struct ge *q)`, `void ge_dbl(struct ge *r, struct ge *p)`, `void ge_base_mul(struct ge *r, unsigned char *s)`, `void ge_pack(unsigned char *out, struct ge *p)` | points in extended coordinates (`fe x, y, z, t`): addition, doubling, `s`·B, the 32-byte form |
-| `void sc_modl(unsigned char *r, long *x)`, `void sc_reduce(unsigned char *r, unsigned char *h)` | scalars mod L: of 64 limbs, of 64 bytes |
+| `void sc_reduce(unsigned char *r, unsigned char *h)`, `int sc_addsub(unsigned char *r, unsigned char *x, int nx, unsigned char *k, unsigned char *p, int n)` | scalars: `r = h` mod L, `h` 64 bytes (three products of `fe_mulw`: 0.13 s); `r = x + k − p` over `n` bytes, 0 when below 0 |
 | `void ed_hash(unsigned char *out, unsigned char *a, unsigned char *b, unsigned char *m, unsigned n)` | SHA-512 of `a` and `b` (32 bytes each, or 0 for none) and `m` |
-| `fe ed_d2`, `fe ed_bx`, `fe ed_by`, `long ed_L[32]` | 2d, the base point, L |
+| `fe ed_d2`, `fe ed_bx`, `fe ed_by`, `ed_lb`, `ed_c`, `ed_c16`, `ed_k1`, `ed_k2` | 2d, the base point; L, c = L − 2^252, 16c, 2^133 L, 2^8 L as bytes |
 
 ## 8. Index
 

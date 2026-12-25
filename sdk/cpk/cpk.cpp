@@ -1,13 +1,15 @@
 // cpk.cpp - the package manager of LinCPC (pkmanager.md); linpk until 2026-12-15
 //
+//      cpk                           a menu: groups of packages and what is in them, to choose from
 //      cpk update                    fetch the list of packages of every source
-//      cpk install NAME ...          install them, and what they need
+//      cpk install NAME ...          install them, and what they need; @GROUP is all of a group
 //      cpk remove NAME ...           take their files away again (--purge: configuration too)
 //      cpk upgrade                   newer versions of everything installed
 //      cpk list [--installed] [WORD] what there is, or what is here; with WORD only the packages
 //                                      whose name or description has it (a page at a time on a terminal)
 //                                      and what its programs are: (terminal), (desktop) or both
 //      cpk search WORD               the same as list WORD
+//      cpk group [NAME]              the groups of packages, or what is in one (list @NAME)
 //      cpk show NAME                 everything about one package, with its programs
 //      cpk clean                     empty the download cache
 //      cpk source [add URL | del N]  the sources (/etc/cpk/sources)
@@ -15,7 +17,7 @@
 //      -y      answer yes                -s SOURCE   only this source, for this command:
 //                                                    a directory (a disc: /media/fd0) or http://
 //
-//      on the PC:   tools/lcc.py sdk/cpk/cpk.cpp -o CPK --pages 32
+//      on the PC:   tools/lcc.py sdk/cpk/cpk.cpp -o CPK -I build/cpk --pages 60 --small
 //
 // A source is a repository: http://host/repo/0.9.0/ (fetched with http.h, the M4 Board's
 // sockets) or a directory, file:/dir/ or /dir, such as a disc made by tools/mkrepo.py. It
@@ -37,6 +39,9 @@
 #include <fcntl.h>
 #include <http.h>
 
+#ifdef __LINCPC__                       // Three parts and no more: the ROMs that bring cpk hold 49,104 bytes
+#pragma part writable install_todo
+#endif
 #ifndef SI_MEM                          // (the small headers of cc do not have the kernel's numbers)
 #define SI_MEM 0
 #define SI_MOUNT 5
@@ -53,7 +58,7 @@ const char *g_lib = "/var/lib/cpk";
 const char *g_status = "/var/lib/cpk/status";
 const char *g_default = "# cpk: where packages come from, a line per repository; the first that has one wins\n"
                         "http://lincpc.revive8bit.com/repo/0.9.0/\n";
-enum { NSRC = 4, NTODO = 16 };
+enum { NSRC = 4 };
 #define PART 61440L                     // the pieces of a large package (a long: 61440 is no int)
 
 int g_yes, g_purge, g_inst;
@@ -62,6 +67,9 @@ int g_nsrc;
 int g_only;                             // -s: a source for this command only
 char g_cache[24];
 char g_line[160];
+int g_changed;                          // something was installed or removed
+int g_refused;                          // the answer to "Go on?" was no
+int g_copied;                           // a bit a source: its INDEX is read from a copy in /tmp (the menu)
 
 // ---- CRC-32 (zlib's), kept in two halves of 16 bits ----
 // The loop over the bytes is crc.asm (build/cpk/crc.h, tools/mkblob.py): in C it was most of
@@ -75,29 +83,34 @@ char g_crcx[crc_size];
 enum { IOB = 512 };
 char g_io[IOB];                         // what is fetched and unpacked goes through this
 
-void crc_init()
-{
-    unsigned lo, hi;
-    int i, k;
-    for (i = 0; i < 256; i++) {
-        lo = i;
-        hi = 0;
-        for (k = 0; k < 8; k++) {
-            if (lo & 1) {
-                lo = ((lo >> 1) | (hi << 15)) ^ 0x8320;
-                hi = (hi >> 1) ^ 0xEDB8;
-            } else {
-                lo = (lo >> 1) | (hi << 15);
-                hi = hi >> 1;
-            }
+void crc_init()                         // the table: each of its halves out of the ones before (a byte
+{                                       // at a time, eight steps each, it took a second)
+    unsigned lo = 1, hi = 0, i, j, odd;
+    if (g_thi[1])
+        return;
+    for (i = 128; i; i >>= 1) {
+        odd = lo & 1;
+        lo >>= 1;
+        if (hi & 1)
+            lo |= 0x8000;
+        hi >>= 1;
+        if (odd) {
+            lo ^= 0x8320;
+            hi ^= 0xEDB8;
         }
-        g_tlo[i] = lo;
-        g_thi[i] = hi;
+        for (j = 0; j < 256; j += i + i) {
+            g_tlo[i + j] = lo ^ g_tlo[j];
+            g_thi[i + j] = hi ^ g_thi[j];
+        }
     }
     memcpy(g_crcx, crc_code, crc_size);
 }
 
-void crc_start() { g_crc[0] = 0xFFFF; g_crc[1] = 0xFFFF; }
+void crc_start()
+{
+    crc_init();
+    g_crc[0] = g_crc[1] = 0xFFFF;
+}
 
 void crc_add(const char *p, int n)
 {
@@ -276,10 +289,11 @@ void pg_fetched()                       // Fetched 21K in 6s (3K/s)
 
 void strncpy0(char *to, const char *from, int size)     // at most size - 1 characters, and the 0
 {
-    int i;
-    for (i = 0; from[i] && i < size - 1; i++)
-        to[i] = from[i];
-    to[i] = 0;
+    int n = strlen(from);
+    if (n >= size)
+        n = size - 1;
+    memcpy(to, from, n);
+    to[n] = 0;
 }
 
 int lower(int c) { return c >= 'A' && c <= 'Z' ? c + 32 : c; }
@@ -312,20 +326,25 @@ int in_list(const char *list, const char *name)         // name among the words 
 
 int word(const char *list, int k, char *out, int size)  // the k-th word of list: 1, or 0 if there is none
 {
-    int i;
+    const char *e;
+    int n;
     for (;;) {
         while (*list == ' ')
             list++;
         if (!*list)
             return 0;
+        e = strchr(list, ' ');
         if (!k--)
             break;
-        while (*list && *list != ' ')
-            list++;
+        if (!e)
+            return 0;
+        list = e;
     }
-    for (i = 0; list[i] && list[i] != ' ' && i < size - 1; i++)
-        out[i] = list[i];
-    out[i] = 0;
+    n = e ? e - list : strlen(list);
+    if (n >= size)
+        n = size - 1;
+    memcpy(out, list, n);
+    out[n] = 0;
     return 1;
 }
 
@@ -350,6 +369,14 @@ int vercmp(const char *a, const char *b)                // <0, 0, >0: numbers an
 }
 
 int is_http(const char *s) { return !memcmp(s, "http", 4); }
+
+void put(int fd, const char *s) { write(fd, s, strlen(s)); }
+
+void tilde(char *out, const char *path) // the name a file has until its package has checked out
+{
+    strcpy(out, path);
+    strcat(out, "~");
+}
 
 void path2(char *out, const char *dir, const char *name)
 {
@@ -396,19 +423,30 @@ int copy_file(const char *from, const char *to)         // 0, or -1 (errno)
 class Lines {
     char buf[128];
     int fd, n, at;
+    unsigned end;                       // where in the file the buffer ends
 public:
-    Lines(const char *path) { fd = open(path, O_RDONLY, 0); n = 0; at = 0; }
+    Lines(const char *path) { fd = open(path, O_RDONLY, 0); n = 0; at = 0; end = 0; }
     ~Lines() { if (fd >= 0) close(fd); }
     int ok() { return fd >= 0; }
+    unsigned tell() { return end - n + at; }    // where the next line begins
+    int seek(unsigned to);              // 0: a file that cannot (a floppy's)
     int next(char *line, int size);     // 1 and the line without its end, 0 when there is none left
 };
 
-int Lines::next(char *line, int size)
+int Lines::seek(unsigned to)
 {
-    int len = 0, c, any = 0;
-    if (fd < 0)
+    if (fd < 0 || lseek(fd, to) < 0)
         return 0;
-    for (;;) {
+    end = to;
+    n = at = 0;
+    return 1;
+}
+
+int Lines::next(char *line, int size)
+{                                       // (by memchr and memcpy: a character at a time the list of 48
+    int len = 0, k, m;                  // packages, 10K, took twelve seconds)
+    char *p, *e, *z;
+    while (fd >= 0) {
         if (at == n) {
             n = read(fd, buf, 128);
             at = 0;
@@ -416,24 +454,34 @@ int Lines::next(char *line, int size)
                 n = 0;
                 break;
             }
+            end += n;
         }
-        c = buf[at++];
-        if (c == 26) {
+        p = buf + at;
+        e = memchr(p, 10, n - at);
+        k = e ? e - p : n - at;
+        z = memchr(p, 26, k);           // (the end of a CP/M text)
+        if (z)
+            k = z - p;
+        m = size - 1 - len;
+        if (m > k)
+            m = k;
+        memcpy(line + len, p, m);
+        len += m;
+        at += k;
+        if (z) {
             at = n = 0;
             close(fd);
             fd = -1;
-            break;
-        }
-        any = 1;
-        if (c == 10) {
+        } else if (e) {
+            at++;
+            if (len && line[len - 1] == 13)
+                len--;
             line[len] = 0;
             return 1;
         }
-        if (c != 13 && len < size - 1)
-            line[len++] = c;
     }
     line[len] = 0;
-    return any && len > 0;
+    return len > 0;
 }
 
 // ---- the sources ----
@@ -448,7 +496,7 @@ void sources_load()
         mkdir("/etc/cpk", 0755);
         k = open(g_sources, O_WRONLY | O_CREAT | O_TRUNC, 0644);
         if (k >= 0) {
-            write(k, g_default, strlen(g_default));
+            put(k, g_default);
             close(k);
         }
         strcpy(g_src[0], "http://lincpc.revive8bit.com/repo/0.9.0/");
@@ -478,6 +526,11 @@ void sources_load()
 void index_path(int n, char *out)       // where the INDEX of source n is read from
 {
     char num[4];
+    if (g_copied & 1 << n) {
+        strcpy(out, "/tmp/cpkidx0");
+        out[11] += n;
+        return;
+    }
     if (!is_http(g_src[n])) {
         path2(out, g_src[n], "INDEX");
         return;
@@ -504,6 +557,9 @@ struct Pkg {
     long inst;
     char crc[10];
     char files[96];
+    char groups[48];                    // the groups it is in (G)
+    unsigned mem;                       // so many K of RAM or it is of no use (M; 0: any)
+    unsigned dat;                       // where in INDEX its description is
     int src;
     char kinds;                         // its programs (B lines): 1 the terminal's, 2 the desktop's
 };
@@ -514,12 +570,44 @@ int is_desk(const char *v)              // a B line's program of the desktop: "B
     return n > 5 && !strcmp(v + n - 5, " desk");
 }
 
+// ---- the groups of packages (plan item 210) ----
+// INDEX names them in lines of its first block, "T games Games": the name, the title; and in each
+// package's block the groups it is in, "G desktop tools" (tools/mkrepo.py). An older cpk passes
+// over both.
+enum { NGROUP = 12 };
+char g_gname[NGROUP][12], g_gtitle[NGROUP][44];
+int g_ng;
+
+int group(const char *name, int add)    // its number; add: a new one if there is none; -1
+{
+    for (int k = 0; k < g_ng; k++)
+        if (!strcmp(g_gname[k], name))
+            return k;
+    if (!add || g_ng == NGROUP)
+        return -1;
+    strncpy0(g_gname[g_ng], name, 12);
+    strncpy0(g_gtitle[g_ng], name, 44);
+    return g_ng++;
+}
+
+void group_title(const char *v)         // of a T line
+{
+    char w[12];
+    word(v, 0, w, 12);
+    int k = strlen(w), g = group(w, 1);
+    if (g >= 0 && v[k] == ' ')
+        strncpy0(g_gtitle[g], v + k + 1, 44);
+}
+
+int g_brief;                            // only what items_load wants of a block
+
 int pkg_next(Lines *f, Pkg *p)          // the next block: 1, 0 at the end of the file
 {
     int any = 0;
     char *v;
+    unsigned at;
     memset(p, 0, sizeof(Pkg));
-    while (f->next(g_line, 160)) {
+    while (at = f->tell(), f->next(g_line, 160)) {
         if (!g_line[0]) {
             if (any)
                 return 1;
@@ -529,16 +617,21 @@ int pkg_next(Lines *f, Pkg *p)          // the next block: 1, 0 at the end of th
             continue;
         v = g_line + 2;
         any = 1;
+        if (g_brief && strchr("BKHF", g_line[0]))
+            continue;
         switch (g_line[0]) {
         case 'P': strncpy0(p->name, v, 16); break;
         case 'V': strncpy0(p->ver, v, 12); break;
-        case 'D': strncpy0(p->desc, v, 100); break;
+        case 'D': p->dat = at + 2; if (!g_brief) strncpy0(p->desc, v, 100); break;
         case 'N': strncpy0(p->needs, v, 48); break;
         case 'Q': strncpy0(p->req, v, 24); break;
         case 'S': p->size = atol(v); break;
         case 'I': p->inst = atol(v); break;
         case 'H': strncpy0(p->crc, v, 10); break;
         case 'F': strncpy0(p->files, v, 96); break;
+        case 'G': strncpy0(p->groups, v, 48); break;
+        case 'M': p->mem = atoi(v); break;
+        case 'T': group_title(v); break;
         case 'B': p->kinds |= is_desk(v) + 1; break;
         }
     }
@@ -561,7 +654,7 @@ int find(const char *name, Pkg *p)      // the package of that name in the first
     return 0;
 }
 
-int no_index()                          // 1 (and says so) when there is nothing to look in
+int have_index()                        // there is something to look in
 {
     char path[80];
     int n, fd;
@@ -570,9 +663,16 @@ int no_index()                          // 1 (and says so) when there is nothing
         fd = open(path, O_RDONLY, 0);
         if (fd >= 0) {
             close(fd);
-            return 0;
+            return 1;
         }
     }
+    return 0;
+}
+
+int no_index()                          // 1 (and says so) when there is not
+{
+    if (have_index())
+        return 0;
     printf("cpk: no list of packages: run cpk update first\n");
     return 1;
 }
@@ -597,10 +697,10 @@ void status_set(const char *name, const char *given)   // given 0: the package i
 {
     char tmp[40], w[16], line[96];
     int out;
+    g_changed = 1;
     if (given)
         strncpy0(line, given, 96);      // (it may be g_line, which the reading below uses)
-    strcpy(tmp, g_status);
-    strcat(tmp, "~");
+    tilde(tmp, g_status);
     out = open(tmp, O_WRONLY | O_CREAT | O_TRUNC, 0644);
     if (out < 0)
         return;
@@ -609,14 +709,14 @@ void status_set(const char *name, const char *given)   // given 0: the package i
         while (f.next(g_line, 160)) {
             word(g_line, 0, w, 16);
             if (strcmp(w, name)) {
-                write(out, g_line, strlen(g_line));
-                write(out, "\n", 1);
+                put(out, g_line);
+                put(out, "\n");
             }
         }
     }
     if (given) {
-        write(out, line, strlen(line));
-        write(out, "\n", 1);
+        put(out, line);
+        put(out, "\n");
     }
     close(out);
     rename(tmp, g_status);
@@ -843,31 +943,199 @@ int ask()                               // 1: go on
     if (g_yes)
         return 1;
     printf("Go on? [Y/n] ");
-    if (getline(a, 8) < 0)
-        return 0;
-    return !a[0] || a[0] == 'y' || a[0] == 'Y';
+    if (getline(a, 8) >= 0 && (!a[0] || a[0] == 'y' || a[0] == 'Y'))
+        return 1;
+    g_refused = 1;
+    return 0;
 }
 
-int machine_has(const char *req)        // 0, or says what is missing and 1
+// ---- what the machine has ----
+enum { L_NO, L_RAM, L_M4, L_SF2, L_WHAT, L_MEM, L_NEEDS };
+const char *g_lack[7] = {"", "a RAM expansion", "an M4 Board", "a SYMBiFACE II", "a newer cpk", "more RAM",
+                         "another package"};
+unsigned g_kram;                        // its RAM in K, 0: not asked yet
+int g_banks, g_hw[2];                   // its banks; an M4 Board, a SYMBiFACE II
+
+int lacks(const char *req, unsigned mem)        // what a package wants of the machine and it has not: L_
 {
     char info[64], w[12];
     int k;
+    if (!g_kram) {
+        sysinfo(SI_MEM, 0, info);
+        g_kram = (info[0] & 255) | (info[1] & 255) << 8;
+        g_banks = info[6] & 255;
+        sysinfo(SI_HW, 0, info);
+        g_hw[0] = info[0];
+        g_hw[1] = info[1];
+    }
     for (k = 0; word(req, k, w, 12); k++) {
         if (!strcmp(w, "ram")) {
-            sysinfo(SI_MEM, 0, info);
-            if ((info[6] & 255) > 5)
-                continue;
-            printf("cpk: it needs a RAM expansion\n");
-        } else if (!strcmp(w, "m4") || !strcmp(w, "sf2")) {
-            sysinfo(SI_HW, 0, info);
-            if (info[w[0] == 'm' ? 0 : 1])
-                continue;
-            printf("cpk: it needs %s\n", w[0] == 'm' ? "an M4 Board" : "a SYMBiFACE II");
+            if (g_banks <= 5)
+                return L_RAM;
+        } else if (!strcmp(w, "m4")) {
+            if (!g_hw[0])
+                return L_M4;
+        } else if (!strcmp(w, "sf2")) {
+            if (!g_hw[1])
+                return L_SF2;
         } else
-            printf("cpk: it needs %s, which this cpk does not know\n", w);
-        return 1;
+            return L_WHAT;
     }
+    return mem > g_kram ? L_MEM : L_NO;
+}
+
+// ---- the packages in memory: what a command works out, and the menu ----
+enum { NITEM = 80, NONE = 255, AWAY = 254 };
+struct Item {
+    char name[16];
+    char ver[8];
+    char dep[4];                        // what it needs: other items (NONE: no more; AWAY: no source has it)
+    unsigned groups;                    // a bit a group
+    unsigned at, dat;                   // where in INDEX its block is, and its description
+    long size, inst;
+    char src;                           // the source (NONE: only installed)
+    char st;                            // 1 installed; 2 an older one is
+    char mark;                          // the menu: 1 to install, 2 to remove
+    char no;                            // what the machine lacks for it: L_
+};
+Item g_it[NITEM];
+int g_nit;
+char g_todo[NITEM];                     // the items to install, in the order they go in (what one needs
+int g_ntodo;                            // before it)
+Pkg g_p;                                // (one package for all that looks one up: a small stack)
+
+int here(Item *t, int g)                // it is of group g (g_ng: every package is)
+{
+    return g == g_ng || (t->groups & 1 << g) != 0;
+}
+
+int item(const char *name)              // the item of that name, or -1
+{
+    int c = name[0];
+    Item *t = g_it;
+    for (int i = 0; i < g_nit; i++, t++)
+        if (t->name[0] == c && !strcmp(t->name, name))
+            return i;
+    return -1;
+}
+
+int item_new(const char *name, const char *ver, int src)       // -1: no room
+{
+    Item *t = g_it + g_nit;
+    if (g_nit == NITEM) {
+        printf("cpk: more than %d packages: the rest are left out\n", NITEM);
+        return -1;
+    }
+    memset(t, 0, sizeof(Item));
+    strncpy0(t->name, name, 16);
+    strncpy0(t->ver, ver, 8);
+    memset(t->dep, NONE, 4);
+    t->src = src;
+    return g_nit++;
+}
+
+int item_read(int i, Pkg *p)            // its block of INDEX, whole
+{
+    char path[80];
+    if ((g_it[i].src & 255) == NONE)
+        return 0;
+    index_path(g_it[i].src, path);
+    Lines f(path);
+    f.seek(g_it[i].at);                 // (or from the beginning: a floppy)
+    while (pkg_next(&f, p))
+        if (!strcmp(p->name, g_it[i].name)) {
+            p->src = g_it[i].src;
+            return 1;
+        }
     return 0;
+}
+
+void items_load()                       // every package of every source, the first that has it wins
+{
+    char path[80], w[16], v[12];
+    unsigned need[NITEM], at;           // where in g_io what it needs is written, 0: nothing
+    int n, i, k, full = 0, end = 1;
+    Item *t;
+    g_nit = 0;
+    g_brief = 1;
+    memset(need, 0, sizeof(need));
+    for (n = 0; n < g_nsrc && !full; n++) {
+        index_path(n, path);
+        Lines f(path);
+        while (at = f.tell(), pkg_next(&f, &g_p)) {
+            if (n && item(g_p.name) >= 0)       // (an INDEX has a name once)
+                continue;
+            i = item_new(g_p.name, g_p.ver, n);
+            if (i < 0) {
+                full = 1;
+                break;
+            }
+            t = g_it + i;
+            t->at = at;
+            t->dat = g_p.dat;
+            t->size = g_p.size;
+            t->inst = g_p.inst;
+            t->no = lacks(g_p.req, g_p.mem);
+            for (k = 0; word(g_p.groups, k, w, 12); k++) {
+                int g = group(w, 1);
+                if (g >= 0)
+                    t->groups |= 1 << g;
+            }
+            k = strlen(g_p.needs);
+            if (k && end + k < IOB) {
+                need[i] = end;
+                strcpy(g_io + end, g_p.needs);
+                end += k + 1;
+            }
+        }
+    }
+    g_brief = 0;
+    {
+        Lines f(g_status);              // what is installed
+        while (f.next(g_line, 160)) {
+            word(g_line, 0, w, 16);
+            word(g_line, 1, v, 12);
+            i = item(w);
+            if (i < 0 && !full)
+                i = item_new(w, v, NONE);
+            if (i >= 0) {
+                t = g_it + i;
+                t->st = vercmp(t->ver, v) > 0 ? 2 : 1;
+            }
+        }
+    }
+    for (i = 0, t = g_it; i < g_nit; i++, t++)
+        for (k = 0; need[i] && k < 4 && word(g_io + need[i], k, w, 16); k++) {
+            n = item(w);
+            t->dep[k] = n < 0 ? AWAY : n;
+        }
+    do {                                // what needs a package that cannot be here cannot either
+        full = 0;
+        for (i = 0, t = g_it; i < g_nit; i++, t++)
+            for (k = 0; k < 4 && !t->no; k++) {
+                n = t->dep[k] & 255;
+                if (n == NONE)
+                    break;
+                if (n == AWAY || (g_it[n].no && !g_it[n].st)) {
+                    t->no = L_NEEDS;
+                    full = 1;
+                }
+            }
+    } while (full);
+}
+
+// a word of the command line that is a group: its number; -1: it is none; -2: said that there is none
+int group_arg(const char *a)
+{
+    int g;
+    if (*a != '@')
+        return item(a) >= 0 ? -1 : group(a, 0);
+    g = group(a + 1, 0);
+    if (g < 0) {
+        printf("cpk: no group %s (cpk group lists them)\n", a + 1);
+        return -2;
+    }
+    return g;
 }
 
 int cmd_update()
@@ -884,8 +1152,7 @@ int cmd_update()
     for (n = 0; n < g_nsrc; n++) {
         if (is_http(g_src[n])) {
             index_path(n, path);
-            strcpy(tmp, path);
-            strcat(tmp, "~");
+            tilde(tmp, path);
             path2(url, g_src[n], "INDEX");
             pg_get(url, "INDEX");
             if (fetch(url, tmp, &len, "INDEX") < 0) {
@@ -1015,7 +1282,8 @@ void put_programs(Pkg *p)               // show: its programs (B lines), each wi
 int cmd_list(int argc, char **argv)
 {
     char path[80], v[12];
-    int n, len;
+    int n, len, any = 0;
+    const char *in = argc && argv[0][0] == '@' ? argv[0] + 1 : 0;      // a group's
     Pkg p;
     page_start();
     if (g_inst) {
@@ -1040,8 +1308,9 @@ int cmd_list(int argc, char **argv)
         index_path(n, path);
         Lines f(path);
         while (pkg_next(&f, &p)) {
-            if (argc && !has_word(p.name, argv[0]) && !has_word(p.desc, argv[0]))
+            if (in ? !in_list(p.groups, in) : argc && !has_word(p.name, argv[0]) && !has_word(p.desc, argv[0]))
                 continue;
+            any = 1;
             len = strlen(p.desc) + 2;       // (a description longer than a line takes two)
             if (!page_lines(1 + (len + g_cols - 1) / g_cols))
                 return 0;
@@ -1051,6 +1320,34 @@ int cmd_list(int argc, char **argv)
             printf("\n  %s\n", p.desc);
         }
     }
+    if (in && !any) {
+        printf("cpk: no group %s (cpk group lists them)\n", in);
+        return 1;
+    }
+    return 0;
+}
+
+int cmd_group()                         // the groups: how many packages, how many of them are here
+{
+    if (no_index())
+        return 1;
+    items_load();
+    for (int g = 0; g < g_ng; g++) {
+        int n = 0, in = 0;
+        Item *t = g_it;
+        for (int i = 0; i < g_nit; i++, t++)
+            if (here(t, g)) {
+                n++;
+                if (t->st)
+                    in++;
+            }
+        printf("@%s", g_gname[g]);
+        for (int k = strlen(g_gname[g]); k < 11; k++)
+            putchar(' ');
+        printf("%s (%d packages, %d installed)\n", g_gtitle[g], n, in);
+    }
+    if (!g_ng)
+        printf("cpk: the list of packages has no groups\n");
     return 0;
 }
 
@@ -1072,55 +1369,85 @@ int cmd_show(const char *name)
     put_k(p.inst);
     printf(" installed\n");
     put_programs(&p);
+    printf("Groups: %s\n", p.groups[0] ? p.groups : "-");
     printf("Source: %s\nDescription: %s\n", g_src[p.src], p.desc);
     return 0;
 }
 
-// the packages to install, in the order they go in (what one needs before it)
-char g_todo[NTODO][16];
-int g_ntodo;
-
-Pkg g_p;                                // (one package for plan, so that its recursion stays small)
-
-int plan(const char *name, int asked, int depth)       // 0, or 1: it cannot be
+int plan(int i, int asked, int depth)   // item i and what it needs into g_todo: 0, or 1: it cannot be
 {
-    char w[16], v[12], needs[48];
-    int k;
+    Item *t = g_it + i;
+    char w[16];
+    int k, n;
     for (k = 0; k < g_ntodo; k++)
-        if (!strcmp(g_todo[k], name))
+        if (g_todo[k] == i)
             return 0;
-    if (installed(name, v) && (!find(name, &g_p) || vercmp(v, g_p.ver) >= 0)) {
-        if (asked)                      // (what is installed is enough, also when no source has it)
-            printf("%s is already the newest version (%s)\n", name, v);
+    if (t->st == 1) {
+        if (asked) {                    // (what is installed is enough, also when no source has it)
+            installed(t->name, w);
+            printf("%s is already the newest version (%s)\n", t->name, w);
+        }
         return 0;
     }
-    if (depth > 8 || !find(name, &g_p)) {
-        printf("cpk: no package %s\n", name);
+    if (depth > 8) {
+        printf("cpk: %s needs itself\n", t->name);
         return 1;
     }
-    if (g_p.req[0] && machine_has(g_p.req)) {
-        printf("cpk: %s cannot be installed here\n", name);
+    k = t->no;
+    if (k && k < L_MEM) {
+        printf("cpk: it needs %s\ncpk: %s cannot be installed here\n", g_lack[k], t->name);
         return 1;
     }
-    strcpy(needs, g_p.needs);
-    for (k = 0; word(needs, k, w, 16); k++)
-        if (plan(w, 0, depth + 1))
+    if (k == L_MEM && item_read(i, &g_p))       // (it can be put there, and says itself what it lacks)
+        printf("cpk: %s is for %dK of RAM: this machine has %dK\n", t->name, g_p.mem, g_kram);
+    for (k = 0; k < 4; k++) {
+        n = t->dep[k] & 255;
+        if (n == NONE)
+            break;
+        if (n == AWAY) {
+            item_read(i, &g_p);
+            word(g_p.needs, k, w, 16);
+            printf("cpk: no package %s\n", w);
             return 1;
-    if (g_ntodo == NTODO) {
-        printf("cpk: too many packages at once\n");
-        return 1;
+        }
+        if (plan(n, 0, depth + 1))
+            return 1;
     }
-    strcpy(g_todo[g_ntodo++], name);
+    g_todo[g_ntodo++] = i;
+    return 0;
+}
+
+int plan_group(int g)                   // all of it that can be on this machine
+{
+    int i, was = g_ntodo, out = 0;
+    Item *t = g_it;
+    for (i = 0; i < g_nit; i++, t++)
+        if (here(t, g))
+            if (t->no && !t->st)
+                printf(out++ ? " %s" : "Left out, not for this machine: %s", t->name);
+            else if (plan(i, 0, 0))
+                return 1;
+    if (out)
+        printf("\n");
+    if (g_ntodo == was)
+        printf("Of %s nothing is left to install.\n", g_gname[g]);
     return 0;
 }
 
 #define NFILE 40                        // the files a package may hold
+
+int ctl_next(const char *ctl, int k)    // where the line after the one at k begins
+{
+    const char *e = strchr(ctl + k, 10);
+    return e ? e - ctl + 1 : k + strlen(ctl + k);
+}
 
 int unpack(Pkg *p, Reader *r)           // the files of the package into place: 0, or says why not and 1
 {
     char ctl[400], path[64], tmp[66], lst[48], crc[10];
     char names[NFILE][40];
     char buf[128];
+    const char *p1;
     int nfile = 0, c, i, k, out, bad = 0, conf;
     unsigned mode, size, n;
     crc_start();
@@ -1151,8 +1478,7 @@ int unpack(Pkg *p, Reader *r)           // the files of the package into place: 
                 mkdir(path, 0755);
                 path[k] = '/';
             }
-        strcpy(tmp, path);
-        strcat(tmp, "~");
+        tilde(tmp, path);
         out = open(tmp, O_WRONLY | O_CREAT | O_TRUNC, 0600);
         if (out < 0) {
             say_error(tmp, errno);
@@ -1196,8 +1522,7 @@ int unpack(Pkg *p, Reader *r)           // the files of the package into place: 
     }
     if (bad) {
         for (i = 0; i < nfile; i++) {
-            strcpy(tmp, names[i]);
-            strcat(tmp, "~");
+            tilde(tmp, names[i]);
             unlink(tmp);
         }
         return 1;
@@ -1216,18 +1541,12 @@ int unpack(Pkg *p, Reader *r)           // the files of the package into place: 
     }
     out = open(lst, O_WRONLY | O_CREAT | O_TRUNC, 0644);
     for (i = 0; i < nfile; i++) {
-        strcpy(tmp, names[i]);
-        strcat(tmp, "~");
+        tilde(tmp, names[i]);
         conf = 0;
-        for (k = 0; ctl[k]; ) {         // a configuration file that is there already stays
-            if (ctl[k] == 'C' && ctl[k + 1] == ' ' && !memcmp(ctl + k + 2, names[i], strlen(names[i]))
-                && (ctl[k + 2 + strlen(names[i])] == 10 || !ctl[k + 2 + strlen(names[i])]))
+        n = strlen(names[i]);
+        for (c = 0; *(p1 = ctl + c); c = ctl_next(ctl, c))      // a configuration file that is there stays
+            if (p1[0] == 'C' && p1[1] == ' ' && !memcmp(p1 + 2, names[i], n) && (p1[2 + n] == 10 || !p1[2 + n]))
                 conf = 1;
-            while (ctl[k] && ctl[k] != 10)
-                k++;
-            if (ctl[k])
-                k++;
-        }
         if (conf && (c = open(names[i], O_RDONLY, 0)) >= 0) {
             close(c);
             strcpy(path, names[i]);
@@ -1237,19 +1556,19 @@ int unpack(Pkg *p, Reader *r)           // the files of the package into place: 
         } else
             rename(tmp, names[i]);
         if (out >= 0) {
-            write(out, conf ? "C " : "F ", 2);
-            write(out, names[i], strlen(names[i]));
-            write(out, "\n", 1);
+            put(out, conf ? "C " : "F ");
+            put(out, names[i]);
+            put(out, "\n");
         }
     }
-    for (k = 0; ctl[k]; ) {             // what runs before it is removed, and after it is installed
-        if ((ctl[k] == 'Y' || ctl[k] == 'X') && ctl[k + 1] == ' ') {
-            for (i = 0; ctl[k + i] && ctl[k + i] != 10 && i < 150; i++)
-                g_line[i] = ctl[k + i];
-            g_line[i] = 0;
+    for (k = 0; ctl[k]; k = ctl_next(ctl, k)) { // what runs before it is removed, and after it is installed
+        p1 = ctl + k;
+        if ((*p1 == 'Y' || *p1 == 'X') && p1[1] == ' ') {
+            i = ctl_next(ctl, k) - k;   // (its end of line is not taken along)
+            strncpy0(g_line, p1, i < 150 ? i : 150);
             if (g_line[0] == 'Y' && out >= 0) {
-                write(out, g_line, i);
-                write(out, "\n", 1);
+                put(out, g_line);
+                put(out, "\n");
             } else if (g_line[0] == 'X') {
                 strcpy(buf, "-c ");
                 strncpy0(buf + 3, g_line + 2, 120);
@@ -1257,10 +1576,6 @@ int unpack(Pkg *p, Reader *r)           // the files of the package into place: 
                     printf("cpk: %s: \"%s\" failed\n", p->name, g_line + 2);
             }
         }
-        while (ctl[k] && ctl[k] != 10)
-            k++;
-        if (ctl[k])
-            k++;
     }
     if (out >= 0)
         close(out);
@@ -1275,12 +1590,12 @@ int unpack(Pkg *p, Reader *r)           // the files of the package into place: 
     return 0;
 }
 
-int install_one(const char *name)
+int install_one(int i)
 {
     char piece[40], path[80], url[120];
     int k, bad;
     Pkg p;
-    if (!find(name, &p))
+    if (!item_read(i, &p))
         return 1;
     char what[40];
     strcpy(what, p.name);
@@ -1328,45 +1643,34 @@ int install_one(const char *name)
             path[7] = '0' + k;
             unlink(path);
         }
-    if (!bad)
+    if (!bad) {
         printf("%s %s is installed\n", p.name, p.ver);
+        g_it[i].st = 1;
+    }
     return bad;
 }
 
-int cmd_install(int argc, char **argv, int upgrade)
+int install_todo()                      // what g_todo has: 0, 1 when something went wrong
 {
-    char w[16], v[12];
     long fetch_sz = 0, inst_sz = 0;
-    int k;
-    Pkg p;
-    if (need_root() || no_index())
-        return 1;
-    g_ntodo = 0;
-    if (upgrade) {
-        Lines f(g_status);
-        while (f.next(g_line, 160)) {
-            word(g_line, 0, w, 16);
-            word(g_line, 1, v, 12);
-            if (find(w, &p) && vercmp(p.ver, v) > 0 && plan(w, 0, 0))
-                return 1;
-        }
-    } else
-        for (k = 0; k < argc; k++)
-            if (plan(argv[k], 1, 0))
-                return 1;
-    if (!g_ntodo) {
-        if (upgrade)
-            printf("Everything is up to date.\n");
-        return 0;
-    }
+    int k, col = 14, n;
+    g_pg_total = g_pg_done = g_pg_jif = 0;      // (the menu may come here again)
+    g_pg_t0 = -1;
+    g_pg_n = 0;
     printf("%d to install:", g_ntodo);
     for (k = 0; k < g_ntodo; k++) {
-        find(g_todo[k], &p);
-        printf(" %s %s", p.name, p.ver);
-        fetch_sz += p.size;
-        inst_sz += p.inst;
-        if (is_http(g_src[p.src]))
-            g_pg_total += p.size;
+        Item *t = g_it + g_todo[k];
+        n = strlen(t->name) + strlen(t->ver) + 2;
+        if (col + n > 78) {
+            printf("\n ");
+            col = 1;
+        }
+        col += n;
+        printf(" %s %s", t->name, t->ver);
+        fetch_sz += t->size;
+        inst_sz += t->inst;
+        if (is_http(g_src[t->src]))
+            g_pg_total += t->size;
     }
     printf("\n");
     put_k(fetch_sz);
@@ -1385,17 +1689,85 @@ int cmd_install(int argc, char **argv, int upgrade)
     return 0;
 }
 
-int cmd_remove(int argc, char **argv)
+int cmd_install(int argc, char **argv, int upgrade)
 {
-    char w[16], lst[48], buf[128];
-    int k, i, bad = 0;
+    int k, i, g;
+    if (need_root() || no_index())
+        return 1;
+    items_load();
+    g_ntodo = 0;
+    if (upgrade) {
+        for (i = 0; i < g_nit; i++)
+            if (g_it[i].st == 2 && plan(i, 0, 0))
+                return 1;
+    } else
+        for (k = 0; k < argc; k++) {
+            g = group_arg(argv[k]);
+            if (g == -2)
+                return 1;
+            if (g >= 0) {
+                if (plan_group(g))
+                    return 1;
+                continue;
+            }
+            i = item(argv[k]);
+            if (i < 0) {
+                printf("cpk: no package %s\n", argv[k]);
+                return 1;
+            }
+            if (plan(i, 1, 0))
+                return 1;
+        }
+    if (!g_ntodo) {
+        if (upgrade)
+            printf("Everything is up to date.\n");
+        return 0;
+    }
+    return install_todo();
+}
+
+int remove_all(int argc, const char **argv);
+
+int cmd_remove(int argc, char **argv)   // the names of the command line, groups among them
+{
+    const char *names[NITEM];
+    int k, i, j, g, n = 0;
+    Item *t;
     if (need_root())
         return 1;
     for (k = 0; k < argc; k++) {
-        if (!installed(argv[k], 0)) {
-            printf("cpk: %s is not installed\n", argv[k]);
-            return 1;
+        if (argv[k][0] != '@' && installed(argv[k], 0)) {
+            names[n++] = argv[k];
+            continue;
         }
+        if (!g_nit)
+            items_load();
+        g = group_arg(argv[k]);
+        if (g == -1)
+            printf("cpk: %s is not installed\n", argv[k]);
+        if (g < 0)
+            return 1;
+        for (i = 0, t = g_it; i < g_nit; i++, t++) {
+            if (!here(t, g) || !t->st)
+                continue;
+            for (j = 0; j < n && strcmp(names[j], t->name); j++)
+                ;
+            if (j == n && n < NITEM)
+                names[n++] = t->name;
+        }
+    }
+    if (!n) {
+        printf("Nothing of it is installed.\n");
+        return 0;
+    }
+    return remove_all(n, names);
+}
+
+int remove_all(int argc, const char **argv)     // these, which are installed
+{
+    char w[16], lst[48], buf[128];
+    int k, i, bad = 0;
+    for (k = 0; k < argc; k++) {
         Lines f(g_status);              // nothing that stays may need it
         while (f.next(g_line, 160)) {
             word(g_line, 0, w, 16);
@@ -1507,11 +1879,557 @@ int cmd_source(int argc, char **argv)
         ;
     write(fd, g_default, k + 1);        // (its comment line)
     for (n = 0; n < g_nsrc; n++) {
-        write(fd, g_src[n], strlen(g_src[n]));
-        write(fd, "\n", 1);
+        put(fd, g_src[n]);
+        put(fd, "\n");
     }
     close(fd);
     printf("cpk update brings the lists of packages\n");
+    return 0;
+}
+
+// ---- the menu: cpk alone, on a terminal (plan item 210) ----
+void usage();
+// First the groups, and after them all the packages as one more; RETURN shows what is in one. SPACE
+// says that a package, or all of a group, is to be installed, R that it is to go; G does it, as
+// cpk install and cpk remove would, and the menu is back. Drawn with the console's ESC sequences,
+// a row at a time, in 80 columns or fewer: on a console, in a Terminal window, over telnet.
+enum { K_UP = 1000, K_DOWN, K_RIGHT, K_LEFT, K_ESC };
+enum { TOP = 3 };                       // the screen's row of the first line
+int g_in;                               // the group that is shown; -1: the list of the groups
+int g_at, g_top, g_lines;               // the line chosen, the first one that shows, how many there are
+int g_gat, g_gtop;                      // the same two of the list of groups, while a group is shown
+int g_high;                             // how many lines show
+char g_see[NITEM];                      // the packages of the group that is shown
+enum { C_IN = NGROUP + 1, C_PLUS = 2 * C_IN, C_MINUS = 3 * C_IN };
+char g_cn[4 * C_IN];                    // of each group: packages for this machine; then installed ones,
+                                        // those to install, those to remove
+char g_row[150];                        // a row of the screen on its way there
+int g_rn;
+int g_dfd = -1, g_dsrc;                 // the INDEX that the descriptions are read from
+
+void r_s(const char *s)
+{
+    while (*s && g_rn < 149)
+        g_row[g_rn++] = *s++;
+}
+
+void r_n(long v)
+{
+    char d[12];
+    int i = 0;
+    do {
+        d[i++] = '0' + v % 10;
+        v /= 10;
+    } while (v);
+    while (i && g_rn < 149)
+        g_row[g_rn++] = d[--i];
+}
+
+int g_r0;                               // where in g_row the row's text begins
+
+void r_begin(int y, int inverse)        // row y of the screen, from 1
+{
+    g_rn = 0;
+    r_s("\033[");
+    r_n(y);
+    r_s(inverse ? ";1H\033[7m" : ";1H");
+    g_r0 = g_rn;
+}
+
+void r_to(int col)                      // blanks up to that column, or cut there
+{
+    col += g_r0;
+    if (g_rn < col) {
+        memset(g_row + g_rn, ' ', col - g_rn);
+        g_rn = col;
+    }
+    g_rn = col;
+}
+
+void r_end(int inverse)
+{
+    int w = g_cols - 1;                 // (the last column stays empty: a character there may scroll)
+    if (g_rn > g_r0 + w || inverse)
+        r_to(w);
+    r_s(inverse ? "\033[0m" : "\033[K");
+    write(1, g_row, g_rn);
+}
+
+int key_next(char *c)                   // the next byte of a cursor key: at once on a console, a moment
+{                                       // later where another program types them (plan item 194)
+    int tty = ioctl(0, TIOCGTTY, 0), i;
+    for (i = 0; i < (tty < 6 ? 1 : 25); i++) {
+        if (read(0, c, 1) > 0)
+            return 1;
+        msleep(20);
+    }
+    return 0;
+}
+
+int key()
+{
+    char c;
+    ttymode(0, 0);
+    if (read(0, &c, 1) <= 0)
+        return 'q';                     // (nobody types any more)
+    if (c != 27)
+        return lower(c);
+    ttymode(0, 1 << TL_NDELAY);
+    if (!key_next(&c) || c != '[' || !key_next(&c))
+        c = 0;
+    ttymode(0, 0);
+    return c >= 'A' && c <= 'D' ? K_UP + (c - 'A') : K_ESC;
+}
+
+void counts()
+{
+    int i, g;
+    unsigned m;
+    Item *t = g_it;
+    memset(g_cn, 0, sizeof(g_cn));
+    for (i = 0; i < g_nit; i++, t++) {
+        if (t->no && !t->st)
+            continue;
+        for (g = 0, m = t->groups; g <= g_ng; g++, m >>= 1)
+            if (m & 1 || g == g_ng) {
+                char *c = g_cn + g;
+                c[0]++;
+                if (t->st)
+                    c[C_IN]++;
+                if (t->mark)
+                    c[t->mark == 1 ? C_PLUS : C_MINUS]++;
+            }
+    }
+}
+
+void want(int i, char *w)               // item i and what it needs
+{
+    if (w[i])
+        return;
+    w[i] = 1;
+    for (int k = 0; k < 4; k++) {
+        int d = g_it[i].dep[k] & 255;
+        if (d < NITEM && g_it[d].st != 1)
+            want(d, w);
+    }
+}
+
+void draw_sum()                         // what is chosen, in all
+{
+    char w[NITEM];
+    int i, n = 0, all = 0;
+    long rd = 0, disk = 0;
+    Item *t = g_it;
+    memset(w, 0, NITEM);
+    for (i = 0; i < g_nit; i++, t++)
+        if (t->mark == 1) {
+            n++;
+            want(i, w);
+        }
+    for (i = 0, t = g_it; i < g_nit; i++, t++)
+        if (w[i]) {
+            all++;
+            rd += t->size;
+            disk += t->inst;
+        }
+    r_begin(TOP + g_high + 1, 0);
+    if (n) {
+        r_s(" To install: ");
+        r_n(n);
+        if (all > n) {
+            r_s(" and ");
+            r_n(all - n);
+            r_s(" they need");
+        }
+        r_s(", ");
+        r_n((rd + 1023) / 1024);
+        r_s("K to read, ");
+        r_n((disk + 1023) / 1024);
+        r_s("K of disk space.");
+    }
+    if (g_cn[g_ng + C_MINUS]) {
+        r_s(" To remove: ");
+        r_n(g_cn[g_ng + C_MINUS]);
+        r_s(".");
+    } else if (!n)
+        r_s(" Nothing is chosen yet.");
+    r_end(0);
+}
+
+void say(const char *a, const char *b)  // the line above the sum
+{
+    r_begin(TOP + g_high, 0);
+    r_s(" ");
+    r_s(a);
+    r_s(b);
+    r_end(0);
+}
+
+void row_desc(Item *t)                  // its description, read where INDEX has it
+{
+    char path[80], d[80];
+    int n, k;
+    if (t->no && !t->st) {
+        r_s("needs ");
+        if (t->no == L_NEEDS && (t->dep[0] & 255) < NITEM)
+            r_s(g_it[t->dep[0]].name);
+        else
+            r_s(g_lack[t->no]);
+        return;
+    }
+    if ((t->src & 255) == NONE) {
+        r_s("(in no list of packages)");
+        return;
+    }
+    if (g_dfd < 0 || g_dsrc != t->src) {
+        if (g_dfd >= 0)
+            close(g_dfd);
+        g_dsrc = t->src;
+        index_path(g_dsrc, path);
+        g_dfd = open(path, O_RDONLY, 0);
+    }
+    if (g_dfd < 0 || lseek(g_dfd, t->dat) < 0 || (n = read(g_dfd, d, 79)) <= 0)
+        return;
+    for (k = 0; k < n && d[k] != 10 && d[k] != 13; k++)
+        ;
+    d[k] = 0;
+    n = g_cols - 1 - (g_rn - g_r0);     // (cut behind a word)
+    if (k > n && n > 12) {
+        for (k = n - 3; k > n - 14 && d[k] != ' '; k--)
+            ;
+        strcpy(d + k, "...");
+    }
+    r_s(d);
+}
+
+void draw_row(int k)                    // line k of the list
+{
+    int now = k == g_at, m;
+    if (k < g_top || k >= g_top + g_high || k >= g_lines)
+        return;
+    r_begin(TOP + k - g_top, now);
+    if (g_in < 0) {
+        int n = g_cn[k], in = g_cn[k + C_IN], plus = g_cn[k + C_PLUS], minus = g_cn[k + C_MINUS];
+        m = minus && !plus ? '-' : plus ? '+' : n && in == n ? '*' : ' ';
+        r_s(" [");
+        g_row[g_rn++] = m;
+        r_s("] ");
+        r_s(k == g_ng ? "All the packages" : g_gtitle[k]);
+        r_to(48);
+        r_n(n);
+        r_s(n == 1 ? " package" : " packages");
+        if (in) {
+            r_s(", ");
+            r_n(in);
+            r_s(" here");
+        }
+    } else {
+        Item *t = g_it + g_see[k];
+        m = t->mark;
+        m = m == 1 ? '+' : m ? '-' : t->st == 1 ? '*' : t->st ? 'o' : ' ';
+        r_s(t->no && !t->st ? "  " : " [");
+        g_row[g_rn++] = m;
+        r_s(t->no && !t->st ? "  " : "] ");
+        r_s(t->name);
+        r_to(19);
+        r_s(t->ver);
+        r_to(26);
+        row_desc(t);
+    }
+    r_end(now);
+}
+
+void draw_list()
+{
+    for (int k = g_top; k < g_top + g_high; k++)
+        draw_row(k);
+}
+
+void draw_all()
+{
+    ttymode(0, 0);
+    printf("\033[?25l\033[0m\033[2J");
+    r_begin(1, 1);
+    r_s(" cpk   ");
+    r_s(g_in < 0 ? "The packages of LinCPC, in groups" : g_in == g_ng ? "All the packages" : g_gtitle[g_in]);
+    r_end(1);
+    draw_list();
+    draw_sum();
+    r_begin(TOP + g_high + 2, 0);
+    r_s(g_in < 0 ? " [*] all of it is installed  [+] something to install  [-] to remove"
+                 : " [*] installed  [o] an older one is  [+] to install  [-] to remove");
+    r_end(0);
+    r_begin(TOP + g_high + 3, 1);
+    r_s(g_in < 0 ? " SPACE choose  R remove  RETURN open  G go  U newer ones  L new list  Q leave"
+                 : " SPACE choose  R remove  RETURN about it  G go  LEFT the groups  Q leave");
+    r_end(1);
+}
+
+void open_group(int g)                  // -1: the groups
+{
+    int i;
+    if (g >= 0 && g_in < 0) {
+        g_gat = g_at;
+        g_gtop = g_top;
+    }
+    g_in = g;
+    if (g < 0) {
+        g_at = g_gat;
+        g_top = g_gtop;
+        g_lines = g_ng + 1;
+        return;
+    }
+    g_lines = g_at = g_top = 0;
+    for (i = 0; i < g_nit; i++)
+        if (here(g_it + i, g))
+            g_see[g_lines++] = i;
+}
+
+void go_to(int k)                       // the line chosen
+{
+    int was = g_at;
+    if (k >= g_lines)
+        k = g_lines - 1;
+    if (k < 0)
+        k = 0;
+    if (k == was)
+        return;
+    g_at = k;
+    if (k < g_top || k >= g_top + g_high) {     // (half a screen on)
+        g_top = k < g_top ? k - g_high / 2 : k - g_high + 1 + g_high / 2;
+        if (g_top > g_lines - g_high)
+            g_top = g_lines - g_high;
+        if (g_top < 0)
+            g_top = 0;
+        draw_list();
+        return;
+    }
+    draw_row(was);
+    draw_row(k);
+}
+
+int kept(Item *t)                       // the packages that a whole group's R leaves alone
+{
+    return !strcmp(t->name, "cpk") || !strcmp(t->name, "base");
+}
+
+int wrong(Item *t, const char *why)
+{
+    say(t->name, why);
+    return 0;
+}
+
+int choose(int remove)                  // SPACE and R, on the line chosen: 0 when they do not go for it
+{
+    int i, on = 0;
+    Item *t;
+    if (g_in >= 0) {                    // a package
+        t = g_it + g_see[g_at];
+        if (remove) {
+            if (!t->st && !t->mark)
+                return wrong(t, " is not installed");
+            t->mark = t->st && t->mark != 2 ? 2 : 0;
+        } else if (t->mark)
+            t->mark = 0;
+        else if (t->st == 1)
+            return wrong(t, " is installed already (R: to remove it)");
+        else if (t->no)
+            return wrong(t, " is not for this machine");
+        else
+            t->mark = 1;
+    } else {                            // a group: all of it, or if all of it is, none
+        int m = remove ? 2 : 1;
+        for (int pass = 0; pass < 2; pass++)
+            for (i = 0, t = g_it; i < g_nit; i++, t++) {
+                if (!here(t, g_at))
+                    continue;
+                int can = remove ? t->st && !kept(t) : t->st != 1 && !t->no;
+                if (pass)
+                    t->mark = on && can ? m : 0;
+                else if (can && t->mark != m)
+                    on = 1;
+            }
+        if (!on)
+            say(remove ? "Nothing of it is to be removed" : "Nothing of it is to be installed", "");
+    }
+    counts();
+    if (g_in < 0)
+        draw_list();                    // (a package may be in two groups)
+    else
+        draw_row(g_at);
+    draw_sum();
+    return 1;
+}
+
+int chosen() { return g_cn[g_ng + C_PLUS] || g_cn[g_ng + C_MINUS]; }
+
+void plain()                            // the terminal as the commands want it
+{
+    printf("\033[0m\033[2J\033[H\033[?25h");
+    ttymode(0, COOKED);
+}
+
+void again()                            // a key, before the menu covers what a command wrote
+{
+    printf("\n-- a key: the menu again --");
+    key();
+}
+
+void go()                               // G: what is chosen
+{
+    const char *names[NITEM];
+    int i, n = 0, bad = 0;
+    Item *t = g_it;
+    plain();
+    for (i = 0; i < g_nit; i++, t++)
+        if (t->mark == 2)
+            names[n++] = t->name;
+    if (n)
+        bad = remove_all(n, names);
+    g_ntodo = 0;
+    for (i = 0; i < g_nit && !bad; i++)
+        if (g_it[i].mark == 1)
+            bad = plan(i, 0, 0);
+    if (g_ntodo && !bad)
+        install_todo();
+    again();
+}
+
+void copy_lists()                       // of a floppy, which cannot seek: its INDEX is read from /tmp
+{
+    char from[80], to[16];
+    for (int n = 0; n < g_nsrc; n++) {
+        if (g_copied & 1 << n)
+            continue;
+        index_path(n, from);
+        int fd = open(from, O_RDONLY, 0);
+        if (fd < 0)
+            continue;
+        int r = lseek(fd, 1);
+        close(fd);
+        if (r >= 0)
+            continue;
+        g_copied |= 1 << n;
+        index_path(n, to);
+        if (copy_file(from, to) < 0) {
+            unlink(to);
+            g_copied &= ~(1 << n);
+        }
+    }
+}
+
+void menu_load()
+{
+    if (g_dfd >= 0)
+        close(g_dfd);
+    g_dfd = -1;
+    printf("Reading the lists of packages ...\n");
+    copy_lists();
+    items_load();
+    counts();
+    g_changed = 0;
+}
+
+int menu()
+{
+    char path[80];
+    int k, i, busy = 1;
+    page_start();
+    if (g_rows < 14 || g_cols < 40) {
+        usage();
+        return 1;
+    }
+    g_high = g_rows + 1 - 6;
+    if (!have_index() && (cmd_update() || no_index()))
+        return 1;
+    menu_load();
+    g_in = -1;
+    g_gat = g_gtop = 0;
+    open_group(-1);
+    draw_all();
+    while (busy) {
+        k = key();
+        if (g_in >= 0 && (k == K_LEFT || k == K_ESC || k == 127 || k == 8)) {
+            open_group(-1);
+            draw_all();
+        } else if (k == 'q' || k == 3 || k == K_ESC) {
+            if (chosen()) {
+                say("Leave, and nothing of what is chosen is done? (y/n)", "");
+                if (key() != 'y') {
+                    say("", "");
+                    continue;
+                }
+            }
+            busy = 0;
+        } else if (k == K_UP || k == K_DOWN)
+            go_to(g_at + (k == K_UP ? -1 : 1));
+        else if (k == 'b' || k == 'f')  // (a screen back, a screen on)
+            go_to(g_at + (k == 'b' ? 1 - g_high : g_high - 1));
+        else if (k == ' ' || k == 'r') {
+            if (g_lines) {
+                say("", "");
+                choose(k == 'r');
+            }
+        } else if (g_in < 0 && (k == 13 || k == 10 || k == K_RIGHT)) {
+            open_group(g_at);
+            draw_all();
+        } else if (k == 13 || k == 10) {        // about this package
+            if (g_lines) {
+                plain();
+                cmd_show(g_it[g_see[g_at]].name);
+                again();
+                draw_all();
+            }
+        } else if (k == 'u') {
+            for (i = k = 0; i < g_nit; i++)
+                if (g_it[i].st == 2) {
+                    g_it[i].mark = 1;
+                    k++;
+                }
+            counts();
+            draw_list();
+            draw_sum();
+            say(k ? "What has a newer version is chosen: G brings it" : "Everything is up to date", "");
+        } else if (k == 'g' || k == 'l') {
+            if (geteuid()) {
+                say("Only root changes what is installed: sudo cpk", "");
+                continue;
+            }
+            if (k == 'g' && !chosen()) {
+                say("Nothing is chosen: SPACE chooses", "");
+                continue;
+            }
+            g_refused = 0;
+            if (k == 'g')
+                go();
+            else {
+                plain();
+                g_pg_done = g_pg_jif = g_pg_total = 0;
+                g_pg_t0 = -1;
+                g_pg_n = 0;
+                cmd_update();
+                again();
+            }
+            if (g_changed || k == 'l') {
+                printf("\033[2J\033[H");
+                menu_load();
+                k = g_in;               // (the group's packages may be others now)
+                i = g_at;
+                if (k >= 0) {
+                    open_group(k);
+                    g_at = i < g_lines ? i : 0;
+                    g_top = g_at >= g_high ? g_at - g_high + 1 : 0;
+                }
+            }
+            draw_all();
+        }
+    }
+    for (i = 0; i < g_nsrc; i++)
+        if (g_copied & 1 << i) {
+            index_path(i, path);
+            unlink(path);
+        }
+    plain();
     return 0;
 }
 
@@ -1519,7 +2437,9 @@ void usage()
 {
     printf("usage: cpk [-y] [-s SOURCE] update | install NAME... | remove [--purge] NAME...\n"
            "             | upgrade | list [--installed] [WORD] | search WORD | show NAME | clean\n"
-           "             | source [add URL | del N]\n");
+           "             | group [NAME] | source [add URL | del N]\n"
+           "       NAME may be @GROUP, all of a group: cpk install @games\n"
+           "       cpk alone, on a terminal: a menu to choose from\n");
 }
 
 // cpk was called linpk until 2026-12-15 (plan item 84). A system that had linpk keeps what it
@@ -1575,12 +2495,13 @@ int main(int argc, char **argv)
         } else if (n < 16)
             args[n++] = argv[k];
     }
-    if (!n) {
+    if (!n && !(isatty(0) && isatty(1))) {
         usage();
         return 1;
     }
     sources_load();
-    crc_init();
+    if (!n)
+        return menu();
     cmd = args[0];
     if (!strcmp(cmd, "update"))
         return cmd_update();
@@ -1592,6 +2513,16 @@ int main(int argc, char **argv)
         return cmd_remove(n - 1, args + 1);
     if (!strcmp(cmd, "list") && n <= 2)
         return cmd_list(n - 1, args + 1);
+    if (!strcmp(cmd, "group") && n == 1)
+        return cmd_group();
+    if (!strcmp(cmd, "group") && n == 2) {
+        g_line[0] = '@';                // (cpk list @games)
+        strncpy0(g_line + 1, args[1][0] == '@' ? args[1] + 1 : args[1], 12);
+        char name[16];
+        strcpy(name, g_line);
+        args[1] = name;
+        return cmd_list(1, args + 1);
+    }
     if (!strcmp(cmd, "search") && n == 2)
         return cmd_list(1, args + 1);
     if (!strcmp(cmd, "show") && n == 2)

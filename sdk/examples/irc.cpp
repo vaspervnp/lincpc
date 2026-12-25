@@ -339,7 +339,7 @@ void server_line(char *l)
             msg(t + 7);
         } else if (ctcp_in) {                           // a question to the program: who we are; no
             if (!strcmp(t, "VERSION") && !notice)       // other is answered, or shown
-                ctcp("NOTICE ", who, "VERSION LinCPC irc 1.0, on an Amstrad CPC");
+                ctcp("NOTICE ", who, "VERSION LinCPC irc 1.1, on an Amstrad CPC");
             return;
         } else {
             msg(notice ? "-" : chan(to) ? "<" : "*");

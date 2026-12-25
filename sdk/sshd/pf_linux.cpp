@@ -6,6 +6,7 @@
 // LinCPC's /etc/shadow and /etc/passwd (tools/mkpasswd.py makes the hashes); -s: the shell a
 // login gets, on a pseudo-terminal whose output is left as LinCPC's is (LF alone, no OPOST).
 #include <unistd.h>
+#include <sched.h>
 #include <fcntl.h>
 #include <errno.h>
 #include <signal.h>
@@ -105,6 +106,8 @@ int pf_send(int c, unsigned char *buf, int n)
 void pf_hangup(int c) { close(c); }
 
 void pf_nap() { usleep(20000); }
+
+void pf_yield() { sched_yield(); }
 
 long pf_ticks()
 {

@@ -787,8 +787,9 @@ void show()
     // The sheet a few rows further down: the desktop moves the grid's rows up, and the sums go with
     // them, so that only the two lines at the top, the rows that came in and the cell chosen's are
     // sent (all 18 rows were, and drawn: over a second a key)
-    int up = g_top - g_stop;
+    int up = g_top - g_stop, moved = 0;
     if (g_stop >= 0 && g_left == g_sleft && up > 0 && up < g_vrow) {
+        moved = 1;
         grid_scroll(g_win, g_grid, up);
         for (int r = 0; r < g_rows; r++) {
             g_known[r] = r + up < g_rows ? g_known[r + up] : 0;
@@ -834,11 +835,13 @@ void show()
     }
     put_row(1, t, a);
     // the rows: all of them when a cell changed or the sheet moved, else the two that the cell
-    // chosen left and came to (building all 18 to find that 16 are as they were was 150 ms a key)
-    int all = g_all || g_top != g_stop || g_left != g_sleft;
+    // chosen left and came to (building all 18 to find that 16 are as they were was 150 ms a key).
+    // A sheet moved up by the desktop keeps the rows it moved: only those that came in are built
+    // (plan item 212: all of them were, and compared, 220 ms a row it scrolled)
+    int all = g_all || g_left != g_sleft || g_top != g_stop && !moved;
     for (int r = 0; r < g_vrow; r++) {
         int row = g_top + r;
-        if (!all && row != g_row && row != g_srow)
+        if (!all && row != g_row && row != g_srow && (g_top == g_stop || g_known[r + 2]))
             continue;
         memset(t, ' ', g_cols);
         memset(a, 0, g_cols);

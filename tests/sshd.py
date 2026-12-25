@@ -345,10 +345,14 @@ def in1984(emu):
     for f in os.listdir(os.path.join(ROOT, "build", "sshd")):
         if f.startswith("SSHD") and not f.endswith(".map"):
             shutil.copy(os.path.join(ROOT, "build", "sshd", f), os.path.join(sd, f.lower()))
+    big = "".join(("line %03d " % i + "abcdefghijklmnopqrstuvwxyz0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ")[:63] + "\n"
+                  for i in range(128))  # 8K for the output's speed (plan item 211)
+    open(os.path.join(sd, "big.txt"), "w").write(big)
+    second = bitvise_ok()               # (a second sshd for Bitvise; without it nobody would call)
     open(os.path.join(sd, "T.SH"), "w").write(
-        "cp /mnt/sshd /usr/bin/sshd\nchmod 755 /usr/bin/sshd\necho == start\n"
-        "sshd -p 2222 -1 -d\necho sshd=$?\nls -l /etc/ssh\necho == done\n"
-        "free > /mnt/FREE.TXT\nsshd -p 2222 -1 -d > /mnt/SSHD2.TXT\necho sshd2=$?\necho == done2\n")
+        "cp /mnt/sshd /usr/bin/sshd\nchmod 755 /usr/bin/sshd\ncp /mnt/big.txt /root/big.txt\necho == start\n"
+        "sshd -p 2222 -1 -d > /mnt/SSHD1.TXT\necho sshd=$?\nls -l /etc/ssh\necho == done\n" +
+        ("free > /mnt/FREE.TXT\nsshd -p 2222 -1 -d > /mnt/SSHD2.TXT\necho sshd2=$?\necho == done2\n" if second else ""))
     ps1 = os.path.join(work, "relay.ps1")
     open(ps1, "w").write(RELAY)
     wps1 = subprocess.run(["wslpath", "-w", ps1], capture_output=True, text=True).stdout.strip()
@@ -383,11 +387,25 @@ def in1984(emu):
         c.send("ls -l /etc\r")
         ok = c.until("shadow", 120)
         check("ls -l /etc: a screen of output", ok, c.text()[-1200:])
+        n0, t2 = len(c.text()), time.time()
+        c.send("Y=end; cat /root/big.txt; echo the-$Y\r")
+        ok = c.until("the-end", 900)
+        dt = time.time() - t2
+        lines = re.findall(r"line \d\d\d \S+\r\n", c.text()[n0:])
+        check("cat of 8K: its 128 lines, whole", ok and len(lines) == 128 and all(len(l) == 65 for l in lines),
+              (len(lines), c.text()[n0:][-600:]))
+        print("  8K of output in %.1f s: %d bytes a second" % (dt, len(big) / dt))
         c.send("exit\r")
         rc = c.end(300)
         check("exit ends the session, ssh's status 0", rc == 0, (rc, c.text()[-400:]))
+        s1 = os.path.join(sd, "SSHD1.TXT")    # (1984 shows it once sshd has closed it: once it has ended)
+        t2 = time.time()
+        while time.time() - t2 < 180 and not (os.path.exists(s1) and os.path.getsize(s1)):
+            time.sleep(2)
+        log1 = open(s1, errors="replace").read() if os.path.exists(s1) else ""
+        check("sshd -1 ends after its client (%d s after it)" % (time.time() - t2), "the client has gone" in log1, log1)
         fpc = fingerprint(t)            # (sshd's log is read at the end: 1984 shows OUT.TXT once closed)
-        if bitvise_ok() and fpc:        # again, with Bitvise: the second sshd prepares the next exchange first
+        if second and fpc:              # again, with Bitvise: the second sshd prepares the next exchange first
             t1 = time.time()
             for _ in range(200):        # (until it listens)
                 c = Bitvise(2222, "root", "lincpc", fpc.split(":", 1)[1])
@@ -401,20 +419,20 @@ def in1984(emu):
             bitvise_checks(c, 2400, 20)
             print("  Bitvise logged in and out after %d s" % (time.time() - t1))
         t0 = time.time()
-        while time.time() - t0 < 600 and "== done2" not in text():
+        while time.time() - t0 < 600 and ("== done2" if second else "== done") not in text():
             time.sleep(3)
-        check("sshd made its host key, prepared and waited", "waiting for a client" in text(), text)
-        fp = re.search(r"host key ED25519 (SHA256:\S+)", text())
+        check("sshd made its host key, prepared and waited", "waiting for a client" in log1, log1)
+        fp = re.search(r"host key ED25519 (SHA256:\S+)", log1)
         check("the fingerprint in sshd's log is the one ssh saw", fp and fpc == fp.group(1),
               (fp and fp.group(1), fpc))
         check("sshd -1 ends after its client; the key is root's alone",
               "sshd=0" in text() and re.search(r"-rw------- .*hostkey", text()), text)
-        if bitvise_ok() and fpc:
+        if second and fpc:
             s2 = os.path.join(sd, "SSHD2.TXT")
             log2 = open(s2, errors="replace").read() if os.path.exists(s2) else ""
             check("Bitvise: sshd's log names it, and the second sshd -1 ends after it",
                   "Bitvise SSH Client" in log2 and "sshd2=0" in text(), (log2, text()))
-        print(text())
+        print(log1 + text())
     finally:
         stop_1984(work)
         emu_p.kill()

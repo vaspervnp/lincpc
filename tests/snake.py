@@ -403,6 +403,10 @@ def main():
     dsk = os.path.join(BUILD, "snake.dsk")
     shutil.copy(boot, dsk)
     cpctest.disc_remove(dsk, "FM", "NEOFETCH", "SERVICE", "HELLO")
+    dsk2 = os.path.join(BUILD, "snake2.dsk")    # (the packages have one of their own: cpk 1.9 is 48K)
+    if os.path.exists(dsk2):
+        os.remove(dsk2)
+    subprocess.run(["iDSK", dsk2, "-n"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, check=True)
     with tempfile.TemporaryDirectory() as work:
         if "--cc" in sys.argv[1:]:                      # the C++ game as the compiler on the CPC makes it
             stages = cctest.host_stages()
@@ -415,12 +419,12 @@ def main():
             files.append("SNAKECC")
         for f in files:
             src = os.path.join(work, f) if f == "SNAKECC" else os.path.join(DISC, f)
-            subprocess.run(["iDSK", dsk, "-i", src, "-t", "2"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+            subprocess.run(["iDSK", dsk if f == "SNAKECC" else dsk2, "-i", src, "-t", "2"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
                            check=True)
-    if cpctest.disc_free(dsk)[0] < 0:
+    if cpctest.disc_free(dsk)[0] < 0 or cpctest.disc_free(dsk2)[0] < 0:
         sys.exit("FAIL: the test disc is full")
     s = cctest.login(dsk)
-    ok = cctest.cpk(s, "snake snakecs")
+    ok = cctest.cpk(s, "snake snakecs", disc=dsk2, back=dsk)
     if "--cc" in sys.argv[1:]:                          # (the snake that cc made, over the package's)
         ok = ok and cctest.until(s, "cp /media/fd0/snakecc /usr/bin/snake", "cpcc")
     check("cpk installs the games from the disc", ok, s)

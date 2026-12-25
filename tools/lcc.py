@@ -4002,6 +4002,8 @@ def main():
     ap.add_argument("--far-stack", type=int, default=64, help="how deep calls between parts nest")
     ap.add_argument("--keep", action="store_true",
                     help="the kernel may start the program again from its code in memory (tools/mklx.py)")
+    ap.add_argument("--lib-define", action="append", default=[], metavar="NAME",
+                    help="a name the library asks for with ifdef (LX_CMP1: the short memcmp)")
     ap.add_argument("--file-max", type=int, default=0,
                     help="bytes a file holds: what is more goes to a second file (for testing)")
     ap.add_argument("--no-map", action="store_true", help="no line marks, and no PROG.map beside the program")
@@ -4019,6 +4021,7 @@ def main():
     if args.file_max:
         mklx.FILE_MAX = args.file_max
     mklx.STARTS = minfo.get("part", [])
+    mklx.LIBDEFS = {name: 1 for name in args.lib_define}
     with tempfile.TemporaryDirectory() as tmp:
         asm = (out + ".s") if args.S else os.path.join(tmp, "prog.s")
         open(asm, "w").write(text)

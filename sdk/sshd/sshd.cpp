@@ -6,10 +6,10 @@
 //      sshd --install                  a line for it in /etc/svctab (cpk runs this): then
 //                                      service sshd start, and in /etc/rc for every boot
 //
-// The host key is /etc/ssh/hostkey, made at the first start (about 3.5 minutes
+// The host key is /etc/ssh/hostkey, made at the first start (about 2 minutes
 // on a CPC), with its fingerprint in the log, as `ssh` shows it the first time. Before each
-// client sshd prepares what the key exchange can have ready (about 6 minutes on a CPC); a
-// login then takes about 2.5 minutes, nearly all of it one X25519 that cannot be prepared.
+// client sshd prepares what the key exchange can have ready (about 3.5 minutes on a CPC); a
+// login then takes about 1.5 minutes, nearly all of it one X25519 that cannot be prepared.
 // Randomness: /etc/ssh/random_seed, carried over resets, stirred with the timing of the
 // machine (pf_stir).
 //

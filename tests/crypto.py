@@ -45,7 +45,7 @@ PROG = r"""#include <stdio.h>
 #include "aes.h"
 #include "ed25519.h"
 
-unsigned char a[32], b[32], out[64], buf[320], g8raw[4624 + 255];
+unsigned char a[32], b[32], out[64], buf[320], g8raw[4640 + 255];
 
 void hex(char *what, unsigned char *p, int n)
 {
@@ -85,7 +85,31 @@ void took(char *what, int n)
 void ed_part()                          /* crypt ed: Ed25519 alone */
 {
     unsigned char sd[32], ka[32], pre[32], pub[32], sig[64], rnd[64], r[32], R[32], msg[1];
-    int i;
+    int i, k;
+    fe x, y;
+    from_hex(a, "%SCALAR%");
+    from_hex(b, "%POINT%");
+    fe_init();
+    fe_unpack(x, a);
+    fe_unpack(y, b);
+    fe_mul(x, x, y);
+    clock_on();
+    for (i = 0; i < 200; i++)
+        fe_mulx(x, x);                  /* x * y: the multiples of y are still there */
+    took("fe_mulx", 200);
+    fe_pack(out, x);
+    hex("femulx", out, 32);
+    for (k = 0; k < 4; k++) {           /* numbers mod L: 2^512 - 1, and three of a pattern */
+        for (i = 0; i < 64; i++)
+            rnd[i] = k ? i * (37 * k) + 11 * k + (i >> 3) * k : 255;
+        sc_reduce(r, rnd);
+        msg[0] = '0' + k;
+        hex(k == 0 ? "scred0" : k == 1 ? "scred1" : k == 2 ? "scred2" : "scred3", r, 32);
+    }
+    clock_on();
+    for (i = 0; i < 10; i++)
+        sc_reduce(r, rnd);
+    took("sc_reduce", 10);
     from_hex(sd, "%EDSEED%");
     clock_on();
     ed25519_key(ka, pre, pub, sd);
@@ -110,48 +134,15 @@ void ed_part()                          /* crypt ed: Ed25519 alone */
     printf("ed done\n");
 }
 
-int main(int argc, char **argv)
+void ciphers()                          /* crypt c */
 {
-    fe x, y;
     struct sha256 s;
-    int i;
+    int i, k;
     unsigned char key[32], nonce[8];
     for (i = 0; i < 32; i++)
         key[i] = i;
     for (i = 0; i < 8; i++)
         nonce[i] = 100 + i;
-    if (argc > 1) {
-        ed_part();
-        return 0;
-    }
-    printf("crypto ready\n");
-
-    from_hex(a, "%SCALAR%");
-    from_hex(b, "%POINT%");
-    for (i = 0; i < 16; i++) {
-        x[i] = a[2 * i] | (a[2 * i + 1] << 8);
-        y[i] = b[2 * i] | (b[2 * i + 1] << 8);
-    }
-    fe_init();
-    clock_on();
-    for (i = 0; i < 200; i++)
-        fe_mul(x, x, y);
-    took("fe_mul", 200);
-    fe_pack(out, x);
-    hex("femul", out, 32);
-    clock_on();
-    for (i = 0; i < 200; i++)
-        fe_mul(x, x25519_a24, x);
-    took("fe_mul24", 200);
-    fe_pack(out, x);
-    hex("femul24", out, 32);
-    clock_on();
-    for (i = 0; i < 200; i++)
-        fe_sqr(y, y);
-    took("fe_sqr", 200);
-    fe_pack(out, y);
-    hex("fesqr", out, 32);
-
     for (i = 0; i < 320; i++)
         buf[i] = i * 7 + 3;
     clock_on();
@@ -225,8 +216,66 @@ int main(int argc, char **argv)
                 ghash_mul8(blk, t8);
             took("ghash8", 20);
             hex("ghash8", blk, 16);
+            {                           /* a packet of 512 bytes as sshd seals it (pkt.cpp) */
+                unsigned char cb[16], x[16];
+                int j;
+                for (k = 0; k < 16; k++) {
+                    cb[k] = k < 12 ? k : k == 15 ? 2 : 0;
+                    x[k] = 0;
+                }
+                clock_on();
+                for (j = 0; j < 5; j++) {   /* 5 times 320 bytes: 100 blocks */
+                    aes128_ctr(rk, cb, buf, 320);
+                    ghash8_blocks(x, buf, 320, t8);
+                }
+                took("gcm", 100);
+                hex("gcm", x, 16);
+            }
         }
     }
+
+    printf("ciphers done\n");
+}
+
+int main(int argc, char **argv)
+{
+    fe x, y;
+    int i;
+    if (argc > 1 && argv[1][0] == 'e') {
+        ed_part();
+        return 0;
+    }
+    if (argc > 1) {                     /* crypt c: the hashes and the ciphers */
+        ciphers();
+        return 0;
+    }
+    printf("crypto ready\n");
+
+    from_hex(a, "%SCALAR%");
+    from_hex(b, "%POINT%");
+    for (i = 0; i < 16; i++) {
+        x[i] = a[2 * i] | (a[2 * i + 1] << 8);
+        y[i] = b[2 * i] | (b[2 * i + 1] << 8);
+    }
+    fe_init();
+    clock_on();
+    for (i = 0; i < 200; i++)
+        fe_mul(x, x, y);
+    took("fe_mul", 200);
+    fe_pack(out, x);
+    hex("femul", out, 32);
+    clock_on();
+    for (i = 0; i < 200; i++)
+        fe_mul(x, x25519_a24, x);
+    took("fe_mul24", 200);
+    fe_pack(out, x);
+    hex("femul24", out, 32);
+    clock_on();
+    for (i = 0; i < 200; i++)
+        fe_sqr(y, y);
+    took("fe_sqr", 200);
+    fe_pack(out, y);
+    hex("fesqr", out, 32);
 
     clock_on();
     x25519(out, a, b);
@@ -267,6 +316,12 @@ def reference():
         x = x * 121665 % p
     want["femul24"] = x.to_bytes(32, "little").hex()
     want["fesqr"] = pow(y, 2 ** 200, p).to_bytes(32, "little").hex()
+    x0 = int.from_bytes(bytes.fromhex(SCALAR), "little") & (2 ** 255 - 1)      # (as fe_unpack takes it)
+    want["femulx"] = (x0 * pow(y & (2 ** 255 - 1), 201, p) % p).to_bytes(32, "little").hex()
+    L = 2 ** 252 + 27742317777372353535851937790883648493
+    for k in range(4):
+        n = bytes(((i * 37 * k + 11 * k + (i >> 3) * k) & 255) if k else 255 for i in range(64))
+        want["scred%d" % k] = (int.from_bytes(n, "little") % L).to_bytes(32, "little").hex()
     buf = bytes((i * 7 + 3) & 255 for i in range(320))
     h = hashes.Hash(hashes.SHA256())
     h.update(buf * 20)
@@ -307,6 +362,16 @@ def reference():
     for _ in range(20):
         xx = gmul(xx, hh)
     want["ghash"] = want["ghash4"] = want["ghash8"] = xx.to_bytes(16, "big").hex()
+    data, cb, xx = bytearray(blocks), bytearray(list(range(12)) + [0, 0, 0, 2]), 0     # a packet's seal
+    for _ in range(5):
+        for j in range(0, 320, 16):
+            ks = enc.update(bytes(cb))
+            data[j:j + 16] = bytes(a ^ b for a, b in zip(data[j:j + 16], ks))
+            n = (int.from_bytes(cb[12:], "big") + 1) & 0xFFFFFFFF
+            cb[12:] = n.to_bytes(4, "big")
+        for j in range(0, 320, 16):
+            xx = gmul(xx ^ int.from_bytes(data[j:j + 16], "big"), hh)
+    want["gcm"] = xx.to_bytes(16, "big").hex()
     priv = X25519PrivateKey.from_private_bytes(bytes.fromhex(SCALAR))
     want["x25519"] = priv.exchange(X25519PublicKey.from_public_bytes(bytes.fromhex(POINT))).hex()
     alice = X25519PrivateKey.from_private_bytes(bytes.fromhex(ALICE))
@@ -382,41 +447,33 @@ def run(asm):
                        stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
         s = cctest.login(dsk)
         cctest.until(s, "cp /media/fd0/crypt /usr/bin/crypt; chmod 755 /usr/bin/crypt", "cp")
-        s.line("clear; crypt > /tmp/c.out; echo mark_a=$?", settle=0)
-        ok = s.wait_for("mark_a=0", frames=200000, step=500)    # (not "mark_a=": the command line has it)
-        text = ""
-        for cmd in ("head -n 17 /tmp/c.out", "tail -n 13 /tmp/c.out"):  # (more than a screen; tail reads 512 bytes)
-            s.line("clear; " + cmd, settle=0)
+        got, times, text, oks = {}, {}, "", []
+        for arg, mark, n in (("", "a", 200000), ("c", "c", 100000), ("ed", "e", 400000)):
+            s.line("clear; crypt %s > /tmp/%s.out; echo mark_%s=$?" % (arg, mark, mark), settle=0)
+            oks.append(s.wait_for("mark_%s=0" % mark, frames=n, step=500))   # (not "mark_a=": the command line has it)
+            s.line("clear; cat /tmp/%s.out" % mark, settle=0)          # (each fits a screen)
             s.frames(300)
             text += s.text() + "\n"
-        got, times = {}, {}
-        for l in text.splitlines():
-            w = l.split()
-            if len(w) == 2:
-                got[w[0]] = w[1]
-            elif len(w) == 5 and w[0] == "time":
-                times[w[1]] = (int(w[2]) * 65536 + int(w[3]), int(w[4]))
-        s.line("clear; crypt ed > /tmp/e.out; echo mark_e=$?", settle=0)
-        oke = s.wait_for("mark_e=0", frames=400000, step=500)
-        s.line("clear; cat /tmp/e.out", settle=0)
-        s.frames(300)
-        text += "\n" + s.text() + "\n"
-        for l in s.text().splitlines():
-            w = l.split()
-            if len(w) == 2:
-                got[w[0]] = w[1]
-            elif len(w) == 5 and w[0] == "time":
-                times[w[1]] = (int(w[2]) * 65536 + int(w[3]), int(w[4]))
+            for l in s.text().splitlines():
+                w = l.split()
+                if len(w) == 2:
+                    got[w[0]] = w[1]
+                elif len(w) == 5 and w[0] == "time":
+                    times[w[1]] = (int(w[2]) * 65536 + int(w[3]), int(w[4]))
+        ok, oke = oks[0] and oks[1] and "ciphers" in got, oks[2]
         check("the program ran to its end", ok and "x25519" in got, text)
         check("crypt ed ran to its end", oke and "edfins" in got, text)
         want = reference()
         for k, what in (("femul", "fe_mul: 200 products mod 2^255-19"), ("femul24", "fe_mul: 200 products by a24"),
-                        ("fesqr", "fe_sqr: 200 squares"), ("sha256", "SHA-256 of 6400 bytes"),
+                        ("fesqr", "fe_sqr: 200 squares"), ("femulx", "fe_mulx: 200 products with the multiples kept"),
+                        ("scred0", "sc_reduce: 2^512 - 1 mod L"), ("scred1", "and three numbers more"), ("scred2", "(2)"),
+                        ("scred3", "(3)"), ("sha256", "SHA-256 of 6400 bytes"),
                         ("sha512a", "SHA-512 of the same"), ("sha512b", "and the rest of it"),
                         ("chacha", "ChaCha20 (OpenSSH's 64-bit nonce and counter)"), ("chacha2", "and the rest of the block"), ("poly1305", "Poly1305"), ("aes128", "AES-128, 20 blocks one after the other"),
                         ("ghash", "GHASH: 20 products in GF(2^128)"),
                         ("ghash4", "GHASH by a table of H, 4 bits at a time (Shoup): the same 20"),
                         ("ghash8", "and by one of 8 bits at a time"),
+                        ("gcm", "AES-GCM as sshd seals a packet: the counter's blocks (aes128_ctr), their GHASH (ghash8_blocks)"),
                         ("x25519", "X25519: RFC 7748, 5.2"), ("public", "X25519 of the base point: RFC 7748, 6.1"),
                         ("edpub", "Ed25519: the public key of RFC 8032 7.1, test 2"),
                         ("edsigr", "Ed25519: its signature of 72, R"), ("edsigs", "and S"),
@@ -443,6 +500,7 @@ def run_pc():
         if not check("it compiles with gcc -m32", r.returncode == 0, r.stdout + r.stderr):
             return
         text = subprocess.run(["./crypt"], cwd=work, capture_output=True, text=True).stdout
+        text += subprocess.run(["./crypt", "c"], cwd=work, capture_output=True, text=True).stdout
         text += subprocess.run(["./crypt", "ed"], cwd=work, capture_output=True, text=True).stdout
         got = dict(l.split() for l in text.splitlines() if len(l.split()) == 2)
         want = reference()

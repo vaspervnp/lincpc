@@ -392,101 +392,49 @@ __fe3:  ld hl,4
         ret
 endif
 ifused _fe_mula                          ; void fe_mula(unsigned *r, unsigned *a, unsigned *b)   r = a * b mod 2^255-19
-_fe_mula:                                ;   (sdk/crypto/x25519.h; fe_init builds the table first)
-        push ix                         ; byte products from q[x + y] - q[|x - y|], q[n] = n * n / 4,
-        push iy                         ; a table on the page _fe_qpage (low bytes of q[0..511],
-        ld hl,6                         ; then the high bytes 2 pages on). a and b go to a work page
-        add hl,sp                       ; W, 4 pages after the table (a at W:00, b at W:20, the
-        ld e,(hl)                       ; product t at W:40); column k of t is the sum of
-        inc hl                          ; a[i] * b[k - i], 24 bits in C':IY (__fep)
+_fe_mula:                                ;   (sdk/crypto/x25519.h; fe_init finds the pages first)
+        push ix
+        push iy
+        ld hl,6
+        add hl,sp
+        ld e,(hl)
+        inc hl
         ld d,(hl)
         inc hl
         ld (__fmr),de
         ld e,(hl)
         inc hl
-        ld d,(hl)
+        ld d,(hl)                       ; DE = a
         inc hl
-        push hl                         ; -> b
-        ex de,hl                        ; HL = a
-        ld a,(_fe_qpage)
-        add a,4
-        ld d,a
-        ld e,0
-        ld bc,32
-        ldir                            ; a to W:00
-        pop hl
         ld a,(hl)
         inc hl
         ld h,(hl)
-        ld l,a
-        ld c,32
-        ldir                            ; b to W:20 (B is 0 after the first ldir)
-        ld h,d                          ; how many bytes of a count: the top ones that are 0 make
-        ld l,#1F                        ; no products (a24 = 121665 has 3 bytes: 96 products
-        ld b,32                         ; instead of 1024)
-.len    ld a,(hl)
-        or a
-        jr nz,.some
-        dec l
-        djnz .len
-        ld hl,(__fmr)                   ; a = 0
-        ld b,32
-        xor a
-.zero   ld (hl),a
-        inc hl
-        djnz .zero
-        jp __fedone
-.some   ld a,b
-        ld (__fml),a
-        call __fesetup
-.low    ld e,0                          ; k = 0..31: i from 0, min(k + 1, the length of a) products
-        ld a,ixl                        ; #40 + k
-        sub #20
-        ld l,a                          ; b + k
-        sub #1F
-        ld b,a                          ; k + 1
-        ld a,(__fml)
-        cp b
-        jr nc,.cnt
-        ld b,a
-.cnt    call __fep
-        call __fecol
-        ld a,ixl
-        cp #60
-        jr c,.low
-.high   ld a,ixl                        ; k = 32..62: i from k - 31 to the length of a - 1
-        sub #5F
-        ld e,a
-        ld l,#3F                        ; b + 31
-        ld a,(__fml)
-        sub e
-        jr c,.none
-        jr z,.none
-        ld b,a
-        call __fep
-.none   call __fecol
-        ld a,ixl
-        cp #7F
-        jr c,.high
-        ld a,iyl
-        ld (ix+0),a                     ; t[63]
-        exx                             ; (back to the main set)
-        jp __fered
-__fecol:                                ; the column's low byte to t[k], the sum on by 8 bits
-        ld a,iyl
-        ld (ix+0),a
-        inc ix
-        ld a,iyh
-        ld iyl,a
-        ld a,c
-        ld iyh,a
-        ld c,0
-        ret
-__fml:  ds 1,LX_V
+        ld l,a                          ; HL = b
+        ld iyl,0
+        jp __femul
 endif
 ifused _fe_sqra                          ; void fe_sqra(unsigned *r, unsigned *a)   r = a * a mod 2^255-19
-_fe_sqra:                                ;   each a[i] * a[j], i < j, once and doubled: 528 products
-        push ix                         ; of bytes instead of 1024
+_fe_sqra:                                ;   (the same work as a product: b is a)
+        push ix
+        push iy
+        ld hl,6
+        add hl,sp
+        ld e,(hl)
+        inc hl
+        ld d,(hl)
+        inc hl
+        ld (__fmr),de
+        ld e,(hl)
+        inc hl
+        ld d,(hl)                       ; DE = a
+        ld h,d
+        ld l,e                          ; HL = b = a
+        ld iyl,0
+        jp __femul
+endif
+ifused _fe_mulxa                         ; void fe_mulxa(unsigned *r, unsigned *a)   r = a * b, b the one of
+_fe_mulxa:                               ;   the last _fe_mula or _fe_sqra: its multiples are still there
+        push ix
         push iy
         ld hl,6
         add hl,sp
@@ -498,140 +446,201 @@ _fe_sqra:                                ;   each a[i] * a[j], i < j, once and d
         ld a,(hl)
         inc hl
         ld h,(hl)
-        ld l,a
-        ld a,(_fe_qpage)
+        ld l,a                          ; HL = a
+        ld iyl,0
+        jp __femx
+endif
+ifused _fe_mulwa                         ; void fe_mulwa(unsigned char *r, unsigned char *a, unsigned char *b)
+_fe_mulwa:                               ;   r = a * b, all 64 bytes of it (for Ed25519's numbers mod L)
+        push ix
+        push iy
+        ld hl,6
+        add hl,sp
+        ld e,(hl)
+        inc hl
+        ld d,(hl)
+        inc hl
+        ld (__fmr),de
+        ld e,(hl)
+        inc hl
+        ld d,(hl)                       ; DE = a
+        inc hl
+        ld a,(hl)
+        inc hl
+        ld h,(hl)
+        ld l,a                          ; HL = b
+        ld iyl,1                        ; (IYL: the whole product, not mod p)
+        jp __femul
+endif
+ifused __femul                          ; r = a * b (DE = a, HL = b, __fmr = r) by the multiples of b
+__femul:                                ;   (plan item 211): M_v = v * b for v = 1..15 (33 bytes each,
+        push de                         ;   at page Q + v/4, offset 64 (v mod 4), Q = _fe_qpage), then
+        ld a,(_fe_qpage)                ;   the product is the sum of M_v at byte i, for the digits v of
+        ld d,a                          ;   a (a nibble each): its high nibbles first, the sum times
+        ld e,#40                        ;   16, then its low ones. A byte of a is two additions of 33
+        ld bc,32                        ;   bytes; t (65 bytes) at W:40, W = Q + 4, a copy of a at W:E0
+        ldir                            ; M_1 = b
+        xor a
+        ld (de),a                       ; (its byte 32)
+        ld a,(_fe_qpage)                ; M_v = M_(v-1) + M_1 for v = 2..15
+        ld h,a
+        ld d,a
+        ld b,a
+        ld e,#40                        ; DE = M_1, the one before
+        ld c,#80                        ; BC = M_2
+.mv     ld l,#40                        ; HL = M_1
+        or a
+        repeat 33
+        ld a,(de)
+        adc a,(hl)
+        ld (bc),a
+        inc e
+        inc l
+        inc c
+        rend
+        ld a,c
+        sub 33
+        ld e,a
+        ld d,b                          ; DE = the one just made
+        add a,64
+        ld c,a
+        jr nc,.mv1
+        inc b                           ; BC = the next
+.mv1    ld a,(_fe_qpage)
+        add a,4
+        cp b
+        jp nz,.mv
+        pop hl                          ; a
+__femx: ld a,(_fe_qpage)                ; HL = a: the product of a and the multiples there
         add a,4
         ld d,a
-        ld e,0
+        ld e,#E0
         ld bc,32
-        ldir                            ; a to W:00
-        ld hl,0
-        ld (__fsc),hl
-        call __fesetup
-.low    ld e,0                          ; k = 0..31: i from 0 to (k - 1) / 2
-        ld a,ixl
-        sub #40
-        ld l,a                          ; a + k
-        inc a
-        srl a                           ; (k + 1) / 2 products
-        jr z,.d1
-        ld b,a
-        call __fep
-.d1     call __fesq
-        ld a,ixl
-        cp #60
-        jr c,.low
-.high   ld a,ixl                        ; k = 32..62: i from k - 31 to (k - 1) / 2
-        sub #5F
-        ld e,a
-        ld l,#1F                        ; a + 31
-        ld a,#7F
-        sub ixl
-        srl a                           ; (63 - k) / 2 products
-        jr z,.d2
-        ld b,a
-        call __fep
-.d2     call __fesq
-        ld a,ixl
-        cp #7F
-        jr c,.high
-        ld a,(__fsc)
-        ld (ix+0),a                     ; t[63]
-        exx
-        jp __fered
-__fesq:                                 ; column k of a square: twice the products, the carry of
-        add iy,iy                       ; column k - 1, and a[k/2]^2 = q[2 a[k/2]] when k is even
-        rl c
-        exx
-        ld de,(__fsc)
-        add iy,de
-        exx
-        jr nc,.cy
-        inc c
-.cy     ld a,ixl
-        sub #40
-        srl a
-        jr c,.odd
-        exx
-        ld l,a
-        ld a,ixh
-        ld h,a
-        ld a,(hl)
-        add a,a
-        ld l,a
-        ld a,b
-        adc a,c
-        ld h,a
-        ld e,(hl)
-        inc h
-        inc h
-        ld d,(hl)
-        add iy,de
-        exx
-        jr nc,.odd
-        inc c
-.odd    ld a,iyl
-        ld (ix+0),a
-        inc ix
-        ld a,iyh                        ; the carry, 14 bits at most
-        ld (__fsc),a
-        ld a,c
-        ld (__fsc+1),a
-        ld iy,0
-        ld c,0
-        ret
-__fsc:  ds 2,LX_V
-endif
-ifused __fep                            ; what _fe_mula and _fe_sqra share
-__fep:  ld a,(de)                       ; the column sum += a[i] * b[k - i], B' times: DE' -> a[i]
-        add a,(hl)                      ; (up), HL' -> b[k - i] (down), C' bits 16-23 of the sum;
-        exx                             ; B = the table's page, C = 0, IY bits 0-15 of the sum
-        ld l,a
-        ld a,b
-        adc a,c
-        ld h,a
-        ld e,(hl)
-        inc h
-        inc h
-        ld d,(hl)                       ; q[x + y]
-        exx
-        ld a,(de)
-        sub (hl)                        ; x - y
-        inc e
+        ldir                            ; a to W:E0 (r may be a: it is written at the end)
+        dec d
+        ld h,d                          ; how many bytes of a count: those above its last byte that
+        ld l,#FF                        ; is not 0 make no additions (a24 = 121665 has 3)
+        ld b,32
+.len    ld a,(hl)
+        or a
+        jr nz,.some
         dec l
-        exx
-        jr nc,.pos
-        neg
-.pos    ld l,a
-        ld h,b
-        ld a,e
-        sub (hl)
-        ld e,a
-        inc h
-        inc h
-        ld a,d
-        sbc a,(hl)
-        ld d,a                          ; - q[|x - y|]
-        add iy,de
-        exx
-        jr nc,.nc
-        inc c
-.nc     djnz __fep
-        ret
-__fesetup:                              ; D = W: IX = W:40 (t), B = the table's page, C = 0,
-        ld a,d                          ; IY = 0; returns in the other set, D' = H' = W, C' = 0
-        ld ixh,a
-        ld ixl,#40
-        ld a,(_fe_qpage)
-        ld b,a
-        ld c,0
-        ld iy,0
-        ld a,d
-        exx
+        djnz .len
+        ld hl,(__fmr)                   ; a = 0
+        ld b,32
+        ld a,iyl
+        or a
+        jr z,.z32
+        ld b,64
+.z32    xor a
+.zero   ld (hl),a
+        inc hl
+        djnz .zero
+        jp __fedone
+.some   inc l
+        ld a,l
+        ld ixl,a                        ; where a ends (W:E0 + its length)
+        ld a,h
+        ld ixh,a                        ; H = IXH = W
+        sub 4
+        ld b,a                          ; B = Q
+        ld l,#40                        ; t = 0
+        xor a
+        ld c,13
+.clr    repeat 5
+        ld (hl),a
+        inc l
+        rend
+        dec c
+        jr nz,.clr
+        ld c,#E0                        ; C: the byte of a (W:E0 + i), t + i is W:40 + i
+.hi     ld l,c                          ; the high nibbles: t += M_v at byte i
+        ld a,(hl)
+        and #F0
+        jp z,.hi0
+        rlca
+        rlca                            ; (v mod 4) * 64 + v / 4
         ld d,a
+        and #C0
+        ld e,a
+        xor d
+        add a,b
+        ld d,a                          ; DE = M_v
+        ld a,c
+        xor #A0
+        ld l,a                          ; HL = t + i
+        ld a,(de)
+        add a,(hl)
+        ld (hl),a
+        inc e
+        inc l
+        repeat 32
+        ld a,(de)
+        adc a,(hl)
+        ld (hl),a
+        inc e
+        inc l
+        rend
+        ld a,0
+        adc a,a
+        ld (hl),a                       ; t[i + 33] = the carry (nothing wrote it before)
+.hi0    inc c
+        ld a,c
+        cp ixl
+        jp nz,.hi
+        ld l,#40                        ; t * 16 (it is below 2^508: 64 bytes)
+        xor a
+        repeat 64
+        rld
+        inc l
+        rend
+        ld c,#E0
+.lo     ld l,c                          ; the low nibbles: t += M_v at byte i
+        ld a,(hl)
+        and #0F
+        jp z,.lo0
+        rrca
+        rrca
+        ld d,a
+        and #C0
+        ld e,a
+        xor d
+        add a,b
+        ld d,a
+        ld a,c
+        xor #A0
+        ld l,a
+        ld a,(de)
+        add a,(hl)
+        ld (hl),a
+        inc e
+        inc l
+        repeat 32
+        ld a,(de)
+        adc a,(hl)
+        ld (hl),a
+        inc e
+        inc l
+        rend
+        jr nc,.lo0
+.cy     inc (hl)                        ; the carry on (the product is below 2^512: it stops in t)
+        jr nz,.lo0
+        inc l
+        jr .cy
+.lo0    inc c
+        ld a,c
+        cp ixl
+        jp nz,.lo
+        ld a,iyl
+        or a
+        jr z,__fered
+        ld a,ixh                        ; the whole product (fe_mulwa)
         ld h,a
-        ld c,0
-        ret
+        ld l,#40
+        ld de,(__fmr)
+        ld bc,64
+        ldir
+        jp __fedone
 __fered:                                ; r = t[0..31] + 38 * t[32..63]: into t, then to r
         ld ixl,#40
         ld d,0
@@ -1501,8 +1510,9 @@ _memcmp:
         pop hl                          ; a
         push hl
         push af
-.loop   ld a,b
-        or c
+ifdef LX_CMP1                           ; (cc's library, in every program it builds, and the two programs
+.loop   ld a,b                          ; of the base system that have it: 11 bytes less, 19 microseconds
+        or c                            ; a byte)
         jr z,.same
         ld a,(de)
         cp (hl)
@@ -1514,6 +1524,31 @@ _memcmp:
 .same   ld hl,0
         ret
 .diff   ld hl,1                         ; a > b
+else
+; 11.5 microseconds a byte (plan item 213): CPI compares, moves HL on and counts BC down in one,
+; and the count is asked for once in two bytes. An odd n begins at the second of the two. CPI
+; leaves the carry as it was, so a byte that differs is compared again for it
+        ld a,b
+        or c
+        jr z,.same                      ; (no bytes)
+        bit 0,c
+        jr nz,.odd
+.loop   ld a,(de)
+        cpi                             ; b's byte with a's, HL on, BC down
+        jr nz,.diff
+        inc de
+.odd    ld a,(de)
+        cpi
+        jr nz,.diff
+        inc de
+        jp pe,.loop                     ; (P/V: BC is not 0)
+.same   ld h,b                          ; (BC = 0)
+        ld l,c
+        ret
+.diff   dec hl
+        cp (hl)
+        ld hl,1                         ; a > b
+endif
         ret c
         dec hl
         dec hl
@@ -5398,12 +5433,63 @@ _gfx_unrle:                             ; LinCPC.Graphics.Rle: one line of a run
         ret
 __ura:  ds 8,LX_V
 endif
+; ---- AES-128 (sdk/crypto/aes.h, with AES_ASM; plan item 211) -------------
+; A round in one pass, a column at a time: the four bytes of the state that ShiftRows brings
+; there, each with the round key before it and through the S-box into B, C, D, E, then
+; MixColumns from those into the next state (a' = 2(a^b)^b^c^d ...). The round key after it
+; is added by the round that follows. Two states, __aes_a and __aes_b, one after the other.
+macro AESB,src,j,reg                    ; reg = S[src[j] ^ key[j]] (H: the S-box's page)
+        ld a,({src}+{j})
+        xor (ix+{j})
+        ld l,a
+        ld a,(hl)
+        ld {reg},a
+mend
+macro AESMC,dst,k,r0,r1,r2,r3           ; dst[k] = 2(r0^r1)^r1^r2^r3 (H: x * 2's page)
+        ld a,{r0}
+        xor {r1}
+        ld l,a
+        ld a,(hl)
+        xor {r1}
+        xor {r2}
+        xor {r3}
+        ld ({dst}+{k}),a
+mend
+macro AESCOL,src,dst,col,j0,j1,j2,j3    ; a column of the next state
+        AESB {src},{j0},b
+        AESB {src},{j1},c
+        AESB {src},{j2},d
+        AESB {src},{j3},e
+        inc h
+        AESMC {dst},{col}*4,b,c,d,e
+        AESMC {dst},{col}*4+1,c,d,b,e
+        AESMC {dst},{col}*4+2,d,e,b,c
+        AESMC {dst},{col}*4+3,e,b,c,d
+        dec h
+mend
+macro AESROUND,src,dst                  ; a whole round but the key after it; IX on to that key
+        AESCOL {src},{dst},0,0,5,10,15
+        AESCOL {src},{dst},1,4,9,14,3
+        AESCOL {src},{dst},2,8,13,2,7
+        AESCOL {src},{dst},3,12,1,6,11
+        ld de,16
+        add ix,de
+mend
+macro AESLAST,j,k                       ; the last round: no MixColumns, the last key added
+        ld a,(__aes_b+{j})
+        xor (ix+{j})
+        ld l,a
+        ld a,(hl)
+        xor (ix+16+{k})
+        ld (__aes_a+{k}),a
+mend
+
 ifused _aes128_blka                     ; void aes128_blka(unsigned char *rk, unsigned char *in, unsigned char *out,
 _aes128_blka:                           ;   unsigned char *tab)   one AES-128 block (aes.h): rk the 176 bytes of
         push ix                         ;   round keys, tab a page with the S-box and the next one with x * 2 in
-        push iy                         ;   GF(2^8). The state in __aes_s, SubBytes and ShiftRows into __aes_t,
-        ld hl,6                         ;   MixColumns there by columns (a' = b^c^d^2(a^b) ...: no sum of all
-        add hl,sp                       ;   four), the round key back into __aes_s; about 5 ms a block
+        push iy                         ;   GF(2^8)
+        ld hl,6
+        add hl,sp
         ld e,(hl)
         inc hl
         ld d,(hl)
@@ -5419,205 +5505,100 @@ _aes128_blka:                           ;   unsigned char *tab)   one AES-128 bl
         inc hl
         ld d,(hl)
         inc hl
-        ld (__aes_o),de                 ; out
+        push de                         ; out
         inc hl
         ld a,(hl)
         ld (__aes_p),a                  ; the S-box's page
+        pop bc
         pop hl
-        ld de,__aes_s
-        ld b,16
-.k0     ld a,(hl)                       ; the first round key
-        xor (ix+0)
-        ld (de),a
-        inc hl
-        inc de
-        inc ix
-        djnz .k0
-        ld a,10
-        ld (__aes_n),a
-.round  ld a,(__aes_p)                  ; SubBytes and ShiftRows
-        ld h,a
-        ld a,(__aes_s+0)
-        ld l,a
-        ld a,(hl)
-        ld (__aes_t+0),a
-        ld a,(__aes_s+5)
-        ld l,a
-        ld a,(hl)
-        ld (__aes_t+1),a
-        ld a,(__aes_s+10)
-        ld l,a
-        ld a,(hl)
-        ld (__aes_t+2),a
-        ld a,(__aes_s+15)
-        ld l,a
-        ld a,(hl)
-        ld (__aes_t+3),a
-        ld a,(__aes_s+4)
-        ld l,a
-        ld a,(hl)
-        ld (__aes_t+4),a
-        ld a,(__aes_s+9)
-        ld l,a
-        ld a,(hl)
-        ld (__aes_t+5),a
-        ld a,(__aes_s+14)
-        ld l,a
-        ld a,(hl)
-        ld (__aes_t+6),a
-        ld a,(__aes_s+3)
-        ld l,a
-        ld a,(hl)
-        ld (__aes_t+7),a
-        ld a,(__aes_s+8)
-        ld l,a
-        ld a,(hl)
-        ld (__aes_t+8),a
-        ld a,(__aes_s+13)
-        ld l,a
-        ld a,(hl)
-        ld (__aes_t+9),a
-        ld a,(__aes_s+2)
-        ld l,a
-        ld a,(hl)
-        ld (__aes_t+10),a
-        ld a,(__aes_s+7)
-        ld l,a
-        ld a,(hl)
-        ld (__aes_t+11),a
-        ld a,(__aes_s+12)
-        ld l,a
-        ld a,(hl)
-        ld (__aes_t+12),a
-        ld a,(__aes_s+1)
-        ld l,a
-        ld a,(hl)
-        ld (__aes_t+13),a
-        ld a,(__aes_s+6)
-        ld l,a
-        ld a,(hl)
-        ld (__aes_t+14),a
-        ld a,(__aes_s+11)
-        ld l,a
-        ld a,(hl)
-        ld (__aes_t+15),a
-        ld a,(__aes_n)
-        dec a
-        jr z,.key                       ; (the last round has no MixColumns)
-        inc h                           ; x * 2
-        ld iy,__aes_t
-        ld a,4
-.col    ld (__aes_c),a
-        ld b,(iy+0)
-        ld c,(iy+1)
-        ld d,(iy+2)
-        ld e,(iy+3)
-        ld a,b
-        xor c
-        ld l,a
-        ld a,(hl)
-        xor c
-        xor d
-        xor e
-        ld (iy+0),a
-        ld a,c
-        xor d
-        ld l,a
-        ld a,(hl)
-        xor b
-        xor d
-        xor e
-        ld (iy+1),a
-        ld a,d
-        xor e
-        ld l,a
-        ld a,(hl)
-        xor b
-        xor c
-        xor e
-        ld (iy+2),a
-        ld a,e
-        xor b
-        ld l,a
-        ld a,(hl)
-        xor b
-        xor c
-        xor d
-        ld (iy+3),a
-        inc iy
-        inc iy
-        inc iy
-        inc iy
-        ld a,(__aes_c)
-        dec a
-        jr nz,.col
-.key
-        ld a,(__aes_t+0)
-        xor (ix+0)
-        ld (__aes_s+0),a
-        ld a,(__aes_t+1)
-        xor (ix+1)
-        ld (__aes_s+1),a
-        ld a,(__aes_t+2)
-        xor (ix+2)
-        ld (__aes_s+2),a
-        ld a,(__aes_t+3)
-        xor (ix+3)
-        ld (__aes_s+3),a
-        ld a,(__aes_t+4)
-        xor (ix+4)
-        ld (__aes_s+4),a
-        ld a,(__aes_t+5)
-        xor (ix+5)
-        ld (__aes_s+5),a
-        ld a,(__aes_t+6)
-        xor (ix+6)
-        ld (__aes_s+6),a
-        ld a,(__aes_t+7)
-        xor (ix+7)
-        ld (__aes_s+7),a
-        ld a,(__aes_t+8)
-        xor (ix+8)
-        ld (__aes_s+8),a
-        ld a,(__aes_t+9)
-        xor (ix+9)
-        ld (__aes_s+9),a
-        ld a,(__aes_t+10)
-        xor (ix+10)
-        ld (__aes_s+10),a
-        ld a,(__aes_t+11)
-        xor (ix+11)
-        ld (__aes_s+11),a
-        ld a,(__aes_t+12)
-        xor (ix+12)
-        ld (__aes_s+12),a
-        ld a,(__aes_t+13)
-        xor (ix+13)
-        ld (__aes_s+13),a
-        ld a,(__aes_t+14)
-        xor (ix+14)
-        ld (__aes_s+14),a
-        ld a,(__aes_t+15)
-        xor (ix+15)
-        ld (__aes_s+15),a
-        ld de,16
-        add ix,de
-        ld hl,__aes_n
-        dec (hl)
-        jp nz,.round
-        ld hl,__aes_s
-        ld de,(__aes_o)
+        push bc
+        call __aesblk
+        pop de
+        ld hl,__aes_a
         ld bc,16
         ldir
         pop iy
         pop ix
         ret
-__aes_s: ds 16,LX_V
-__aes_t: ds 16,LX_V
-__aes_o: ds 2,LX_V
+endif
+ifused _aes128_ctra                     ; void aes128_ctra(unsigned char *rk, unsigned char *cb, unsigned char *p, int n,
+_aes128_ctra:                           ;   unsigned char *tab)   p ^= E(cb), E(cb + 1) ...: n bytes, whole blocks,
+        push ix                         ;   n > 0; cb's last 4 bytes count up (big endian), as GCM's counter
+        push iy
+        ld hl,6
+        add hl,sp
+        ld de,__actr
+        ld bc,8
+        ldir                            ; rk, cb, p, n
+        inc hl
+        ld a,(hl)
+        ld (__aes_p),a
+.blk    ld ix,(__actr)
+        ld hl,(__actr+2)
+        call __aesblk
+        ld hl,(__actr+4)                ; p ^= the block
+        ld de,__aes_a
+        ld b,16
+.x      ld a,(de)
+        xor (hl)
+        ld (hl),a
+        inc hl
+        inc de
+        djnz .x
+        ld (__actr+4),hl
+        ld hl,(__actr+2)                ; the counter on
+        ld de,15
+        add hl,de
+        ld b,4
+.c      inc (hl)
+        jr nz,.c1
+        dec hl
+        djnz .c
+.c1     ld hl,(__actr+6)
+        ld de,-16
+        add hl,de
+        ld (__actr+6),hl
+        ld a,h
+        or l
+        jr nz,.blk
+        pop iy
+        pop ix
+        ret
+__actr: ds 8,LX_V
+endif
+ifused __aesblk                         ; IX = the round keys, HL = the block: E(K, it) to __aes_a; a block
+__aesblk:                               ;   about 4.4 ms
+        ld de,__aes_a
+        ld bc,16
+        ldir
+        ld a,(__aes_p)
+        ld h,a
+        ld iyl,5                        ; rounds 1 to 9: one, then four pairs
+        jp .second
+.pair   AESROUND __aes_b,__aes_a
+.second AESROUND __aes_a,__aes_b
+        dec iyl
+        jp nz,.pair
+        AESLAST 0,0
+        AESLAST 5,1
+        AESLAST 10,2
+        AESLAST 15,3
+        AESLAST 4,4
+        AESLAST 9,5
+        AESLAST 14,6
+        AESLAST 3,7
+        AESLAST 8,8
+        AESLAST 13,9
+        AESLAST 2,10
+        AESLAST 7,11
+        AESLAST 12,12
+        AESLAST 1,13
+        AESLAST 6,14
+        AESLAST 11,15
+        ret
+__aes_a: ds 16,LX_V
+__aes_b: ds 16,LX_V
 __aes_p: ds 1,LX_V
-__aes_n: ds 1,LX_V
-__aes_c: ds 1,LX_V
 endif
 ifused _ghash_mula                      ; void ghash_mula(unsigned char *x, unsigned char *tab)   x = x * H in
 _ghash_mula:                            ;   GCM's GF(2^128), by Shoup's 4 bits at a time (aes.h's ghash_table:
@@ -5822,163 +5803,121 @@ __gh_m: ds 1,LX_V
 endif
 ifused _ghash_mul8a                     ; void ghash_mul8a(unsigned char *x, unsigned char *tab)   x = x * H by
 _ghash_mul8a:                           ;   Shoup's 8 bits at a time (aes.h's ghash_table8): tab at the start of
-        ld hl,2                         ;   a page, the 256 multiples of H (16 pages), the reduction's high and
-        add hl,sp                       ;   low bytes (a page each), then Z. From x's last byte to its first:
-        ld e,(hl)                       ;   Z >> 8 (LDDR), the byte that fell out reduced into Z[0], Z[1],
-        inc hl                          ;   Z ^= M[the byte]
+        push ix                         ;   a page, the 256 multiples of H (16 pages), the reduction's high and
+        ld hl,4                         ;   low bytes (a page each), then Z in 32 bytes. From x's last byte to
+        add hl,sp                       ;   its first: Z >> 8, the byte that fell out reduced into Z[0], Z[1],
+        ld e,(hl)                       ;   Z ^= M[the byte]. Z >> 8 is Z one byte lower in its 32 (plan
+        inc hl                          ;   item 211: no LDDR): it starts at 16 and ends at 0
         ld d,(hl)
         inc hl
         ld (__g8_x),de
+        ld a,(hl)
         inc hl
         ld a,(hl)
-        ld (__g8_t),a                   ; tab's page
-        add a,18
+        call __g8mul
+        pop ix
+        ret
+endif
+ifused _ghash8_blocksa                  ; void ghash8_blocksa(unsigned char *x, unsigned char *c, int n,
+_ghash8_blocksa:                        ;   unsigned char *tab)   for each 16 bytes of c (n > 0, whole blocks):
+        push ix                         ;   x ^= them, x = x * H, as _ghash_mul8a
+        ld hl,4
+        add hl,sp
+        ld de,__g8_x
+        ld bc,6
+        ldir                            ; x, c, n
+        inc hl
+        ld a,(hl)
+        ld (__g8_t),a
+.blk    ld hl,(__g8_c)
+        ld de,(__g8_x)
+        ld b,16
+.x      ld a,(de)
+        xor (hl)
+        ld (de),a
+        inc hl
+        inc de
+        djnz .x
+        ld (__g8_c),hl
+        ld a,(__g8_t)
+        call __g8mul
+        ld hl,(__g8_n)
+        ld de,-16
+        add hl,de
+        ld (__g8_n),hl
+        ld a,h
+        or l
+        jr nz,.blk
+        pop ix
+        ret
+endif
+ifused __g8mul                          ; A = tab's page, __g8_x = x: x = x * H
+__g8mul:
+        ld ixl,a                        ; IXL = tab's page
+        add a,16
+        ld ixh,a                        ; IXH = the reduction's (high bytes)
+        add a,2
         ld h,a
-        ld l,0
-        ld (__g8_z),hl
+        ld l,16
         ld b,16
         xor a
-.clr    ld (hl),a
+.clr    ld (hl),a                       ; Z = 0, at 16
         inc l
         djnz .clr
-        ld hl,15
-        add hl,de
-        ld (__g8_p),hl                  ; x's last byte
-        ld a,16
-        ld (__g8_n),a
-.byte   ld hl,(__g8_z)
-        ld l,15
-        ld a,(hl)                       ; what falls out
-        ld (__g8_r),a
-        ld d,h
-        ld e,l
-        dec l
+        dec l                           ; HL -> Z[15]
+        ld de,(__g8_x)
+        ex de,hl
         ld bc,15
-        lddr                            ; Z[15..1] = Z[14..0]: DE ends at Z[0]
-        ld a,(__g8_t)
-        add a,16
-        ld h,a
-        ld a,(__g8_r)
-        ld l,a
-        ld a,(hl)
-        ld (de),a                       ; Z[0] = the reduction's high byte
-        inc h
-        inc e
+        add hl,bc
+        ld b,h
+        ld c,l                          ; BC -> x's last byte
+        ex de,hl
+.byte   ld e,(hl)                       ; what falls out: Z[15]
+        ld a,l
+        sub 16
+        ld l,a                          ; Z one byte lower: L at its new Z[0]
+        ld d,ixh
+        ld a,(de)
+        ld (hl),a                       ; Z[0] = the reduction's high byte
+        inc d
+        inc l
         ld a,(de)
         xor (hl)
-        ld (de),a                       ; Z[1] ^= its low byte
-        ld hl,(__g8_p)                  ; M[x's byte]: page t + byte / 16, byte * 16 in it
-        ld a,(hl)
-        ld c,a
+        ld (hl),a                       ; Z[1] ^= its low byte
+        dec l
+        ld a,(bc)                       ; M[x's byte]: page tab + byte / 16, byte * 16 in it
+        dec bc
         rrca
         rrca
         rrca
         rrca
-        and 15
-        ld b,a
-        ld a,(__g8_t)
-        add a,b
-        ld d,a
-        ld a,c
-        add a,a
-        add a,a
-        add a,a
-        add a,a
         ld e,a
-        ld hl,(__g8_z)
+        and 15
+        add a,ixl
+        ld d,a
+        ld a,e
+        and #F0
+        ld e,a
+        repeat 15
         ld a,(de)
         xor (hl)
         ld (hl),a
-        inc l
         inc e
-        ld a,(de)
-        xor (hl)
-        ld (hl),a
         inc l
-        inc e
+        rend
         ld a,(de)
         xor (hl)
-        ld (hl),a
-        inc l
-        inc e
-        ld a,(de)
-        xor (hl)
-        ld (hl),a
-        inc l
-        inc e
-        ld a,(de)
-        xor (hl)
-        ld (hl),a
-        inc l
-        inc e
-        ld a,(de)
-        xor (hl)
-        ld (hl),a
-        inc l
-        inc e
-        ld a,(de)
-        xor (hl)
-        ld (hl),a
-        inc l
-        inc e
-        ld a,(de)
-        xor (hl)
-        ld (hl),a
-        inc l
-        inc e
-        ld a,(de)
-        xor (hl)
-        ld (hl),a
-        inc l
-        inc e
-        ld a,(de)
-        xor (hl)
-        ld (hl),a
-        inc l
-        inc e
-        ld a,(de)
-        xor (hl)
-        ld (hl),a
-        inc l
-        inc e
-        ld a,(de)
-        xor (hl)
-        ld (hl),a
-        inc l
-        inc e
-        ld a,(de)
-        xor (hl)
-        ld (hl),a
-        inc l
-        inc e
-        ld a,(de)
-        xor (hl)
-        ld (hl),a
-        inc l
-        inc e
-        ld a,(de)
-        xor (hl)
-        ld (hl),a
-        inc l
-        inc e
-        ld a,(de)
-        xor (hl)
-        ld (hl),a
-        ld hl,(__g8_p)
-        dec hl
-        ld (__g8_p),hl
-        ld hl,__g8_n
-        dec (hl)
+        ld (hl),a                       ; (L at Z[15] again)
+        ld a,l
+        cp 15
         jp nz,.byte
-        ld hl,(__g8_z)
+        ld l,0
         ld de,(__g8_x)
         ld bc,16
         ldir
         ret
-__g8_x: ds 2,LX_V
-__g8_z: ds 2,LX_V
-__g8_p: ds 2,LX_V
+__g8_x: ds 2,LX_V                       ; (x, c and n one after the other: _ghash8_blocksa copies them)
+__g8_c: ds 2,LX_V
+__g8_n: ds 2,LX_V
 __g8_t: ds 1,LX_V
-__g8_n: ds 1,LX_V
-__g8_r: ds 1,LX_V
 endif

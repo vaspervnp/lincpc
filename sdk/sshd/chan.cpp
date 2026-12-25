@@ -9,6 +9,8 @@ long g_peer;                            // the client's number for the channel
 int g_chan;                             // 1 open, 2 we closed it too
 long g_swin;                            // what we may still send on it
 long g_spkt;                            // its largest packet, as the client said
+extern long g_tcry, g_tsend, g_tfill, g_nout;
+long g_tterm, g_tnap, g_bout;           // (sshd -d: the terminal's reads, the naps; bytes of output)
 long g_rwin;                            // what the client may still send
 int g_shell;                            // 1 while the shell runs
 int g_esc;                              // where a key is in ESC [ 3 ~ (Delete)
@@ -134,6 +136,8 @@ void handle(int uid)
     else if (m == M_CHANNEL_OPEN)
         ch_open();
     else if (m == M_CHANNEL_CLOSE) {
+        if (g_debug)
+            say("the client has closed the channel");
         ch_close();
         g_end = 1;
     } else if (m == M_CHANNEL_EOF)
@@ -156,18 +160,52 @@ void handle(int uid)
     }
 }
 
-int ch_output()                         // the terminal's output to the client: 1 some, 0 none
+// The terminal's output to the client: 1 some, 0 none. A packet takes up to OUTMAX bytes of it
+// (plan item 211): a terminal holds 128, so after each 128 the writer has its turn (pf_yield)
+// and may write more; LF goes out as CR LF, straight into the packet.
+int ch_output()
 {
-    unsigned char b[128], o[256];
-    int n, i, k = 0, max = 128;
+    unsigned char b[128];
+    int n = 0, i, got = 0, at, max = OUTMAX;
+    long t;
     if (g_swin < 2 * max)
         max = (int)(g_swin / 2);
     if (g_spkt < 2 * max)
         max = (int)(g_spkt / 2);
     if (max <= 0)
         return 0;
-    n = pf_shell_out(b, max);
+    out_begin(M_CHANNEL_DATA);
+    out_u32(g_peer);
+    at = g_on;
+    out_u32(0);                         // (the length, once it is known)
+    while (got < max) {
+        t = pf_ticks();
+        n = pf_shell_out(b, max - got < 128 ? max - got : 128);
+        g_tterm += pf_ticks() - t;
+        if (n <= 0)
+            break;
+        for (i = 0; i < n; i++) {
+            if (b[i] == '\n')
+                g_out[g_on++] = '\r';
+            g_out[g_on++] = b[i];
+        }
+        got += n;
+        if (n < 128)
+            break;
+        t = pf_ticks();
+        pf_yield();
+        g_tterm += pf_ticks() - t;
+    }
+    g_bout += got;
+    if (got) {
+        put32(g_out + at, g_on - at - 4);
+        g_swin -= g_on - at - 4;
+        if (pkt_send() < 0)
+            return -1;
+    }
     if (n < 0) {                        // the shell has ended: its status, end of file, close
+        if (g_debug)
+            say("the shell has ended");
         g_shell = 0;
         pf_shell_end();
         out_begin(M_CHANNEL_REQUEST);
@@ -182,23 +220,19 @@ int ch_output()                         // the terminal's output to the client: 
         ch_close();
         return 1;
     }
-    if (n == 0)
-        return 0;
-    for (i = 0; i < n; i++) {
-        if (b[i] == '\n')
-            o[k++] = '\r';
-        o[k++] = b[i];
-    }
-    out_begin(M_CHANNEL_DATA);
-    out_u32(g_peer);
-    out_str(o, k);
-    g_swin -= k;
-    return pkt_send() < 0 ? -1 : 1;
+    return got > 0;
+}
+
+
+void say_t(const char *what, long t)    // "what 1.24 s"
+{
+    printf(" %s %ld.%ld%ld s", what, t / 50, t % 50 / 5, t % 50 % 5 * 2);
 }
 
 void session(int uid)
 {
-    int r, busy;
+    int r, busy, out = 0, skip = 0;
+    long t0 = pf_ticks(), t, closed = 0;
     g_chan = 0;
     g_shell = 0;
     g_esc = 0;
@@ -206,29 +240,61 @@ void session(int uid)
     while (!g_end) {
         busy = 0;
         r = pkt_get();
-        if (r < 0)
+        if (r < 0) {
+            if (g_debug)
+                say("session: a packet that is not right");
             break;
+        }
         if (r > 0) {
             busy = 1;
             if (g_inn > 0)
                 handle(uid);
-        } else {
+        } else if (!out || ++skip >= 4) {
+            skip = 0;                   // (while output goes out, the socket every 4th packet)
             r = pkt_fill();
-            if (r < 0)
+            if (r < 0) {
+                if (g_debug)
+                    say("session: the socket is closed");
                 break;
+            }
             busy = r;
         }
+        out = 0;
         if (g_shell) {
             r = ch_output();
             if (r < 0)
                 break;
+            out = r;
             busy = busy | r;
         }
-        if (!busy)
+        if (!busy) {
+            t = pf_ticks();
             pf_nap();
+            g_tnap += pf_ticks() - t;
+        }
+        if (g_chan == 2) {              // we have closed the channel: its close from the client, or 5 s
+            if (!closed)                // (a close that never came, nor the end of the connection, kept
+                closed = pf_ticks();    // sshd -1 waiting for minutes in 1984: plan item 211)
+            else if (pf_ticks() - closed > 250) {
+                if (g_debug)
+                    say("session: the client has not closed the channel; that is all");
+                break;
+            }
+        }
     }
     if (g_shell) {
         pf_shell_end();
         g_shell = 0;
+    }
+    if (g_debug) {                      // where the session's time went
+        printf("sshd: session: %ld bytes out in %ld packets,", g_bout, g_nout);
+        say_t("in all", pf_ticks() - t0);
+        say_t("sealing", g_tcry);
+        say_t("sending", g_tsend);
+        say_t("reading the client", g_tfill);
+        say_t("the terminal", g_tterm);
+        say_t("naps", g_tnap);
+        printf("\n");
+        pf_flush();
     }
 }

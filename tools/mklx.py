@@ -87,11 +87,14 @@ def w(n):
     return (n & 0xFFFF).to_bytes(2, "little")
 
 
+LIBDEFS = {}                    # lcc --lib-define: names the library asks for with ifdef
+
+
 def rasm(src, defs, incs, cwd, out="out", fatal=True):
     """Assemble src in cwd; what it saves is left there, and its labels in sym.txt. Returns the
     text RASM printed (None, if fatal is not set, when the code does not fit in the Z80's 64K)."""
     cmd = ["rasm", src, "-o", os.path.join(cwd, out), "-s", "-os", os.path.join(cwd, "sym.txt")] + \
-          ["-D%s=%d" % d for d in defs.items()]
+          ["-D%s=%d" % d for d in list(defs.items()) + list(LIBDEFS.items())]
     for d in incs:
         cmd.append("-I" + d + os.sep)
     r = subprocess.run(cmd, cwd=cwd, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)

@@ -107,7 +107,7 @@ $(BUILD)/cpk/crc.h: sdk/cpk/crc.asm tools/mkblob.py
 	$(PYTHON) tools/mkblob.py sdk/cpk/crc.asm $@ crc
 $(BUILD)/cpk/CPK: sdk/include/lincpc.inc $(SDKSRC) $(BUILD)/cpk/crc.h
 	@mkdir -p $(BUILD)/cpk
-	$(PYTHON) tools/lcc.py sdk/cpk/cpk.cpp -o $(BUILD)/cpk/CPK -I $(BUILD)/cpk --pages 36
+	$(PYTHON) tools/lcc.py sdk/cpk/cpk.cpp -o $(BUILD)/cpk/CPK -I $(BUILD)/cpk --pages 60 --small
 # ram and noram (plan item 117): the installed programs in RAM or on the SD card; in cpk's package
 $(BUILD)/cpk/RAM: sdk/include/lincpc.inc $(SDKSRC) sdk/cpk/ram.cpp
 	@mkdir -p $(BUILD)/cpk
@@ -126,9 +126,11 @@ $(BUILD)/SERVICE: sdk/include/lincpc.inc $(SDKSRC)
 
 # more, a screen at a time (ps | more): on the boot disc, and the package more
 # cpkrom, in the seed root file system as /etc/cpkrom: cpk out of the ROMs LCP1 to LCP3
+# (LX_CMP1: the library's short memcmp, in the two programs of the base system that have it, this and KEXEC:
+# they compare a few bytes, and the base stays as it is: plan item 213)
 $(BUILD)/CPKROM: sdk/include/lincpc.inc $(SDKSRC) sdk/examples/cpkrom.cpp
 	@mkdir -p $(BUILD)
-	$(PYTHON) tools/lcc.py sdk/examples/cpkrom.cpp -o $(BUILD)/CPKROM
+	$(PYTHON) tools/lcc.py sdk/examples/cpkrom.cpp -o $(BUILD)/CPKROM --lib-define LX_CMP1
 $(BUILD)/MORE: sdk/include/lincpc.inc $(SDKSRC) sdk/examples/more.cpp
 	@mkdir -p $(BUILD)
 	$(PYTHON) tools/lcc.py sdk/examples/more.cpp -o $(BUILD)/MORE
@@ -605,7 +607,7 @@ $(BUILD)/desk/DESKHICS: sdk/include/lincpc.inc $(SDKSRC) sdk/desk/hellocs.cs sdk
 	$(PYTHON) tools/lcs.py sdk/desk/hellocs.cs -o $@ --pages 20
 $(BUILD)/desk/DESKAPPS: sdk/include/lincpc.inc $(SDKSRC) sdk/desk/appman.cpp sdk/include/desk.h
 	@mkdir -p $(BUILD)/desk
-	$(PYTHON) tools/lcc.py sdk/desk/appman.cpp -o $@ --pages 25
+	$(PYTHON) tools/lcc.py sdk/desk/appman.cpp -o $@ --pages 37
 # HellenDB Workbench (plan item 90): the package workbench
 $(BUILD)/WORKBNCH: sdk/include/lincpc.inc $(SDKSRC) sdk/hellendb/workbench.cs sdk/cs/lib/LinCPC.Desktop.cs \
                    sdk/cs/lib/deskcs.h sdk/include/desk.h tools/lcs.py $(wildcard tools/cs/*.py)
@@ -631,7 +633,7 @@ $(BUILD)/kexec/kx.h: sdk/kexec/kx.asm tools/mkblob.py
 	$(PYTHON) tools/mkblob.py sdk/kexec/kx.asm $@ kx
 $(BUILD)/kexec/KEXEC: sdk/include/lincpc.inc $(SDKSRC) sdk/kexec/kexec.cpp $(BUILD)/kexec/kx.h
 	@mkdir -p $(BUILD)/kexec
-	$(PYTHON) tools/lcc.py sdk/kexec/kexec.cpp -o $@ -I $(BUILD)/kexec
+	$(PYTHON) tools/lcc.py sdk/kexec/kexec.cpp -o $@ -I $(BUILD)/kexec --lib-define LX_CMP1
 
 REPO := $(DIST)/repo/0.9.0
 repo: $(REPO)/INDEX
@@ -1007,7 +1009,7 @@ test-deskedit: $(DSK) $(BUILD)/desk/DESKNOTE $(BUILD)/desk/DESKSB $(BUILD)/desk/
 	CPCEMU_DIR=$(BUILD)/cpcemu1m $(PYTHON) tests/deskedit.py
 # The cursor keys in a terminal's editors where their bytes come one at a time (plan item 194):
 # joe and fm in a Terminal window of the desktop, joe on the console.
-test-termkeys: $(DSK) $(BUILD)/joe/JOE $(BUILD)/FM $(BUILD)/desk/DESKTERM $(BUILD)/desk/DESK $(BUILD)/desk/STARTX \
+test-termkeys: $(DSK) $(BUILD)/joe/JOE $(BUILD)/FM $(BUILD)/cpk/CPK $(BUILD)/desk/DESKTERM $(BUILD)/desk/DESK $(BUILD)/desk/STARTX \
                $(BUILD)/desk/kmod.bin $(BUILD)/cpcemu1m/libcpcheadless.so
 	CPCEMU_DIR=$(BUILD)/cpcemu1m $(PYTHON) tests/termkeys.py
 # A program's code kept in memory between its starts (plan item 198: src/k2/keep.asm, lcc --keep):

@@ -84,36 +84,36 @@ void fe_sub(limb *r, limb *a, limb *b)
 #endif
 
 #ifdef FE_MUL_ASM
-/* fe_mul and fe_sqr in the library (libc.asm: _fe_mula, _fe_sqra): byte products from a table
-   of quarter squares, x * y = q[x + y] - q[|x - y|] with q[n] = n * n / 4, 1K on a page boundary
-   that fe_init builds: the low bytes of q[0..511], then the high bytes. fe_qpage says where it is.
-   The page after the table is their work space (a, b and the 64 byte product).
-   fe_mul skips the top bytes of a that are 0: put the short number first (a24 * e: 96 products
-   of bytes instead of 1024). fe_sqr makes each cross product once: 528. */
+/* fe_mul and fe_sqr in the library (libc.asm: _fe_mula, _fe_sqra; plan item 211): the multiples
+   v * b for v = 1 to 15 are made first, then the product is the sum of them, one for each nibble
+   of a, at its byte: 14 additions of 33 bytes and two for each byte of a. They need 5 pages on a
+   page boundary (fe_qtab, as fe_init finds them; fe_qpage says where): 15 multiples in 4 pages,
+   and a page for the sum and a copy of a. fe_mul skips the top bytes of a that are 0: put the
+   short number first (a24 * e: 6 additions instead of 64). A square is a product of a and a.
+   fe_mulx(r, a) is r = a * b with the b of the product before (of a square: its a), whose
+   multiples are still there: a product without the 14 additions. */
 void fe_mula(limb *r, limb *a, limb *b);
 void fe_sqra(limb *r, limb *a);
+void fe_mulxa(limb *r, limb *a);
+void fe_mulwa(unsigned char *r, unsigned char *a, unsigned char *b);
 #define fe_mul fe_mula
 #define fe_sqr fe_sqra
-unsigned char fe_qtab[255 + 1024 + 128];
+#define fe_mulx fe_mulxa
+#define fe_mulw fe_mulwa
+unsigned char fe_qtab[255 + 1280];
 unsigned char fe_qpage;
 
 void fe_init()
 {
-    unsigned char *q = (unsigned char *)(((unsigned)fe_qtab + 255) & 0xFF00);
-    unsigned n, v;
-    if (fe_qpage)
-        return;
-    for (n = 0; n < 512; n++) {
-        v = (unsigned)(((unsigned long)n * n) >> 2);
-        q[n] = v;
-        q[512 + n] = v >> 8;
-    }
-    fe_qpage = (unsigned)q >> 8;
+    if (!fe_qpage)
+        fe_qpage = (((unsigned)fe_qtab + 255) & 0xFF00) >> 8;
 }
 #else
 void fe_init()
 {
 }
+
+fe fe_last;                             /* the b of the last product, for fe_mulx */
 
 /* r = a * b: 256 products of 16 bits into 32 limbs, then the top half times 38 onto the bottom */
 void fe_mul(limb *r, limb *a, limb *b)
@@ -122,6 +122,8 @@ void fe_mul(limb *r, limb *a, limb *b)
     int i, j;
     unsigned long c;
     limb ai;
+    if (b != fe_last)
+        fe_copy(fe_last, b);
     for (i = 0; i < 32; i++)
         t[i] = 0;
     for (i = 0; i < 16; i++) {
@@ -153,6 +155,26 @@ void fe_mul(limb *r, limb *a, limb *b)
 void fe_sqr(limb *r, limb *a)
 {
     fe_mul(r, a, a);
+}
+
+void fe_mulx(limb *r, limb *a)          /* r = a * the b of the product before */
+{
+    fe_mul(r, a, fe_last);
+}
+
+/* r = a * b, numbers of 32 bytes, all 64 bytes of the product (Ed25519's numbers mod L); r apart
+   from a and b. In the library it is the same work as fe_mul, with a short a as quick */
+void fe_mulw(unsigned char *r, unsigned char *a, unsigned char *b)
+{
+    unsigned long c = 0;
+    int i, k;
+    for (k = 0; k < 64; k++) {
+        for (i = 0; i < 32; i++)
+            if (k - i >= 0 && k - i < 32)
+                c = c + (unsigned long)a[i] * b[k - i];
+        r[k] = (unsigned char)c;
+        c = c >> 8;
+    }
 }
 #endif
 
@@ -259,14 +281,14 @@ void x25519(unsigned char *out, unsigned char *scalar, unsigned char *point)
         fe_cswap(z2, z3, swap);
         swap = bit;
         fe_add(a, x2, z2);
-        fe_sqr(aa, a);
         fe_sub(b, x2, z2);
-        fe_sqr(bb, b);
-        fe_sub(e, aa, bb);
         fe_add(c, x3, z3);
         fe_sub(d, x3, z3);
-        fe_mul(da, d, a);
-        fe_mul(cb, c, b);
+        fe_sqr(aa, a);
+        fe_mulx(da, d);                 /* d * a: the multiples of a are there */
+        fe_sqr(bb, b);
+        fe_mulx(cb, c);                 /* c * b */
+        fe_sub(e, aa, bb);
         fe_add(x3, da, cb);
         fe_sqr(x3, x3);
         fe_sub(z3, da, cb);
@@ -275,7 +297,7 @@ void x25519(unsigned char *out, unsigned char *scalar, unsigned char *point)
         fe_mul(x2, aa, bb);
         fe_mul(z2, x25519_a24, e);      /* (a24 first: it is short) */
         fe_add(z2, aa, z2);
-        fe_mul(z2, e, z2);
+        fe_mulx(z2, z2);                /* z2 * e */
     }
     fe_cswap(x2, x3, swap);
     fe_cswap(z2, z3, swap);

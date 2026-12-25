@@ -318,7 +318,7 @@ def pc():
     n = len(c.rows())
     sv.send(":ann!a@host PRIVMSG cpc :\x01VERSION\x01")
     check("asked for its version: it answers with a notice, and shows nothing",
-          wait(lambda: sv.got[-1] == "NOTICE ann :\x01VERSION LinCPC irc 1.0, on an Amstrad CPC\x01") and len(c.rows()) == n,
+          wait(lambda: sv.got[-1] == "NOTICE ann :\x01VERSION LinCPC irc 1.1, on an Amstrad CPC\x01") and len(c.rows()) == n,
           lambda: (sv.got[-1], c.rows()[-2:]))
     sv.send(":ann!a@host PRIVMSG cpc :\x01PING 12345\x01")
     sv.send(":bob!b@host PRIVMSG cpc :psst")
