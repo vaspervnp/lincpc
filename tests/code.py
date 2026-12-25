@@ -581,13 +581,15 @@ def emu():
     check("rbuild keeps the map too: where sharp gives Program.cs:%s" % (row[3] if row else "?"), bool(row) and ok,
           lambda: mp[:300] + "\n" + s.text())
 
-    # a C# project built here, by csc (from its own disc)
+    # a C# project built here, by csc (from its own disc). On a machine that has just booted: csc's code is
+    # seven parts, each a run of up to 58 pages in a bank of its own, and here, without an SD card, every file
+    # is in RAM too; between what the checks above leave behind there are not seven such runs
     if os.path.exists(os.path.join(ROOT, "dist", "lincpc-csc.dsk")):
-        ok = cctest.cpk(s, "csc", disc=os.path.join(ROOT, "dist", "lincpc-csc.dsk"))
+        s = cctest.login(os.path.join(ROOT, "dist", "lincpc.dsk"))
+        ok = cctest.cpk(s, "code", disc=os.path.join(ROOT, "dist", "lincpc-code.dsk")) and \
+            cctest.cpk(s, "csc", disc=os.path.join(ROOT, "dist", "lincpc-csc.dsk"))
         check("cpk installs csc from its disc", ok, s.text)
-        cctest.until(s, "rm /usr/bin/cpk /root/big.txt", "rmlp")
-        # (csc's code alone takes 105K of RAM while it runs: cpk's 31K and the 40K text, checked
-        # long since, make room for it)
+        cctest.until(s, "rm /usr/bin/cpk; mkdir /root/p", "rmlp")
         s.line("clear; cd /root/p; code", settle=0)
         wait(lambda: where() is not None); idle()
         s.press(27); idle(); s.type("n"); idle(); s.type("3"); idle(); s.type("Here\n")

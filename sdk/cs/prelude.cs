@@ -2272,6 +2272,13 @@ namespace System
         [DllImport("libc")] public static extern short cs_termsize(bool rows);
         [DllImport("libc")] public static extern string cs_pwfield(byte field);
         [DllImport("libc")] public static extern void cs_write2(short fd, string text);
+        [DllImport("libc")] public static extern byte[] cs_sbytes(string s, byte most);
+        [DllImport("libc")] public static extern string cs_bstr(byte[] b, ushort at, ushort n, byte most);
+        [DllImport("libc")] public static extern void cs_bcopy(byte[] from, ushort at, byte[] to, ushort where, ushort n);
+        [DllImport("libc")] public static extern byte[] cs_chbytes(char[] a);
+        [DllImport("libc")] public static extern byte[] cs_regrow(byte[] a, ushort n);
+        [DllImport("libc")] public static extern int cs_getn(byte[] b, ushort at, short n);
+        [DllImport("libc")] public static extern void cs_putn(byte[] b, ushort at, int v);
 
         // the system said no: the exception .NET has for that
         public static void Fail(string path)
@@ -2620,6 +2627,226 @@ namespace System
         public string PathAndQuery => text.Substring(pathAt, fragAt - pathAt);
         public string AbsoluteUri => text;
         public override string ToString() => text ?? original;
+    }
+
+    public static class cs_bool         // bool.Parse and bool.TryParse
+    {
+        public static bool TryParse(string value, out bool result)
+        {
+            string s = value == null ? "" : value.Trim().ToLower();
+            result = s == "true";
+            return result || s == "false";
+        }
+
+        public static bool Parse(string value)
+        {
+            if (value == null)
+                throw new ArgumentNullException("value");
+            if (!TryParse(value, out bool result))
+                throw new FormatException("String '" + value + "' was not recognized as a valid Boolean.");
+            return result;
+        }
+    }
+
+    // from one type to another, and bytes and numbers as text of another base
+    public static class Convert
+    {
+        public static int ToInt32(string value) => value == null ? 0 : int.Parse(value);
+        static void Out(string type) { throw new OverflowException("Value was either too large or too small for " + type + "."); }
+
+        public static int ToInt32(double value)
+        {
+            if (!(value >= -2147483648.5 && value < 2147483647.5))
+                Out("an Int32");
+            return (int)Math.Round(value);
+        }
+
+        public static int ToInt32(bool value) => value ? 1 : 0;
+        public static int ToInt32(char value) => value;
+        public static int ToInt32(int value) => value;
+
+        public static int ToInt32(long value)
+        {
+            if (value != (int)value)
+                Out("an Int32");
+            return (int)value;
+        }
+
+        public static long ToInt64(string value) => value == null ? 0 : long.Parse(value);
+
+        public static long ToInt64(double value)
+        {
+            if (!(value >= -9223372036854775808.0 && value < 9223372036854775808.0))
+                Out("an Int64");
+            return (long)Math.Round(value);
+        }
+
+        public static long ToInt64(int value) => value;
+        public static double ToDouble(string value) => value == null ? 0 : double.Parse(value);
+        public static double ToDouble(int value) => value;
+        public static double ToDouble(bool value) => value ? 1 : 0;
+        public static decimal ToDecimal(string value) => value == null ? 0 : decimal.Parse(value);
+        public static decimal ToDecimal(int value) => value;
+        public static bool ToBoolean(string value) => value != null && bool.Parse(value);
+        public static bool ToBoolean(int value) => value != 0;
+        public static byte ToByte(string value) => value == null ? (byte)0 : byte.Parse(value);
+
+        public static byte ToByte(int value)
+        {
+            if (value < 0 || value > 255)
+                Out("an unsigned byte");
+            return (byte)value;
+        }
+
+        public static char ToChar(int value)            // (255 here, 65535 in .NET)
+        {
+            if (value < 0 || value > 255)
+                Out("a character");
+            return (char)value;
+        }
+
+        public static string ToString(int value) => value.ToString();
+        public static string ToString(double value) => value.ToString();
+        public static string ToString(bool value) => value.ToString();
+        public static string ToString(char value) => value.ToString();
+        public static string ToString(object value) => value == null ? "" : value.ToString();
+
+        static void Base(int b)
+        {
+            if (b != 2 && b != 8 && b != 10 && b != 16)
+                throw new ArgumentException("Invalid Base.");
+        }
+
+        public static int ToInt32(string value, int fromBase)
+        {
+            Base(fromBase);
+            if (value == null)
+                return 0;
+            if (fromBase == 10)
+                return int.Parse(value);
+            int i = fromBase == 16 && value.Length > 1 && value[0] == '0' && (value[1] == 'x' || value[1] == 'X') ? 2 : 0;
+            if (i == value.Length)
+                throw new ArgumentOutOfRangeException("startIndex", "Index was out of range. Must be non-negative and less than the size of the collection.");
+            int shift = fromBase == 16 ? 4 : fromBase == 8 ? 3 : 1;
+            uint v = 0;
+            while (i < value.Length)
+            {
+                int d = Digit(value[i++]);
+                if (d >= fromBase)
+                    throw new FormatException(i == 1 ? "Could not find any recognizable digits." : "Additional non-parsable characters are at the end of the string.");
+                if (v >> (32 - shift) != 0)
+                    Out("a UInt32");
+                v = (v << shift) | (uint)d;
+            }
+            return (int)v;
+        }
+
+        public static byte ToByte(string value, int fromBase) => ToByte(ToInt32(value, fromBase));
+
+        static int Digit(char c)
+            => c >= '0' && c <= '9' ? c - '0' : c >= 'a' && c <= 'f' ? c - 'a' + 10 : c >= 'A' && c <= 'F' ? c - 'A' + 10 : 99;
+
+        public static string ToString(int value, int toBase)
+        {
+            Base(toBase);
+            if (toBase == 10)
+                return value.ToString();
+            int shift = toBase == 16 ? 4 : toBase == 8 ? 3 : 1;
+            uint v = (uint)value;
+            string s = "";
+            do
+            {
+                s = "0123456789abcdef"[(int)(v & (uint)(toBase - 1))] + s;
+                v >>= shift;
+            } while (v != 0);
+            return s;
+        }
+
+        const string Six = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+
+        public static string ToBase64String(byte[] inArray)
+        {
+            if (inArray == null)
+                throw new ArgumentNullException("inArray");
+            var sb = new System.Text.StringBuilder((inArray.Length + 2) / 3 * 4);
+            for (int i = 0; i < inArray.Length; i += 3)
+            {
+                int left = inArray.Length - i;
+                byte a = inArray[i], b = left > 1 ? inArray[i + 1] : (byte)0, c = left > 2 ? inArray[i + 2] : (byte)0;
+                sb.Append(Six[a >> 2]);
+                sb.Append(Six[((a & 3) << 4) | (b >> 4)]);
+                sb.Append(left > 1 ? Six[((b & 15) << 2) | (c >> 6)] : '=');
+                sb.Append(left > 2 ? Six[c & 63] : '=');
+            }
+            return sb.ToString();
+        }
+
+        public static byte[] FromBase64String(string s)
+        {
+            if (s == null)
+                throw new ArgumentNullException("s");
+            int n = 0, pad = 0;
+            foreach (char c in s)
+                if (c == '=')
+                    pad++;
+                else if (c > ' ')
+                    n++;
+            if ((n + pad) % 4 != 0 || pad > 2)
+                NotBase64();
+            var all = new byte[n * 3 / 4];
+            int at = 0, bits = 0, have = 0;
+            foreach (char c in s)
+            {
+                if (c <= ' ')
+                    continue;
+                if (c == '=')
+                    break;
+                int v = Six.IndexOf(c);
+                if (v < 0)
+                    NotBase64();
+                bits = ((bits << 6) | v) & 0xFFFF;
+                have += 6;
+                if (have >= 8)
+                {
+                    have -= 8;
+                    all[at++] = (byte)(bits >> have);
+                }
+            }
+            if (at < all.Length)
+                NotBase64();
+            return all;
+        }
+
+        static void NotBase64()
+        {
+            throw new FormatException("The input is not a valid Base-64 string as it contains a non-base 64 character, more than two padding characters, or an illegal character among the padding characters.");
+        }
+
+        public static string ToHexString(byte[] inArray)
+        {
+            var sb = new System.Text.StringBuilder(inArray.Length * 2);
+            foreach (byte b in inArray)
+            {
+                sb.Append("0123456789ABCDEF"[b >> 4]);
+                sb.Append("0123456789ABCDEF"[b & 15]);
+            }
+            return sb.ToString();
+        }
+
+        public static byte[] FromHexString(string s)
+        {
+            if (s.Length % 2 != 0)
+                throw new FormatException("The input is not a valid hex string as its length is not a multiple of 2.");
+            var all = new byte[s.Length / 2];
+            for (int i = 0; i < s.Length; i++)
+            {
+                int d = Digit(s[i]);
+                if (d > 15)
+                    throw new FormatException("The input is not a valid hex string as it contains a non-hex character.");
+                all[i / 2] = (byte)(all[i / 2] << 4 | d);
+            }
+            return all;
+        }
     }
 
     public class DateTime
@@ -3015,10 +3242,12 @@ namespace System.IO
         public abstract int Read(byte[] buffer, int offset, int count);
         public abstract void Write(byte[] buffer, int offset, int count);
         public abstract void Flush();
-        public abstract void Close();
+        public virtual void Close() { Dispose(true); }
+        protected virtual void Dispose(bool disposing) { }
         public abstract bool CanRead { get; }
         public abstract bool CanWrite { get; }
-        public abstract short cs_handle();          // the system's descriptor, for a reader or a writer
+        public virtual short cs_handle() { return -1; }     // the system's descriptor, for a reader or a writer; -1:
+                                                    // there is none, and they call Read and Write
 
         // What only some streams can do stands behind small methods, so that a stream which cannot
         // carries a line for each and not the exceptions:
@@ -3070,13 +3299,13 @@ namespace System.IO
         public int Read(byte[] buffer) => Read(buffer, 0, buffer.Length);
         public void Write(byte[] buffer) { Write(buffer, 0, buffer.Length); }
 
-        public int ReadByte()
+        public virtual int ReadByte()
         {
             var one = new byte[1];
             return Read(one, 0, 1) == 1 ? one[0] : -1;
         }
 
-        public void WriteByte(byte value)
+        public virtual void WriteByte(byte value)
         {
             var one = new byte[1];
             one[0] = value;
@@ -3309,18 +3538,471 @@ namespace System.IO
         }
     }
 
+    // A stream in memory: an array that grows as it is written (its room 256 bytes, then twice as much
+    // each time, in place where the heap has room behind it), or an array of the program's own.
+    public class MemoryStream : Stream
+    {
+        byte[] data;
+        int start, pos, len, room;      // (start: where in data the stream begins; room: bytes from there on)
+        bool open = true, writes = true, grows, shown;
+
+        public MemoryStream() : this(0) { }
+
+        public MemoryStream(int capacity)
+        {
+            if (capacity < 0)
+                throw new ArgumentOutOfRangeException("capacity", "Capacity must be positive.");
+            data = new byte[capacity];
+            room = capacity;
+            grows = shown = true;
+        }
+
+        public MemoryStream(byte[] buffer) : this(buffer, true) { }
+
+        public MemoryStream(byte[] buffer, bool writable)
+        {
+            if (buffer == null)
+                throw new ArgumentNullException("buffer", "Buffer cannot be null.");
+            data = buffer;
+            len = room = buffer.Length;
+            writes = writable;
+        }
+
+        public MemoryStream(byte[] buffer, int index, int count) : this(buffer, index, count, true) { }
+
+        public MemoryStream(byte[] buffer, int index, int count, bool writable) : this(buffer, writable)
+        {
+            if (index < 0)
+                throw new ArgumentOutOfRangeException("index", "Non-negative number required.");
+            if (count < 0)
+                throw new ArgumentOutOfRangeException("count", "Non-negative number required.");
+            if (count > buffer.Length - index)
+                throw new ArgumentException("Offset and length were out of bounds for the array or count is greater than the number of elements from index to the end of the source collection.");
+            start = index;
+            len = room = count;
+        }
+
+        public override bool CanRead => open;
+        public override bool CanWrite => open && writes;
+        public override short cs_handle() { return -1; }
+
+        void Open()
+        {
+            if (!open)
+                throw new ObjectDisposedException(null, "Cannot access a closed Stream.");
+        }
+
+        void Check(byte[] buffer, int offset, int count)
+        {
+            if (buffer == null)
+                throw new ArgumentNullException("buffer");
+            if (offset < 0)
+                throw new ArgumentOutOfRangeException("offset", "Non-negative number required.");
+            if (count < 0 || count > buffer.Length - offset)
+                throw new ArgumentOutOfRangeException("count", "Offset and length were out of bounds for the array or count is greater than the number of elements from index to the end of the source collection.");
+            Open();
+        }
+
+        public override int Read(byte[] buffer, int offset, int count)
+        {
+            Check(buffer, offset, count);
+            int n = len - pos;
+            if (n > count)
+                n = count;
+            if (n <= 0)
+                return 0;
+            cs_C.cs_bcopy(data, (ushort)(start + pos), buffer, (ushort)offset, (ushort)n);
+            pos += n;
+            return n;
+        }
+
+        public override int ReadByte()
+        {
+            Open();
+            return pos < len ? data[start + pos++] : -1;
+        }
+
+        // room for `count` bytes at the place, which is behind them then; zeros before it
+        void Room(int count)
+        {
+            if (!writes)
+            {
+                Open();
+                throw new NotSupportedException("Stream does not support writing.");
+            }
+            int end = pos + count;
+            if (end > room)
+            {
+                if (!grows)
+                    throw new NotSupportedException("Memory stream is not expandable.");
+                room = room < 128 ? 256 : room * 2;
+                if (room < end)
+                    room = end;
+                data = cs_C.cs_regrow(data, (ushort)room);
+            }
+            for (int i = len; i < pos; i++)
+                data[start + i] = 0;
+            pos = end;
+            if (pos > len)
+                len = pos;
+        }
+
+        public override void Write(byte[] buffer, int offset, int count)
+        {
+            Check(buffer, offset, count);
+            Room(count);
+            cs_C.cs_bcopy(buffer, (ushort)offset, data, (ushort)(start + pos - count), (ushort)count);
+        }
+
+        public override void WriteByte(byte value)
+        {
+            Open();
+            Room(1);
+            data[start + pos - 1] = value;
+        }
+
+        // (Seek, Position, Length and CanSeek of Stream come here)
+        public override int cs_length() { return open ? len : -2; }
+
+        public override int cs_seek(int offset, int origin)
+        {
+            if (!open)
+                return -2;
+            int to = offset + (origin == 0 ? 0 : origin == 1 ? pos : len);
+            if (to < 0)
+                throw new IOException("An attempt was made to move the position before the beginning of the stream.");
+            pos = to;
+            return to;
+        }
+
+        public void SetLength(long value)
+        {
+            if (value < 0)
+                throw new ArgumentOutOfRangeException("value", "Stream length must be non-negative and less than 2^31 - 1 - origin.");
+            int at = pos;
+            pos = (int)value;
+            Room(0);
+            len = (int)value;
+            pos = at > len ? len : at;
+        }
+
+        public int Capacity
+        {
+            get
+            {
+                Open();
+                return room;
+            }
+            set
+            {
+                if (value < len)
+                    throw new ArgumentOutOfRangeException("value", "capacity was less than the current size.");
+                Open();
+                if (value == room)
+                    return;
+                if (!grows)
+                    throw new NotSupportedException("Memory stream is not expandable.");
+                data = cs_C.cs_regrow(data, (ushort)value);
+                room = value;
+            }
+        }
+
+        public byte[] ToArray()
+        {
+            var all = new byte[len];
+            cs_C.cs_bcopy(data, (ushort)start, all, 0, (ushort)len);
+            return all;
+        }
+
+        public byte[] GetBuffer()
+        {
+            if (!shown)
+                throw new UnauthorizedAccessException("MemoryStream's internal buffer cannot be accessed.");
+            return data;
+        }
+
+        public void WriteTo(Stream stream)
+        {
+            if (stream == null)
+                throw new ArgumentNullException("stream", "Stream cannot be null.");
+            Open();
+            stream.Write(data, start, len);
+        }
+
+        public override void Flush() { }
+        public override void Close() { open = writes = false; }
+    }
+
+    // Numbers and texts as bytes, the lowest byte of a number first, and back: the format of .NET's
+    // BinaryWriter and BinaryReader, so that a file goes from one machine to the other.
+    public class BinaryWriter : IDisposable
+    {
+        Stream to;
+        bool keep;
+        byte[] eight = new byte[8];
+
+        public BinaryWriter(Stream output) : this(output, null, false) { }
+        public BinaryWriter(Stream output, System.Text.Encoding encoding) : this(output, encoding, false) { }
+
+        // (texts are UTF-8, whatever encoding is named)
+        public BinaryWriter(Stream output, System.Text.Encoding encoding, bool leaveOpen)
+        {
+            if (output == null)
+                throw new ArgumentNullException("output");
+            if (!output.CanWrite)
+                throw new ArgumentException("Stream was not writable.");
+            to = output;
+            keep = leaveOpen;
+        }
+
+        public Stream BaseStream => to;
+
+        void Put(int value, int count)
+        {
+            cs_C.cs_putn(eight, 0, value);
+            to.Write(eight, 0, count);
+        }
+
+        public void Write(byte value) { to.WriteByte(value); }
+        public void Write(sbyte value) { to.WriteByte((byte)value); }
+        public void Write(bool value) { to.WriteByte(value ? (byte)1 : (byte)0); }
+        public void Write(short value) { Put(value, 2); }
+        public void Write(ushort value) { Put(value, 2); }
+        public void Write(int value) { Put(value, 4); }
+        public void Write(uint value) { Put((int)value, 4); }
+
+        public void Write(long value)
+        {
+            cs_C.cs_putn(eight, 0, (int)value);
+            cs_C.cs_putn(eight, 4, (int)(value >> 32));
+            to.Write(eight, 0, 8);
+        }
+
+        public void Write(ulong value) { Write((long)value); }
+        public void Write(float value) { Put(BitConverter.SingleToInt32Bits(value), 4); }
+        public void Write(double value) { Write(BitConverter.DoubleToInt64Bits(value)); }
+        public void Write(byte[] buffer) { to.Write(buffer, 0, buffer.Length); }
+        public void Write(byte[] buffer, int index, int count) { to.Write(buffer, index, count); }
+
+        public void Write(char ch)
+        {
+            if (ch > 127)
+            {
+                to.WriteByte((byte)(0xC0 | (ch >> 6)));
+                to.WriteByte((byte)(0x80 | (ch & 63)));
+            }
+            else
+                to.WriteByte((byte)ch);
+        }
+
+        public void Write(char[] chars)
+        {
+            foreach (char c in chars)
+                Write(c);
+        }
+
+        // a text: how many bytes, seven bits at a time, and they
+        public void Write(string value)
+        {
+            if (value == null)
+                throw new ArgumentNullException("value");
+            var bytes = System.Text.Encoding.UTF8.GetBytes(value);
+            Write7BitEncodedInt(bytes.Length);
+            to.Write(bytes, 0, bytes.Length);
+        }
+
+        public void Write7BitEncodedInt(int value)
+        {
+            uint v = (uint)value;
+            while (v > 127)
+            {
+                to.WriteByte((byte)(v | 128));
+                v >>= 7;
+            }
+            to.WriteByte((byte)v);
+        }
+
+        public long Seek(int offset, SeekOrigin origin) => to.Seek(offset, origin);
+        public void Flush() { to.Flush(); }
+
+        public void Close()
+        {
+            if (!keep)
+                to.Close();
+        }
+
+        public void Dispose() { Close(); }
+    }
+
+    public class BinaryReader : IDisposable
+    {
+        Stream from;
+        bool keep;
+        byte[] eight = new byte[8];
+
+        public BinaryReader(Stream input) : this(input, null, false) { }
+        public BinaryReader(Stream input, System.Text.Encoding encoding) : this(input, encoding, false) { }
+
+        public BinaryReader(Stream input, System.Text.Encoding encoding, bool leaveOpen)
+        {
+            if (input == null)
+                throw new ArgumentNullException("input");
+            if (!input.CanRead)
+                throw new ArgumentException("Stream was not readable.");
+            from = input;
+            keep = leaveOpen;
+        }
+
+        public Stream BaseStream => from;
+
+        int Get(short kind, int count)
+        {
+            from.ReadExactly(eight, 0, count);
+            return cs_C.cs_getn(eight, 0, kind);
+        }
+
+        static void End()
+        {
+            throw new EndOfStreamException("Unable to read beyond the end of the stream.");
+        }
+
+        public byte ReadByte()
+        {
+            int b = from.ReadByte();
+            if (b < 0)
+                End();
+            return (byte)b;
+        }
+
+        public sbyte ReadSByte() => (sbyte)ReadByte();
+        public bool ReadBoolean() => ReadByte() != 0;
+        public short ReadInt16() => (short)Get(-2, 2);
+        public ushort ReadUInt16() => (ushort)Get(2, 2);
+        public int ReadInt32() => Get(4, 4);
+        public uint ReadUInt32() => (uint)Get(4, 4);
+
+        public long ReadInt64()
+        {
+            from.ReadExactly(eight, 0, 8);
+            return ((long)cs_C.cs_getn(eight, 4, 4) << 32) | (uint)cs_C.cs_getn(eight, 0, 4);
+        }
+
+        public ulong ReadUInt64() => (ulong)ReadInt64();
+        public float ReadSingle() => BitConverter.Int32BitsToSingle(Get(4, 4));
+        public double ReadDouble() => BitConverter.Int64BitsToDouble(ReadInt64());
+
+        // the next character, -1 at the end; one this machine has no place for is a ?
+        public int Read()
+        {
+            int b = from.ReadByte();
+            if (b < 128)
+                return b;
+            int more = b >= 0xF0 ? 3 : b >= 0xE0 ? 2 : 1;
+            int c = more == 1 ? b & 31 : 0x1000;
+            while (more-- > 0)
+                c = (c << 6) | (ReadByte() & 63);
+            return c < 256 ? c : '?';
+        }
+
+        public char ReadChar()
+        {
+            int c = Read();
+            if (c < 0)
+                End();
+            return (char)c;
+        }
+
+        // the next character, which stays where it is; -1 at the end, or if the stream cannot go back
+        public int PeekChar()
+        {
+            if (!from.CanSeek)
+                return -1;
+            long at = from.Position;
+            int c = Read();
+            from.Position = at;
+            return c;
+        }
+
+        public char[] ReadChars(int count)
+        {
+            var all = new List<char>();
+            int c;
+            while (all.Count < count && (c = Read()) >= 0)
+                all.Add((char)c);
+            return all.ToArray();
+        }
+
+        public int Read(byte[] buffer, int index, int count) => from.Read(buffer, index, count);
+
+        public byte[] ReadBytes(int count)      // (fewer at the end of the stream)
+        {
+            if (count < 0)
+                throw new ArgumentOutOfRangeException("count", "Non-negative number required.");
+            var all = new byte[count];
+            int have = 0, n;
+            while (have < count && (n = from.Read(all, have, count - have)) > 0)
+                have += n;
+            if (have < count)
+                all = cs_C.cs_regrow(all, (ushort)have);
+            return all;
+        }
+
+        public string ReadString()
+        {
+            int n = Read7BitEncodedInt();
+            if (n == 0)
+                return "";
+            var bytes = new byte[n];
+            from.ReadExactly(bytes, 0, n);
+            return System.Text.Encoding.UTF8.GetString(bytes);
+        }
+
+        public int Read7BitEncodedInt()
+        {
+            int v = 0, shift = 0;
+            byte b;
+            do
+            {
+                if (shift > 28)
+                    throw new FormatException("Too many bytes in what should have been a 7-bit encoded integer.");
+                b = ReadByte();
+                v |= (b & 127) << shift;
+                shift += 7;
+            } while (b > 127);
+            return v;
+        }
+
+        public void Close()
+        {
+            if (!keep)
+                from.Close();
+        }
+
+        public void Dispose() { Close(); }
+    }
+
     // Console.Error, Console.Out and, with a file behind it, StreamWriter
     public class TextWriter : IDisposable
     {
         protected short fd;
+        protected Action<string> cs_to;         // where the text goes when there is no descriptor (a MemoryStream)
 
         public TextWriter(short fd) { this.fd = fd; }
-        public void Write(string value) { cs_C.cs_write2(fd, value); }
-        public void Write(char value) { cs_C.cs_write2(fd, value.ToString()); }
-        public void Write(object value) { cs_C.cs_write2(fd, value == null ? "" : value.ToString()); }
-        public void WriteLine() { cs_C.cs_write2(fd, "\n"); }
-        public void WriteLine(string value) { cs_C.cs_write2(fd, value + "\n"); }
-        public void WriteLine(object value) { cs_C.cs_write2(fd, value + "\n"); }
+
+        void Put(string text)
+        {
+            if (cs_to == null)
+                cs_C.cs_write2(fd, text);
+            else if (text != null)
+                cs_to(text);
+        }
+
+        public void Write(string value) { Put(value); }
+        public void Write(char value) { Put(value.ToString()); }
+        public void Write(object value) { Put(value == null ? "" : value.ToString()); }
+        public void WriteLine() { Put("\n"); }
+        public void WriteLine(string value) { Put(value + "\n"); }
+        public void WriteLine(object value) { Put(value + "\n"); }
         public void Flush() { }
         public virtual void Close() { }
         public void Dispose() { Close(); }
@@ -3337,6 +4019,8 @@ namespace System.IO
             if (!stream.CanWrite)
                 throw new ArgumentException("Stream was not writable.");
             under = stream;
+            if (fd < 0)
+                cs_to = s => stream.Write(cs_C.cs_sbytes(s, 255));
         }
 
         public Task WriteAsync(string value) { Write(value); return Task.CompletedTask; }
@@ -3355,14 +4039,12 @@ namespace System.IO
 
         public override void Close()
         {
-            if (fd >= 0)
-            {
-                if (under != null)
-                    under.Dispose();
-                else
-                    cs_C.close(fd);
-                fd = -1;
-            }
+            if (under != null)
+                under.Dispose();
+            else if (fd >= 0)
+                cs_C.close(fd);
+            under = null;
+            fd = -1;
         }
     }
 
@@ -3374,6 +4056,7 @@ namespace System.IO
         bool done;
         IDisposable under;              // read from a stream: closing the reader closes it,
         Action failed;                  // and when a read fails, the stream says why (a time limit, for one)
+        Func<char[], int> more;         // a stream without a descriptor (a MemoryStream) is asked for its bytes
 
         public StreamReader(string path)
         {
@@ -3389,6 +4072,8 @@ namespace System.IO
             fd = stream.cs_handle();
             under = stream;
             failed = stream.cs_failed;
+            if (fd < 0)
+                more = b => stream.Read(cs_C.cs_chbytes(b), 0, 128);
         }
 
         public Task<string> ReadLineAsync() => Task.FromResult(ReadLine());
@@ -3398,7 +4083,7 @@ namespace System.IO
         {
             if (done)
                 return false;
-            len = cs_C.read(fd, buf, 128);
+            len = more != null ? (short)more(buf) : cs_C.read(fd, buf, 128);
             pos = 0;
             if (len < 0 && failed != null)
             {
@@ -3451,14 +4136,12 @@ namespace System.IO
 
         public void Close()
         {
-            if (fd >= 0)
-            {
-                if (under != null)
-                    under.Dispose();
-                else
-                    cs_C.close(fd);
-                fd = -1;
-            }
+            if (under != null)
+                under.Dispose();
+            else if (fd >= 0)
+                cs_C.close(fd);
+            under = null;
+            fd = -1;
         }
 
         public void Dispose() { Close(); }
@@ -3495,7 +4178,12 @@ namespace System.Text
 
         public byte[] GetBytes(string s)
         {
-            var bytes = new byte[GetByteCount(s)];
+            if (s == null)
+                throw new ArgumentNullException("s");
+            var bytes = cs_C.cs_sbytes(s, kind == 1 ? (byte)255 : (byte)127);
+            if (bytes != null)              // (each character its byte: all of ASCII)
+                return bytes;
+            bytes = new byte[GetByteCount(s)];
             int at = 0;
             for (int i = 0; i < s.Length; i++)
             {
@@ -3526,6 +4214,9 @@ namespace System.Text
                 throw new ArgumentNullException("bytes");
             if (index < 0 || count < 0 || index + count > bytes.Length)
                 throw new ArgumentOutOfRangeException("count");
+            string plain = cs_C.cs_bstr(bytes, (ushort)index, (ushort)count, kind == 1 ? (byte)255 : (byte)127);
+            if (plain != null)
+                return plain;
             var sb = new StringBuilder();
             int end = index + count;
             while (index < end)

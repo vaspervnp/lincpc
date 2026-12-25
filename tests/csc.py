@@ -157,13 +157,18 @@ def main():
         dsk = os.path.join(BUILD, "csc.dsk")
         shutil.copy(os.path.join(ROOT, "dist", "lincpc.dsk"), dsk)
         cpctest.disc_remove(dsk, "FM", "NEOFETCH", "SERVICE", "HELLO", "CPK")
+        dsk2 = dsk.replace(".dsk", "2.dsk")             # (the large one on a disc of its own)
+        subprocess.run(["iDSK", dsk2, "-n"], stdout=subprocess.DEVNULL, check=True)
+        built.sort(key=lambda n: n == "large")
         for n in built:
-            subprocess.run(["iDSK", dsk, "-i", os.path.join(work, n.upper()), "-t", "2"], stdout=subprocess.DEVNULL,
-                           stderr=subprocess.DEVNULL, check=True)
+            subprocess.run(["iDSK", dsk2 if n == "large" else dsk, "-i", os.path.join(work, n.upper()), "-t", "2"],
+                           stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, check=True)
         if cpctest.disc_free(dsk)[0] < 0:
             sys.exit("FAIL: the test programs do not fit on a disc any more")
         s = cctest.login(dsk)
         for n in built:
+            if n == "large":
+                cctest.swap(s, dsk2)
             s.line("clear; cp /media/fd0/%s /usr/bin/%s; chmod 755 /usr/bin/%s" % (n, n, n))
             s.settle()
             keys = typed(open(os.path.join(TESTS, n + ".cs")).read())

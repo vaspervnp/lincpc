@@ -64,7 +64,8 @@ import argparse, os, re, subprocess, sys, tempfile
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 DELTA = 0x2301                      # both bytes of a relocated word change
 PART_MAX = 62 * 256                 # a bank, without its last two pages
-FILE_MAX = 65535                    # bytes of a file of LinCPC (--file-max: less, to try the second file)
+FILE_MAX = 65408                    # bytes of a file of LinCPC, 511 records of a CP/M disc: with one more it would
+                                    # come from a disc as 64K, which no file holds (--file-max: less, to try the second)
 MAXPARTS = 8
 STARTS = []                         # #pragma part: the functions that begin a new part
 MAXPAGES = 96                       # of private memory: all processes together have 64, 127 with a RAM expansion

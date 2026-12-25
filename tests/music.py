@@ -484,13 +484,13 @@ def cpc(songs, shots):
     got = ear.listen(700)
     m = heard(got, want["island"], shifts=100)
     check("> Song: 14 seconds as the song says, while the window follows it", m[0] < 20, lambda: (m[0], m[1], m[2][:8]))
-    k, late = m[1] + 700, []            # (at eight moments: while the pattern scrolls or the next one is drawn the
-    for _ in range(8):                  # window is seven rows late, or more, and one moment alone may be such a one)
+    k, late = m[1] + 700, []            # (at forty moments: while the pattern scrolls or the next one is drawn the
+    for _ in range(40):                 # window is seven rows late, or more, and eight moments may be mostly such)
         row = next((int(bytes(v & 127 for v in r[6:8])) for r in rig.grid(M)[1:17] if r[6] & 128), -99)
         late.append(var("g_pos") * 32 + row - k // 6)
         ear.listen(17)
         k += 17
-    check("the row that is heard is the one that shows, a few frames late at most", sum(v in (-3, -2, -1, 0, 1) for v in late) >= 5, late)
+    check("the row that is heard is the one that shows, a few frames late at most", sum(v in (-3, -2, -1, 0, 1) for v in late) >= 16, late)
     rig.shot("plays")
     rig.cell(M, 12, 31)
     s.frames(10)

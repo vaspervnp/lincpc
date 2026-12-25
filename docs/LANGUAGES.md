@@ -106,9 +106,9 @@ cpc@lincpc:/home/cpc$ ./hello
 
 **Not there**, besides what `lcc` lacks: `long` and `float`, `union`, arrays of arrays, initial values for local arrays and objects, `#if` and `#undef`; and of C++: references, objects passed or returned by value, overloading, operators, templates, static members. An array of objects gets no constructors. One program may have 16 classes and about 450 names.
 
-**The library.** All of the C library is in every program `cc` makes (1.7K), with files, processes, the terminal, the system's information and the sockets. Not in it: `gfx.h`, `snd.h`, `desk.h` and `ptrace`. `/usr/include` has short headers: `stdio.h`, `string.h`, `stdlib.h`, `unistd.h` (with `fcntl.h` and `errno.h`) and `iostream`.
+**The library.** All of the C library is in every program `cc` makes (2.1K), with files, processes, the terminal, the system's information and the sockets. Not in it: `gfx.h`, `snd.h`, `desk.h` and `ptrace`. `/usr/include` has short headers: `stdio.h`, `string.h`, `stdlib.h`, `unistd.h` (with `fcntl.h` and `errno.h`) and `iostream`.
 
-**Size and costs.** A program is one part: at most 15.8K, so about 850 lines (`fm.cpp` comes to 15.2K). `cc` itself takes 46K of the file system and, while it works, 44 pages of private memory: it needs a RAM expansion. A program of 130 lines with classes takes about 15 seconds to compile, `fm.cpp` 78.
+**Size and costs.** Up to 15.8K, about 800 lines, a program is one part; a larger one becomes several by itself, up to 64K (`fm.cpp`, 1000 lines: 22.7K in two parts). `cc` itself takes 55K of the file system and, while it works, 44 pages of private memory: it needs a RAM expansion. A program of 130 lines with classes takes about 15 seconds to compile, `fm.cpp` 109.
 
 **Debugging.** `cc` writes a map of functions and lines: `where` and the editor find the line a program failed at, and `cdb` stops and steps by lines. The map has no variables, so `print` finds nothing.
 
@@ -193,7 +193,7 @@ hello: 5490 bytes of program, 0 of zeroed memory
 
 **Not there:** `long`, `double`, `float`, `decimal`, `uint`; `try` and `catch` (a `throw` ends the program as an uncaught exception does in .NET); generics of your own, lambdas, delegates, LINQ; structs, records, tuples, `object`, `int?`; files, the network, `async`; the libraries of `using` and `DllImport`. Nothing collects garbage: what a program makes stays until it ends. `csc` names what it does not have, and adds that `lcs` has it.
 
-**Costs.** A program is one part, as for `cc`: at most 15.8K, about 5K for a few lines and 16K for 150. `csc` is 100K in two files with a runtime of 23K, and takes 48 pages while it works; it needs a RAM expansion. `hello.cs` takes 34 seconds to compile, most of them `cc`'s.
+**Costs.** As for `cc`, a program is one part up to 15.8K and several beyond that; about 5K for a few lines and 16K for 150. `csc` is 100K in two files with a runtime of 23K, and takes 48 pages while it works; it needs a RAM expansion. `hello.cs` takes 34 seconds to compile, most of them `cc`'s.
 
 **Debugging.** As for `cc`: a map of lines, which takes `where` and the editor to the `.cs` line a program failed at, and `cdb` by lines without variables.
 
@@ -292,7 +292,7 @@ More: [HELLENDB.md](HELLENDB.md).
 | desktop windows | `desk.h` | no | `LinCPC.Desktop` | no | yes | no | HellenDB Workbench |
 | debugger `cdb` | lines and variables | lines | `.cs` lines and variables | `.cs` lines | no (no map) | no | no |
 | `where` after a failure | yes | yes | yes | yes | no | no | no |
-| largest program | 8 parts, about 120K | 15.8K | 8 parts, about 120K | 15.8K | 8 parts | — | 64K a table |
+| largest program | 8 parts, about 120K | 8 parts, 64K | 8 parts, about 120K | 8 parts, 64K | 8 parts | — | 64K a table |
 | needs a RAM expansion | for anything of size | yes, to compile | yes | yes | for anything of size | no | yes |
 
 ## See also

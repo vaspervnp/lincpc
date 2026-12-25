@@ -77,12 +77,12 @@ Get:1 lincpc.revive8bit.com INDEX [4K]
   12 packages
 Fetched 4K in 2s (2K/s)
 root@lincpc:/root# cpk install code
-2 to install: cc 1.0 code 1.0
+2 to install: cc 1.1 code 1.0
 132K to read, 132K of disk space.
 Go on? [Y/n]
-Get:1 lincpc.revive8bit.com cc 1.0 [58K]
-Unpacking cc 1.0 ...
-cc 1.0 is installed
+Get:1 lincpc.revive8bit.com cc 1.1 [58K]
+Unpacking cc 1.1 ...
+cc 1.1 is installed
 Get:2 lincpc.revive8bit.com code 1.0 (1/2) [60K]
 Get:3 lincpc.revive8bit.com code 1.0 (2/2) [14K]
 Unpacking code 1.0 ...
@@ -174,7 +174,7 @@ Anything that changes what is installed is for root (or `sudo cpk ...`); `list`,
 
 With an M4 Board the system is a package too, `base`: the kernel and the programs inside it (`/bin`, `/sbin`), which until now only a new boot disc or new ROMs could change.
 
-Its version is the system's release: what `uname -r` says, and neofetch after `OS:` and `Kernel:` (0.9.7 as this is written; one line of the sources, `src/release.asm`). After `cpk upgrade` and a reboot, `uname -r` says the new one; `kexec` says which system runs and which is on the card.
+Its version is the system's release: what `uname -r` says, and neofetch after `OS:` and `Kernel:` (0.9.8 as this is written; one line of the sources, `src/release.asm`). After `cpk upgrade` and a reboot, `uname -r` says the new one; `kexec` says which system runs and which is on the card.
 
 ```
 root@lincpc:/root# cpk update

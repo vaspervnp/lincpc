@@ -25,6 +25,22 @@
         bank 1
         org WIN_BASE
         include "rootfs.asm"
+        assert SEED_PAGES < INITRD_PAGES
+SX_AT   equ WIN_BASE+SEED_PAGES*256
+SY_AT   equ SX_AT+SX_PAGES*256
+        org SX_BASE,SX_AT                        ; (they run at SX_BASE and SY_BASE, once there)
+        include "u1/shx.asm"
+sx_size equ $-SX_BASE
+        org SX_AT+sx_size                        ; (and this where the seed is)
+        include "k1/sxmove.asm"
+sx_end:
+        print "shx bytes: ",sx_size,", with sx_move ",sx_end-SX_AT," of ",SX_PAGES*256
+        assert sx_end <= SY_AT, "u1/shx.asm is too large"
+        org SY_BASE,SY_AT
+        include "u1/shloop.asm"
+sy_size equ $-SY_BASE
+        print "shloop bytes: ",sy_size," of ",(INITRD_PAGES-SEED_PAGES-SX_PAGES)*256
+        assert SY_AT+sy_size <= WIN_BASE+INITRD_PAGES*256, "u1/shloop.asm is too large"
         save "build/LCROOT.BIN",WIN_BASE,INITRD_PAGES*256
 
 ;------------------------------------------------------- kernel bank 1 (#C4)
@@ -61,6 +77,7 @@ k2_end:
         print "K2 bytes: ",k2_end-WIN_BASE,", after the boot: ",k2_keep-WIN_BASE
         assert k2_end <= CODE_LIMIT, "kernel bank 2 overflow"
         assert K1_STAY < K1_PAGES && K2_STAY < K2_PAGES, "no boot code to free"
+        assert K1_STAY*256+WIN_BASE == SX_BASE && K2_STAY*256+WIN_BASE == SY_BASE, "SX_BASE or SY_BASE is not behind the bank's code"
         save "build/LCK2.BIN",WIN_BASE,CODE_LIMIT-WIN_BASE
 
 ;--------------------------------------------------------- user bank 1 (#C6)

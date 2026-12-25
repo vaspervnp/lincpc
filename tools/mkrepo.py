@@ -69,6 +69,7 @@ def cc_files():
     for p in ("CC", "CC1", "CC2"):
         out += prog(os.path.join(B, "cc", "disc", p), "/usr/bin/" + p.lower())
     out.append((os.path.join(B, "cc", "disc", "LIBC.LIB"), "/usr/lib/libc.lib", 0o644))
+    out.append((os.path.join(B, "cc", "disc", "LIBCP.LIB"), "/usr/lib/libcp.lib", 0o644))
     inc = os.path.join(ROOT, "sdk", "cc", "include")
     out += [(os.path.join(inc, f), "/usr/include/" + f, 0o644) for f in sorted(os.listdir(inc))]
     return out
@@ -106,7 +107,8 @@ PACKAGES = {
     "linpk": ("2.0", "The package manager's old name: it is cpk now, and this brings it",
               "cpk", "", lambda: [(os.path.join(ROOT, "sdk", "cpk", "linpk.txt"), "/usr/share/doc/linpk.txt", 0o644)],
               []),
-    "cc": ("1.0", "The C and C++ compiler that runs on the CPC, with its library and headers",
+    # (cc 1.1: programs larger than a bank, in several parts: plan item 217)
+    "cc": ("1.1", "The C and C++ compiler that runs on the CPC, with its library and headers",
            "", "ram", cc_files, []),
     # (code 1.1, joe 1.1, fm 1.2, editmd 1.1: the cursor keys where their bytes come one at a time,
     #  in a Terminal window of the desktop, over telnet and over ssh: plan item 194)
@@ -118,7 +120,8 @@ PACKAGES = {
     "csc": ("1.2", "The C# compiler that runs on the CPC, and its runtime",
             "cc", "ram", lambda: prog(os.path.join(B, "csc", "CSC"), "/usr/bin/csc")
             + [(os.path.join(B, "csc", "csc.rt"), "/usr/lib/csc.rt", 0o644)], []),
-    "hellendb": ("1.4", "HellenDB, an SQL database that MySQL clients reach over the network, with an example",
+    # (hellendb 1.5: indexes, LEFT JOIN, DISTINCT, AVG, HAVING: plan item 216)
+    "hellendb": ("1.5", "HellenDB, an SQL database that MySQL clients reach over the network, with an example",
                  "service", "ram", lambda: prog(os.path.join(B, "hdb", "HELLENDB"), "/usr/bin/hellendb")
                  + [(os.path.join(ROOT, "tests", "hdb", "shop.sql"), "/usr/share/hellendb/shop.sql", 0o644)], []),
     # (sshd --install puts it in /etc/svctab: service sshd start)
@@ -130,7 +133,8 @@ PACKAGES = {
              ['X "/usr/bin/sshd --install"']),
     "service": ("1.0", "Starts, stops and lists services (/etc/svctab)",
                 "", "ram", lambda: prog(os.path.join(B, "SERVICE"), "/usr/bin/service"), []),
-    "fm": ("1.2", "A file manager with two panels",
+    # (fm 1.3: entries marked, directories copied, moved and deleted with all that is in them: item 214)
+    "fm": ("1.3", "A file manager with two panels",
            "", "", lambda: prog(os.path.join(B, "FM"), "/usr/bin/fm"), []),
     "neofetch": ("1.0", "Tells what the system and the machine are, beside a picture of the CPC",
                  "", "ram", lambda: prog(os.path.join(B, "NEOFETCH"), "/usr/bin/neofetch"), []),
@@ -138,7 +142,9 @@ PACKAGES = {
              "", "", lambda: prog(os.path.join(B, "MORE"), "/usr/bin/more"), []),
     "editmd": ("1.2", "A Markdown editor, after V-OS's MARKDOWN: the text, and the page it makes, in C++",
                "", "ram", lambda: prog(os.path.join(B, "EDITMD"), "/usr/bin/editmd"), []),
-    "editmdcs": ("1.1", "A Markdown editor, after V-OS's MARKDOWN: the text, and the page it makes, in C#",
+    # (2026-12-25, plan item 215: the C# programs, editmdcs, snakecs, cometcs, vrouves and workbench, have the
+    #  runtime whose collector moves what is in use together: one up each)
+    "editmdcs": ("1.2", "A Markdown editor, after V-OS's MARKDOWN: the text, and the page it makes, in C#",
                  "", "ram", lambda: prog(os.path.join(B, "EDITMDCS"), "/usr/bin/editmdcs"), []),
     "curl": ("1.1", "curl, as Linux has it, over plain HTTP: -o -O -L -d -H -X -T -i -I -f -w ...",
              "", "ram", lambda: prog(os.path.join(B, "CURL"), "/usr/bin/curl"), []),
@@ -161,24 +167,24 @@ PACKAGES = {
     #  their bytes come one at a time: plan item 194)
     "snake": ("1.2", "The snake game, in C++",
               "", "", lambda: prog(os.path.join(B, "games", "SNAKE"), "/usr/bin/snake"), []),
-    "snakecs": ("1.3", "The snake game, in C#",
+    "snakecs": ("1.4", "The snake game, in C#",
                 "", "ram", lambda: prog(os.path.join(B, "games", "SNAKECS"), "/usr/bin/snakecs"), []),
     # (1.2, comet, cometcs, vrouves and vrouves2: an entry in the desktop's start menu, under Games,
     #  that starts the game on the whole screen ("=command", desk 2.31): plan item 192)
     "comet": ("1.2", "Catch the stars, dodge the rocks: a game in Mode 0, in C++",
               "", "", lambda: prog(os.path.join(B, "games", "COMET"), "/usr/bin/comet")
               + [(os.path.join(ROOT, "sdk", "games", "comet.app"), "/usr/share/desk/apps/comet", 0o644)], []),
-    "cometcs": ("1.2", "Catch the stars, dodge the rocks: a game in Mode 0, in C#",
+    "cometcs": ("1.3", "Catch the stars, dodge the rocks: a game in Mode 0, in C#",
                 "", "ram", lambda: prog(os.path.join(B, "games", "COMETCS"), "/usr/bin/cometcs")
                 + [(os.path.join(ROOT, "sdk", "games", "cometcs.app"), "/usr/share/desk/apps/cometcs", 0o644)], []),
-    "vrouves": ("1.3", "Let's Go for Vrouves: a tower defence in the village of Zoniana, Crete, in C#",
+    "vrouves": ("1.4", "Let's Go for Vrouves: a tower defence in the village of Zoniana, Crete, in C#",
                 "", "ram", vrouves, []),
     "vrouves2": ("1.2", "Let's Go for Vrouves in C++: the same game, smaller and faster (vrouves2)",
                  "vrouves", "ram", lambda: prog(os.path.join(B, "games", "VROUVES2"), "/usr/bin/vrouves2")
                  + [(os.path.join(ROOT, "sdk", "vrouves2", "vrouves2.app"), "/usr/share/desk/apps/vrouves2", 0o644)], []),
     # (1.3: its module built for the LOW of base 0.9.5, whose stamp it carries: plan item 144;
-    #  1.4: for that of base 0.9.6, plan items 187 and 188)
-    "lang": ("1.4", "Other languages in the console: UTF-8, and the module the language packs need (lang)",
+    #  1.4: for that of base 0.9.6, plan items 187 and 188; 1.5: base 0.9.8, item 214)
+    "lang": ("1.5", "Other languages in the console: UTF-8, and the module the language packs need (lang)",
              "", "ram", lambda: prog(os.path.join(B, "lang", "LANG"), "/usr/bin/lang")
              + [(os.path.join(B, "lang", "kmod.bin"), "/usr/lib/lang/kmod.bin", 0o644)], []),
     "lang-el": ("1.0", "Greek in the console: its letters, and the Greek keyboard on CTRL+SPACE",
@@ -232,7 +238,8 @@ PACKAGES = {
     #  (/usr/share/desk/auto), Zip in Files, more files opened by the program for them: plan items
     #  202 to 205; pictures, titles and scroll bars drawn faster: plan item 208)
     # (2.35: Apps has room for 72 packages; it had 40, and the last eight of 48 were not in its list)
-    "desk": ("2.35", "A graphical desktop for 1MB of RAM and more: startx, windows, a start menu, Terminal, Files, Notepad, Apps (desk)",
+    # (2.36: its module built for the LOW of base 0.9.8, plan item 214)
+    "desk": ("2.36", "A graphical desktop for 1MB of RAM and more: startx, windows, a start menu, Terminal, Files, Notepad, Apps (desk)",
              "", "ram 1024", lambda: prog(os.path.join(B, "desk", "DESK"), "/usr/bin/desk")
              + prog(os.path.join(B, "desk", "STARTX"), "/usr/bin/startx")
              + prog(os.path.join(B, "desk", "DESKLOGIN"), "/usr/bin/desklogin")
@@ -392,13 +399,13 @@ PACKAGES = {
                   lambda: prog(os.path.join(B, "desk", "DESKSNAKE"), "/usr/bin/desksnake")
                   + [(os.path.join(ROOT, "sdk", "desk", "snake.app"), "/usr/share/desk/apps/snake", 0o644)],
                   []),
-    "workbench": ("1.4", "HellenDB Workbench: the databases of HellenDB on the desktop, their tables, SQL (workbench)",
+    "workbench": ("1.5", "HellenDB Workbench: the databases of HellenDB on the desktop, their tables, SQL (workbench)",
                   "hellendb desk", "ram",
                   lambda: prog(os.path.join(B, "WORKBNCH"), "/usr/bin/workbench")
                   + [(os.path.join(ROOT, "sdk", "hellendb", "workbench.app"), "/usr/share/desk/apps/workbench", 0o644)],
                   []),
-    # (1.1: fm.cpp and snake.cpp as they are since plan item 194)
-    "src": ("1.1", "The sample sources of the SDK, for cc, in /usr/src",
+    # (1.1: fm.cpp and snake.cpp as they are since plan item 194; 1.2: fm.cpp of item 214)
+    "src": ("1.2", "The sample sources of the SDK, for cc, in /usr/src",
             "", "", srcs, []),
 }
 

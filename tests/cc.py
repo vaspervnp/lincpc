@@ -49,6 +49,50 @@ def expected(src, tmp):
                           timeout=20).stdout.rstrip("\n").split("\n")
 
 
+def big_source():
+    """tests/cc has no program that is larger than a bank; this is one, 30K in parts: classes with virtual
+    functions at its two ends, which each call the other's; objects and pointers outside functions with
+    values; errno, which is the library's; 120 functions that call one another, some of them back and
+    forth between the parts. Only 15 bits count, as in tests/sdk.py."""
+    L = ["#include <stdio.h>", "#include <string.h>", "#include <unistd.h>", "#include <fcntl.h>", "#include <iostream>",
+         "using namespace std;", "int g[16];", 'char *names[4] = { "nought", "one", "two", "three" };', "int start = 7;",
+         "int down(int n, int s);", "int far_away(char *s);",
+         "class Shape {", "public:", "    int w;", "    Shape(int a) { w = a; }", "    virtual int area() { return w; }",
+         '    virtual void name() { printf("shape\\n"); }', "    void both() { name(); cout << area() << endl; }", "};",
+         "class Square : public Shape {", "public:", "    Square(int a) : Shape(a) { }", "    int area();", "    void name();", "};",
+         "Square glob(9);", "Shape *make(int a);", "", "int up(int n, int s) {",
+         "    if (n == 0) return s;", "    return down(n - 1, (s * 3 + n) & 0x7fff);", "}", ""]
+    n = 120
+    for i in range(n):
+        k1, k2, k3 = 3 + i % 5, 2 + i % 4, (i * 37) % 251
+        L += ["int f%d(int a, int b) {" % i,
+              "    int s = (a * %d + b) & 0x7fff;" % k1,
+              "    int j;",
+              "    for (j = 0; j < %d; j++) s = (s + (j ^ %d) + g[(j + a) & 15]) & 0x7fff;" % (k2, k3)]
+        if i % 5:
+            L.append("    if (s & 1) s = (s + f%d(b & 255, a & 7)) & 0x7fff;" % (i - 1))
+        if i % 40 == 7:
+            L.append('    printf("f%d: %%d %%s\\n", s, names[s & 3]);' % i)
+        L += ["    g[a & 15] = s & 255;", "    return s;", "}", ""]
+    L += ["class Round : public Shape {", "public:", "    Round(int a) : Shape(a) { }", "    int area() { return w * 3; }",
+          '    void name() { cout << "round "; }', "};",
+          "int Square::area() { return w * w; }", 'void Square::name() { cout << "square "; }',
+          "Shape *make(int a) { return a & 1 ? (Shape *)new Square(a) : (Shape *)new Round(a); }",
+          "int down(int n, int s) {", "    if (n == 0) return s;", "    return up(n - 1, (s + n * 5) & 0x7fff);", "}",
+          "int far_away(char *s) { return strlen(s) + strcmp(names[1], s); }",
+          "int main(int argc, char **argv) {", "    int t = 1, i;", "    Shape *a[3];"]
+    for i in range(n):
+        j = (i * 7) % n                      # not in the order they are stored in
+        L.append("    t = (t + f%d(t & 255, %d)) & 0x7fff;" % (j, i % 9))
+        if i % 60 == 59:
+            L.append('    printf("%d: %%d\\n", t);' % i)
+    L += ["    for (i = 0; i < 3; i++) a[i] = make(i + start);", "    for (i = 0; i < 3; i++) a[i]->both();", "    glob.both();",
+          '    printf("%d %d\\n", up(40, 1), far_away("one"));', "    errno = 0;",
+          '    i = open("/nothere", O_RDONLY, 0);', '    printf("%d %d\\n", i, errno);',
+          "    return 0;", "}", ""]
+    return "\n".join(L)
+
+
 def host_stages():
     """The three stages as PC programs."""
     out = os.path.join(BUILD, "host")
@@ -64,9 +108,10 @@ def host_compile(stages, src, out, work, options=()):
     """Compile src to the LX file out the way the CPC would: None, or what went wrong."""
     if not os.path.isdir(os.path.join(work, "include")):
         shutil.copytree(os.path.join(SRC, "include"), os.path.join(work, "include"))
-        r = sh([sys.executable, os.path.join(ROOT, "tools", "mklib.py"), "-o", os.path.join(work, "libc.lib")])
-        if r.returncode:
-            return r.stdout
+        for name, opt in (("libc.lib", []), ("libcp.lib", ["--parts"])):
+            r = sh([sys.executable, os.path.join(ROOT, "tools", "mklib.py"), "-o", os.path.join(work, name)] + opt)
+            if r.returncode:
+                return r.stdout
     for n, args in (("0", [src, "-o", out] + list(options)), ("1", []), ("2", [])):
         r = sh([os.path.join(stages, "cc" + n)] + args, cwd=work)
         if r.returncode:
@@ -147,27 +192,35 @@ def main():
     args = sys.argv[1:]
     native = "--native" in args
     names = [a for a in args if not a.startswith("-")] or \
-        sorted(os.path.splitext(os.path.basename(p))[0] for p in glob.glob(os.path.join(TESTS, "*.c")))
+        sorted(os.path.splitext(os.path.basename(p))[0] for p in glob.glob(os.path.join(TESTS, "*.c"))) + ["big"]
     os.makedirs(BUILD, exist_ok=True)
     dsk = os.path.join(BUILD, "cc-native.dsk" if native else "cc.dsk")      # (the two may run at once)
     shutil.copy(os.path.join(ROOT, "dist", "lincpc.dsk"), dsk)
     import cpctest                              # room for the programs: what the test does not use goes
     cpctest.disc_remove(dsk, "FM", *(() if native else ("CPK",)))
+    dsk2 = dsk.replace(".dsk", "2.dsk")         # the large program and its source are on a disc of their own
+    subprocess.run(["iDSK", dsk2, "-n"], stdout=subprocess.DEVNULL, check=True)
     def put(path, kind="2"):
-        subprocess.run(["iDSK", dsk, "-i", path, "-t", kind], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+        d = dsk2 if os.path.basename(path).split(".")[0] in ("BIG", "FM") else dsk
+        subprocess.run(["iDSK", d, "-i", path, "-t", kind], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
                        check=True)
-        if cpctest.disc_free(dsk)[0] < 0:   # (iDSK says nothing: the file just loses its end)
+        if cpctest.disc_free(d)[0] < 0:     # (iDSK says nothing: the file just loses its end)
             sys.exit("FAIL: %s does not fit on the test disc any more" % os.path.basename(path))
     want, keys, bad = {}, {}, 0
     with tempfile.TemporaryDirectory() as tmp:
+        srcdir = os.path.join(tmp, "src")       # (a directory of sources: tests/cc, and the large one)
+        os.mkdir(srcdir)
+        for p in glob.glob(os.path.join(TESTS, "*")):
+            shutil.copy(p, srcdir)
+        open(os.path.join(srcdir, "big.c"), "w").write(big_source())
         for n in names:
-            src = os.path.join(TESTS, n + ".c")
+            src = os.path.join(srcdir, n + ".c")
             want[n], keys[n] = expected(src, tmp), typed(src)
         if not native:
             stages = host_stages()
             for n in names:
                 out = os.path.join(tmp, n.upper())
-                err = host_compile(stages, os.path.join(TESTS, n + ".c"), out, tmp)
+                err = host_compile(stages, os.path.join(srcdir, n + ".c"), out, tmp)
                 if err is not None:
                     print("FAIL: %s does not compile\n%s" % (n, err))
                     return 1
@@ -175,14 +228,22 @@ def main():
                 put(out)
             s = login(dsk)
             for n in names:
-                s.line("cp /media/fd0/%s /usr/bin/%s; chmod 755 /usr/bin/%s" % (n, n, n)); s.frames(250)
+                if n == "big":
+                    swap(s, dsk2)
+                until(s, "cp /media/fd0/%s /usr/bin/%s; chmod 755 /usr/bin/%s" % (n, n, n), "cp")
                 bad += not check(s, n, want[n], keys[n])
                 s.line("rm /usr/bin/%s" % n); s.frames(60)
             return 1 if bad else 0
         # the real thing: sources on the disc, compiled in LinCPC
         for n in names:
-            sh([sys.executable, os.path.join(ROOT, "tools", "cpmtext.py"), os.path.join(TESTS, n + ".c"), "-d", tmp])
+            sh([sys.executable, os.path.join(ROOT, "tools", "cpmtext.py"), os.path.join(srcdir, n + ".c"), "-d", tmp])
             put(os.path.join(tmp, n.upper() + ".C"))
+        if "big" in names:                  # and a program of real size, as it is
+            shutil.copy(os.path.join(ROOT, "sdk", "examples", "fm.cpp"), os.path.join(srcdir, "fm.c"))
+            sh([sys.executable, os.path.join(ROOT, "tools", "cpmtext.py"), os.path.join(srcdir, "fm.c"), "-d", tmp])
+            put(os.path.join(tmp, "FM.C"))
+            host_compile(host_stages(), os.path.join(srcdir, "fm.c"), "FMPC", tmp, ["-m", "24"])
+            fmsize = os.path.getsize(os.path.join(tmp, "FMPC"))
     s = login(dsk)
     if not cpk(s, "cc", disc=os.path.join(ROOT, "dist", "lincpc-code.dsk"), back=dsk):
         print("FAIL: cpk does not install cc from the code disc")
@@ -190,8 +251,18 @@ def main():
         return 1
     s.line("cd /tmp")
     for n in names:
+        if n == "big":
+            swap(s, dsk2)
+            s.line("cd /tmp; cp /media/fd0/fm.c fm.c")
+            done = until(s, "cc fm.c -o fm -m 24", "cc", 40000) and until(s, "ls -l fm", "ls") and \
+                any(" %d " % fmsize in r for r in s.screen())
+            print("%s cc in LinCPC makes the fm that it makes on the PC: %d bytes" % ("ok:  " if done else "FAIL:", fmsize))
+            bad += not done
+            if not done:
+                s.show("screen")
+            until(s, "rm fm fm.c fm.map", "rm")
         s.line("clear; cp /media/fd0/%s.c %s.c; cc %s.c -o /usr/bin/%s; echo cc=$?" % (n, n, n, n))
-        if not s.wait_for("cc=0", frames=40000):
+        if not s.wait_for("cc=0", frames=60000):
             bad += 1
             print("FAIL: %s does not compile in LinCPC" % n)
             s.show("screen")

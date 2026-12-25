@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
-"""if, while, until, for, break, continue and test in shell scripts (plan item 45; src/u1/sh.asm).
+"""if, while, until, for, break, continue and test in shell scripts (plan item 45; src/u1/sh.asm),
+arithmetic, and loops at the prompt (plan item 214; src/u1/shx.asm, src/u1/shloop.asm).
 
     python3 tests/shscript.py            (or: make test-sh)
 
@@ -8,7 +9,7 @@ loop goes back in its file, which a floppy disc cannot do) and run there with "s
 must be what stands beside it. The last one runs from the floppy disc itself, where its loop must
 stop with a message.
 """
-import os, shutil, subprocess, sys, tempfile
+import os, random, shutil, subprocess, sys, tempfile
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(ROOT, "tools"))
@@ -88,7 +89,60 @@ i-3
 -
 2b
 once
-after""")]
+after"""), ("arith.sh", r"""# whole numbers of 32 bits
+x=7; y=-3; z=0x1F; t=none
+echo $((1+2*3)) $(((1+2)*3)) $((x*y)) $((x/y)) $((x%y)) $((-x/3)) $((-x%3))
+echo $((z)) $((0xff)) $((t+1)) $((nothing)) $((-5)) $((- - 5)) $((+4)) $(( x + 1 ))
+echo $((x<y)) $((x>y)) $((x==7)) $((x!=7)) $((x<=7)) $((x>=8)) $((!x)) $((!0)) $((~5))
+echo "$((x&&y))" "$((x&&0))" "$((0||0))" "$((0||y))" "$((6|9))" $((12&10)) $((12^10))
+echo $((1<<30)) $((-64>>3)) $((1<<31)) $((2147483647)) $((2147483647+1))
+echo $((123456*1000)) $((123456789/1000)) $((123456789%1000)) $((-2000000000/7))
+echo $((-1<1)) $((-2147483647<2147483647)) $((2147483647>-5)) $((10-2-3)) $((100/5/2))
+i=0; while [ $i -lt 5 ]; do i=$((i+1)); done; echo $i $((i*i)) $(($i+$x)) a$((i))b
+false; echo $(($?+10)); echo "sum: $((2+2)), $x"; echo '$((1+1))' $( $(
+for n in $((x+1)) $((x+2)); do echo n$n; done
+""", r"""7 9 -21 -2 1 -2 -1
+31 255 1 0 -5 5 4 8
+0 1 1 0 1 0 0 1 -6
+1 0 0 1 15 8 6
+1073741824 -8 -2147483648 2147483647 -2147483648
+123456000 123456 789 -285714285
+1 1 1 5 10
+5 25 12 a5b
+11
+sum: 4, 7
+$((1+1)) $( $(
+n8
+n9""")]
+
+
+def fuzz():
+    """Lines of sums made at random, and bash's answers (numbers so small that 32 bits hold them)."""
+    r = random.Random(214)
+
+    def ex(d):
+        if d == 0 or r.random() < 0.15:
+            return str(r.randint(0, 99)) if r.random() < 0.8 else "%s%d" % (r.choice("-!~"), r.randint(1, 60))
+        a, b, op = ex(d - 1), ex(d - 1), r.choice(["+", "-", "*", "/", "%", "<<", ">>", "<", ">", "<=", ">=", "==", "!=",
+                                                   "&", "^", "|", "&&", "||", "+", "-", "*"])
+        if op in ("<<", ">>"):
+            b = str(r.randint(0, 5))
+        if op in ("/", "%"):
+            b = str(r.randint(1, 30))
+        t = "%s%s%s" % (a, r.choice(["", " "]) + op + " ", b)
+        return "(%s)" % t if r.random() < 0.4 else t
+    lines, want = [], []
+    while len(lines) < 20:
+        e = [ex(2) for _ in range(3)]
+        l = "echo " + " ".join('"$((%s))"' % x for x in e)
+        w = subprocess.run(["bash", "-c", l], capture_output=True, text=True).stdout.strip()
+        if len(l) < 97 and w and all(abs(int(v)) < 1 << 31 for v in w.split()):
+            lines.append(l)
+            want.append(w)
+    return "\n".join(lines) + "\n", "\n".join(want)
+
+
+SCRIPTS.append(("fuzz.sh",) + fuzz())
 
 FLOPPY = ("fdloop.sh", "for w in a b; do echo fd-$w; done\necho fd-end\n",
           "fd-a\nsh: no loops on floppy")
@@ -154,7 +208,114 @@ def tab(s, cpctest):
     s.line("cd /")
 
 
+def prompt(s, cpctest):
+    """Blocks at the prompt and in sh -c (plan item 214)."""
+    def rows():
+        s.frames(120)
+        return [r.rstrip() for r in s.screen()[1:] if r.strip()]
+
+    def fresh(text, frames=0):
+        s.line("clear", settle=60)
+        s.line(text)
+        s.frames(frames)
+        return rows()
+    P = "root@lincpc:/#"
+    r = fresh("for i in a b c; do echo $i-$((1+1)); done")
+    check("for on one line at the prompt", r[1:] == ["a-2", "b-2", "c-2", P], r)
+    s.press(cpctest.K_UP)
+    s.type("\n")
+    r = rows()
+    check("cursor up brings it back: the history is there", r[-5:] == [P + " for i in a b c; do echo $i-$((1+1)); done",
+                                                                      "a-2", "b-2", "c-2", P], r)
+    s.line("clear", settle=60)
+    for l in ("n=3", "while [ $n -gt 0 ]", "do", "if [ $n = 2 ]; then", "echo two", "else echo n$n", "fi", "n=$((n-1))", "done"):
+        s.line(l)
+    r = rows()
+    check("a while over nine lines, asked for with >", r == [P + " n=3", P + " while [ $n -gt 0 ]", "> do",
+          "> if [ $n = 2 ]; then", "> echo two", "> else echo n$n", "> fi", "> n=$((n-1))", "> done", "n3", "two", "n1", P], r)
+    r = fresh("echo $n; if [ $n = 0 ]; then echo zero; fi; echo end")
+    check("the variables are the shell's; if behind another command", r[1:] == ["0", "zero", "end", P], r)
+    s.line("clear", settle=60)
+    s.line("for i in 1 2")
+    s.ctrl("c")
+    s.line("echo $?")
+    r = rows()
+    check("Ctrl+C at the > gives it up", r == [P + " for i in 1 2", "> ^C", P + " echo $?", "1", P], r)
+    s.line("clear", settle=60)
+    s.line("if true; then")
+    s.ctrl("d")
+    r = rows()
+    check("and so does Ctrl+D, with a word", r[-2:] == ["sh: no fi or done", P] or r[-2:] == ["> sh: no fi or done", P], r)
+    s.line("clear", settle=60)
+    s.line("while true; do sleep 1; echo tick; done")
+    s.frames(200)
+    s.ctrl("c")
+    s.frames(100)
+    r = rows()
+    n = len(r)
+    s.frames(200)
+    check("Ctrl+C ends a loop of programs", r[-1] == P and "tick" in r and rows() == r, (n, r))
+    s.line("clear", settle=60)
+    s.line("k=0; while true; do k=$((k+1)); done")
+    s.frames(200)
+    s.ctrl("c")
+    s.frames(60)
+    r = fresh("echo k $((k>5)) $?")
+    check("Ctrl+C ends a loop that runs no program", r[1:] == ["k 1 0", P], r)
+    r = fresh("ls -a /tmp")
+    check("nothing of it is left in /tmp", not any(".sh0" in l for l in r), r)
+    for e, m in (("1/0", "division by 0"), ("7%x", "division by 0"), ("1+", "$((...)) is wrong"), ("2 3", "$((...)) is wrong"),
+                 ("(1", "$((...)) is wrong")):
+        r = fresh("x=0; echo a$((%s)); echo s=$?" % e)
+        check("$((%s)): said, and the command does not run" % e, r[1:] == ["sh: " + m, "s=1", P], r)
+    r = fresh("sh -c 'for i in 1 2; do echo c$i; done; echo x'; sh -c 'if true'; echo s=$?")
+    check("sh -c with a loop; one that is not closed", r[-6:] == ["c1", "c2", "x", "sh: no fi or done", "s=1", P], r)
+    r = fresh("if [ 1 = 1 ]; then echo a; fi; done")
+    check("a done too many: said", r[1:] == ["a", "sh: if or loop wrong", P], r)
+    r = fresh("done")
+    check("a done alone is a command that is not there", r[1:] == ["sh: done: command not found", P], r)
+    s.line("clear", settle=60)
+    for i in range(4):
+        s.line("sleep 2%d &" % i)
+    s.line("jobs")
+    r = rows()
+    check("four jobs, each with its name (the fourth lay over the scripts' counters)",
+          [l.split() for l in r[-5:-1]] == [["[%d]" % (i + 1), "Running", "sleep", "2%d" % i] for i in range(4)], r)
+    s.frames(1300)
+    s.line("")
+    r = fresh("jobs")
+    check("they end", r[1:] == [P], r)
+    for i in range(3):
+        s.line("sleep 60 &")
+    r = fresh("for j in %1 %2 %3; do kill $j; done", 200)
+    check("a loop kills three of them", "Done" in " ".join(r) and fresh("jobs")[-2:] == [P + " jobs", P], r)
+
+
+def plain():
+    """A plain 6128 has no memory for either: said, and nothing breaks."""
+    import cpctest
+    import cc as cctest
+    s = cctest.login(os.path.join(ROOT, "dist", "lincpc.dsk"))
+
+    def rows(text):
+        s.line("clear", settle=60)
+        s.line(text)
+        s.frames(150)
+        return [r.rstrip() for r in s.screen()[1:] if r.strip()]
+    P = "root@lincpc:/root#"
+    r = rows("for i in 1; do echo $i; done")
+    check("128K: for at the prompt is not there", r[1] == "sh: for: command not found", r)
+    r = rows("echo $((1+2)) x")
+    check("128K: $((1+2)) stays as it is", r[1:] == ["$((1+2)) x", P], r)
+    r = rows("free")
+    print("  " + " | ".join(r[1:4]))
+
+
 def main():
+    if "--plain" in sys.argv:
+        plain()
+        print("shscript: %s" % ("all ok" if not bad else "%d FAILED" % bad))
+        return 1 if bad else 0
     import cpctest
     import cc as cctest
     os.makedirs(BUILD, exist_ok=True)
@@ -183,6 +344,7 @@ def main():
         check(name + " (on the floppy disc)", got == want.split("\n"),
               lambda: "got  %s\nwant %s" % (got, want.split("\n")))
         tab(s, cpctest)
+        prompt(s, cpctest)
     finally:
         shutil.rmtree(work, ignore_errors=True)
     print("shscript: %s" % ("all ok" if not bad else "%d FAILED" % bad))

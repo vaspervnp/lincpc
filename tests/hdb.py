@@ -21,7 +21,7 @@ from its own disc (dist/lincpc-hdb.dsk) as a user would; then the service
 command. The headless emulator has no network, so no client connects there:
 that is tried in Retro Virtual Machine, by hand (docs).
 """
-import glob, hashlib, os, re, shutil, socket, sqlite3, struct, subprocess, sys, tempfile, time
+import decimal, glob, hashlib, os, random, re, shutil, socket, sqlite3, struct, subprocess, sys, tempfile, time
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 SRC = os.path.join(ROOT, "sdk", "hellendb")
@@ -276,6 +276,58 @@ select name from people where name <= 'Eleni' order by name
 select id from people where id > 3 and id < 12 and (id mod 2 = 0 or id mod 3 = 0) order by id desc
 select max(id) - min(id), sum(age) div count(age) from people where id > 2
 select city, max(age) - min(age) from people group by city order by city
+select distinct city from people
+select distinct city from people order by city
+select distinct city from people order by 1 desc limit 3
+select distinct boss, city from people where age > 25 order by city, boss desc
+select distinct age div 10 from people
+select distinct age div 10 as decade from people order by decade limit 2, 3
+select distinct p.city, c.country from people p, cities c where p.city = c.name order by p.city
+select distinct * from cities order by name
+select distinct 1 from people
+select count(distinct city) from people
+select count(distinct city), count(distinct city) from people where age > 200
+select count(*), count(distinct boss), sum(age) from people
+select city, count(distinct boss) from people group by city order by city
+select city, count(*), count(distinct boss), sum(distinct boss), max(age) from people group by city order by city desc
+select sum(distinct age), min(distinct age), max(distinct age) from people
+select avg(age) from people
+select avg(age), avg(boss), count(*) from people where city = 'Athens'
+select avg(age) from people where age > 200
+select avg(-age), avg(age - 40), avg(distinct age) from people
+select city, avg(age) from people group by city order by city
+select country, avg(pop), avg(pop * 600000) from cities group by country order by country
+select city, count(*) from people group by city having count(*) > 1 order by city
+select city, count(*) as n, avg(age) from people group by city having n > 1 and avg(age) > 30 order by city
+select city, avg(age) as a from people group by city having a >= 33 order by city
+select count(*) as n from people having n > 100
+select boss from people group by boss having boss is not null and max(age) < 50 order by boss
+select a.name, c.country from people a left join cities c on a.city = c.name order by a.name
+select a.name, c.country from people a left outer join cities c on a.city = c.name and c.country = 'CY' order by a.id
+select a.name from people a left join cities c on a.city = c.name where c.name is null order by a.name
+select a.name, b.name from people a left join people b on a.boss = b.id order by a.name
+select a.name, b.name from people a left join people b on b.id = a.boss and b.age > 40 where a.age > 30 order by b.name, a.name
+select a.name, count(b.id), avg(b.age) from people a left join people b on b.boss = a.id group by a.name order by a.name
+select c.name, count(p.id) from cities c left join people p on p.city = c.name group by c.name order by c.name
+select c.name, p.name from people p right join cities c on p.city = c.name and p.age > 30 order by c.name, p.name
+select distinct c.country from cities c left join people p on p.city = c.name where p.id is null
+select c.name, p.name from cities c left join people p on p.age > c.pop order by c.name, p.name
+select * from people where id = 5
+select * from people where id = '5'
+select name from people where 7 = id
+select name from people where id = 3 and city = 'Athens'
+select name from people where id = 4 or id = 6 order by id
+select name from people where id = 400
+select pop from cities where name = 'VOLOS'
+select name from people where city = 'Patras' and age > 35 order by name
+select name from people where boss = 1 order by name
+select name from people where age = 45 order by name
+select name from people where city = 'Athens' order by age desc
+select p.name, c.pop from people p join cities c on c.name = p.city where p.boss = 1 order by p.name
+select p.name, c.pop from cities c join people p on c.name = p.city where p.id = 7
+select a.name, b.name from people a join people b on b.id = a.boss where b.name = 'Anna' order by a.name
+select count(*) from people a join people b on a.city = b.city
+select count(*) from people a, people b where a.city = b.city and a.age = b.age
 """.strip().split("\n")
 
 
@@ -308,6 +360,9 @@ def answers(c, exe):
         lite.execute("insert into cities values (?, ?, ?)", row)
     wrong = 0
 
+    def four(y):                        # AVG as MariaDB writes it: four places, a half away from zero
+        return str(decimal.Decimal(y).quantize(decimal.Decimal("0.0001"), decimal.ROUND_HALF_UP))
+
     def compare(tag):
         nonlocal wrong
         for q in QUERIES:
@@ -324,6 +379,7 @@ def answers(c, exe):
                 rows, want = sorted(rows, key=key), sorted(want, key=key)
             same = len(rows) == len(want) and all(
                 len(a) == len(b) and all(x == y or (isinstance(x, str) and isinstance(y, str) and x.lower() == y.lower())
+                                         or (isinstance(y, float) and isinstance(x, str) and x == four(y))
                                          for x, y in zip(a, b)) for a, b in zip(rows, want))
             if not same:
                 wrong += 1
@@ -348,9 +404,129 @@ def answers(c, exe):
             print("FAIL: %s\n      rows changed: %r, sqlite: %d" % (both, r, n))
     compare("after changes")
     check("and again after UPDATE, DELETE and INSERT", wrong == 0)
+    # and with an index on every column a condition names
+    wrong = 0
+    for sql in ("create index bycity on people (city)", "create index boss on people (boss)", "create index age on people (age)"):
+        c.query(sql)
+        lite.execute(sql.replace(" index ", " index i"))
+    compare("with indexes")
+    check("the same answers with an index on each column", wrong == 0)
+    for sql in ("update people set city = 'Volos' where city = 'Patras'", "update people set age = 45 where id = 5",
+                "delete from people where boss = 1", "update people set boss = null where boss = 4",
+                "insert into people (name, city, age, boss) values ('Fani', 'volos', 45, 1), ('Takis', null, null, null)"):
+        r = c.query(sql)
+        if r[1] != lite.execute(sql).rowcount:
+            wrong += 1
+            print("FAIL: %s: %r" % (sql, r))
+    compare("changed through indexes")
+    check("and after changes that went through the indexes", wrong == 0)
+    os.unlink(os.path.join(c.data, "t", ".people"))
+    compare("an index file that is gone")
+    check("an index file that is not there is made again", wrong == 0 and os.path.exists(os.path.join(c.data, "t", ".people")))
+    for i in ("city", "boss", "age"):           # (the names went with the file: an index is called like its column then)
+        c.query("drop index %s on people" % i)
     r = c.query("select count(*) from people")
     check("rows that were deleted are used again", r[2][0][0] == lite.execute("select count(*) from people").fetchone()[0]
           and os.path.getsize(os.path.join(c.data, "t", "people")) <= 16 + 5 * 20 + 15 * 49)
+
+
+# ---- indexes: a table changed at random, and what it holds asked every way ----
+
+def indexes(c):
+    """The same statements to a table with indexes, to one without, and to SQLite: how many rows each
+    changed and what is found must agree at every step; EXPLAIN says that the index was used."""
+    rnd = random.Random(216)
+    lite = sqlite3.connect(":memory:")
+    lite.execute("create table a (id integer primary key, k int, s varchar(8) collate nocase, n int)")
+    c.query("create table a (id int primary key, k int, s varchar(8), n int, key k_i (k), index (s))")
+    c.query("create table b (id int, k int, s varchar(8), n int)")
+    words = ["ann", "Ann", "bo", "cy", "DAN", "dan ", "eve", None, "", "x1", "x2"]
+    q = lambda v: "null" if v is None else str(v) if isinstance(v, int) else "'%s'" % v
+    wrong = 0
+    used = set()
+
+    def both(sql):
+        nonlocal wrong
+        r = [c.query(sql.replace("@", t))[1] for t in ("a", "b")]
+        n = lite.execute(sql.replace("@", "a").replace("'dan '", "'dan'")).rowcount
+        if r[0] != r[1] or (r[0] != n and not sql.startswith("update")):    # (a row an UPDATE leaves as it
+            wrong += 1                                                      # was does not count, in SQLite it does)
+            print("FAIL: %s\n      rows changed: %r, sqlite %d" % (sql, r, n))
+
+    for step in range(400):
+        what = rnd.random()
+        k, w = rnd.choice([None] + list(range(-3, 12))), rnd.choice(words)
+        if what < 0.5:
+            i = rnd.randrange(150)
+            if i in used:
+                try:
+                    c.query("insert into a values (%d, 1, 'x', 1)" % i)
+                    wrong += 1
+                    print("FAIL: a second row with the primary key %d" % i)
+                except Refused as e:
+                    wrong += e.code != 1062
+            else:
+                both("insert into @ values (%d, %s, %s, %d)" % (i, q(k), q(w), step))
+        elif what < 0.7:
+            both("update @ set k = %s where k = %s" % (q(rnd.randrange(-3, 12)), q(k)))
+        elif what < 0.8:
+            both("update @ set s = %s, k = k + 1 where s = %s" % (q(rnd.choice(words)), q(w)))
+        elif what < 0.9:
+            both("delete from @ where k = %s and n < %d" % (q(k), step - 60))
+        else:
+            both("delete from @ where s = %s and id > 75" % q(w))
+        used = {r[0] for r in lite.execute("select id from a")}
+        for cond in ("k = %s" % q(rnd.randrange(-3, 12)), "s = %s" % q(rnd.choice(words)), "id = %d" % rnd.randrange(150),
+                     "k = %s and s = %s" % (q(rnd.randrange(12)), q(rnd.choice(words)))):
+            got = [c.query("select id, k, s, n from %s where %s" % (t, cond))[2] for t in ("a", "b")]
+            want = lite.execute("select id, n from a where %s" % cond.replace("'dan '", "'dan'")).fetchall()
+            if sorted(got[0]) != sorted(got[1]) or sorted((r[0], r[3]) for r in got[0]) != sorted(want):
+                wrong += 1
+                print("FAIL: step %d: %s\n      %r\n      %r\n      sqlite %r" % (step, cond, got[0], got[1], want))
+        if step == 200:                 # as after a crash: the file is marked, and must be made again
+            with open(os.path.join(c.data, "t", ".a"), "r+b") as f:
+                f.seek(10)
+                f.write(b"\1")
+                f.seek(272)
+                f.write(b"\xff" * 600)
+        if wrong > 5:
+            break
+    check("400 changes at random: a table with indexes, one without and SQLite agree at every step", wrong == 0)
+    plan = lambda sql: [(r[2], r[3], r[5]) for r in c.query("explain " + sql)[2]]
+    check("EXPLAIN: which index is used", plan("select * from a where id = 3") == [("a", "const", "PRIMARY")]
+          and plan("select * from a where n = 1 and k = 3") == [("a", "ref", "k_i")]
+          and plan("select * from a where 'eve' = s") == [("a", "ref", "s")]
+          and plan("select * from a where s = 5") == [("a", "ALL", None)]
+          and plan("select * from a where k > 5 or k = 1") == [("a", "ALL", None)]
+          and plan("select * from b, a where a.id = b.k") == [("b", "ALL", None), ("a", "eq_ref", "PRIMARY")]
+          and plan("select * from a, b where a.id = b.k") == [("b", "ALL", None), ("a", "eq_ref", "PRIMARY")]
+          and plan("select * from a left join b on a.id = b.k") == [("a", "ALL", None), ("b", "ALL", None)]
+          and plan("select * from b left join a on a.k = b.k where b.id = 1") == [("b", "ALL", None), ("a", "ref", "k_i")],
+          repr([plan("select * from a where id = 3"), plan("select * from a, b where a.id = b.k")]))
+    names = lambda: [(r[2], r[4], r[1]) for r in c.query("show index from a")[2]]
+    ok = names() == [("PRIMARY", "id", "0"), ("k_i", "k", "1"), ("s", "s", "1")]
+    c.query("drop index k_i on a")
+    c.query("create index knew on a (k)")
+    c.query("create unique index un on a (n)")
+    ok = ok and names() == [("PRIMARY", "id", "0"), ("knew", "k", "1"), ("s", "s", "1"), ("un", "n", "0")]
+    ok = ok and [r[3] for r in c.query("describe a")[2]] == ["PRI", "MUL", "MUL", "UNI"]
+    check("CREATE INDEX, DROP INDEX, SHOW INDEX, and the keys of DESCRIBE", ok, repr(names()))
+    try:
+        c.query("create index knew on a (n)")
+        ok = False
+    except Refused as e:
+        ok = e.code == 1061
+    n = c.query("select max(n) from a")[2][0][0]
+    try:
+        c.query("insert into a values (900, 1, 'z', %d)" % n)
+        ok = False
+    except Refused as e:
+        ok = ok and e.code == 1062 and "'un'" not in e.text
+    check("a name twice, a value twice in a UNIQUE index: refused", ok)
+    r = c.query("drop table b")
+    c.query("drop table a")
+    check("a table takes its index file with it", r[0] == "ok" and not os.path.exists(os.path.join(c.data, "t", ".a"))
+          and ("a",) not in c.query("show tables")[2])
 
 
 # ---- 2. what must be refused ----
@@ -379,7 +555,7 @@ REFUSED = [
     (1051, "drop table nothere"),
     (1062, "insert into people (id, name) values (1, 'again')"),
     (1062, "insert into cities values ('athens', 'GR', 1)"),
-    (1062, "update people set id = 2 where id = 1"),
+    (1062, "update people set id = 5 where id = 1"),
     (1048, "insert into people (name) values (null)"),
     (1048, "update people set name = null where id = 1"),
     (1364, "insert into people (age) values (5)"),
@@ -401,10 +577,21 @@ REFUSED = [
     (1059, "create table a_name_that_is_too_long (a int)"),
     (1235, "create table two (a float)"),
     (1235, "select 7 / 2"),
-    (1235, "select avg(age) from people"),
-    (1235, "select distinct city from people"),
+    (1235, "select avg(age) + 1 from people"),
+    (1235, "select count(distinct age), count(distinct city) from people"),
+    (1235, "select distinct city from people order by age"),
     (1235, "select city from people group by city order by count(*)"),
-    (1235, "select * from people a left join cities c on a.city = c.name"),
+    (1064, "select * from people a left join cities c"),
+    (1054, "select name from people where n > 1 having n > 1"),
+    (1072, "create index x on people (nothere)"),
+    (1146, "create index x on nothere (a)"),
+    (1062, "create unique index x on people (city)"),
+    (1091, "drop index nothere on people"),
+    (1235, "drop index `PRIMARY` on people"),
+    (1235, "create index x on people (id)"),
+    (1235, "create index x on people (city, age)"),
+    (1059, "create index a_name_that_is_too_long on people (city)"),
+    (1072, "create table two (a int, key (b))"),
     (1235, "select 1.5"),
     (1305, "select nosuchfunction(1)"),
     (1193, "select @@nosuchvariable"),
@@ -540,10 +727,12 @@ def workbench(port):
           and cols[2][0][:7] == ("id", "int(11)", None, "NO", "PRI", None, "auto_increment")
           and cols[2][1][:4] == ("name", "varchar(20)", "latin1_swedish_ci", "NO"),
           "%r %r" % (tables, cols))
-    check("... and no routines, triggers or indexes to list",
+    check("... and no routines or triggers to list",
           all(aux.query(q)[2] == [] for q in ("SHOW PROCEDURE STATUS WHERE Db='t'",
-              "SHOW FUNCTION STATUS WHERE Db='t'", "SHOW TRIGGERS FROM `t` LIKE 'people'",
-              "SHOW INDEXES FROM `t`.`people`")))
+              "SHOW FUNCTION STATUS WHERE Db='t'", "SHOW TRIGGERS FROM `t` LIKE 'people'")))
+    ix = aux.query("SHOW INDEXES FROM `t`.`people`")
+    check("... the indexes: the primary key", ix[1][:5] == ["Table", "Non_unique", "Key_name", "Seq_in_index", "Column_name"]
+          and len(ix[1]) == 13 and [r[:6] for r in ix[2]] == [("people", "0", "PRIMARY", "1", "id", "A")], repr(ix))
     n = aux.query("select count(*) from t.people")[2][0][0]
     check("the editor: DO 1 (its ping), USE, SELECT ... LIMIT 0, 1000", ed.query("do 1")[0] == "ok"
           and ed.query("USE `t`")[0] == "ok" and len(ed.query("SELECT * FROM t.people LIMIT 0, 1000")[2]) == n
@@ -772,11 +961,14 @@ def main():
             c = Client(srv.port)
             c.data = data
             answers(c, exe)
+            indexes(c)
             refusals(c, srv.port)
             logins(srv.port)
             workbench(srv.port)
         finally:
             out = srv.stop()
+            if "ERROR" in out or "runtime error" in out:
+                print(out[:3000])
         check("the server ran clean (address and undefined behaviour checks)", "ERROR" not in out and "runtime error" not in out,
               out[-600:])
     terminal(exe)

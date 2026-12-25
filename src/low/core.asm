@@ -245,6 +245,17 @@ far_ret:
         pop hl
         ret
 
+; ucall - the same for user mode, which may be preempted anywhere: A = a bank, HL' = a routine
+; there. HL, DE and BC go to it, and all registers come back as it left them
+ucall:  exx
+        ld de,(cur_bank)
+        push de                         ; E = the bank to restore
+        ld de,far_ret
+        push de
+        push hl
+        exx
+        jp bank_set                     ; -> the routine, and from it to far_ret
+
 ;-----------------------------------------------------------------------------
 ; ufar - RST #20 / dw address / db bank.  User mode.
 ;

@@ -5,7 +5,10 @@
 // every row of the first) and sends each row that fits straight on. What
 // must be sorted is not copied either: only the places of the rows are kept,
 // in order, and the rows are read again when they are compared and sent.
-// GROUP BY is a sort by the group's columns followed by one pass.
+// GROUP BY is a sort by the group's columns followed by one pass, DISTINCT a
+// sort by all columns that takes no row twice. Where a condition says that a
+// column with an index equals something, only the rows are read that the
+// index names (plan, index.cpp).
 #include "hdb.h"
 
 u32 g_insert_id;
@@ -20,6 +23,7 @@ struct Agg {
     int has;                            // has it seen a value?
     int type;
     i32 num;
+    i32 hi;                             // of AVG: the upper half of the sum
     u32 count;
     char *keep;                         // the smallest or largest string so far
     int len;
@@ -34,16 +38,22 @@ static int g_clen[MAXSEL];
 static u16 *g_sort;                     // the answers that are sorted first: for each, a slot per table
 static int g_nsort, g_sortcap;
 static int g_nkeys, *g_keys, *g_desc;
+static int g_uniq;                      // the sort takes no two answers with the same keys
+static int g_dup;                       // groups: the row at hand has the keys of the one before it, all of them
 static i32 g_skip, g_left;              // LIMIT: rows to pass over, rows still to give (-1: all)
 enum { M_EMIT, M_SORT, M_AGG };
 static int g_mode, g_stop;
 
+static int g_outer;                     // the table that is read in the outer loop,
+static int g_kval[MAXTABS];             // and for each the value (a node) that an index finds its rows by, or -1:
+static int g_kcol[MAXTABS];             // all of them are read; and the column that has the index
+
 // ---- expressions ----
 
-static i32 to_num(const Value *v)       // a string counts as the number it begins with
+i32 to_num(const Value *v)              // a string counts as the number it begins with
 {
     i32 x;
-    if (v->type == V_INT)
+    if (v->type != V_STR)
         return v->num;
     str_num(v->str, v->len, &x);
     return x;
@@ -51,16 +61,20 @@ static i32 to_num(const Value *v)       // a string counts as the number it begi
 
 static int truth(const Value *v)
 {
-    return v->type != V_NULL && to_num(v) != 0;
+    return v->type != V_NULL && (to_num(v) != 0 || (v->type == V_DEC && v->len));
 }
 
-static int cmp_values(const Value *a, const Value *b)   // neither is NULL
+int cmp_values(const Value *a, const Value *b)  // neither is NULL
 {
     i32 x, y;
     if (a->type == V_STR && b->type == V_STR)
         return cmp_str(a->str, a->len, b->str, b->len);
     x = to_num(a);
     y = to_num(b);
+    if (x == y) {                       // what AVG gives has a fraction, the others have none
+        x = a->type == V_DEC ? a->len : 0;
+        y = b->type == V_DEC ? b->len : 0;
+    }
     return x < y ? -1 : x > y;
 }
 
@@ -174,6 +188,47 @@ static void function(Node *e, Value *v)
         v->len = strlen(v->str);
 }
 
+static void average(Agg *g, Value *v)   // the sum, 64 bits of it, divided: four places behind the point, as MariaDB
+{
+    u32 lo = (u32)g->num;
+    u32 hi = (u32)g->hi;
+    u32 n = g->count;
+    u32 r;
+    int i;
+    int f = 0;
+    int neg = g->hi < 0;
+    if (neg) {
+        lo = 0 - lo;
+        hi = ~hi + (lo == 0);
+    }
+    r = hi % n;                         // (hi / n is 0: an average of 32 bit numbers has 32)
+    if (!r) {
+        hi = lo / n;
+        r = lo % n;
+    } else
+        for (hi = 0, i = 0; i < 32; i++) {
+            r = (r << 1) | (lo >> 31);
+            lo = lo << 1;
+            hi = hi << 1;
+            if (r >= n) {
+                r -= n;
+                hi |= 1;
+            }
+        }
+    for (i = 0; i < 4; i++) {
+        r = r * 10;
+        f = f * 10 + (int)(r / n);
+        r = r % n;
+    }
+    if (r * 2 >= n && ++f == 10000) {
+        f = 0;
+        hi++;
+    }
+    v->type = V_DEC;
+    v->num = neg ? (i32)(0 - hi) : (i32)hi;
+    v->len = neg ? -f : f;
+}
+
 static void aggregate(Node *e, Value *v)        // what COUNT(), SUM() ... have come to
 {
     Agg *g = &g_agg[(int)e->num];
@@ -182,6 +237,8 @@ static void aggregate(Node *e, Value *v)        // what COUNT(), SUM() ... have 
         v->num = (i32)g->count;
     else if (!g->has)
         v->type = V_NULL;
+    else if (e->l == A_AVG)
+        average(g, v);
     else if (g->type == V_INT)
         v->num = g->num;
     else {
@@ -274,6 +331,10 @@ static void eval(int n, Value *v)
         return;
     }
     eval(e->l, v);
+    if (v->type == V_DEC && (e->op <= N_NEG || e->op == N_LIKE)) {
+        unsupported("arithmetic with AVG");
+        return;
+    }
     switch (e->op) {
     case N_NEG:
         if (v->type != V_NULL)
@@ -299,8 +360,11 @@ static void eval(int n, Value *v)
         v->type = V_NULL;
         return;
     }
-    if (e->op >= N_ADD && e->op <= N_MOD)
+    if (e->op >= N_ADD && e->op <= N_MOD) {
+        if (b.type == V_DEC)
+            unsupported("arithmetic with AVG");
         arith(e->op, to_num(v), to_num(&b), v);
+    }
     else
         compare(e->op, v, &b);
 }
@@ -314,6 +378,7 @@ static void agg_reset(void)
         g_agg[i].has = 0;
         g_agg[i].count = 0;
         g_agg[i].num = 0;
+        g_agg[i].hi = 0;
     }
 }
 
@@ -330,11 +395,17 @@ static void agg_step(void)              // the rows at hand count for all of the
             g->count++;
             continue;
         }
+        if (e->tab && g_dup)            // (DISTINCT x): it had this x
+            continue;
         eval(e->r, &v);
         if (v.type == V_NULL)
             continue;
         g->count++;
-        if (e->l == A_SUM) {
+        if (e->l == A_AVG) {
+            cur.num = to_num(&v);
+            g->num = (i32)((u32)g->num + (u32)cur.num);
+            g->hi += (cur.num < 0 ? -1 : 0) + ((u32)g->num < (u32)cur.num);
+        } else if (e->l == A_SUM) {
             arith(N_ADD, g->num, to_num(&v), &cur);
             g->num = cur.num;
             g->type = V_INT;
@@ -398,6 +469,21 @@ static int open_tables(void)
     return 0;
 }
 
+static int by_heading(Node *e)          // HAVING n > 2: a name that AS gave to something in the answer
+{
+    SelItem *s;
+    int i;
+    for (i = 0; i < g_st.nsel; i++) {
+        s = &g_st.sel[i];
+        if (s->node >= 0 && s->len == e->len && cmp_str(s->name, s->len, e->str, e->len) == 0
+            && g_node[s->node].op != N_COL) {
+            *e = g_node[s->node];
+            return 1;
+        }
+    }
+    return 0;
+}
+
 static int bind(int ntab)               // every column that is named: found in one of the first ntab tables
 {
     Node *e;
@@ -410,6 +496,8 @@ static int bind(int ntab)               // every column that is named: found in 
         qn = (int)(e->num >> 16);
         q = e->str - (int)(e->num & 0xFFFF);
         found = 0;
+        if (e->tab && !qn && by_heading(e))
+            continue;
         for (t = 0; t < ntab; t++) {
             if (qn && cmp_str(q, qn, g_st.alias[t], g_st.alen[t]) != 0)
                 continue;
@@ -526,6 +614,10 @@ static int node_type(int n, int *width) // what a column of the answer holds, an
         *width = 32;
         return V_STR;
     case N_AGG:
+        if (e->l == A_AVG) {
+            *width = 16;
+            return V_DEC;
+        }
         if (e->l == A_MIN || e->l == A_MAX)
             return node_type(e->r, width);
     }
@@ -543,12 +635,60 @@ static void heading(void)
     g_out->columns_end();
 }
 
+static void heads(const char *h, int n) // the columns of an answer: n names, each ended by a 0
+{
+    g_out->begin(n);
+    while (n--) {
+        g_out->column(h, strlen(h), V_STR, 64);
+        h += strlen(h) + 1;
+    }
+    g_out->columns_end();
+}
+
+static void text(const char *s)         // a cell with that text (32 characters at most: a copy, so that the
+{                                       // texts written in calls stay in the code's bank, hdb.h)
+    char b[33];
+    Value v;
+    v.type = V_STR;
+    v.str = b;
+    v.len = strlen(strcpy(b, s));
+    g_out->cell(&v);
+}
+
 // ---- SELECT ----
+
+static void as_text(Value *v, char *b)  // what AVG gave, as clients get it: 12.5000
+{
+    int f = v->len;
+    int n = 0;
+    int i;
+    if (v->num < 0 || f < 0)
+        b[n++] = '-';
+    n += fmt_num(v->num < 0 ? (i32)(0 - (u32)v->num) : v->num, b + n);
+    if (f < 0)
+        f = -f;
+    b[n] = '.';
+    for (i = 4; i > 0; i--) {
+        b[n + i] = '0' + f % 10;
+        f = f / 10;
+    }
+    v->type = V_STR;
+    v->str = b;
+    v->len = n + 5;
+}
 
 static int emit(void)                   // the rows at hand are an answer. 1: no more are wanted
 {
     Value v;
+    char b[20];
     int i;
+    if (g_st.having >= 0) {
+        eval(g_st.having, &v);
+        if (g_errno)
+            return 1;
+        if (!truth(&v))
+            return 0;
+    }
     if (g_skip > 0) {
         g_skip--;
         return 0;
@@ -559,6 +699,8 @@ static int emit(void)                   // the rows at hand are an answer. 1: no
         eval(g_cnode[i], &v);
         if (g_errno)
             return 1;
+        if (v.type == V_DEC)
+            as_text(&v, b);
         g_out->cell(&v);
     }
     g_out->row_end();
@@ -581,8 +723,14 @@ static void swap_rows(void)
 static void load(int i, char **rows)    // the rows of sorted answer i, read again
 {
     int t;
-    for (t = 0; t < g_st.ntab; t++)
-        tb_fetch(&g_tab[t], g_sort[i * g_st.ntab + t], rows[t]);
+    u16 slot;
+    for (t = 0; t < g_st.ntab; t++) {
+        slot = g_sort[i * g_st.ntab + t];
+        if (slot == NOSLOT)             // (LEFT JOIN: a row without a partner)
+            memset(rows[t], 255, g_tab[t].rowsize);
+        else
+            tb_fetch(&g_tab[t], slot, rows[t]);
+    }
 }
 
 static int key_cmp(void)                // the answer in g_row against the one in g_alt
@@ -609,20 +757,23 @@ static void sort_add(void)              // put the answer at hand where it belon
     int lo = 0;
     int hi = g_nsort;
     int nt = g_st.ntab;
-    int m, t;
-    if (g_nsort == g_sortcap) {
-        fail(1038, "Out of sort memory: too many rows to sort", 0);
-        return;
-    }
+    int m, t, c;
     while (lo < hi) {
         m = (lo + hi) / 2;
         load(m, g_alt);
         if (g_errno)
             return;
-        if (key_cmp() < 0)
+        c = key_cmp();
+        if (c == 0 && g_uniq)
+            return;
+        if (c < 0)
             hi = m;
         else
             lo = m + 1;
+    }
+    if (g_nsort == g_sortcap) {
+        fail(1038, "Out of sort memory: too many rows to sort", 0);
+        return;
     }
     memmove(g_sort + (lo + 1) * nt, g_sort + lo * nt, (g_nsort - lo) * nt * 2);
     for (t = 0; t < nt; t++)
@@ -646,53 +797,265 @@ static void visit(void)                 // a row, or a pair of rows, has been re
         g_stop = 1;
 }
 
+// ---- which rows are read ----
+
+static int by_key(int n, int t, int other)      // is node n "column of table t with an index = something" that is
+{                                               // known before t is read? other: a table that is read before t, or -1
+    Node *e = &g_node[n];
+    Node *k, *v;
+    int i, text;
+    if (e->op != N_EQ)
+        return 0;
+    for (i = 0; i < 2; i++) {
+        k = &g_node[(int)(i ? e->r : e->l)];
+        v = &g_node[(int)(i ? e->l : e->r)];
+        if (k->op != N_COL || k->tab != t || !ix_has(&g_tab[t], k->l))
+            continue;
+        text = g_tab[t].col[(int)k->l].type != T_INT;
+        if (v->op == N_COL ? v->tab == other && (!text || g_tab[other].col[(int)v->l].type != T_INT)
+            : v->op == N_STR || (v->op == N_INT && !text)) {    // (a string = a number compares as numbers)
+            g_kcol[t] = k->l;
+            g_kval[t] = i ? e->l : e->r;
+            return 1;
+        }
+    }
+    return 0;
+}
+
+static int key_in(int n, int t, int other)      // the same for the conditions that AND puts together in n
+{
+    g_kval[t] = -1;
+    while (n >= 0 && g_node[n].op == N_AND) {
+        if (by_key(g_node[n].r, t, other))
+            return 1;
+        n = g_node[n].l;
+    }
+    return n >= 0 && by_key(n, t, other);
+}
+
+static void plan(void)
+{
+    int inner;
+    g_outer = g_st.left == 2;
+    inner = !g_outer;
+    g_kval[0] = -1;
+    g_kval[1] = -1;
+    if (g_st.ntab == 2) {
+        if (g_st.left)
+            key_in(g_st.on, inner, g_outer);
+        else if (!key_in(g_st.where, inner, g_outer) && key_in(g_st.where, g_outer, inner)) {
+            inner = g_outer;            // the first table has the index: the second one goes in front
+            g_outer = !inner;
+        }
+        if (g_kval[inner] >= 0 && ix_open(&g_tab[inner]) < 0)
+            g_kval[inner] = -1;
+    }
+    if (g_st.ntab && key_in(g_st.where, g_outer, -1) && ix_open(&g_tab[g_outer]) < 0)
+        g_kval[g_outer] = -1;           // (no index at hand: all rows are read then)
+    ix_close();
+    if (g_errno == 1016)
+        g_errno = 0;
+}
+
+static void again(int t)                // table t from its beginning
+{
+    Value v;
+    if (g_kval[t] < 0) {
+        tb_rewind(&g_tab[t]);
+        return;
+    }
+    eval(g_kval[t], &v);
+    ix_first(&g_tab[t], g_kcol[t], &v);
+}
+
+static int more(int t)
+{
+    return g_kval[t] < 0 ? tb_next(&g_tab[t], g_row[t]) : ix_next(&g_tab[t], g_row[t]);
+}
+
 static void scan(void)
 {
-    Table *a = &g_tab[0];
-    Table *b = &g_tab[1];
+    Value v;
+    int a = g_outer;
+    int b = !a;
+    int hit;
     g_stop = 0;
-    tb_rewind(a);
-    while (!g_stop && !g_errno && tb_next(a, g_row[0]) > 0) {
+    again(a);
+    while (!g_stop && !g_errno && more(a) > 0) {
         if (g_st.ntab < 2) {
             visit();
             continue;
         }
-        tb_rewind(b);
-        while (!g_stop && !g_errno && tb_next(b, g_row[1]) > 0)
+        hit = 0;
+        again(b);
+        while (!g_stop && !g_errno && more(b) > 0) {
+            if (g_st.left) {
+                eval(g_st.on, &v);
+                if (!truth(&v))
+                    continue;
+                hit = 1;
+            }
             visit();
+        }
+        if (g_st.left && !hit && !g_stop && !g_errno) {         // no partner: NULLs in its place
+            memset(g_row[b], 255, g_tab[b].rowsize);
+            g_tab[b].pos = 0;
+            visit();
+        }
     }
 }
 
 static void groups(void)                // the sorted answers: one row for every run with the same keys
 {
-    int i;
+    int i, c;
+    int all = g_nkeys;                  // the group's own, and behind them what (DISTINCT x) wants in order
     for (i = 0; i < g_nsort && !g_errno; i++) {
         load(i, g_alt);
-        if (i > 0 && key_cmp() != 0) {
-            if (emit())
-                return;
-            agg_reset();
+        g_dup = 0;
+        if (i > 0) {
+            g_nkeys = g_st.ngroup;
+            c = key_cmp();
+            g_nkeys = all;
+            if (c) {
+                if (emit())
+                    return;
+                agg_reset();
+            } else if (all > g_st.ngroup)
+                g_dup = key_cmp() == 0;
         }
         swap_rows();
         agg_step();
     }
-    if (g_nsort && !g_errno)
+    if ((g_nsort || !g_st.ngroup) && !g_errno)
         emit();
+}
+
+static int same(int a, int b)           // do two nodes say the same?
+{
+    Node *x = &g_node[a];
+    Node *y = &g_node[b];
+    return a == b || (x->op == N_COL && y->op == N_COL && x->tab == y->tab && x->l == y->l);
 }
 
 static int same_keys(void)              // ORDER BY names what GROUP BY names?
 {
-    Node *a, *b;
     int i;
     if (g_st.norder != g_st.ngroup)
         return 0;
-    for (i = 0; i < g_st.norder; i++) {
-        a = &g_node[g_st.order[i]];
-        b = &g_node[g_st.group[i]];
-        if (g_st.order[i] != g_st.group[i] && !(a->op == N_COL && b->op == N_COL && a->tab == b->tab && a->l == b->l))
+    for (i = 0; i < g_st.norder; i++)
+        if (!same(g_st.order[i], g_st.group[i]))
             return 0;
-    }
     return 1;
+}
+
+static void add_key(int node, int desc)
+{
+    int i;
+    for (i = 0; i < g_nkeys; i++)
+        if (same(g_keys[i], node))
+            return;
+    g_keys[g_nkeys] = node;
+    g_desc[g_nkeys++] = desc;
+}
+
+static int sort_keys(void)              // what the answers are sorted by, if by anything. -1: this cannot be done
+{
+    Node *e;
+    int i, k;
+    int x = -1;
+    g_keys = (int *)arena_get((MAXKEYS + MAXSEL) * sizeof(int));
+    g_desc = (int *)arena_get((MAXKEYS + MAXSEL) * sizeof(int));
+    if (g_errno)
+        return -1;
+    g_nkeys = 0;
+    g_uniq = 0;
+    if (g_st.ngroup) {
+        if (g_st.distinct)
+            return unsupported("DISTINCT with GROUP BY");
+        if (g_st.norder && !same_keys())
+            return unsupported("ORDER BY other columns than those of GROUP BY");
+        for (i = 0; i < g_st.ngroup; i++)
+            add_key(g_st.group[i], g_st.norder ? g_st.desc[i] : 0);
+        g_st.ngroup = g_nkeys;          // (GROUP BY a, a)
+    } else if (!g_st.nagg) {
+        for (i = 0; i < g_st.norder; i++) {
+            for (k = 0; k < g_ncol && !same(g_cnode[k], g_st.order[i]); k++)
+                ;
+            if (g_st.distinct && k == g_ncol)
+                return unsupported("ORDER BY what SELECT DISTINCT does not give");
+            add_key(g_st.order[i], g_st.desc[i]);
+        }
+        if (g_st.distinct) {
+            for (i = 0; i < g_ncol; i++)
+                add_key(g_cnode[i], 0);
+            g_uniq = 1;
+        }
+    }
+    for (i = 0; i < g_st.nagg; i++) {   // COUNT(DISTINCT x): equal ones side by side
+        e = &g_node[(int)g_st.agg[i]];
+        if (!e->tab)
+            continue;
+        if (x >= 0 && !same(x, e->r))
+            return unsupported("DISTINCT of two different things");
+        x = e->r;
+    }
+    if (x >= 0) {
+        k = g_nkeys;
+        add_key(x, 0);
+        g_uniq = 1;                     // (none twice, if nothing else wants all rows)
+        for (i = 0; i < g_st.nagg; i++)
+            if (!g_node[(int)g_st.agg[i]].tab)
+                g_uniq = 0;
+    }
+    return 0;
+}
+
+static void explain(void)               // EXPLAIN SELECT: the tables in the order they are read, and by which index
+{
+    char h[88];
+    char b[COLNAME];
+    Table *t;
+    Value v;
+    int i, n;
+    heads((char *)memcpy(h, "id\0select_type\0table\0type\0possible_keys\0key\0key_len\0ref\0rows\0Extra", 67), 10);
+    for (i = 0; i < g_st.ntab; i++) {
+        n = i ? !g_outer : g_outer;
+        t = &g_tab[n];
+        v.type = V_INT;
+        v.num = 1;
+        g_out->cell(&v);
+        text("SIMPLE");
+        v.type = V_STR;
+        v.str = g_st.alias[n];
+        v.len = g_st.alen[n];
+        g_out->cell(&v);
+        if (g_kval[n] < 0) {
+            text("ALL");
+            v.type = V_NULL;
+            g_out->cell(&v);
+            g_out->cell(&v);
+        } else {
+            text(t->col[g_kcol[n]].flags & (F_PRIMARY | F_UNIQUE) ? i ? "eq_ref" : "const" : "ref");
+            if (ix_name(t, g_kcol[n], b) < 0)
+                return;
+            text(b);
+            text(b);
+            v.type = V_NULL;
+        }
+        g_out->cell(&v);
+        if (g_kval[n] >= 0 && g_node[g_kval[n]].op == N_COL)
+            text(g_tab[!n].col[(int)g_node[g_kval[n]].l].name);
+        else if (g_kval[n] >= 0)
+            text("const");
+        else
+            g_out->cell(&v);
+        v.type = V_INT;
+        v.num = t->nslots - t->nfree;
+        g_out->cell(&v);
+        text(i == 0 && g_nkeys ? "Using filesort" : g_st.where >= 0 ? "Using where" : "");
+        g_out->row_end();
+    }
+    g_out->end();
 }
 
 static void do_select(void)
@@ -704,24 +1067,17 @@ static void do_select(void)
     if (bind(g_st.ntab) < 0 || columns() < 0 || positions(g_st.group, g_st.ngroup) < 0
         || positions(g_st.order, g_st.norder) < 0)
         return;
-    g_nkeys = 0;
-    g_desc = 0;
-    if (g_st.ngroup) {
-        g_keys = g_st.group;
-        g_nkeys = g_st.ngroup;
-        if (g_st.norder) {
-            if (!same_keys()) {
-                unsupported("ORDER BY other columns than those of GROUP BY");
-                return;
-            }
-            g_desc = g_st.desc;
-        }
-    } else if (g_st.norder && !g_st.nagg) {
-        g_keys = g_st.order;
-        g_desc = g_st.desc;
-        g_nkeys = g_st.norder;
+    if (sort_keys() < 0)
+        return;
+    plan();
+    if (g_errno)
+        return;
+    if (g_st.explain) {
+        explain();
+        return;
     }
     memset(g_agg, 0, sizeof(g_agg));
+    g_dup = 0;
     for (t = 0; t < g_st.ntab; t++) {
         g_row[t] = arena_get(g_tab[t].rowsize);
         if (g_nkeys)
@@ -753,7 +1109,7 @@ static void do_select(void)
             scan();
         if (g_errno)
             return;
-        if (g_st.ngroup)
+        if (g_nkeys && (g_st.ngroup || g_st.nagg))
             groups();
         else if (g_nkeys) {
             for (i = 0; i < g_nsort && !g_errno; i++) {
@@ -806,6 +1162,8 @@ static void do_insert(void)
     }
     row = arena_get(t->rowsize);
     other = arena_get(t->rowsize);
+    if (g_errno || ix_begin(t) < 0)
+        return;
     for (r = 0; r * n < g_st.nvals && !g_errno; r++) {
         row_clear(t, row);
         row[1] = 255;                   // every column NULL until it gets a value
@@ -836,12 +1194,13 @@ static void do_insert(void)
             break;
         if (slot < t->nslots)
             t->nfree--;
-        if (tb_store(t, slot, row) < 0)
+        if (tb_store(t, slot, row) < 0 || ix_put(t, slot, 0, row) < 0)
             break;
         count++;
     }
     if (count || first)
         tb_sync(t);
+    ix_end(t);
     if (first)
         g_insert_id = first;
     if (!g_errno)
@@ -860,16 +1219,21 @@ static void do_modify(void)             // UPDATE and DELETE
     int keyed = 0;
     if (open_tables() < 0 || bind(1) < 0 || set_columns(t, map) < 0)
         return;
+    plan();
+    if (g_errno || ix_begin(t) < 0)
+        return;
     for (i = 0; i < g_st.nset; i++)
         if (t->col[(int)map[i]].flags & (F_PRIMARY | F_UNIQUE))
             keyed = 1;
     row = arena_get(t->rowsize);
     nw = arena_get(t->rowsize);
     other = arena_get(t->rowsize);
-    tb_rewind(t);
-    while (!g_errno && (g_st.limit < 0 || count < (u32)g_st.limit) && tb_next(t, row) > 0) {
+    if (g_errno)
+        return;
+    g_row[0] = row;
+    again(0);
+    while (!g_errno && (g_st.limit < 0 || count < (u32)g_st.limit) && more(0) > 0) {
         slot = t->pos - 1;
-        g_row[0] = row;
         if (g_st.where >= 0) {
             eval(g_st.where, &v);
             if (g_errno || !truth(&v))
@@ -877,7 +1241,7 @@ static void do_modify(void)             // UPDATE and DELETE
         }
         if (g_st.kind == S_DELETE) {
             row[0] = 0;
-            if (tb_store(t, slot, row) < 0)
+            if (tb_store(t, slot, row) < 0 || ix_put(t, slot, row, 0) < 0)
                 break;
             t->nfree++;
             count++;
@@ -889,41 +1253,23 @@ static void do_modify(void)             // UPDATE and DELETE
             eval(g_st.setval[i], &v);
             row_put(t, nw, map[i], &v, (int)count + 1);
         }
+        g_row[0] = row;
         if (g_errno || memcmp(nw, row, t->rowsize) == 0)
             continue;                   // (a row that stays as it is does not count)
         if (keyed && tb_place(t, nw, slot, other, &unused) < 0)
             break;
-        if (tb_store(t, slot, nw) < 0)
+        if (tb_store(t, slot, nw) < 0 || ix_put(t, slot, row, nw) < 0)
             break;
         count++;
     }
     if (g_st.kind == S_DELETE && count)
         tb_sync(t);
+    ix_end(t);
     if (!g_errno)
         g_out->ok(count, 0);
 }
 
 // ---- databases, tables, lists ----
-
-static void heads(const char *h, int n) // the columns of an answer: n names, each ended by a 0
-{
-    g_out->begin(n);
-    while (n--) {
-        g_out->column(h, strlen(h), V_STR, 64);
-        h += strlen(h) + 1;
-    }
-    g_out->columns_end();
-}
-
-static void text(const char *s)         // a cell with that text (32 characters at most: a copy, so that the
-{                                       // texts written in calls stay in the code's bank, hdb.h)
-    char b[33];
-    Value v;
-    v.type = V_STR;
-    v.str = b;
-    v.len = strlen(strcpy(b, s));
-    g_out->cell(&v);
-}
 
 static int unlike(const char *s)        // SHOW ... LIKE 'pattern': is this name left out?
 {
@@ -1001,7 +1347,7 @@ static void do_describe(void)           // DESCRIBE, SHOW [FULL] COLUMNS
                 text("latin1_swedish_ci");
         }
         text(k->flags & F_NOTNULL ? "NO" : "YES");
-        text(k->flags & F_PRIMARY ? "PRI" : k->flags & F_UNIQUE ? "UNI" : "");
+        text(k->flags & F_PRIMARY ? "PRI" : k->flags & F_UNIQUE ? "UNI" : k->flags & F_INDEX ? "MUL" : "");
         g_out->cell(&v);
         text(k->flags & F_AUTOINC ? "auto_increment" : "");
         if (full) {
@@ -1035,6 +1381,131 @@ static void do_vars(void)               // SHOW VARIABLES; and SHOW STATUS, ENGI
     g_out->end();
 }
 
+static void index_names(const char *db, const char *name)       // KEY name (column) in CREATE TABLE
+{
+    Table *t = &g_tab[0];
+    int c;
+    for (c = 0; c < t->ncols; c++)
+        if (g_st.setlen[c]) {
+            if (t->fd < 0 && tb_open(t, db, name) < 0)
+                return;
+            ix_rename(t, c, g_st.setcol[c], g_st.setlen[c]);
+        }
+}
+
+static void index_row(Table *t, int c)  // a row of SHOW INDEX, as MariaDB has it
+{
+    char b[COLNAME];
+    Value v;
+    if (ix_name(t, c, b) < 0)
+        return;
+    text(t->name);
+    text(t->col[c].flags & (F_PRIMARY | F_UNIQUE) ? "0" : "1");
+    text(b);
+    text("1");
+    text(t->col[c].name);
+    text("A");
+    v.type = V_INT;
+    v.num = t->nslots - t->nfree;
+    g_out->cell(&v);
+    v.type = V_NULL;
+    g_out->cell(&v);
+    g_out->cell(&v);
+    text(t->col[c].flags & F_NOTNULL ? "" : "YES");
+    text("HASH");
+    text("");
+    text("");
+    g_out->row_end();
+}
+
+static int index_named(Table *t)        // the column whose index has the statement's name, or -1
+{
+    char b[COLNAME];
+    int c;
+    for (c = 0; c < t->ncols && !g_errno; c++)
+        if (ix_has(t, c) && ix_name(t, c, b) == 0 && ieq(g_st.str, g_st.slen, b))
+            return c;
+    return -1;
+}
+
+static void do_index(void)              // CREATE INDEX, DROP INDEX, SHOW INDEX
+{
+    Table *t = &g_tab[0];
+    Value v;
+    char *row, *other;
+    char h[132];
+    unsigned s;
+    int c, flag;
+    if (open_tables() < 0)
+        return;
+    if (g_st.kind == S_SHOW_INDEX) {
+        heads((char *)memcpy(h, "Table\0Non_unique\0Key_name\0Seq_in_index\0Column_name\0Collation\0Cardinality\0"
+                             "Sub_part\0Packed\0Null\0Index_type\0Comment\0Index_comment", 127), 13);
+        for (flag = 1; flag >= 0; flag--)               // the primary key first
+            for (c = 0; c < t->ncols && !g_errno; c++)
+                if (ix_has(t, c) && ((t->col[c].flags & F_PRIMARY) != 0) == flag)
+                    index_row(t, c);
+        g_out->end();
+        return;
+    }
+    if (g_st.kind == S_DROP_INDEX) {
+        c = index_named(t);
+        if (c < 0) {
+            if (!g_errno)
+                failn(1091, "Can't DROP INDEX '%s'; check that it exists", g_st.str, g_st.slen);
+            return;
+        }
+        if (t->col[c].flags & F_PRIMARY) {
+            unsupported("dropping the primary key");
+            return;
+        }
+        ix_rename(t, c, "", 0);
+        t->col[c].flags &= 255 - F_UNIQUE - F_INDEX;
+    } else {
+        c = tb_column(t, g_st.setcol[0], g_st.setlen[0]);
+        if (c < 0) {
+            failn(1072, "Key column '%s' doesn't exist in table", g_st.setcol[0], g_st.setlen[0]);
+            return;
+        }
+        if (g_st.slen >= COLNAME) {
+            failn(1059, "Identifier name '%s' is too long", g_st.str, g_st.slen);
+            return;
+        }
+        if (index_named(t) >= 0)
+            failn(1061, "Duplicate key name '%s'", g_st.str, g_st.slen);
+        else if (ix_has(t, c))
+            unsupported("two indexes of one column");
+        flag = g_st.full ? F_UNIQUE : F_INDEX;
+        t->col[c].flags |= flag;
+        if (!g_errno && ix_room(t) < t->nslots)
+            fail(1114, "The table '%s' is full", t->name);
+        ix_close();                     // (the file is made anew: it lacks this one)
+        if (g_errno || ix_rename(t, c, g_st.str, g_st.slen) < 0)
+            return;
+        if (g_st.full) {                // UNIQUE: is it?
+            row = arena_get(t->rowsize);
+            other = arena_get(t->rowsize);
+            for (s = 0; s < t->nslots && !g_errno; s++) {
+                if (tb_fetch(t, s, row) < 0 || !row[0])
+                    continue;
+                row_get(t, row, c, &v);
+                if (v.type != V_NULL && ix_find(t, c, &v, s, other) > 0)
+                    duplicate(t, c, &v);
+            }
+            if (g_errno)                // (the file has one too many now, and is made again when it is wanted)
+                return;
+        }
+    }
+    if (tb_flags(t, c) < 0)
+        return;
+    for (c = 0; c < t->ncols && !ix_has(t, c); c++)
+        ;
+    if (c == t->ncols)
+        ix_unlink_file(t);
+    if (!g_errno)
+        g_out->ok(0, 0);
+}
+
 static void do_tables(void)             // CREATE TABLE, DROP TABLE, SHOW TABLES
 {
     char path[PATHLEN];
@@ -1059,11 +1530,14 @@ static void do_tables(void)             // CREATE TABLE, DROP TABLE, SHOW TABLES
     if (g_st.kind == S_CREATE_TABLE) {
         if (there && !g_st.ifexists)
             fail(1050, "Table '%s' already exists", name);
-        else if (!there)
-            tb_create(db, name, &g_tab[0]);
-    } else if (there)
+        else if (!there && tb_create(db, name, &g_tab[0]) == 0)
+            index_names(db, name);
+    } else if (there) {
         pf_unlink(path);
-    else if (!g_st.ifexists) {
+        strcpy(g_tab[0].name, name);
+        g_tab[0].db = db;
+        ix_unlink_file(&g_tab[0]);
+    } else if (!g_st.ifexists) {
         strcpy(path, db);
         strcat(path, ".");
         strcat(path, name);
@@ -1110,7 +1584,7 @@ static void do_databases(void)          // CREATE DATABASE, DROP DATABASE, USE
             strcat(file, table);
             if (pf_unlink(file) < 0)
                 break;
-            n++;
+            n += table[0] != '.';       // (an index file goes with its table)
             d = -1;
         }
         if (d >= 0)
@@ -1281,10 +1755,14 @@ void execute(Out *out)
     case S_DESCRIBE: do_describe(); break;
     case S_SHOW_VARS:
     case S_SHOW_NONE: do_vars(); break;
+    case S_SHOW_INDEX:
+    case S_CREATE_INDEX:
+    case S_DROP_INDEX: do_index(); break;
     case S_SET_PASSWORD:
     case S_DROP_USER: do_users(); break;
     default: out->ok(0, 0); break;
     }
+    ix_close();
     tb_close(&g_tab[0]);
     tb_close(&g_tab[1]);
     g_nnodes = nodes;

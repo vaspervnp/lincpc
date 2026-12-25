@@ -63,7 +63,7 @@ Without it, `lcs` says which line is missing:
 prog.cs(3): error: Stopwatch is in the namespace System.Diagnostics: write "using System.Diagnostics;" at the top of the file, or System.Diagnostics.Stopwatch
 ```
 
-A name in full works anywhere without a `using`: `System.Text.StringBuilder`, `System.IO.File.Exists(path)`. Not there at all: `System.Globalization`, `System.Text.Json`, `System.Net.Http.Json`, `System.Reflection`, `System.Collections` without `.Generic` (the non-generic collections), `System.Buffers`, `System.Numerics`.
+A name in full works anywhere without a `using`: `System.Text.StringBuilder`, `System.IO.File.Exists(path)`. Not there at all: `System.Globalization`, `System.Reflection`, `System.Collections` without `.Generic` (the non-generic collections), `System.Buffers`, `System.Numerics`.
 
 ## 2. `System`: the types of the language
 
@@ -131,7 +131,15 @@ Instance members of every number:
 
 `BitConverter` has only these: `long DoubleToInt64Bits(double)`, `ulong DoubleToUInt64Bits(double)`, `double Int64BitsToDouble(long)`, `double UInt64BitsToDouble(ulong)`, `int SingleToInt32Bits(float)`, `uint SingleToUInt32Bits(float)`, `float Int32BitsToSingle(int)`, `float UInt32BitsToSingle(uint)`. Not `GetBytes`, `ToInt32` and the rest.
 
-`Convert` is not there in `lcs`: use casts, `Parse` and `ToString`. (`csc` has a part of it: section 13.)
+### `Convert`
+
+| member | |
+|---|---|
+| `int ToInt32(x)`, `long ToInt64(x)`, `double ToDouble(x)`, `decimal ToDecimal(x)`, `bool ToBoolean(x)`, `byte ToByte(x)`, `char ToChar(int)` | `x`: a string (null is 0) or a number, for `ToInt32` also a `bool` and a `char`. A number with a fraction is rounded, a half to the even number; `OverflowException` for what does not fit |
+| `string ToString(x)` | `int`, `double`, `bool`, `char`, `object` |
+| `int ToInt32(string, int fromBase)`, `byte ToByte(string, int fromBase)`, `string ToString(int, int toBase)` | base 2, 8, 10 or 16 |
+| `string ToBase64String(byte[])`, `byte[] FromBase64String(string)` | `FormatException` for what is none |
+| `string ToHexString(byte[])`, `byte[] FromHexString(string)` | |
 
 ### `Math` and `MathF`
 
@@ -200,13 +208,13 @@ Static members:
 
 `StringComparison`: `CurrentCulture`, `CurrentCultureIgnoreCase`, `InvariantCulture`, `InvariantCultureIgnoreCase`, `Ordinal`, `OrdinalIgnoreCase` (the cultures are the invariant one).
 
-`$"..."` takes any value, `{x,6}`, `{x:F2}`, `{x,-8:X2}`; `+` joins a string with anything. `@"..."` and `"\e"` are there; raw strings (`"""`) are not.
+`$"..."` takes any value, `{x,6}`, `{x:F2}`, `{x,-8:X2}`; `+` joins a string with anything. `@"..."` and `"\e"` are there; so are raw strings (`"""..."""`, on one line or several, also `$"""` and `$$"""` with holes).
 
 Not there: `Insert`, `Remove`, `IndexOfAny`, `LastIndexOf(string)`, `Split` beyond one `char`, `Trim(chars)`, `Normalize`, `Format` with a format in a variable, `AsSpan`, ranges and `^1`. (`csc` has `Insert`, `Remove` and `LastIndexOf(string)`: section 13.)
 
 ### `bool`, enums, `Nullable<T>`
 
-`bool`: `ToString()` (`True`, `False`), `CompareTo`, `Equals`, `GetHashCode`; `bool.Parse` and `TryParse` are not there.
+`bool`: `ToString()` (`True`, `False`), `CompareTo`, `Equals`, `GetHashCode`; `bool.Parse(string)` and `bool.TryParse(string, out bool)`.
 
 An enum: `ToString()` gives the member's name (or the number, if it has none), casts to and from its number, `CompareTo`, `Equals`, `GetHashCode`, `==`, `<` and the rest, `|` and `&` on flags. **Differs:** an enum is 16 bits, -32768 to 32767. Not there: the class `Enum` (`Enum.Parse`, `GetValues`, `GetNames`), `HasFlag`.
 
@@ -357,7 +365,7 @@ Not there: `CommandLine`, `ExitCode`, `OSVersion`, `Version`, `Is64BitProcess`, 
 
 | member | |
 |---|---|
-| `void Collect()` | a collection now |
+| `void Collect()` | a collection now, and what stays is moved together |
 | `int CollectionCount(int generation)` | how many collections there were; the generation is not looked at (there is one) |
 | `long GetTotalMemory(bool forceFullCollection)` | how far the heap has been used, in bytes; the argument is not looked at |
 
@@ -673,7 +681,7 @@ The abstract class of a `FileStream` and of a `NetworkStream` (section 15).
 | `Task WriteAsync(byte[], int, int)`, `ValueTask WriteAsync(byte[])`, `WriteAsync(byte[], CancellationToken)` | |
 | `Task FlushAsync()`, `Task CopyToAsync(Stream)`, `ValueTask DisposeAsync()` | for `await using` |
 
-**Differs:** arrays are taken, not `Span<byte>` or `Memory<byte>`; a stream class of one's own may extend `Stream`, but a `StreamReader` and a `StreamWriter` do not work over it. Not there: `SetLength`, `MemoryStream`, `BufferedStream`, `BinaryReader`, `BinaryWriter`, `ReadTimeout` on a file, `Stream.Null`.
+**Differs:** arrays are taken, not `Span<byte>` or `Memory<byte>`; a class of one's own may extend `Stream` as in .NET, and a `StreamReader` and a `StreamWriter` work over it. Not there: `BufferedStream`, `SetLength` of a file, `ReadTimeout` on a file, `Stream.Null`.
 
 ### `FileStream`
 
@@ -687,6 +695,20 @@ The abstract class of a `FileStream` and of a `NetworkStream` (section 15).
 What `FileMode` and `FileAccess` do is .NET's, and so are the exceptions of what does not go together: `ArgumentNullException` and `ArgumentException` for no path, `ArgumentException` for `Append` with reading and for `Read` with a mode that makes or empties the file, `IOException` for `CreateNew` of a file that is there, `UnauthorizedAccessException` for a directory, `NotSupportedException` for reading a stream opened to write and the other way round, `IOException` for a seek before the start or, in `Append`, before what was there.
 
 **Differs:** nothing is held back: what `Write` writes is in the file when it returns, `Flush` has nothing to do, and a second stream on the same file sees it. Writing beyond the end fills what lies between with zeros. Files of the RAM file system and of the SD card can be sought in (on the card beyond 64K too); those of a floppy disc go from front to back, and `CanSeek` says so.
+
+### `MemoryStream`
+
+A stream in memory: `MemoryStream()` and `MemoryStream(int capacity)` grow as they are written (256 bytes, then twice as much each time), `MemoryStream(byte[] buffer)`, with `(..., bool writable)` or `(..., int index, int count)`, are over an array of the program's. All of `Stream`, and `SetLength`, `Capacity`, `ToArray()`, `GetBuffer()`, `WriteTo(Stream)`. All of it lies in the program's heap: some thousand bytes.
+
+### `BinaryWriter`, `BinaryReader`
+
+Numbers and texts as bytes, in .NET's own format (the lowest byte of a number first; a text is its length and its UTF-8), so a file goes from the CPC to the PC and back. Over any `Stream`; `(stream)`, `(stream, encoding)`, `(stream, encoding, bool leaveOpen)`. Texts are UTF-8 whatever the encoding says.
+
+| `BinaryWriter` | `BinaryReader` |
+|---|---|
+| `Write(x)` for every number, `bool`, `char`, `char[]`, `string`, `byte[]`, `(byte[], int index, int count)`; not `decimal` | `ReadByte`, `ReadSByte`, `ReadInt16`, `ReadUInt16`, `ReadInt32`, `ReadUInt32`, `ReadInt64`, `ReadUInt64`, `ReadSingle`, `ReadDouble`, `ReadBoolean`, `ReadChar`, `ReadString`: `EndOfStreamException` when it ends before |
+| `Write7BitEncodedInt(int)` | `Read7BitEncodedInt()` |
+| `Seek(int offset, SeekOrigin)`, `Flush()`, `BaseStream` | `ReadBytes(int count)`, `ReadChars(int count)` (fewer at the end), `Read()`, `PeekChar()` (-1 at the end), `Read(byte[], int, int)`, `BaseStream` |
 
 ### `TextWriter`, `StreamWriter`, `StreamReader`
 
@@ -807,7 +829,7 @@ How C sees the arguments (C's `int` is 16 bits here, its `long` 32):
 | what it gives: a number of up to 32 bits, `bool`, nothing | the same; a `bool` is "not 0" |
 | what it gives: `string` | a copy of the C string that came back, on the heap (`null` for a null pointer) |
 
-`long`, `ulong`, `double`, `decimal`, classes, lists, delegates and nullable values cannot go to C, nor can C give back an array; `lcs` says so. What C keeps of a pointer it was given is the program's risk: an array or a string may be collected once C# no longer refers to it (blocks do not move, so it stays where it is while it is referred to).
+`long`, `ulong`, `double`, `decimal`, classes, lists, delegates and nullable values cannot go to C, nor can C give back an array; `lcs` says so. What C keeps of a pointer it was given is the program's risk: an array or a string may be collected once C# no longer refers to it (while C is at work with it, it stays in its place; after that the collector may move it: section 8 of CSHARP.md. So C must not keep it from one call to the next).
 
 The library's own classes are built this way: `File`, `Directory` and `Process` over `open`, `read`, `opendir`, `spawn` and `wait`; the libraries of section 15 to 19 over `socket`, `sysinfo`, `gfx_open` and their like.
 
@@ -850,7 +872,7 @@ The library's own classes are built this way: `File`, `Directory` and `Process` 
 | formats | `$"{x,5}"`, `{x:D3}`, `{x:X4}`, `{x:N0}`: only `D`, `X` and `N0`; no `ToString(format)` |
 | exceptions | `throw new X("text")` of the exceptions of .NET (section 3): nothing catches it, and the program ends with .NET's message. The runtime throws .NET's exceptions for an index outside an array or a list, `null`, a division by zero, a missing key, a bad `int.Parse`, a failed cast |
 
-**What `csc` has and `lcs` has not.** A few members are in `csc`'s library and not (yet) in `lcs`'s: `string.Insert`, `string.Remove`, `LastIndexOf(string)`, `StartsWith(char)` and `EndsWith(char)`, `Math.Clamp`, `char.IsPunctuation`, `Convert`, `new List<T>(collection)` and the indexer of `StringBuilder`. A program meant for both compilers leaves them out.
+**What `csc` has and `lcs` has not.** A few members are in `csc`'s library and not (yet) in `lcs`'s: `string.Insert`, `string.Remove`, `LastIndexOf(string)`, `StartsWith(char)` and `EndsWith(char)`, `Math.Clamp`, `char.IsPunctuation`, `new List<T>(collection)` and the indexer of `StringBuilder`. A program meant for both compilers leaves them out.
 
 **What differs in `csc`.** An `int` has 16 bits and wraps there; there is no garbage collector (what a program makes lives as long as it does, except the strings made only to be joined or written); `null` is not checked when a field is read or written directly; `Random` gives other numbers. CSC.md, "What is different", has the whole list.
 
@@ -867,9 +889,11 @@ The SDK's libraries:
 | `LinCPC` | `LinCPC.cs` | 16 |
 | `LinCPC.Graphics` | `LinCPC.Graphics.cs`, with `gfxcs.h` | 17 |
 | `LinCPC.Audio` | `LinCPC.Audio.cs`, with `sndcs.h` | 18 |
-| `LinCPC.Desktop` | `LinCPC.Desktop.cs`, with `deskcs.h` | 19 |
+| `LinCPC.Desktop` | `LinCPC.Desktop.cs`, with `deskcs.h` and `deskpic.h` | 19 |
+| `System.Text.Json`, and with `.Nodes`, `.Serialization` | `System.Text.Json.cs`, with `jsoncs.h` | 20 |
+| `System.Net.Http.Json` | `System.Net.Http.Json.cs` | 20 |
 
-**A library with a part in C++.** `gfxcs.h`, `sndcs.h` and `deskcs.h` are the C side of the last three: a few lines of C each for what C# cannot say, a place inside an array (`src + from`: a frame of a sprite sheet) or a structure of C as bytes (an event of the desktop). The C# side names them in `[DllImport("gfxcs.h")]`, and `lcs` compiles them in. A program that uses the libraries has nothing to do with them; a library of one's own is made the same way (`sdk/examples/Checksums.cs` with `checksums.h`, CSHARP.md section 5).
+**A library with a part in C++.** `gfxcs.h`, `sndcs.h`, `deskcs.h`, `deskpic.h` and `jsoncs.h` are the C side of theirs: a few lines of C each for what C# cannot say, a place inside an array (`src + from`: a frame of a sprite sheet) or a structure of C as bytes (an event of the desktop). The C# side names them in `[DllImport("gfxcs.h")]`, and `lcs` compiles them in. A program that uses the libraries has nothing to do with them; a library of one's own is made the same way (`sdk/examples/Checksums.cs` with `checksums.h`, CSHARP.md section 5).
 
 **On the PC.** The same program builds with .NET 10. There the network classes are .NET's own, and `LinCPC`, `LinCPC.Graphics` and `LinCPC.Audio` are written again for the PC (`sdk/cs/pc`, `tools/pccs.py`, CSHARP.md section 9a). `LinCPC.Desktop` is LinCPC's alone.
 
@@ -1228,12 +1252,15 @@ Desk.Close();
 | `Event Wait()` | the next event, however long it takes |
 | `Event Wait(int ticks)` | waiting so many 50ths of a second at most (0: not at all); `EventKind.None` if nothing came |
 | `void Reload()` | the desktop reads `~/.deskrc` again |
+| `void Busy(bool on)` | the pointer is an hourglass until `Busy(false)` |
+| `void Run(string command)` | the desktop starts a program (61 characters): it has room for large ones that a program's own child has not |
 | `char IconChar(Icon icon)` | in the text of a grid or a list line, the character that is that icon (in a grid two cells wide: a space after it; in a list, first in the line) |
 
 | `Window` | |
 |---|---|
 | `Window(string title, int x, int y, int width, int height)` | not shown yet; the height is under the title bar. `InvalidOperationException` when the desktop has no room for another |
 | `int Id` | what `Event.Window` says |
+| `string Title` | 25 characters; it can be changed at any time (desk 2.17) |
 | `void Show()`, `void Close()` | |
 | `void Menu(string menu)` | a menu on the menu bar (4 at most, before `Show`): `"File|Open|Save|Quit"`, 59 characters in all |
 | `void KeysTo(int control)` | what is typed goes to that field; 0: to the program (`EventKind.Key`) |
@@ -1251,6 +1278,9 @@ Desk.Close();
 | `void GridMark(int control, int row)` | a row shown chosen; -1: none |
 | `void GridScroll(int control, int n)` | up by `n` rows, blank ones below |
 | `void GridClear(int control)` | |
+| `int StyledGrid(int x, int y, int cols, int rows)` | a grid whose cells have styles; its text is UTF-8, Greek letters too. The desktop holds six grids, and this one counts for two |
+| `void GridStyle(int control, int row, int col, int count, Style style)` | `count` cells from there on look like that: `Style.Plain`, `Strong` (blue), `Em` (orange), `Code` (black on orange), `Head` (yellow on blue), each also `\| Style.Line`, underlined. `GridPut` writes plain cells |
+| `void Drags()` | (desk 2.31) from now on a click on a grid that is held gives `EventKind.Drag` for every cell the pointer comes to |
 | `void SetScroll(int control, int top, int total, int shown)` | `shown` of `total` lines seen from `top`: the thumb |
 | `void Place(int control, int x, int y, int width, int height)` | (desk 2.23) the control at another place and of another size, for a window whose size the user changed (`EventKind.Size`): a grid `width` columns by `height` rows (empty then: its text is put again), a list `width` wide with `height` rows, a scroll bar `height` lines, a button or a field `width` wide; a label or an icon only moves |
 | `void Adapt()` | (desk 2.27) says that the program lays this window out for its size (`EventKind.Size`, `Place`): the desktop then makes it as wide as a desktop of fewer columns (Mode 0: 40), and as wide as it was on one with room |
@@ -1262,9 +1292,87 @@ Desk.Close();
 | `int Key` | the key (`Key`), the line (`Select`), the item (`Menu`, 0: the first), the row (`Grid`), what a scroll bar asks (`Scroll`) |
 | `int Column` | of a `Grid` event |
 | `string Text` | of `Key` (all that was typed) and `Enter` (the field's text); `""` |
+| `bool Shift` | of `Key`: SHIFT was down |
 
-`EventKind`: `None`, `Click`, `Close` (the window's x: the program decides), `Key`, `Quit` (the desktop ends: the program should end), `Enter`, `Select`, `Menu`, `Grid`, `Scroll`, `Size` (desk 2.23: the user gave the window another size, `Control` columns wide and `Key` lines under its title and menus; the program may lay it out with `Place`, and one that does nothing keeps what it made). `Scrolling`: the constants `Up` (1), `Down` (2), `PageUp` (3), `PageDown` (4), what `EventKind.Scroll` asks in `Key`; the program moves and says so with `SetScroll`.
+| `Picture`: a picture in a window that the program draws | |
+|---|---|
+| `Picture(Window window, int x, int y, int width, int height)` | `width` columns of 4 pixels, `height` lines (80 and 200 at most); it takes `width * height` bytes of the program's heap. It shows on a desktop in Mode 1, elsewhere a box does; a desktop holds two |
+| `int Width`, `int Height`, `int Control` | in pixels; its number |
+| `void Clear(int pen)`, `void Dot(int x, int y, int pen)`, `void Line(int x, int y, int x2, int y2, int pen)`, `void Box(int x, int y, int width, int height, int pen)` (filled), `void Frame(...)` (its edge) | in the desktop's pens: 0 yellow, 1 black, 2 orange, 3 blue, unless `~/.deskrc` says otherwise. What lies outside is left out |
+| `int Pen(int x, int y)` | the pen a pixel has |
+| `void Update()` | the lines that changed go to the desktop. Nothing is seen before |
 
-`Icon`: `Up`, `Down`, `Left`, `Right`, `Close`, `Folder`, `File`, `Terminal`, `Notepad`, `Settings`, `Tasks`, `Info`, `Hello`, `Ok`, `Warn`, `Disk`, `Home`, `Leave`, `Window`, `Play` (8 x 7 pixels, `tools/mkicons.py`).
+| `Dialog` (static): a window that asks, in the middle of the desktop | the program waits for the answer; what happens in its other windows meanwhile is passed over |
+|---|---|
+| `int Show(string title, string text, params string[] buttons)` | the text (`\n` for several lines of 31 characters) and the buttons (OK if none is named): which was pressed, 0 the first, also for RETURN; -1 when the window was closed, with its box or with ESC |
+| `string Input(string title, string text, string value = "")` | a line to type in: what it holds at RETURN; `null` after Cancel or when it was closed |
 
-`sdk/desk/hellocs.cs` (`deskhellocs`) uses all of it.
+`EventKind`: `None`, `Click`, `Close` (the window's x: the program decides), `Key`, `Quit` (the desktop ends: the program should end), `Enter`, `Select`, `Menu`, `Grid`, `Scroll`, `Size` (desk 2.23: the user gave the window another size, `Control` columns wide and `Key` lines under its title and menus; the program may lay it out with `Place`, and one that does nothing keeps what it made), `Drag` (after `Window.Drags`: `Key` the row, `Column` the column), `Right` (desk 2.34: the right button on a grid, as `Grid`). `Scrolling`: the constants `Up` (1), `Down` (2), `PageUp` (3), `PageDown` (4), what `EventKind.Scroll` asks in `Key`; the program moves and says so with `SetScroll`.
+
+`Icon`: `Up`, `Down`, `Left`, `Right`, `Close`, `Folder`, `File`, `Terminal`, `Notepad`, `Settings`, `Tasks`, `Info`, `Hello`, `Ok`, `Warn`, `Disk`, `Home`, `Leave`, `Window`, `Play`, `Sheet`, `Doc`, `Mail`, `Web`, `Paint`, `Music`, `Cards`, `Mine`, `Slides`, `Calendar`, `Chess`, `Zip` (8 x 7 pixels, `tools/mkicons.py`; those from `Paint` on in desk 2.34).
+
+`sdk/desk/hellocs.cs` (`deskhellocs`) and `sdk/desk/plotcs.cs` (pictures, styles, dialogs, dragging) use all of it.
+
+## 20. `System.Text.Json`
+
+JSON as in .NET; the same program gives the same text there. Three ways, from the smallest program to the largest:
+
+```csharp
+using System.Text.Json;
+
+// look something up in a text
+using var doc = JsonDocument.Parse("""{ "name": "CPC", "banks": [4, 8, 32] }""");
+string name = doc.RootElement.GetProperty("name").GetString();
+int largest = doc.RootElement.GetProperty("banks")[2].GetInt32();
+
+// a class of one's own, there and back
+string json = JsonSerializer.Serialize(new Score { Player = "Ana", Points = 120 });
+Score s = JsonSerializer.Deserialize<Score>(json);
+
+// put together, or change
+using System.Text.Json.Nodes;
+JsonNode node = JsonNode.Parse(json);
+node["Points"] = (int)node["Points"] + 10;
+Console.WriteLine(node.ToJsonString());
+```
+
+**What it costs.** The first of the three makes a program of 23K, the second one of 27K for a class of two properties. A text that was parsed stays a text: a `JsonElement` is the text and a place in it, and each question goes through the text again, so what is wanted twice is worth a variable. 800 bytes are parsed in 0.3 s, read into twenty objects in 1.5 s and written from them in 0.9 s. A `JsonNode` is an object for every value.
+
+| `JsonSerializer` (static) | |
+|---|---|
+| `string Serialize(value, options)` | also to a `Stream` (`Serialize(stream, value, options)`, `SerializeAsync`) or a `Utf8JsonWriter`; `SerializeToUtf8Bytes`, `SerializeToElement`, `SerializeToNode`. `options` can be left out everywhere |
+| `T Deserialize<T>(string, options)` | also from a `Stream`, `DeserializeAsync<T>`; `JsonElement` and `JsonNode` have a `Deserialize<T>(options)` of their own. `JsonException` for a text that is no JSON or does not fit the type |
+
+`T` is a number, a `bool`, a `char`, a `string`, an enum (a number in JSON), a `DateTime` (`"2026-12-25T18:30:00"`), a nullable one of these, `object` (written: a string, a number, a `bool`; read: a `JsonElement`), a `JsonElement`, a `JsonNode`; `byte[]` (base 64); an array, a `List`, a `HashSet`, a `Dictionary` with strings or numbers for keys; and a class, a struct or a record. Of these the public properties are written, those of the class first and then those of the class it extends, computed ones too; read are the ones with a public `set`. An object is made with the constructor that has no parameters, or with the only one there is, whose parameters are named like properties (a record's). `lcs` looks at the type and writes the code when it compiles, so the type is the one the program names: a `List<Animal>` with a `Dog` in it is written as animals, as in .NET. `[JsonPropertyName("...")]` and `[JsonIgnore]` (`using System.Text.Json.Serialization;`) are looked at.
+
+`JsonSerializerOptions`: `WriteIndented`, `PropertyNamingPolicy` (null or `JsonNamingPolicy.CamelCase`), `PropertyNameCaseInsensitive`, `IncludeFields`; `JsonSerializerOptions.Web` has the second and the third on.
+
+| `JsonDocument`, `JsonElement` | |
+|---|---|
+| `static JsonDocument Parse(string)`, `Parse(Stream)` | the whole text is looked at: `JsonException` with `LineNumber` and `BytePositionInLine` |
+| `JsonElement RootElement` | |
+| `JsonValueKind ValueKind` | `Object`, `Array`, `String`, `Number`, `True`, `False`, `Null`, `Undefined` |
+| `JsonElement GetProperty(string)`, `bool TryGetProperty(string, out JsonElement)` | of an object: `KeyNotFoundException`. Of two members with one name the first is found (.NET takes the last) |
+| `JsonElement this[int]`, `int GetArrayLength()`, `int GetPropertyCount()` | |
+| `EnumerateArray()`, `EnumerateObject()` | for `foreach` and LINQ; the second gives `JsonProperty` with `Name` and `Value` |
+| `GetString()`, `GetBoolean()`, `GetInt32()` and the other numbers, each also `TryGetInt32(out int)` | `InvalidOperationException` for another kind of value, `FormatException` for a number that does not fit |
+| `GetRawText()`, `ToString()`, `ValueEquals(string)`, `WriteTo(Utf8JsonWriter)`, `Clone()` | |
+
+| `JsonNode` (`JsonObject`, `JsonArray`, `JsonValue`) | |
+|---|---|
+| `static JsonNode Parse(string)` | null for the JSON `null` |
+| `node["name"]`, `node[2]` | to read (null if there is no such member) and to set; strings, numbers and `bool` become nodes by themselves |
+| `(int)node`, `(string)node` ..., `T GetValue<T>()` | the value |
+| `AsObject()`, `AsArray()`, `AsValue()`, `GetValueKind()`, `DeepClone()`, `Deserialize<T>()` | |
+| `ToJsonString(options)`, `ToString()` | the second on several lines, and a string without its quotes |
+| `JsonObject`: `Add`, `Remove`, `ContainsKey`, `TryGetPropertyValue`, `Count`, `Clear`, `foreach` | `new JsonObject { ["a"] = 1, ["b"] = new JsonArray(1, 2) }` |
+| `JsonArray`: `Add`, `Insert`, `RemoveAt`, `Count`, `Clear`, `foreach` | |
+| `JsonValue`: `static Create(value)`, `bool TryGetValue<T>(out T)` | |
+
+`Utf8JsonWriter(stream)`, `(stream, new JsonWriterOptions { Indented = true })`: `WriteStartObject`, `WriteEndObject`, `WriteStartArray`, `WriteEndArray`, `WritePropertyName`, `WriteString`, `WriteNumber`, `WriteBoolean`, `WriteNull` (each with a name) and `WriteStringValue`, `WriteNumberValue`, `WriteBooleanValue`, `WriteNullValue`, `WriteRawValue`, `Flush`, `Dispose`. It needs little memory for a large document, since what is ready goes out. It does not check that names and brackets stand where they belong (.NET does).
+
+**Differs.** A character is a byte: `"\u00e9"` is one of the 256, others are read as `?`. The words of a `JsonException` are not .NET's, the place it names is.
+
+### `System.Net.Http.Json`
+
+`client.GetFromJsonAsync<T>(uri)`, `client.PostAsJsonAsync(uri, value)`, `client.PutAsJsonAsync(uri, value)`, `response.Content.ReadFromJsonAsync<T>()`, `JsonContent.Create(value)`, each with options at the end if wanted; without them `JsonSerializerOptions.Web` holds, as in .NET.

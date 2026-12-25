@@ -73,10 +73,10 @@ So a user runs programs of his own, root hands one to a user with `chown`, and n
 
 `tools/lcc.py` options: `-o name`, `-I dir` (more include directories), `-S` (keep the assembler as `name.s`), `--pages N` (the program's private memory, see below).
 
-**A larger example.** `sdk/examples/fm.cpp` is `fm`, the file manager with two panels that is on the boot disc as `FM` ([USAGE.md](USAGE.md), section 14): 850 lines, 14.4K as a program.
+**A larger example.** `sdk/examples/fm.cpp` is `fm`, the file manager with two panels that is on the boot disc as `FM` ([USAGE.md](USAGE.md), section 14): 1030 lines, 14.3K as a program.
 
 ```bash
-tools/lcc.py sdk/examples/fm.cpp -o FM --pages 24
+tools/lcc.py sdk/examples/fm.cpp -o FM --pages 30
 ```
 
 **A smaller one.** `sdk/examples/neofetch.cpp` (470 lines, 7K, `NEOFETCH` on the boot disc) draws the machine and tells what the system is. It shows how a program asks the kernel about itself: `sysinfo`, `uptime`, `ioctl` and `netinfo` (section 4), a directory counted with `readdir`, `/etc/passwd` read a line at a time by a small class whose destructor closes the file. It compiles with `cc` on the CPC too.
@@ -85,7 +85,7 @@ tools/lcc.py sdk/examples/fm.cpp -o FM --pages 24
 
 **A game.** `sdk/examples/snake.cpp` (530 lines, 8K, `SNAKE` on the games disc, [USAGE.md](USAGE.md), section 18) is the snake game, and shows what a program needs that does not wait for its user. `ttymode(0, 16)` makes the terminal hand over keys as they are pressed, without echo, and makes `read` come back at once when there is none (`TL_NDELAY`); `msleep` is the game's clock, and the keys pressed during it wait in the terminal's queue. The size of the field comes from the terminal (`ioctl(1, TIOCGTTY, 0)` says which one this is, `sysinfo(SI_TERM, ...)` how large: a window is small), the wall and the snake are blanks in inverse video (`ESC [ 7 m`), which a window and a telnet client draw as well as the console, and a square is two characters wide, because a character of the 80 column screen is twice as high as it is wide. The field needs no list of the snake's squares: a square the snake lies on holds the direction in which the snake went on from there, and the tail reads its way from the square it leaves. The best score is a file in the player's home, which the program finds in `/etc/passwd`; it is written when a game ends, not at every bite, because on a machine with an SD card every changed file is followed by a save of the system. It compiles with `cc` on the CPC too (`cc snake.cpp -m 8`: 11.9K), and `sdk/examples/snake.cs` is the same game in C# ([CSHARP.md](CSHARP.md), section 4).
 
-`fm.cpp` is meant to be read. A class `Screen` collects what is written and sends it in pieces, places the cursor and reads keys with the terminal in raw mode (`ttymode`); a class `Frame` draws a border with a title and leaves the inside to a virtual function; `Panel` and `Viewer` extend it, and `App` holds two panels made with `new`. Directories are read with `opendir`, `readdir` and `stat`, programs started with `spawn` and `wait`, and what the system refuses is reported with `strerror_r(errno, ...)`. It keeps to the C++ that `cc` on the CPC knows as well (section 8: no references, no two functions of one name), so the same file compiles there: `cc fm.cpp -m 24`.
+`fm.cpp` is meant to be read. A class `Screen` collects what is written and sends it in pieces, places the cursor and reads keys with the terminal in raw mode (`ttymode`); a class `Frame` draws a border with a title and leaves the inside to a virtual function; `Panel` and `Viewer` extend it, and `App` holds two panels made with `new`. Directories are read with `opendir`, `readdir` and `stat`, programs started with `spawn` and `wait`, and what the system refuses is reported with `strerror_r(errno, ...)`. It keeps to the C++ that `cc` on the CPC knows as well (section 8: no references, no two functions of one name), so the same file compiles there: `cc fm.cpp -m 30`.
 
 Three things in it are for the Z80's sake, and worth copying. Text goes to the output buffer with `memcpy` and `memset`, not a character at a time through a function. The cursor position is written without a division (the Z80 has none: the library's takes about 1400 T-states, and a screen full of positions needed a thousand of them). And a key redraws only what it changes: two rows when the bar moves, not the panel. The terminal itself writes about 4000 characters a second, so a whole screen takes half a second whatever the program does.
 
@@ -147,6 +147,7 @@ What changes for such a program:
 - **`#pragma first name ...`** puts the named functions (`name*` for all that start so) at the front of part 0, before the rest in the order of the source. A call into another part goes through the kernel and costs about 0.2 ms, against a few microseconds for a plain call, so what a game runs every frame and for every object belongs together, and part 0 is where the library's own routines are too. vrouves2 names the functions of a wave (`sdk/vrouves2/vrouves2.cpp`): 10% more pictures a second. The pragma means nothing to `g++`: put it in `#ifdef __LINCPC__`.
 - **`#pragma part name ...`** names the functions that begin a new part. Without it the linker fills the parts in the order of the source, and counts as if each needed all of the library's routines that the program uses: some 2K of every part stay empty, and when a function grows the ones after it move to the next part, where calls that were plain go through the kernel. With it the parts hold what the source says, up to 15,872 bytes each with the library's routines they use; one that comes out larger is an error that says by how much. `sdk/desk/desk.cpp` has it; the `P` and `f` lines of a program's `.map` say which part holds what.
 - **`#pragma new name`** makes `new Class` take its memory from the function `name(size)` of the program instead of `malloc`. The C# runtime uses it for its garbage collector (`sdk/cs/csrt.cpp`); a C++ program can use it for a pool of its own.
+- **`#pragma evenlocals`** gives every local variable an even place in its frame. The C# runtime wants it: its collector looks for references on the stack word by word.
 - **`#pragma nonzero name other`** makes a call `name(x)` a test done on the spot: the value of `x` itself, and a call of `other()` first if it is zero. `name` is declared as a function of one argument (16 or 32 bits) and never defined. The C# runtime checks references for null and divisors for zero this way: 5 bytes a test, and no call unless the value is zero.
 - **`#pragma element name routine [function]`** makes a call `name(p, i)` (a pointer and a `long`) a call of an assembly routine that takes `p` in BC and `i` in DEHL, without pushing anything; `name(p)` puts `p` in HL. `name` is declared and never defined; the routine is the library's, and returns in HL. If the routine calls a C function (an error report, a slow path), name it third: in a program of several parts the linker then sees that a part which calls the routine needs that function. The C# runtime finds array and list elements this way (`__cse4`: 0.1 ms where a C function took 0.4).
 - **What the compiler does for size.** Functions that come out the same to the last byte are kept once (templates make such: a list of this and a list of that). A function without variables of its own starts with `call __enter0`. A variable is counted up where it stands (`inc (ix-4)`), a constant is stored a byte at a time, a `long` is tested against 0 by its bytes. And lines that are repeated in many places, the same and one after the other (the four bytes of a `long` variable fetched, a field of `this` fetched, an argument pushed), become a routine that those places call, 3 bytes for 12: outside loops only, where the 27 clock cycles of the call are not felt. `--small` does it inside loops too, for the smallest program; `--fast` not at all. Every part of a large program has its own copies of these routines. A source can take functions out of this where time counts: `#pragma speed name ...` leaves the named functions as they were compiled, `#pragma loops name ...` their loops (`name*` for all that start so). The C# runtime names its collector and its arithmetic that way.
@@ -268,7 +269,7 @@ A program in one part, which is nearly every program, has one part, no second ta
 
 In a program of several parts, the first four bytes of private memory are the pointer and the limit of the *far stack*, and a call into another part is a call to a *far call record* in private memory: `RST #20`, the address of the routine, the bank it is in. In the file a record holds the routine's offset and the number of its part; the loader fills in the rest. `RST #20` puts the caller's return address and bank on the far stack, maps the routine's bank and runs it with the stack as the caller left it, so arguments are found where they always are; when the routine returns, the caller's bank comes back. All registers pass through both ways. `longjmp` leaves such calls without returning through them: it hands the far stack pointer that `setjmp` saw to `RST #28`, which forgets the calls made since and puts the bank of the function that called `setjmp` back.
 
-Version 1 of the format, which the compiler on the CPC writes (section 8), is still loaded: one part, described by the header itself (`+4` size, `+6` entry, `+8` number of relocations, `+10` bss), and a table of 16-bit offsets.
+Version 1 of the format, which the compiler on the CPC writes for programs in one part (section 8), is still loaded: one part, described by the header itself (`+4` size, `+6` entry, `+8` number of relocations, `+10` bss), and a table of 16-bit offsets.
 
 ## 7. Tests
 
@@ -316,7 +317,7 @@ plays the snake game of section 1, the C++ one and the C# one. The test looks at
 
 ```
 root@lincpc:/root# cpk install cc                   (or, with the code disc in: cpk -s /media/fd0 install cc)
-cc 1.0 is installed
+cc 1.1 is installed
 ```
 
 Then any user can compile:
@@ -360,7 +361,8 @@ How classes behave where it is not obvious:
 - In sight at one place: 48 local variables, 64 `case`s of the switches that are open, 64 initial values for an array of pointers; strings of 255 characters; includes 4 deep. How many names a program and its headers may have depends on memory: about 450, after which `cc` says `out of memory: too many names`.
 - A function may have the name of a struct, as `stat()` beside `struct stat`.
 - `/usr/include` has `stdio.h`, `string.h`, `stdlib.h`, `unistd.h` (with `fcntl.h` and `errno.h`: the `O_` flags, `errno`, `struct stat`) and `iostream`. They are kept short on purpose: every name costs memory and time. The kernel's other numbers are in `sdk/include/lincpc.h` on the PC.
-- Every program carries the whole C library, 1.6K: the smallest program is about 1.7K. `cc` makes programs of one part: at most 15.8K. `fm.cpp`, 850 lines, becomes 15.2K, so that is about as large as a program for `cc` gets.
+- Every program carries the whole C library, 2.1K: the smallest program is about 2.4K.
+- **A program that is larger than a bank** (15.8K of code, data and zeroed memory) becomes one in several parts by itself, as `lcc` makes them (section 3): the functions in the order of the source, each part filled to the brim, up to 8 parts and 64K in the file. Its data and its strings then lie in private memory, and `cc` adds the pages for them to those of `-m`, which stay the stack and the heap. `cc` says what came out: `fm: 22656 bytes in 2 parts, 2634 of data, 15 pages of memory`. A call into another part costs 0.2 ms: keep functions that call each other often side by side in the source. A single function must fit in a part.
 
 **How it works.** Three programs that hand over with `exec`:
 
@@ -368,9 +370,9 @@ How classes behave where it is not obvious:
 |---|---|---|
 | `cc` | `sdk/cc/cc0.c` | reads the source, obeys the `#` lines, drops comments: tokens to `/tmp/cc.t`. Every name becomes a number, the names go to `/tmp/cc.n` |
 | `cc1` | `sdk/cc/cc1.c` | the parser. One pass, no tree: each part of an expression leaves behind where its value is, and code is written as late as possible, so constants and plain variables cost nothing until they are needed. It writes code for a stack machine whose top is HL to `/tmp/cc.i`. A member function is a function that gets the object's address as its first argument; a class with virtual functions has a table of their addresses. Only the code of functions written inside a class is not read in order: it is skipped until the class is complete |
-| `cc2` | `sdk/cc/cc2.c` | has the Z80 code of every operation in a table, and writes the LX file: the library, the code, the data, the relocation table. It reads the intermediate code five times instead of keeping anything in memory |
+| `cc2` | `sdk/cc/cc2.c` | has the Z80 code of every operation in a table, and writes the LX file: the library, the code, the data, the relocation table. It reads the intermediate code six times instead of keeping anything in memory; for a program in several parts four times, and the tables of addresses wait in `/tmp/cc.r` meanwhile |
 
-The library is not linked function by function: `tools/mklib.py` assembles `crt0.asm` and all of `libc.asm` once into `LIBC.LIB` (`/usr/lib/libc.lib`), with a table of its names and the place where the address of `main` goes, and `cc2` puts that in front of the program.
+The library is not linked function by function: `tools/mklib.py` assembles `crt0.asm` and all of `libc.asm` once into `LIBC.LIB` (`/usr/lib/libc.lib`), with a table of its names and the place where the address of `main` goes, and `cc2` puts that in front of the program. `LIBCP.LIB` (`mklib.py --parts`) is the same library for a program in several parts: its variables are in private memory, and every part has a copy of the code. In front of the program's data `cc2` puts a far call record for each of its functions; a call into another part, and an entry in a table of virtual functions, is the address of that record.
 
 The three stages are C that the compiler of section 1 translates. `cc1` is 25K of code, more than a bank holds: it is a program in two parts (section 3), and the first thing that needed one. The same sources compile with `gcc`, which is how they are tested:
 
@@ -379,7 +381,7 @@ make test-cc            # stages built on the PC; the programs they produce run 
 make test-cc-native     # cc itself, installed from the disc, compiling inside LinCPC
 ```
 
-(`make test-fm` adds a program of real size: the file manager.) Both compare the output of `tests/cc/*.c` with `g++`'s: nine programs, three of them with classes (fields and member functions, constructors and destructors, a linked list, a table of objects that is sorted, a class that extends another, virtual functions). They use a copy of the headless emulator with a 512K RAM expansion, which `tools/cpcemu576.sh` builds from the one in `~/cpcemu`.
+(`make test-fm` adds a program of real size: the file manager.) Both compare the output of `tests/cc/*.c` with `g++`'s: eleven programs, three of them with classes (fields and member functions, constructors and destructors, a linked list, a table of objects that is sorted, a class that extends another, virtual functions). They use a copy of the headless emulator with a 512K RAM expansion, which `tools/cpcemu576.sh` builds from the one in `~/cpcemu`.
 
 ## 9. When a program fails: the map, stacktrace and where
 

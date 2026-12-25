@@ -82,7 +82,7 @@ csc                    the project of the current directory
 
 ## Size and speed
 
-A program that `csc` makes is one part, at most 15.8K, as for everything `cc` makes. It is about 5K for a few lines and 16K for a program of 150 lines that uses lists, dictionaries, strings and formats: the C library and the parts of the runtime it uses are in it. Larger programs are for `lcs`.
+A program that `csc` makes is about 5K for a few lines and 16K for one of 150 lines that uses lists, dictionaries, strings and formats: the C library and the parts of the runtime it uses are in it. Beyond 15.8K `cc` makes several parts of it by itself, each in a RAM bank of its own ([SDK.md](SDK.md), section 8); the program's strings are in its private memory then, for which `cc` adds pages.
 
 Compile times, in the 576K emulator. `csc -v` shows its own stages with the time in fiftieths of a second.
 

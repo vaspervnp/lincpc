@@ -23,8 +23,12 @@ BANK_SIG        equ #7FFE       ; bank detection signature
 CODE_LIMIT      equ #7F00       ; code banks may use #4000-#7EFF
 LOW_SIZE        equ #2400       ; stored part of the kernel core (code+const)
 INITRD_PAGE     equ 0           ; the loader leaves the seed root file system
-INITRD_PAGES    equ 19          ; at the start of base RAM page 1 (bank 0);
+INITRD_PAGES    equ 26          ; at the start of base RAM page 1 (bank 0);
                                 ; kinit may move it to the pool (seed_pg)
+SEED_PAGES      equ 19          ; what of it is the file system. Behind it: code for a
+SX_BASE         equ #7900       ; RAM expansion, SX_PAGES of it for SX_BASE in kernel bank
+SX_PAGES        equ 5           ; 1, the rest for SY_BASE in bank 2: they move there when
+SY_BASE         equ #7A00       ; the boot's code has run (u1/shx.asm, k1/sxmove.asm)
 
 ; ---- Gate Array -------------------------------------------------------------
 GA_M2_ROMOFF    equ #8E         ; mode 2, lower+upper ROM disabled

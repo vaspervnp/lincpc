@@ -32,9 +32,9 @@ bad = 0
 def check(s, what, test, frames=1500):
     """Run until test(screen rows) holds."""
     global bad
-    for _ in range(0, frames, 10):
+    for n in range(0, frames, 10):
         if test(s.screen()):
-            print("ok:   %s" % what)
+            print("ok:   %s%s" % (what, " (%d s)" % (n // 50) if n >= 250 else ""))
             return True
         s.frames(10)
     bad += 1
@@ -103,7 +103,10 @@ def session(s):
     check(s, "a page up and one down", lambda r: r[INFO].startswith(" skel "))
     key(s, "8")
     key(s, "y")
-    check(s, "what the system refuses is said", lambda r: "skel: Directory not empty" in r[MESSAGE])
+    check(s, "a directory that is not empty: another question", lambda r:
+          "not empty, delete it with all that is in it: skel? (y/n)" in r[MESSAGE])
+    key(s, "n")
+    check(s, "n: it stays", lambda r: r[INFO].startswith(" skel ") and not r[MESSAGE].strip())
     key(s, "7")
     s.line("a_name_that_is_too_long_for_a_directory")
     check(s, "a name that is too long is refused whole", lambda r: "too long a name: a_name" in r[MESSAGE]
@@ -141,6 +144,106 @@ def session(s):
     check(s, "q leaves too", lambda r: r[1].startswith("root@lincpc:/etc#"))
 
 
+def goto(s, name, k):
+    """The bar to a name, a key at a time: the next one when the last has shown."""
+    for _ in range(20):
+        s.settle(quiet=30)
+        if s.screen()[INFO].startswith(" %s " % name):
+            return
+        s.press(k)
+
+
+def trees(s):
+    """Marks, and directories with all that is in them (plan item 214)."""
+    left = lambda r, i: r[i][:40]
+    right = lambda r, i: r[i][40:]
+    for l in ("mkdir /root/t /root/t/d1 /root/t/none", "mkdir /root/t/d1/d2 /root/t/d1/d2/d3", "echo deep > /root/t/d1/d2/d3/deep",
+              "echo one > /root/t/one; echo two > /root/t/two"):
+        s.line(l)
+    # more names in one directory than fm reads at a time
+    cctest.until(s, "i=0; while [ $i -lt 75 ]; do echo file $i > /root/t/d1/file_no_$i; i=$((i+1)); done", "many", 20000)
+    s.line("clear; cd /root; fm", settle=100)
+    check(s, "a directory of 75 files, to be copied", lambda r: " /root " in left(r, 1) and "/t " in left(r, 3))
+    key(s, 9)
+    goto(s, "tmp", K_DOWN)
+    key(s, 13)
+    key(s, 9)
+    key(s, K_DOWN)
+    key(s, "5")
+    check(s, "5 on a directory asks first", lambda r: "copy t? (y/n)" in r[MESSAGE])
+    key(s, "y")
+    check(s, "it is there", lambda r: "/t " in right(r, 3) and r[MESSAGE].strip() == "" and "drwx" in r[INFO], 9000)
+    key(s, "5")
+    check(s, "and again: over the one that is there?", lambda r: "copy over the one that is there: t? (y/n)" in r[MESSAGE])
+    key(s, "n")
+    key(s, "0")
+    s.line("clear; ls /tmp/t; ls /tmp/t/d1 | wc -l; cat /tmp/t/d1/d2/d3/deep /tmp/t/d1/file_no_74 /tmp/t/d1/file_no_0", settle=200)
+    check(s, "all of it: 76 names, the last file, the deepest one", lambda r: r[2:7] and
+          "76" in " ".join(r[2:5]).split() and any(l.startswith("deep") for l in r[2:9]) and any(l.startswith("file 74") for l in r[2:9]))
+    s.line("clear; fm", settle=100)                     # /root and /: marks
+    key(s, 9)
+    goto(s, "tmp", K_DOWN)
+    key(s, 13)
+    check(s, "/tmp again", lambda r: " /tmp " in right(r, 1))
+    key(s, K_DOWN)
+    key(s, 13)
+    check(s, "into the copy", lambda r: " /tmp/t " in right(r, 1) and "/d1" in right(r, 3))
+    key(s, " ")
+    check(s, "SPACE on .. marks nothing", lambda r: "marked: 0" in r[MESSAGE] and "/.." in right(r, 2) and r[INFO].startswith(" d1 "))
+    key(s, " ")
+    key(s, K_DOWN)
+    key(s, " ")
+    check(s, "SPACE marks d1 and one, and the bar goes on", lambda r: "marked: 2" in r[MESSAGE] and "*d1" in right(r, 3)
+          and "/none" in right(r, 4) and "*one" in right(r, 5) and r[INFO].startswith(" two "))
+    key(s, "*")
+    check(s, "* turns the marks round", lambda r: "marked: 2" in r[MESSAGE] and "/d1" in right(r, 3) and "*none" in right(r, 4)
+          and " one" in right(r, 5) and "*two" in right(r, 6))
+    key(s, "*")
+    key(s, "6")
+    check(s, "6: how many?", lambda r: "move 2 marked? (y/n)" in r[MESSAGE])
+    key(s, "y")
+    check(s, "moved to another file system: d1 with all of it, and one", lambda r: "/d1" in left(r, 3) and "/none" in right(r, 3)
+          and " two" in right(r, 4) and any(" one " in left(r, i) for i in range(4, 10)) and not r[MESSAGE].strip(), 12000)
+    key(s, "*")
+    key(s, "8")
+    check(s, "8 on what is marked", lambda r: "delete 2 marked? (y/n)" in r[MESSAGE])
+    key(s, "y")
+    check(s, "gone", lambda r: "/.." in right(r, 2) and not right(r, 3)[1:39].strip() and not r[MESSAGE].strip(), 6000)
+    key(s, 9)
+    goto(s, "t", K_DOWN)
+    key(s, "8")
+    key(s, "y")
+    check(s, "a full directory: the second question", lambda r: "with all that is in it: t? (y/n)" in r[MESSAGE])
+    key(s, "y")
+    check(s, "it is gone with its 75 files", lambda r: "/d1" in left(r, 3) and not any("/t " in left(r, i) for i in range(2, 9))
+          and not r[MESSAGE].strip(), 12000)
+    key(s, "0")
+    s.line("clear; cat d1/d2/d3/deep d1/file_no_33; ls d1 | wc -l; ls /tmp/t t", settle=200)
+    check(s, "what was moved is whole", lambda r: any(l.startswith("deep") for l in r[1:8]) and any(l.startswith("file 33") for l in r[1:8])
+          and any(l.split()[:1] == ["76"] for l in r[1:8]) and any("t: No such file" in l for l in r))
+    s.line("clear; fm", settle=100)
+    key(s, 9)                                           # / goes to /root: one directory in both panels
+    goto(s, "root", K_DOWN)
+    key(s, 13)
+    goto(s, "one", K_DOWN)
+    key(s, "5")
+    check(s, "in one directory: under which name?", lambda r: "copy to the name:" in r[MESSAGE])
+    s.line("uno")
+    key(s, "y")
+    check(s, "a copy with another name", lambda r: any(" uno " in right(r, i) for i in range(3, 9)) and any(" one " in right(r, i) for i in range(3, 9)))
+    goto(s, "d1", cpctest.K_UP)
+    key(s, 9)
+    check(s, "the other panel", lambda r: r[INFO].startswith(" uno "))
+    goto(s, "d1", cpctest.K_UP)
+    key(s, 13)
+    check(s, "into d1 there", lambda r: " /root/d1 " in left(r, 1))
+    key(s, 9)
+    key(s, "5")
+    check(s, "a directory into itself: no", lambda r: "a directory does not go into itself: d1" in r[MESSAGE])
+    key(s, "0")
+    s.line("clear; cd /etc")
+
+
 def main():
     os.makedirs(BUILD, exist_ok=True)
     dsk = os.path.join(BUILD, "fm.dsk")
@@ -151,7 +254,7 @@ def main():
         with tempfile.TemporaryDirectory() as tmp:
             out = os.path.join(tmp, "FMCC")
             err = cctest.host_compile(cctest.host_stages(), os.path.join(ROOT, "sdk", "examples", "fm.cpp"), out, tmp,
-                                      ["-m", "24"])
+                                      ["-m", "30"])
             if err is not None:
                 print("FAIL: fm.cpp does not compile with cc\n%s" % err)
                 return 1
@@ -170,6 +273,7 @@ def main():
         return 1
     s.line("clear")
     session(s)
+    trees(s)
     return 1 if bad else 0
 
 

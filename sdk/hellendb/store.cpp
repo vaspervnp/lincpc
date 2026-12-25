@@ -68,6 +68,8 @@ static int layout(Table *t)             // where the columns are in a row: -1 if
     if (off > MAXROW)
         return fail(1118, "Row size too large. The maximum row size of a HellenDB table is 300 bytes", 0);
     t->maxslots = (0xFFFF - t->hdr) / off;
+    if (t->maxslots > ix_room(t))
+        t->maxslots = ix_room(t);
     return 0;
 }
 
@@ -99,6 +101,8 @@ int tb_create(const char *db, const char *name, Table *t)
     if (layout(t) < 0)
         return -1;
     strcpy(t->name, name);
+    t->db = db;
+    ix_unlink_file(t);                  // (of a table that went without it)
     db_path(path, db, name);
     t->fd = pf_open(path, PF_CREATE);
     if (t->fd < 0)
@@ -131,6 +135,8 @@ int tb_open(Table *t, const char *db, const char *name)
     int c;
     t->fd = -1;
     strcpy(t->name, name);
+    t->db = db;
+    t->chain = 0;
     db_path(path, db, name);
     if (pf_size(path, &size) < 0 || pf_isdir(path)) {
         strcpy(path, db);
@@ -158,6 +164,15 @@ int tb_open(Table *t, const char *db, const char *name)
     t->nslots = (size - t->hdr) / t->rowsize;
     t->pos = 0;
     t->fpos = 0;
+    return 0;
+}
+
+int tb_flags(Table *t, int c)
+{
+    char f = t->col[c].flags;
+    t->fpos = NOSLOT;
+    if (pf_seek(t->fd, HDR + COLREC * c + 18) < 0 || pf_write(t->fd, &f, 1) != 1)
+        return io_error(t);
     return 0;
 }
 
@@ -316,7 +331,7 @@ int row_put(Table *t, char *row, int c, const Value *v, int rowno)
     return 0;
 }
 
-static int duplicate(Table *t, int c, const Value *v)
+int duplicate(Table *t, int c, const Value *v)
 {
     char num[12];
     if (v->type == V_INT)
@@ -330,36 +345,28 @@ static int duplicate(Table *t, int c, const Value *v)
 
 int tb_place(Table *t, const char *row, unsigned self, char *other, unsigned *slot)
 {
-    Value a, b;
+    Value a;
     unsigned s;
-    int c;
-    int keys = 0;
+    int c, r;
     *slot = t->nslots;
-    for (c = 0; c < t->ncols; c++)
-        if (t->col[c].flags & (F_PRIMARY | F_UNIQUE))
-            keys = 1;
-    if (!keys && (self != NOSLOT || t->nfree == 0))
-        return 0;                       // nothing to look for in the file
-    for (s = 0; s < t->nslots; s++) {
-        if (s == self)
+    for (c = 0; c < t->ncols; c++) {
+        if (!(t->col[c].flags & (F_PRIMARY | F_UNIQUE)))
             continue;
-        if (tb_fetch(t, s, other) < 0)
-            return -1;
-        if (!other[0]) {
-            if (*slot == t->nslots)
-                *slot = s;              // a free one: the new row can go here
+        row_get(t, row, c, &a);
+        if (a.type == V_NULL)
             continue;
-        }
-        for (c = 0; c < t->ncols; c++) {
-            if (!(t->col[c].flags & (F_PRIMARY | F_UNIQUE)))
-                continue;
-            row_get(t, row, c, &a);
-            row_get(t, other, c, &b);
-            if (a.type == V_NULL || b.type == V_NULL)
-                continue;
-            if (a.type == V_INT ? a.num == b.num : cmp_str(a.str, a.len, b.str, b.len) == 0)
-                return duplicate(t, c, &a);
-        }
+        r = ix_find(t, c, &a, self, other);
+        if (r)
+            return r < 0 ? -1 : duplicate(t, c, &a);
     }
+    if (self == NOSLOT && t->nfree)     // a free one: the new row can go there
+        for (s = 0; s < t->nslots; s++) {
+            if (tb_fetch(t, s, other) < 0)
+                return -1;
+            if (!other[0]) {
+                *slot = s;
+                break;
+            }
+        }
     return 0;
 }

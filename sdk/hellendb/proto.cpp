@@ -138,12 +138,12 @@ public:
         pk_str(name, len);
         pk_str(name, len);
         pk_byte(12);
-        pk_16(type == V_INT ? 63 : 8);  // numbers, or text in latin1
+        pk_16(type != V_STR ? 63 : 8);  // numbers, or text in latin1
         pk_16(width);
         pk_16(0);
-        pk_byte(type == V_INT ? 3 : 253);       // a long, or a string of some length
-        pk_16(0);
-        pk_byte(0);
+        pk_byte(type == V_INT ? 3 : type == V_DEC ? 246 : 253);         // a long, a decimal, or a string of
+        pk_16(0);                                                       // some length
+        pk_byte(type == V_DEC ? 4 : 0);         // (places behind the point)
         pk_16(0);
         pk_send();
     }

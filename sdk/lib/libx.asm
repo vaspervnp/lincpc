@@ -561,6 +561,628 @@ __atofh: ld b,h
         ld d,a
         ret
 endif
+;---- sin, cos, exp, log and what is made of them (plan item 217) ---------------
+; The argument is brought into a small range, where a polynomial gives the value to
+; the last bit or two (the coefficients are those of the Cephes library, S. Moshier).
+; __mx, __my, __mz: the numbers they work on. In assembler because a function of the
+; library is only in the programs that call it, and that works for this file alone.
+ifused _tan                             ; float tan(float x)
+_tan:   call __marg
+        xor a
+        call __msc
+        push de
+        push hl
+        ld hl,6                         ; x again: behind the sine and the return address
+        add hl,sp
+        call __lload
+        ld a,1
+        call __msc
+        call __fdiv
+        ret
+endif
+ifused _sin                             ; float sin(float x)   x in radians
+_sin:   call __marg
+        xor a
+        jp __msc
+endif
+ifused _cos                             ; float cos(float x)
+_cos:   call __marg
+        ld a,1
+        jp __msc
+endif
+ifused __msc                            ; DEHL = the sine of DEHL (A = 0) or its cosine (A = 1)
+__msc:  ld (.q),a
+        ld a,e
+        add a,a
+        ld a,d
+        adc a,a
+        cp 147
+        jr c,.small
+        ld hl,0                         ; 2^20 and more: a float knows nothing of the angle any more
+        ld d,h
+        ld e,l
+.small  ld (__mx),hl
+        ld (__mx+2),de
+        ld bc,.f
+        call __mrnd                     ; how many quarter turns: the cosine is one ahead
+        ld a,(.q)
+        add a,l
+        ld (.q),a
+        ld hl,.p
+        ld b,3
+        call __mred                     ; what is left of the angle, -pi/4 to pi/4
+        ld hl,__mx
+        ld b,h
+        ld c,l
+        call __mmul
+        ld (__mz),hl
+        ld (__mz+2),de
+        ld a,(.q)
+        rra
+        jr c,.cos
+        ld hl,.s
+        call __mpoly
+        ld bc,__mz
+        call __mby
+        ld bc,__mx
+        call __mby
+        ld bc,__mx
+        call __mpl
+        jr .sign
+.cos    ld hl,.c
+        call __mpoly
+.sign   ld a,(.q)
+        and 2
+        ret z
+        ld a,d
+        xor 128
+        ld d,a
+        ret
+.q      ds 1,LX_V
+.f      dw #F983,#3F22                  ; 2 / pi
+.p      dw #0000,#3FC9                  ; pi / 2 in three pieces: 1.5703125, 4.837512970e-4, 7.549789955e-8
+        dw #A000,#39FD
+        dw #2169,#33A2
+.s      db 2                            ; (sin x - x) / x^3, by x^2
+        dw #A1F9,#B94C                  ; -1.9515295891e-4
+        dw #839E,#3C08                  ; 8.3321608736e-3
+        dw #AAA3,#BE2A                  ; -1.6666654611e-1
+.c      db 4                            ; cos x, by x^2
+        dw #F5CE,#37CC                  ; 2.443315711809948e-5
+        dw #061A,#BAB6                  ; -1.388731625493765e-3
+        dw #AAA5,#3D2A                  ; 4.166664568298827e-2
+        dw #0000,#BF00                  ; -0.5
+        dw #0000,#3F80                  ; 1
+endif
+ifused _pow                             ; float pow(float x, float y)   x to the power of y
+_pow:   ld hl,2
+        add hl,sp
+        ld de,.x
+        ld bc,8
+        ldir
+        xor a
+        ld (.odd),a
+        ld hl,(.y)
+        ld de,(.y+2)
+        call __ftol
+        ld (.n),hl
+        push de
+        push hl
+        call __ltof
+        ld bc,(.y)                      ; is y whole?
+        or a
+        sbc hl,bc
+        jr nz,.frac
+        ex de,hl
+        ld bc,(.y+2)
+        sbc hl,bc
+.frac   pop hl
+        pop de
+        jr nz,.root
+        ld a,l
+        and 1
+        ld (.odd),a
+        ld a,h                          ; below 256: by squaring, which keeps every bit it can
+        ld b,l
+        or d
+        or e
+        jr z,.times
+        ld a,h
+        and d
+        and e
+        inc a
+        jr nz,.log
+        sub l
+        jr z,.log
+        ld b,a
+.times  ld a,b
+        ld (.k),a
+        ld hl,0
+        ld (.r),hl
+        ld hl,#3F80
+        ld (.r+2),hl
+.bit    ld hl,.k
+        srl (hl)
+        jr nc,.sq
+        ld hl,.r
+        ld bc,.x
+        call __mmul
+        ld (.r),hl
+        ld (.r+2),de
+.sq     ld a,(.k)
+        or a
+        jr z,.done
+        ld hl,.x
+        ld b,h
+        ld c,l
+        call __mmul
+        ld (.x),hl
+        ld (.x+2),de
+        jr .bit
+.done   ld a,(.y+3)
+        rla
+        ld hl,.r
+        jp nc,__lload
+        ld de,#3F80                     ; y below 0: 1 / it
+        push de
+        ld de,0
+        push de
+        call __lload
+        call __fdiv
+        ret
+.root   ld a,(.x+3)                     ; y has a fraction: of a number below 0 there is no such power
+        rla
+        jr nc,.log
+        ld hl,0
+        ld d,h
+        ld e,l
+        ret
+.log    ld hl,(.x)
+        ld de,(.x+2)
+        ld a,(.odd)
+        rrca
+        and d
+        ld (.odd),a                     ; (128: the result is below 0)
+        res 7,d
+        call __mlog
+        ld bc,.y
+        call __mby
+        call __mexp
+        ld a,(.odd)
+        or d
+        ld d,a
+        ret
+.x      ds 4,LX_V
+.y      ds 4,LX_V
+.r      ds 4,LX_V
+.n      ds 2,LX_V
+.k      ds 1,LX_V
+.odd    ds 1,LX_V
+endif
+ifused _exp                             ; float exp(float x)
+_exp:   call __marg
+        jp __mexp
+endif
+ifused __mexp                           ; DEHL = e to the power of DEHL: 2^n * e^r, r from -ln 2 / 2 to ln 2 / 2
+__mexp: ld (__mx),hl
+        ld (__mx+2),de
+        ld a,e
+        add a,a
+        ld a,d
+        adc a,a
+        cp 134
+        jr nc,.far                      ; 128 and more, or -128 and less
+        ld bc,.f
+        call __mrnd
+        push hl
+        ld hl,.p
+        ld b,2
+        call __mred
+        ld hl,(__mx)
+        ld (__mz),hl
+        ld hl,(__mx+2)
+        ld (__mz+2),hl
+        ld hl,.e
+        call __mpoly
+        pop bc                          ; n on top of the exponent
+        ld a,e
+        add a,a
+        ld a,d
+        adc a,a
+        push hl
+        ld l,a
+        ld h,0
+        add hl,bc
+        ld b,h
+        ld c,l
+        pop hl
+        bit 7,b
+        jr nz,.zero
+        ld a,b
+        or a
+        jr nz,.inf
+        ld a,c
+        or a
+        jr z,.zero
+        inc a
+        jr z,.inf
+        ld a,e
+        add a,a
+        srl c
+        rra
+        ld e,a
+        ld d,c
+        ret
+.far    bit 7,d
+        jr nz,.zero
+.inf    ld hl,0
+        ld de,#7F80
+        ret
+.zero   ld hl,0
+        ld d,h
+        ld e,l
+        ret
+.f      dw #AA3B,#3FB8                  ; 1 / ln 2
+.p      dw #8000,#3F31                  ; ln 2 in two pieces: 0.693359375, -2.12194440e-4
+        dw #8083,#B95E
+.e      db 7
+        dw #6967,#3950                  ; 1.9875691500e-4
+        dw #43CE,#3AB7                  ; 1.3981999507e-3
+        dw #8908,#3C08                  ; 8.3334519073e-3
+        dw #A9C1,#3D2A                  ; 4.1665795894e-2
+        dw #AAAA,#3E2A                  ; 1.6666665459e-1
+        dw #0000,#3F00                  ; 0.5
+        dw #0000,#3F80                  ; 1
+        dw #0000,#3F80                  ; 1
+endif
+ifused _log10                           ; float log10(float x)
+_log10: call __marg
+        call __mlog
+        ld bc,.f
+        jp __mby
+.f      dw #5BD9,#3EDE                  ; 1 / ln 10
+endif
+ifused _log                             ; float log(float x)   the natural logarithm
+_log:   call __marg
+        jp __mlog
+endif
+ifused __mlog                           ; DEHL = the logarithm of DEHL = 2^n * (1 + f), f from sqrt(1/2) - 1 to
+__mlog: ld a,e                          ; sqrt(2) - 1; of 0 and what is below: minus infinity
+        add a,a
+        ld a,d
+        adc a,a
+        jr c,.none
+        jr z,.none
+        cp 255
+        ret z
+        sub 126
+        ld c,a
+        res 7,e
+        ld a,l                          ; the number behind 2^n is in 0.5 to 1: below the root of 1/2?
+        sub #F3
+        ld a,h
+        sbc a,#04
+        ld a,e
+        sbc a,#35
+        ld d,#3F
+        jr nc,.half
+        dec c                           ; then twice as much, and n one less
+        set 7,e
+.half   push bc
+        push de
+        push hl
+        ld hl,0
+        ld de,#3F80
+        call __fsub
+        ld (__mz),hl
+        ld (__mz+2),de
+        pop bc
+        ld l,c
+        ld a,c
+        rla
+        sbc a,a
+        ld h,a
+        call __itof
+        ld (__my),hl
+        ld (__my+2),de
+        ld hl,.l
+        call __mpoly
+        ld bc,__mz
+        call __mby
+        ld bc,__mz
+        call __mby
+        ld (__mx),hl
+        ld (__mx+2),de
+        ld hl,.p
+        ld b,1
+        call __mred
+        ld hl,__mx
+        call __lload
+        ld bc,__mz
+        call __mpl
+        ld (__mx),hl
+        ld (__mx+2),de
+        ld hl,.p+4
+        ld b,1
+        call __mred
+        ld hl,__mx
+        jp __lload
+.none   ld hl,0
+        ld de,#FF80
+        ret
+.p      dw #8083,#395E                  ; n * ln 2 in two pieces, taken away: 2.12194440e-4, -0.693359375
+        dw #8000,#BF31
+.l      db 9                            ; (log(1 + f) - f) / f^2
+        dw #21BB,#3D90                  ; 7.0376836292e-2
+        dw #D1B8,#BDEB                  ; -1.1514610310e-1
+        dw #251A,#3DEF                  ; 1.1676998740e-1
+        dw #5D4F,#BDFE                  ; -1.2420140846e-1
+        dw #E9BF,#3E11                  ; 1.4249322787e-1
+        dw #AE50,#BE2A                  ; -1.6668057665e-1
+        dw #CEAC,#3E4C                  ; 2.0000714765e-1
+        dw #FFFC,#BE7F                  ; -2.4999993993e-1
+        dw #AAAA,#3EAA                  ; 3.3333331174e-1
+        dw #0000,#BF00                  ; -0.5
+endif
+ifused _atan2                           ; float atan2(float y, float x)   the angle of the point x, y
+_atan2: ld hl,2
+        add hl,sp
+        ld de,.y
+        ld bc,8
+        ldir
+        ld a,(.x+2)
+        add a,a
+        ld a,(.x+3)
+        adc a,a
+        jr z,.up                        ; x is 0
+        ld hl,.y
+        call __lload
+        push de
+        push hl
+        ld hl,.x
+        call __lload
+        call __fdiv
+        call __matn
+        ld a,(.x+3)
+        rla
+        ret nc
+        push de                         ; on the left: half a turn more
+        push hl
+        ld hl,#0FDB
+        ld de,#4049
+        ld a,(.y+3)
+        and 128
+        or d
+        ld d,a
+        call __fadd
+        ret
+.up     ld a,(.y+2)
+        add a,a
+        ld a,(.y+3)
+        adc a,a
+        ld hl,0
+        ld d,h
+        ld e,l
+        ret z
+        ld a,(.y+3)
+        and 128
+        or #3F
+        ld d,a
+        ld e,#C9
+        ld hl,#0FDB
+        ret
+.y      ds 4,LX_V
+.x      ds 4,LX_V
+endif
+ifused _atan                            ; float atan(float x)
+_atan:  call __marg
+        jp __matn
+endif
+ifused __matn                           ; DEHL = the angle whose tangent is DEHL
+__matn: ld a,d
+        and 128
+        ld (.s),a
+        res 7,d
+        ld (__mx),hl
+        ld (__mx+2),de
+        ld bc,#827A                     ; above tan(3 pi / 8): pi / 2 - atan(1 / x)
+        or a
+        sbc hl,bc
+        ex de,hl
+        ld bc,#401A
+        sbc hl,bc
+        jr c,.mid
+        ld de,#3F80
+        push de
+        ld de,0
+        push de
+        ld hl,__mx
+        call __lload
+        call __fdiv
+        set 7,d
+        ld bc,#3FC9
+        jr .have
+.mid    ld hl,(__mx)                    ; above tan(pi / 8): pi / 4 + atan((x - 1) / (x + 1))
+        ld de,(__mx+2)
+        ld bc,#13CD
+        or a
+        sbc hl,bc
+        ex de,hl
+        ld bc,#3ED4
+        sbc hl,bc
+        ld bc,0
+        jr c,.low
+        ld hl,__mx
+        ld bc,.m1
+        call __lload
+        call __mpl
+        push de
+        push hl
+        ld hl,__mx
+        ld bc,.one
+        call __lload
+        call __mpl
+        call __fdiv
+        ld bc,#3F49
+.have   ld (__mx),hl
+        ld (__mx+2),de
+.low    ld (.y+2),bc
+        ld hl,#0FDB
+        ld a,b
+        or a
+        jr nz,.y1
+        ld h,a
+        ld l,a
+.y1     ld (.y),hl
+        ld hl,__mx
+        ld b,h
+        ld c,l
+        call __mmul
+        ld (__mz),hl
+        ld (__mz+2),de
+        ld hl,.a
+        call __mpoly
+        ld bc,__mz
+        call __mby
+        ld bc,__mx
+        call __mby
+        ld bc,__mx
+        call __mpl
+        ld bc,.y
+        call __mpl
+        res 7,d                         ; (-0, of 0)
+        ld a,(.s)
+        or d
+        ld d,a
+        ret
+.s      ds 1,LX_V
+.y      ds 4,LX_V
+.m1     dw #0000,#BF80
+.one    dw #0000,#3F80
+.a      db 3                            ; (atan x - x) / x^3, by x^2
+        dw #F0D1,#3DA4                  ; 8.05374449538e-2
+        dw #1B85,#BE0E                  ; -1.38776856032e-1
+        dw #925F,#3E4C                  ; 1.99777106478e-1
+        dw #AA2A,#BEAA                  ; -3.33329491539e-1
+endif
+ifused _ceil                            ; float ceil(float x)
+_ceil:  call __marg
+        ld a,d
+        xor 128
+        ld d,a
+        push de
+        push hl
+        call _floor
+        pop bc
+        pop bc
+        ld a,d
+        xor 128
+        ld d,a
+        ret
+endif
+ifused __marg                           ; DEHL = the argument of the function that calls this
+__marg: ld hl,4
+        add hl,sp
+        jp __lload
+endif
+ifused __mrnd                           ; __my = DEHL times the float at BC, rounded to a whole number; HL = its
+__mrnd: call __mby                      ; lower half
+        push de
+        push hl
+        ld a,d
+        and 128
+        or #3F
+        ld d,a
+        ld e,0
+        ld hl,0
+        call __fadd
+        call __ftol
+        push hl
+        call __ltof
+        ld (__my),hl
+        ld (__my+2),de
+        pop hl
+        ret
+endif
+ifused __mred                           ; __mx = __mx - __my * each of the B floats at HL
+__mred: push bc
+        push hl
+        ld b,h
+        ld c,l
+        ld hl,__my
+        call __mmul
+        ld a,d
+        xor 128
+        ld d,a
+        ld bc,__mx
+        call __mpl
+        ld (__mx),hl
+        ld (__mx+2),de
+        pop hl
+        ld bc,4
+        add hl,bc
+        pop bc
+        djnz __mred
+        ret
+endif
+ifused __mpoly                          ; DEHL = the polynomial at HL by __mz: its degree, then its
+__mpoly: ld a,(hl)                      ; coefficients, that of the highest power first
+        ld (.n),a
+        inc hl
+        ld (.p),hl
+        call __lload
+.next   ld bc,__mz
+        call __mby
+        push hl
+        ld hl,(.p)
+        inc hl
+        inc hl
+        inc hl
+        inc hl
+        ld (.p),hl
+        ld b,h
+        ld c,l
+        pop hl
+        call __mpl
+        ld a,(.n)
+        dec a
+        ld (.n),a
+        jr nz,.next
+        ret
+.p      ds 2,LX_V
+.n      ds 1,LX_V
+endif
+ifused __mmul                           ; DEHL = the float at HL times the one at BC
+__mmul: call __lload
+        jp __mby
+endif
+ifused __mby                            ; DEHL = DEHL times the float at BC
+__mby:  push de
+        push hl
+        ld h,b
+        ld l,c
+        call __lload
+        call __fmul
+        ret
+endif
+ifused __mpl                            ; DEHL = DEHL plus the float at BC
+__mpl:  push de
+        push hl
+        ld h,b
+        ld l,c
+        call __lload
+        call __fadd
+        ret
+endif
+ifused __mx
+__mx:   ds 4,LX_V
+endif
+ifused __my
+__my:   ds 4,LX_V
+endif
+ifused __mz
+__mz:   ds 4,LX_V
+endif
 ifused _sqrt                            ; float sqrt(float x)
 _sqrt:  pop bc
         pop hl
@@ -629,6 +1251,7 @@ _floor: pop bc
         add a,a
         ld a,d
         adc a,a
+        ret z                           ; 0, or -0
         cp 151
         ret nc                          ; 2^24 and more: whole already
         ld (.x),hl

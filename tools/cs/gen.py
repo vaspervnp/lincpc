@@ -11,7 +11,7 @@ Gen takes the tree of a C# source (parse.py) and writes C++ for tools/lcc.py:
     statements at the   the method Main of a class Program
     top of the file
 
-and for the collector, per class, cs_scan(), which marks the fields that
+and for the collector, per class, cs_scan(), which gives cs_ref the fields that
 are references, and cs_statics() for the static ones.
 """
 import os, re
@@ -202,6 +202,8 @@ class Gen(Exprs, Lib, Nums, Funcs, More, Names):
             return
         c.state = 2
         self.path, self.cls = c.path, c
+        if c.generic is not None and c.generic.name == "cs_Json":
+            self.json_class(c)
         for k, tn in enumerate(c.node.bases if c.node is not None else []):
             t = self.type(tn)
             if t.kind == "iface":
@@ -752,7 +754,8 @@ class Gen(Exprs, Lib, Nums, Funcs, More, Names):
                     self.err("%s is abstract, so the class %s must be abstract too" % (n.name, c.name), n)
                 elif m.body is None and m.expr is None and not m.abstract:
                     self.err("%s needs a body" % n.name, n)
-                if any(o.sig() == m.sig() for o in c.methods.get(n.name, [])):
+                if any(o.sig() == m.sig() and (n.op not in ("implicit", "explicit") or o.ret is m.ret)
+                       for o in c.methods.get(n.name, [])):         # (conversions may differ in what they give)
                     self.err("%s.%s is declared twice with the same parameters" % (c.name, n.name), n)
                 c.methods.setdefault(n.name, []).append(m)
             elif n.kind == "sctor":
@@ -795,7 +798,8 @@ class Gen(Exprs, Lib, Nums, Funcs, More, Names):
             if q.t.big or q.t.is_cls() or q.t.kind in ("list", "delegate", "nullable"):
                 self.err("an extern method takes numbers of up to 32 bits, strings and arrays of them: C knows nothing "
                          "of %s %s" % (self.a(q.t), q.t), n)
-        if m.ret.big or m.ret.is_cls() or m.ret.kind in ("list", "delegate", "nullable", "array"):
+        if m.ret.big or m.ret.is_cls() or m.ret.kind in ("list", "delegate", "nullable") or \
+                (m.ret.kind == "array" and not entry.startswith("cs_")):        # (the runtime's own make arrays)
             self.err("an extern method gives a number of up to 32 bits, a string or nothing", n)
         if not found:
             self.err("extern needs [DllImport(\"libc\")] in front: it names a routine of the C library", n)
@@ -1586,7 +1590,7 @@ class Gen(Exprs, Lib, Nums, Funcs, More, Names):
             extra += ["Object *%s::cs_copy() { %s *n = new %s; %s return n; }" % (c.cname, c.cname, c.cname, " ".join(lines))]
         if refs:
             out.append("    virtual void cs_scan();")
-            marks = " ".join("cs_mark((char *)%s);" % f.cname for f in c.ref_fields())
+            marks = " ".join("cs_ref((char **)&%s);" % f.cname for f in c.ref_fields())
             extra += ["void %s::cs_scan() { %s }" % (c.cname, marks)]
         if self.uses_isa:
             out.append("    virtual int cs_isa(int id);")
@@ -1748,7 +1752,7 @@ class Gen(Exprs, Lib, Nums, Funcs, More, Names):
             box_decls += ["class %s : public Object {" % cname, "public:", "    %s%sv;" % (ct, "" if ct.endswith("*") else " ")]
             if t.is_ref():
                 box_decls.append("    virtual void cs_scan();")
-                extras.append("void %s::cs_scan() { cs_mark((char *)this->v); }" % cname)
+                extras.append("void %s::cs_scan() { cs_ref((char **)&this->v); }" % cname)
             box_decls += ["};", ""]
         need = self.closure()
         out = ["// made by lcs from %s" % os.path.basename(self.path)]
@@ -1773,7 +1777,7 @@ class Gen(Exprs, Lib, Nums, Funcs, More, Names):
                 if m.static and m.compiled and not getattr(m, "extern", None):
                     out.append(self.header(m) + ";")
         out += [""] + enum_fns + extras + [""] + self.bodies
-        out += ["void cs_statics() { %s }" % " ".join("cs_mark((char *)%s);" % f.cname for f in statics), ""]
+        out += ["void cs_statics() { %s }" % " ".join("cs_ref((char **)&%s);" % f.cname for f in statics), ""]
         call = "%s(%s)" % (main.cname, "cs_args" if main.params else "")
         out += ["int main(int argc, char **argv)", "{", "    cs_init(argc, argv, %d);" % self.reserve, "    cs_sinit();"]
         main_ret = main.ret.elem if main.ret.kind == "task" else main.ret

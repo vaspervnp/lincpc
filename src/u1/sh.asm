@@ -15,6 +15,8 @@
 ;                    in WORDS; do ... done, break, continue. A keyword
 ;                    starts a line or follows a ";". Loops go back in the
 ;                    file, which must allow it (not a floppy disc's)
+;                    With a RAM expansion also at the prompt and in sh -c,
+;                    and $((EXPR)) everywhere (u1/shx.asm)
 ;   job control      every pipeline is a process group; Ctrl+C and Ctrl+Z act
 ;                    on the foreground group; jobs, fg, bg
 ;   builtins         cd exit logout umask export unset env set jobs fg bg
@@ -160,7 +162,7 @@ cmd_sh: push hl
         call arg_next
         jp z,sh_exit
         ex de,hl
-        call sh_run_line
+        call sh_typed
         jp sh_exit
 .file   or a
         jr z,.inter
@@ -187,10 +189,30 @@ cmd_sh: push hl
         jr c,.eof
         call sh_addhist
         call iv_sh_line
-        call sh_run_line
+        call sh_typed
         jr .loop
 .eof    ld hl,sh_s_exit
         call puts
+
+; sh_typed - HL = a line typed, or given with -c: run it. A block that begins in it (if, while,
+; until, for) makes it a script (u1/shx.asm)
+sh_typed:
+        ld de,x_typed
+        call sh_x
+        ret nc
+        jp sh_run_line
+
+; sh_x - DE = a routine of u1/shloop.asm: call it, or CF=1 on a plain 6128, which has no room
+; for it
+sh_x:   ld a,(nbanks)
+        cp 6
+        ret c
+        push de
+        exx
+        pop hl
+        exx
+        ld a,BANK_K2
+        jp ucall
 
 ; sh_profile - what a login shell runs first: /etc/profile, then ~/.profile
 sh_profile:
@@ -266,6 +288,9 @@ sh_source:
         ld a,(iy+SH_JUMP)
         or a
         jr z,.line
+        bit 7,(iy+SH_TF)                ; (a loop at the prompt: was it Ctrl+C?)
+        ld de,x_poll
+        call nz,sh_x
         inc a
         jr z,.eof                       ; (#FF: an error ended it)
         ld (iy+SH_JUMP),0               ; back to a loop's start
@@ -1753,7 +1778,14 @@ sh_expand:
 .home   ld de,sh_n_home
         ld b,4
         jr .lookup
+.arith  ld de,x_calc                    ; $((...))
+        call sh_x
+        jr nc,.loop
+        ld a,'$'
+        jr .put
 .var    ld a,(hl)
+        cp '('
+        jr z,.arith
         cp '?'
         jr z,.stat
         cp '$'
@@ -2296,15 +2328,8 @@ sh_pipeline:
         ret
 .run    bit 0,(iy+SH_BG)
         jp z,sh_fg
-        ld a,'['
-        call putc
-        ld a,(iy+SH_JOB)
-        add a,'1'
-        call putc
-        ld a,']'
-        call putc
-        ld a,' '
-        call putc
+        ld d,(iy+SH_JOB)
+        call sh_jobno
         ld l,(ix+JB_PGID)
         ld h,0
         call put_dec
@@ -2343,13 +2368,14 @@ sh_cmderr:
 sh_jobix:
         ld l,a
         ld h,0
-        add hl,hl
-        add hl,hl
         ld d,h
         ld e,l
         add hl,hl
         add hl,hl
-        add hl,de                       ; * 20
+        add hl,hl
+        add hl,hl
+        add hl,de                       ; * JB_SIZE
+        assert JB_SIZE == 17
         ld de,SH_JOBS
         add hl,de
         call ivar
@@ -2420,7 +2446,17 @@ sh_jobadd:
 
 ; sh_jobline - "[n]  <text HL>  <name>" for job IX, number D
 sh_jobline:
-        push hl
+        call sh_jobno
+        call puts
+        push ix
+        pop hl
+        ld bc,JB_NAME
+        add hl,bc
+        call puts
+        jp newline
+
+; sh_jobno - "[n] " for job number D. Keeps all but A.
+sh_jobno:
         ld a,'['
         call putc
         ld a,d
@@ -2429,15 +2465,7 @@ sh_jobline:
         ld a,']'
         call putc
         ld a,' '
-        call putc
-        pop hl
-        call puts
-        push ix
-        pop hl
-        ld bc,JB_NAME
-        add hl,bc
-        call puts
-        jp newline
+        jp putc
 
 ; sh_reaped - wait() reported A = pid, B = 0 exited / 1 stopped, C = status
 sh_reaped:
@@ -2535,7 +2563,10 @@ sh_fg:  xor a
 .finished
         ld a,(ix+JB_STAT)
         ld (iy+SH_STAT),a
-        ld (ix+JB_STATE),0
+        cp 128+SIGINT                   ; Ctrl+C: a script or a loop ends there too
+        jr nz,.st
+        ld (iy+SH_JUMP),#FF
+.st     ld (ix+JB_STATE),0
 .done   ld (iy+SH_JOB),#FF
         jp sh_tty
 
@@ -3132,10 +3163,10 @@ sh_s_exit:      db "exit",10,0
 sh_s_ctrlc:     db "^C",10,0
 sh_s_sh:        db "sh: ",0
 sh_s_notfound:  db ": command not found",10,0
-sh_s_syntax:    db "sh: syntax error: file name expected",10,0
-sh_s_stages:    db "sh: at most four commands in a pipeline",10,0
+sh_s_syntax:    db "sh: file name expected",10,0
+sh_s_stages:    db "sh: at most 4 commands",10,0
 sh_s_jobs:      db "sh: too many jobs",10,0
-sh_s_envfull:   db "sh: no room for more variables",10,0
+sh_s_envfull:   db "sh: no room for it",10,0
 sh_s_seek:      db "sh: no loops on floppy",10,0
 sh_s_block:     db "sh: if or loop wrong",10
 sh_s_nul:       db 0

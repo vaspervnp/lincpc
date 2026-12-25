@@ -27,11 +27,18 @@
 //
 // The collector. Nothing is counted while the program runs. When the heap
 // is full, everything that can still be reached is marked: from the stack
-// (every word on it that points into the heap counts: it may be a reference),
+// (every word on it that points into the heap counts: it may be a reference;
+// all of them lie at even places of it, #pragma evenlocals sees to that),
 // from the static fields (cs_statics(), which lcs.py writes) and from there
 // through the fields of objects (each class's cs_scan(), written by lcs.py)
-// and the elements of arrays. What is not marked becomes free. Blocks do not
-// move, so a reference stays good for as long as something holds it.
+// and the elements of arrays. What is not marked becomes free.
+//
+// Blocks stay where they are until a new one finds no room although enough
+// bytes are free, in pieces. Then they move together (cs_compact), all but
+// those that a word on the stack points into: whether that word is a reference
+// nobody knows, so it cannot be changed. The other references are known to the
+// byte (cs_ref gets the address of each) and are changed. So C code that is
+// called from C# may keep a pointer into an array for as long as the call lasts.
 #include <stdio.h>
 #include <string.h>
 #include <stdlib.h>
@@ -39,13 +46,14 @@
 #include <setjmp.h>
 
 #pragma new cs_new
+#pragma evenlocals
 // Where a program's time goes. The loops of the runtime's own routines are left as they are compiled
 // (lcc.py, outline). The small routines that every use of an array, a list or a long goes through, and
 // every new, are left alone altogether; and of those that are called the most, every part of a large
 // program gets a copy of its own, so that such a call never goes from bank to bank (0.2 ms each).
 #pragma loops cs_*
 #pragma speed cs_sortq cs_mergeq
-#pragma speed cs_e1 cs_e2 cs_e4 cs_e8 cs_chr cs_lat cs_ladd cs_new cs_newstr cs_get cs_fit cs_bsize cs_mark
+#pragma speed cs_e1 cs_e2 cs_e4 cs_e8 cs_chr cs_lat cs_ladd cs_new cs_newstr cs_get cs_fit cs_bsize cs_ref
 #pragma speed cs_qmov cs_qfi cs_qfu cs_qadd cs_qsub cs_qcmp cs_qcmpu cs_qeq
 #pragma speed cs_qmul cs_qdm cs_qdiv cs_fmtq cs_fmtqu cs_fmtl cs_fmtu
 #pragma everypart cs_e1 cs_e2 cs_e4 cs_e8 cs_chr cs_lat cs_ladd cs_qmov cs_qfi cs_qfu cs_qadd cs_qsub cs_qcmp cs_qcmpu cs_qeq
@@ -92,7 +100,9 @@ enum { CS_K_INDEX, CS_K_CAST, CS_K_FORMAT, CS_K_OVERFLOW, CS_K_MEMORY, CS_K_NULL
 
 // the tag of a block: what it is (3 bits), the size of an array's elements as a shift (2 bits), two marks
 enum { CS_FREE = 0, CS_OBJ = 1, CS_VALS = 2, CS_STR = 3, CS_REFS = 4 };
-enum { CS_MARK = 0x40, CS_GREY = 0x80 };
+enum { CS_MARK = 0x40, CS_GREY = 0x80, CS_PIN = 0x80 };     // (CS_PIN: while blocks move)
+enum { CS_HOLE = 8 };                   // with CS_FREE: a single byte that no block can take; with CS_OBJ: the
+                                        // object's address is its hash code, so it stays there
 
 char *cs_heap;                          // the first block
 char *cs_top;                           // behind the last one; from here to the stack nothing is used
@@ -107,6 +117,9 @@ char cs_cands;
 unsigned cs_reserve;                    // bytes the heap leaves to the stack
 unsigned cs_gcs;                        // collections so far
 char cs_more;
+char cs_mode;                           // what cs_ref does: 0 marks, 1 threads (cs_compact)
+char *cs_from;                          // references below this are none of its business: the heap begins there, or,
+                                        // in cs_compact, the blocks that may move
 char **cs_args;                         // string[] args
 char cs_rawtty;                         // Console.ReadKey has the terminal give keys as they are pressed
 char *cs_bb;                            // a string that is being put together, and
@@ -137,8 +150,8 @@ char *cs_newstr(unsigned len);
 char *cs_newarr(long n, char shift, char kind);
 void cs_drop(char *p);
 char cs_stretch(char *p, unsigned more, unsigned w);
-void cs_mark(char *p);
-void cs_collect();
+void cs_ref(char **q);
+void cs_collect(char *s);
 unsigned cs_fmtl(long v, char *t);
 unsigned cs_fmtu(unsigned long v, char *t);
 void cs_broom(unsigned more);
@@ -154,7 +167,7 @@ unsigned cs_bsize(char *b)              // the bytes a block takes, its three in
     char k = b[0] & 7;
     unsigned w = *(unsigned *)(b + 1);
     if (k < CS_VALS)
-        return w + 3;
+        return b[0] == CS_HOLE ? 1 : w + 3;
     if (k == CS_STR)
         return w + 4;
     return (w << ((b[0] >> 3) & 7)) + 3;     // (the shift is bits 3-5: a decimal is 16 bytes, shift 4)
@@ -201,32 +214,53 @@ void cs_err(char kind, char *name, char *text)  // an error the runtime found, i
 }
 #endif
 
-void cs_mark(char *p)                   // p is a reference something alive holds, or null, or a constant
+// The reference at q (cs_scan() and cs_statics() give each of theirs; what it holds may be null, or a
+// constant, which is no block): what it refers to is alive, and is marked. Or, in cs_compact, it is
+// threaded: the block's word goes to q, and q to the block, so that whoever comes by the block finds
+// every reference to it, the word at the end of the chain. An address is 0x4000 or more here and the
+// word of a block that is in use 0x3F00 at most.
+void cs_ref(char **q)
 {
-    char *b;
+    char *b = *q;
     char k;
-    if ((unsigned)p < (unsigned)cs_heap || (unsigned)p >= (unsigned)cs_top)
+    if ((unsigned)b < (unsigned)cs_from || (unsigned)b >= (unsigned)cs_top)
         return;
-    b = p - 3;
-    if (b[0] & CS_MARK)
+    if (cs_mode) {
+        *(unsigned *)q = *(unsigned *)(b - 2);
+        *(unsigned *)(b - 2) = (unsigned)q;
         return;
-    k = b[0] & 7;
-    if (k == CS_OBJ || k == CS_REFS) {  // it refers to others itself: to be looked at
-        b[0] |= CS_MARK | CS_GREY;
+    }
+    b -= 3;
+    k = *b;
+    if (k & CS_MARK)
+        return;
+    if ((k & 7) == CS_OBJ || (k & 7) == CS_REFS) {      // it refers to others itself: to be looked at
+        *b = k | CS_MARK | CS_GREY;
         if (cs_waits < 16)
             cs_wait[cs_waits++] = b;
         else
             cs_more = 1;                // (no room to remember it: the heap is gone through for those)
     } else
-        b[0] |= CS_MARK;
+        *b = k | CS_MARK;
 }
 
-void cs_look(char *b)                   // mark what the block at b refers to
+void cs_unthread(char *b, char *p)      // every reference threaded to the block at b becomes p
+{
+    unsigned w = *(unsigned *)(b + 1);
+    char **q;
+    while (w >= 0x4000) {
+        q = (char **)w;
+        w = (unsigned)*q;
+        *q = p;
+    }
+    *(unsigned *)(b + 1) = w;
+}
+
+void cs_look(char *b)                   // cs_ref for everything the block at b refers to
 {
     char **q;
     unsigned i, n;
     Object *o;
-    b[0] &= 0x7F;
     if ((b[0] & 7) == CS_OBJ) {
         if (*(unsigned *)(b + 3)) {     // (an object whose constructor has not begun has no table yet)
             o = (Object *)(b + 3);
@@ -234,10 +268,12 @@ void cs_look(char *b)                   // mark what the block at b refers to
         }
         return;
     }
+    if ((b[0] & 7) != CS_REFS)
+        return;
     n = *(unsigned *)(b + 1);
     q = (char **)(b + 3);
     for (i = 0; i < n; i++)
-        cs_mark(q[i]);
+        cs_ref(q + i);
 }
 
 void cs_drain()
@@ -245,21 +281,28 @@ void cs_drain()
     char *b;
     while (cs_waits) {
         b = cs_wait[--cs_waits];
-        if (b[0] & CS_GREY)
+        if (b[0] & CS_GREY) {
+            b[0] &= 0x7F;
             cs_look(b);
+        }
     }
 }
 
-void cs_owners()                        // the blocks the words in cs_cand point into are alive
+void cs_owners(char pin)                // the blocks the words in cs_cand point into are alive (pin: they stay)
 {
     char *b = cs_heap;
     char *end;
+    char *p;
     char i = 0;
     while (i < cs_cands) {
         end = b + cs_bsize(b);
         while (i < cs_cands && (unsigned)cs_cand[i] < (unsigned)end) {
-            if (b[0] & 7)
-                cs_mark(b + 3);
+            if (pin)
+                b[0] |= CS_PIN;
+            else if (b[0] & 7) {
+                p = b + 3;
+                cs_ref(&p);
+            }
             i++;
         }
         b = end;
@@ -267,25 +310,20 @@ void cs_owners()                        // the blocks the words in cs_cand point
     cs_cands = 0;
 }
 
-void cs_collect()
+void cs_stackrefs(char *s, char pin)    // the stack from s on: whatever looks like a reference is one
 {
-    char probe;
-    char *s = &probe;
     char *b;
-    char *last = 0;
-    unsigned size;
     char i;
-    cs_gcs++;
-    cs_more = 0;
-    cs_waits = 0;
     cs_cands = 0;
-    while ((unsigned)s < (unsigned)cs_stack) {          // the stack: whatever looks like a reference is one
-        b = *(char **)s;
+    if (((unsigned)s ^ (unsigned)cs_stack) & 1)
         s++;
+    while ((unsigned)s < (unsigned)cs_stack) {
+        b = *(char **)s;
+        s += 2;
         if ((unsigned)b < (unsigned)cs_heap || (unsigned)b >= (unsigned)cs_top)
             continue;
         if (cs_cands == 24)
-            cs_owners();
+            cs_owners(pin);
         i = cs_cands;                   // kept in order, so that one walk through the heap finds them all
         while (i && (unsigned)cs_cand[i - 1] > (unsigned)b) {
             cs_cand[i] = cs_cand[i - 1];
@@ -301,13 +339,33 @@ void cs_collect()
         cs_cand[i] = b;
         cs_cands++;
     }
-    cs_owners();
-    cs_mark((char *)cs_args);
-    cs_mark(cs_bb);
+    cs_owners(pin);
+}
+
+void cs_roots()                         // cs_ref for every reference that is in no block and not on the stack
+{
+    cs_ref((char **)&cs_args);
+    cs_ref(&cs_bb);
 #ifdef CS_TRY
-    cs_mark((char *)cs_exc);
+    cs_ref((char **)&cs_exc);
 #endif
     cs_statics();
+}
+
+void cs_collect(char *s)                // s: where on the stack to begin (above that lie the variables of
+{                                       // whoever called the runtime: its own hold what lay there before)
+    char probe;
+    char *b;
+    char *last = 0;
+    unsigned size;
+    cs_gcs++;
+    if ((unsigned)&probe - (unsigned)cs_top > 128)      // what calls that are over left below the stack is wiped out:
+        memset(cs_top, 0, (unsigned)&probe - (unsigned)cs_top - 96);    // it would lie in the variables of the next
+    cs_more = 0;
+    cs_waits = 0;
+    cs_from = cs_heap;
+    cs_stackrefs(s, 0);
+    cs_roots();
     cs_drain();                         // and what those refer to, until nothing new turns up
     while (cs_more) {
         cs_more = 0;
@@ -315,6 +373,7 @@ void cs_collect()
         while ((unsigned)b < (unsigned)cs_top) {
             size = cs_bsize(b);
             if (b[0] & CS_GREY) {
+                b[0] &= 0x7F;
                 cs_look(b);
                 cs_drain();
             }
@@ -327,7 +386,9 @@ void cs_collect()
         if (b[0] & CS_MARK) {
             b[0] &= 0x3F;
             last = 0;
-        } else {
+        } else if (b[0] == CS_HOLE && !last)
+            ;                           // (too small for a block of its own: with the one before, if that goes)
+        else {
 #ifdef CS_STRESS
             memset(b + 3, 0xDD, size - 3);      // (the test of the collector: what is freed is spoiled at once)
 #endif
@@ -347,6 +408,90 @@ void cs_collect()
     }
     cs_rover = cs_heap;
     cs_nofit = 0;
+}
+
+// The blocks move down over what is free between them, in two walks through the heap from the first
+// free block on. The first threads the references of the static fields and then, block by block, sets
+// those that are threaded to it by now to where it will be, and threads its own: so references forward
+// are done. The second sets those from behind it. Blocks without anything free between them move
+// together, once the walk is past them. A block that the stack points into stays, and what is free in
+// front of it is a free block, or holes. (No byte of the heap is needed for this, and no table: Morris,
+// 1978; Jonkers, 1979.) After cs_collect.
+void cs_compact(char *s)
+{
+    char walk, k;
+    char *b, *to;
+    char *run = 0;                      // blocks that move together: from here on,
+    char *down;                         // to there
+    unsigned size, n;
+#ifdef CS_TRY
+    char oom = cs_oomexc && cs_oomexc == cs_exc;
+#endif
+    cs_from = cs_heap;
+    while ((unsigned)cs_from < (unsigned)cs_top && *cs_from)
+        cs_from += cs_bsize(cs_from);
+    if ((unsigned)cs_from >= (unsigned)cs_top)
+        return;                         // nothing is free between them
+    cs_stackrefs(s, 1);
+    cs_mode = 1;
+    cs_roots();
+    for (b = cs_heap; b != cs_from; b += cs_bsize(b)) {
+        b[0] &= ~CS_PIN;
+        cs_look(b);
+    }
+    for (walk = 0; walk < 2; walk++) {
+        b = cs_from;
+        to = b;
+        while ((unsigned)b < (unsigned)cs_top) {
+            k = *b;
+            if (!(k & 7) || (k & CS_PIN) || (k & 15) == (CS_OBJ | CS_HOLE)) {
+                if (run) {
+                    memmove(down, run, (unsigned)(b - run));
+                    run = 0;
+                }
+                if (!(k & 7)) {
+                    *b = k & 0x7F;
+                    b += cs_bsize(b);
+                    continue;
+                }
+                n = (unsigned)(b - to);
+                if (walk && n >= 3) {
+                    to[0] = CS_FREE;
+                    *(unsigned *)(to + 1) = n - 3;
+                } else if (walk)
+                    memset(to, CS_HOLE, n);
+                to = b;
+            }
+            if (*(unsigned *)(b + 1) >= 0x4000)
+                cs_unthread(b, to + 3);
+            size = cs_bsize(b);
+            if (!walk)
+                cs_look(b);
+            else {
+                *b = k & 0x7F;
+                if (!run && to != b) {
+                    run = b;
+                    down = to;
+                }
+            }
+            to += size;
+            b += size;
+        }
+    }
+    if (run)
+        memmove(down, run, (unsigned)(cs_top - run));
+    cs_mode = 0;
+#ifdef CS_STRESS
+    memset(to, 0xDD, (unsigned)(cs_top - to));
+#endif
+    cs_top = to;
+    setbrk(cs_top);
+    cs_rover = cs_heap;
+    cs_nofit = 0;
+#ifdef CS_TRY
+    if (oom)
+        cs_oomexc = cs_exc;
+#endif
 }
 
 char *cs_fit_in(char *b, char *end, unsigned need);
@@ -393,16 +538,23 @@ char *cs_get(unsigned n, char tag, unsigned w)  // a block for n bytes, all zero
     char probe;
     unsigned need = n + 3;
     char *b;
+    if (!n)                             // an array of no elements is no block: a reference to it would be the
+        return (char *)cs_empty_ + 2;   // address behind its header, that is of the block after it
     if (n > 0x3F00)
         cs_err(CS_K_MEMORY, "OutOfMemory", 0);
 #ifdef CS_STRESS
-    cs_collect();                       // (the test of the collector: before every single block)
+    cs_collect((char *)&n);             // (the test of the collector: before every single block)
+    cs_compact((char *)&n);
 #endif
     b = cs_fit(need);
     if (!b) {
         if (need + cs_reserve >= (unsigned)&probe - (unsigned)cs_top) {     // (as a difference: the heap may
-            cs_collect();                                                 // lie high enough for a sum to wrap)
+            cs_collect((char *)&n);                                       // lie high enough for a sum to wrap)
             b = cs_fit(need);
+            if (!b && need + cs_reserve >= (unsigned)&probe - (unsigned)cs_top) {
+                cs_compact((char *)&n); // enough may be free all the same, in pieces
+                b = cs_fit(need);
+            }
         }
         if (!b) {
 #ifdef CS_TRY
@@ -432,6 +584,16 @@ char *cs_newstr(unsigned len)           // a string of len characters, all 0 for
 {
     return cs_get(len + 1, CS_STR, len);
 }
+
+//@ cs_gc:
+#ifdef CS_cs_gc
+void cs_gc()                            // GC.Collect()
+{
+    char probe;
+    cs_collect(&probe);
+    cs_compact(&probe);
+}
+#endif
 
 //@ cs_drop:
 #ifdef CS_cs_drop
@@ -475,6 +637,8 @@ char cs_stretch(char *p, unsigned more, unsigned w)
     char *next = b + cs_bsize(b);
     char *r;
     unsigned size;
+    if ((unsigned)p < (unsigned)cs_heap)        // (the array of no elements)
+        return 0;
     if (next == cs_top) {               // the last block: it takes from the room between heap and stack
         if (more + cs_reserve >= (unsigned)&probe - (unsigned)cs_top)
             return 0;
@@ -522,7 +686,11 @@ char *Object::ToString() { return (char *)cs_empty_ + 2; }
 #endif
 void Object::cs_scan() { }
 int Object::cs_isa(int id) { return id == 0; }
-long Object::GetHashCode() { return (long)(unsigned)this; }
+long Object::GetHashCode()
+{
+    ((char *)this)[-3] |= CS_HOLE;      // (it stays where it is from now on)
+    return (long)(unsigned)this;
+}
 char Object::Equals(Object *o) { return this == o; }
 Object *Object::cs_copy() { return this; }
 
@@ -1253,6 +1421,81 @@ void cs_write2(int fd, char *s)         // text to a file that is open
 }
 #endif
 
+//@ cs_sbytes: cs_newarr
+#ifdef CS_cs_sbytes
+char *cs_sbytes(char *s, char most)     // the characters of a string as a new byte[], each its byte; null if one
+{                                       // is above `most`
+    unsigned n = ((unsigned *)s)[-1];
+    char *a;
+    if (memrun(s, n, 0, most) != n)
+        return 0;
+    a = cs_newarr(n, 0, CS_VALS);
+    memcpy(a, s, n);
+    return a;
+}
+#endif
+
+//@ cs_bstr:
+#ifdef CS_cs_bstr
+char *cs_bstr(char *b, unsigned at, unsigned n, char most)      // and back: n bytes from at
+{
+    char *s;
+    if (memrun(b + at, n, 0, most) != n || memchr(b + at, 0, n))        // (a string holds no 0)
+        return 0;
+    s = cs_newstr(n);
+    memcpy(s, b + at, n);
+    return s;
+}
+#endif
+
+//@ cs_bcopy:
+#ifdef CS_cs_bcopy
+void cs_bcopy(char *from, unsigned at, char *to, unsigned where, unsigned n)    // bytes, already looked at
+{
+    memmove(to + where, from + at, n);
+}
+#endif
+
+//@ cs_chbytes:
+#ifdef CS_cs_chbytes
+char *cs_chbytes(char *a) { return a; }  // a char[] as a byte[]: they are the same here
+#endif
+
+//@ cs_regrow: cs_newarr cs_stretch
+#ifdef CS_cs_regrow
+char *cs_regrow(char *a, unsigned n)    // a byte[] of n with what a has: a itself where there is room behind it
+{
+    unsigned w = ((unsigned *)a)[-1];
+    char *b;
+    if (n > w && cs_stretch(a, n - w, n))
+        return a;
+    b = cs_newarr(n, 0, CS_VALS);
+    memcpy(b, a, w < n ? w : n);
+    return b;
+}
+#endif
+
+//@ cs_getn:
+#ifdef CS_cs_getn
+long cs_getn(char *b, unsigned at, int n)       // a number of 1, 2 or 4 bytes, the lowest first; n < 0: with its sign
+{
+    char *p = b + at;
+    if (n == 4 || n == -4)
+        return *(long *)p;
+    if (n == 2)
+        return (long)*(unsigned *)p;
+    if (n == -2)
+        return (long)*(int *)p;
+    return n < 0 && *p > 127 ? (long)*p - 256 : (long)*p;
+}
+
+void cs_putn(char *b, unsigned at, long v)      // four bytes, the lowest first
+{
+    *(long *)(b + at) = v;
+}
+#endif
+
+//@ cs_putn: cs_getn
 //@ cs_newarrs: cs_newarr
 #ifdef CS_cs_newarrs
 char *cs_newarrs(long n, Object *zero)  // new S[n] of a struct S: every element an S of its own, all zeroes
@@ -2277,7 +2520,7 @@ public:
 #endif
 };
 
-void cs_List::cs_scan() { cs_mark(items); }
+void cs_List::cs_scan() { cs_ref(&items); }
 #ifdef CS_TNAME
 const char cs_listname_[] = "\041\000System.Collections.Generic.List`1";
 char *cs_List::cs_tname() { return (char *)cs_listname_ + 2; }
@@ -2423,7 +2666,7 @@ public:
 #endif
 };
 
-void cs_Sb::cs_scan() { cs_mark(text); }
+void cs_Sb::cs_scan() { cs_ref(&text); }
 #ifdef CS_TNAME
 const char cs_sbname_[] = "\031\000System.Text.StringBuilder";
 char *cs_Sb::cs_tname() { return (char *)cs_sbname_ + 2; }

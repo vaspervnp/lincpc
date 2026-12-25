@@ -419,7 +419,8 @@ def main():
     check("Notepad lays itself out for it: 20 lines of 75 columns, the scroll bar after them",
           wait(lambda: laid(75, 20)) and bar(75), lambda: (note(1, 78), note(19, 78)))
     check("its labels: the file's above the text, the status under it",
-          line_text(1, 21, 5) == "File:" and line_text(7, 21, 14) == "/root/long.txt" and line_text(1, 175, 6) == "Opened",
+          wait(lambda: line_text(1, 21, 5) == "File:" and line_text(7, 21, 14) == "/root/long.txt"
+               and line_text(1, 175, 6) == "Opened"),          # (drawn after the text and the scroll bar)
           lambda: (line_text(0, 21, 40), line_text(0, 175, 40)))
     check("the taskbar under it, as it was", line_text(1, 191, 6) == "LinCPC" and line_text(74, 191, 5)[2] == ":",
           lambda: line_text(0, 191, 80))

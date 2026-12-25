@@ -16,7 +16,9 @@
 #define TOKFILE "/tmp/cc.t"
 #define NAMFILE "/tmp/cc.n"
 #define IRFILE "/tmp/cc.i"
+#define TABFILE "/tmp/cc.r"
 #define LIBFILE "/usr/lib/libc.lib"
+#define LIBPARTS "/usr/lib/libcp.lib"
 #define INCDIR "/usr/include/"
 #else
 #include <stdio.h>
@@ -27,7 +29,9 @@
 #define TOKFILE "cc.t"
 #define NAMFILE "cc.n"
 #define IRFILE "cc.i"
+#define TABFILE "cc.r"
 #define LIBFILE "libc.lib"
+#define LIBPARTS "libcp.lib"
 #define INCDIR "include/"
 #endif
 

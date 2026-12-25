@@ -545,6 +545,43 @@ Sent(await client.GetStringAsync("http://a.ex/page") + " get");
       ' t/1|Content-Type: application/x-www-form-urlencoded|Content-Length: 13||a=1',
       '+2&b=x%26yGET /page HTTP/1.0|Host: a.ex|Connection: close|User-Agent: t/1||',
       'Found after 11 requests'], 0),
+    # JSON over HTTP (System.Net.Http.Json), its requests and answers in files as above
+    ('xjson', r"""// pages: 60
+using System.Net.Http.Json;
+using System.Net.Sockets;
+using System.Text;
+
+static void Canned(string name, string body)
+    => File.WriteAllText("/tmp/" + name, "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: " + body.Length + "\r\n\r\n" + body);
+Canned("who", "{ \"id\": 7, \"Name\": \"Ada\", \"tags\": [\"a\", \"b\"] }");
+Canned("all", "[{\"id\":1},{\"id\":2,\"name\":\"Bob\"}]");
+HttpClient.cs_sent = new NetworkStream(File.Create("/tmp/sent").cs_handle(), true);
+HttpClient.cs_wire = to => new NetworkStream(File.OpenRead("/tmp" + to.AbsolutePath).cs_handle(), true);
+var client = new HttpClient();
+var p = await client.GetFromJsonAsync<Person>("http://a.ex/who");
+Console.WriteLine($"{p.Id} {p.Name} {p.Tags.Length}");
+var all = await client.GetFromJsonAsync<List<Person>>("http://a.ex/all");
+Console.WriteLine($"{all.Count} {all[1].Name} {all[0].Name == null}");
+var r = await client.PostAsJsonAsync("http://a.ex/who", new Person { Id = 9, Name = "New", Tags = new[] { "x" } });
+var back = await r.Content.ReadFromJsonAsync<Person>();
+Console.WriteLine($"{(int)r.StatusCode} {back.Name}");
+await client.PutAsJsonAsync("http://a.ex/who", all[1]);
+string sent = File.ReadAllText("/tmp/sent").Replace("\r\n", "|");
+sent = sent.Substring(sent.IndexOf("POST"));
+for (int i = 0; i < sent.Length; i += 76)
+    Console.WriteLine(sent.Substring(i, Math.Min(76, sent.Length - i)));
+
+class Person
+{
+    public int Id { get; set; }
+    public string Name { get; set; }
+    public string[] Tags { get; set; }
+}
+""", ['7 Ada 2', '2 Bob True', '200 Ada',
+      'POST /who HTTP/1.0|Host: a.ex|Connection: close|Content-Type: application/js',
+      'on; charset=utf-8|Content-Length: 34||{"id":9,"name":"New","tags":["x"]}PUT',
+      '/who HTTP/1.0|Host: a.ex|Connection: close|Content-Type: application/json; c',
+      'harset=utf-8|Content-Length: 33||{"id":2,"name":"Bob","tags":null}'], 0),
     # time limits and UDP where there is no network: what is kept, checked and refused
     ('xlimits', r"""// pages: 40
 using System.Net;

@@ -161,14 +161,16 @@ The files of the seed are dated when the clock has been set; restored files keep
 
 The kernel then clears its variables, takes the font, programs the hardware, finds the RAM, builds the page pool, creates tty1, probes the RTC and the M4, restores the root file system from the store or unpacks the seed, mounts `/dev /proc /bin /sbin /tmp`, settles the date and executes `/sbin/init`. The code that only this start runs (`k1/boot.asm`, `k2/boot.asm`: `kinit`, the probes, the date prompt, unpacking and restoring the root file system, the boot messages) sits at the end of the two kernel banks, behind their data, and `kmain` gives its whole pages to the pool just before that `exec`: on a 6128 without a RAM expansion that is 11 pages more for files and programs. Nothing may call it afterwards.
 
+**What takes its place** (plan item 214). With a RAM expansion those pages do not go to the pool: seven of them take user mode code that no bank has room for, the shell's arithmetic (`u1/shx.asm`, at #7900 of bank 1) and its loops at the prompt (`u1/shloop.asm`, #7A00 of bank 2). It comes with the seed, in the pages behind it (`SEED_PAGES` to `INITRD_PAGES` of `LCROOT.BIN`), goes with it to the pool when the screen moves, and at the end of the boot `sx_move` (`k1/sxmove.asm`, which runs where it lies) copies it to its two places. A plain 6128 never reserves those pages. The shell reaches it through `sh_x`, which asks `nbanks` first; `ucall` in LOW is the call between banks for user mode that keeps everything on the caller's stack (`RST #10` uses cells of the kernel, `RST #20` the far stack of a program in parts). A boot disc's loader has room for the seed up to #A300, and the boot ROM for 26 pages of it: that is all there is.
+
 ## 8. Source map
 
 ```
 src/defs.asm        constants, structure offsets, macros
 src/low/            kernel core: core page term kbd lib ulib data
-src/k1/             init proc vfs swap exec file progs data
+src/k1/             init proc vfs swap exec file progs data boot sxmove
 src/k2/             clock disp m4 fdc cpmfs store procfs data
-src/u1/             init crypt login sh account edit
+src/u1/             init crypt login sh account edit; shx shloop (see 7)
 src/u2/             file proc sys net telnetd
 src/rootfs.asm      seed image manifest (files under rootfs/)
 src/loader.asm      disc loader          src/boot/   BASIC stubs

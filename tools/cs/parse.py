@@ -596,20 +596,22 @@ class Parser:
             get = set_ = None
             auto = False
             if self.accept("=>"):
-                get = Node("accessor", line, body=None, expr=self.expr())
+                get = Node("accessor", line, body=None, expr=self.expr(), hidden=False)
                 self.expect(";")
             else:
                 self.expect("{")
                 while not self.accept("}"):
                     aline = self.line()
                     self.attributes()
+                    hidden = False      # { get; private set; }
                     while self.tok()[0] == "kw" and self.tok()[1] in ("private", "protected", "internal", "public", "readonly"):
+                        hidden = hidden or self.tok()[1] != "readonly"
                         self.pos += 1
                     which = self.ident("get or set")
                     if which not in ("get", "set", "init"):
                         self.err("get or set expected, not %r" % which)
                     block, e = self.body()
-                    acc = Node("accessor", aline, body=block, expr=e)
+                    acc = Node("accessor", aline, body=block, expr=e, hidden=hidden)
                     if block is None and e is None:
                         auto = True
                     if which == "get":
@@ -620,7 +622,8 @@ class Parser:
             if self.accept("="):
                 init = self.expr()
                 self.expect(";")
-            return [Node("prop", line, name=name, type=t, get=get, set=set_, auto=auto, init=init, mods=mods, index=index)]
+            return [Node("prop", line, name=name, type=t, get=get, set=set_, auto=auto, init=init, mods=mods, index=index,
+                         attrs=attrs)]
         if index is not None:
             self.err("an indexer needs { get; } and perhaps set")
         out = []
@@ -628,7 +631,7 @@ class Parser:
             init = None
             if self.accept("="):
                 init = self.array_init() if self.at("{") else self.expr()
-            out.append(Node("field", line, name=name, type=t, mods=mods, init=init, const=False))
+            out.append(Node("field", line, name=name, type=t, mods=mods, init=init, const=False, attrs=attrs))
             if not self.accept(","):
                 break
             name = self.ident()
@@ -1239,9 +1242,12 @@ class Parser:
         """At a "<" behind a name: <Type, Type>( ?"""
         i = self.pos + 1
         while True:
-            i = self.type_ahead(i)
-            if i is None:
+            r = self.type_ahead2(i)
+            if r is None:
                 return False
+            i, owed = r
+            if owed:                    # F<List<int>>(...): the >> closes both
+                return self.toks[i + 1][:2] == ("op", "(")
             if self.toks[i][:2] == ("op", ","):
                 i += 1
                 continue

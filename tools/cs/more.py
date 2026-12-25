@@ -12,6 +12,7 @@ other. Its Task<T> is the value itself, and await takes it as it is. There
 is one thread of control in a program here, so nothing is lost by that
 except the waiting.
 """
+import copy
 from .lex import CsError, tokens
 from .parse import Node, Parser
 from .funcs import walk, lambdas_in, free_names
@@ -443,10 +444,29 @@ class More:
                 names.append(m.name)
         return names
 
+    def stream_class(self, node):
+        """A stream of the program's own, written for .NET, overrides CanSeek, Length, Position, Seek and
+        SetLength. The Stream of the prelude has them as plain members over cs_length and cs_seek (so that
+        a stream without a place carries little): the class's own stand in front of them, and the two ask it."""
+        names = ("CanSeek", "Length", "Position", "Seek", "SetLength")
+        own = [m for m in node.members if m.kind in ("prop", "method") and m.name in names and "override" in m.mods]
+        for m in own:
+            m.mods = m.mods - {"override"}
+        if {"CanSeek", "Length", "Seek"} <= set(m.name for m in own):
+            text = "public override int cs_length() => CanSeek ? (int)Length : -1;\n" \
+                   "public override int cs_seek(int offset, int origin) => CanSeek ? (int)Seek(offset, (SeekOrigin)origin) : -1;\n"
+            p = Parser(tokens(text, self.path), self.path)
+            while p.tok()[0] != "eof":
+                for m in p.member(node.name, node.namespace):
+                    walk(m, lambda x: setattr(x, "line", node.line))
+                    node.members.append(m)
+
     def synthesize(self, c):
         """A struct compares and hashes by its fields; a record also has the properties and the constructor
         of its (int X, int Y), ToString, == and !=. Written as C# and read like the rest of the class."""
         node = c.node
+        if node.kind == "class" and not node.iface and node.bases and node.bases[0].name == "Stream" and not c.lib:
+            self.stream_class(node)
         if node.kind != "class" or node.iface or not (node.struct or node.is_record):
             return
         if node.struct:
@@ -525,6 +545,171 @@ class More:
                     walk(m, lambda x: setattr(x, "line", line))
                     added.append(m)
         node.members += added
+
+    # ---- JSON: the methods of cs_Json<T> (sdk/cs/lib/System.Text.Json.cs) ----
+    JSON_NUMBERS = {"byte": "Byte", "sbyte": "SByte", "short": "Int16", "ushort": "UInt16", "int": "Int32", "uint": "UInt32",
+                    "long": "Int64", "ulong": "UInt64", "float": "Single", "double": "Double", "decimal": "Decimal"}
+
+    def json_class(self, c):
+        """Write(to, value) and Read(from, options) for the type T that this cs_Json<T> is for. .NET asks the
+        type itself what is in it; here that is known now, and written out. The types of its parts get names
+        of their own in the class, cs_P0, cs_P1 ..."""
+        t = c.targs[0]
+        parts = []
+
+        def of(part):                   # cs_Json for the type of a part
+            c.binds["cs_P%d" % len(parts)] = part
+            parts.append(part)
+            return "cs_Json<cs_P%d>" % (len(parts) - 1)
+
+        if t is OBJECT:
+            write = "if (value == null) to.Raw(\"null\"); "
+            for k, name in enumerate(("string", "int", "bool", "double", "long")):
+                write += "else if (value is %s v%d) cs_Json<%s>.Write(to, v%d); " % (name, k, name, k)
+            write += "else throw new NotSupportedException(\"JsonSerializer: an object of this type inside an object field\");"
+            read = "return from;"
+        elif t.kind == "prim" and t.name in self.JSON_NUMBERS:
+            name = "System." + self.JSON_NUMBERS[t.name]
+            write = "to.Number(value);" if t.real and t.name != "decimal" else "to.Raw(value.ToString());"
+            read = 'if (!%s.TryParse(cs_JsonIn.Number("%s", from), out T v)) cs_JsonIn.Bad("%s", from); return v;' % (
+                t.name, name, name)
+        elif t is BOOL:
+            write, read = 'to.Raw(value ? "true" : "false");', "return cs_JsonIn.Flag(from);"
+        elif t is CHAR:
+            write, read = "cs_JsonIn.PutLetter(to, value);", "return cs_JsonIn.Letter(from);"
+        elif t is STRING:
+            write, read = "to.Text(value);", 'return cs_JsonIn.Text("System.String", from);'
+        elif t.kind == "enum":
+            write, read = "to.Raw(((int)value).ToString());", "return (T)cs_Json<int>.Read(from, options);"
+        elif t.kind == "nullable":
+            write = 'if (value == null) to.Raw("null"); else %s.Write(to, value.Value);' % of(t.elem)
+            read = "if (cs_JsonIn.IsNull(from)) return null; return cs_Json<cs_P0>.Read(from, options);"
+        elif t.kind == "array" and t.elem is BYTE:      # (bytes are text in JSON: base 64)
+            write = "to.Raw(value == null ? \"null\" : \"\\\"\" + Convert.ToBase64String(value) + \"\\\"\");"
+            read = 'string s = cs_JsonIn.Text("System.Byte[]", from); return s == null ? null : Convert.FromBase64String(s);'
+        elif t.kind in ("array", "list"):
+            j = of(t.elem)
+            write = 'if (value == null) { to.Raw("null"); return; } to.Open(\'[\'); foreach (var x in value) ' \
+                    "%s.Write(to, x); to.Close(']');" % j
+            read = 'if (cs_JsonIn.IsNull(from)) return null; cs_JsonIn.Want(JsonValueKind.Array, "%s", from); ' \
+                   "var all = new List<cs_P0>(); foreach (var e in from.EnumerateArray()) all.Add(%s.Read(e, options)); " \
+                   "return all%s;" % (t, j, ".ToArray()" if t.kind == "array" else "")
+        elif t.kind == "class":
+            write, read = self.json_object(c, t.info, of)
+        else:
+            self.err("JsonSerializer has no JSON for %s %s: it takes numbers, bool, char, string, enums, arrays, List, "
+                     "Dictionary, HashSet, DateTime, classes, structs and records" % (self.a(t), t), c.node)
+        text = "public static void Write(cs_JsonOut to, T value) { %s }\npublic static T Read(JsonElement from, " \
+               "JsonSerializerOptions options) { %s }\n" % (write, read)
+        node = copy.copy(c.node)
+        node.members = []
+        p = Parser(tokens(text, self.path), self.path)
+        while p.tok()[0] != "eof":
+            for m in p.member(node.name, node.namespace):
+                walk(m, lambda x: setattr(x, "line", node.line))
+                node.members.append(m)
+        c.node = node
+
+    def json_object(self, c, info, of):
+        """The bodies of Write and Read for a class, a struct, a record; and for those of the library that
+        have a shape of their own in JSON."""
+        name = info.generic.name if info.generic is not None else info.name
+        if name == "JsonElement":
+            return "if (value == null) to.Raw(\"null\"); else value.cs_Put(to);", "return from;"
+        if name in ("JsonNode", "JsonObject", "JsonArray", "JsonValue"):
+            as_ = "" if name == "JsonNode" else "?.As%s()" % name[4:]
+            return "JsonNode.cs_PutNode(to, value);", "return JsonNode.cs_Of(from)%s;" % as_
+        if name == "DateTime" and info.lib:
+            return 'to.Text(value.ToString("yyyy-MM-ddTHH:mm:ss"));', "return cs_JsonIn.Date(from);"
+        nothing = 'if (value == null) { to.Raw("null"); return; } '
+        null = "if (cs_JsonIn.IsNull(from)) return null; "
+        want = 'cs_JsonIn.Want(JsonValueKind.%%s, "%s", from); ' % info.full_name()
+        if name == "Dictionary" and info.lib:
+            k, v = info.targs
+            if k is not STRING and k.name not in self.JSON_NUMBERS:
+                self.err("JsonSerializer writes a Dictionary whose keys are strings or numbers, not %s" % k, c.node)
+            j = of(v)
+            c.binds["cs_K"] = k
+            return nothing + "to.Open('{'); foreach (var x in value) { to.Name(x.Key%s); %s.Write(to, x.Value); } " \
+                "to.Close('}');" % ("" if k is STRING else ".ToString()", j), \
+                null + want % "Object" + "var all = new T(); foreach (var p in from.EnumerateObject()) " \
+                "all[%s] = %s.Read(p.Value, options); return all;" % ("p.Name" if k is STRING else "%s.Parse(p.Name)" % k, j)
+        if name == "HashSet" and info.lib:
+            j = of(info.targs[0])
+            return nothing + "to.Open('['); foreach (var x in value) %s.Write(to, x); to.Close(']');" % j, \
+                null + want % "Array" + "var all = new T(); foreach (var e in from.EnumerateArray()) " \
+                "all.Add(%s.Read(e, options)); return all;" % j
+        if info.lib and name != "KeyValuePair":
+            self.err("JsonSerializer has no JSON for %s: put what you need of it into a class of your own" % info.name, c.node)
+        write = "to.Open('{'); " if info.struct else nothing + "to.Open('{'); "
+        read = "" if info.struct else null
+        read += want % "Object" + "JsonElement e; "
+        found, props = [], {}           # (name in C#, how its name in JSON is said, cs_Json for it, can be set, is a field)
+        b = info
+        while b is not None:            # (those of the class first, then those of what it extends)
+            self.resolve_class(b)
+            for n in b.node.members:
+                if n.kind not in ("prop", "field") or "public" not in n.mods or "static" in n.mods or n.name in props \
+                        or getattr(n, "index", None) is not None or getattr(n, "const", False):
+                    continue
+                if n.kind == "prop" and (n.get is None or n.get.hidden):
+                    continue
+                attrs = dict((a[:-9] if a.endswith("Attribute") else a, args) for a, args in getattr(n, "attrs", ()))
+                props[n.name] = None
+                if "JsonIgnore" in attrs:
+                    continue
+                t = b.fields[n.name].t if n.name in b.fields else b.props[n.name].t
+                said = None
+                if attrs.get("JsonPropertyName"):
+                    said = attrs["JsonPropertyName"][0][1]
+                    if said.kind != "str":
+                        self.err("[JsonPropertyName(...)] takes a string", n)
+                    said = said.value
+                props[n.name] = (n.name, said, of(t), n.kind == "field" or (n.set is not None and not n.set.hidden),
+                                 n.kind == "field", t)
+                found.append(props[n.name])
+            b = b.base
+        for x, said, j, _, field, _ in found:
+            one = "to.%s; %s.Write(to, value.%s); " % (
+                'Prop("%s")' % x if said is None else 'Name("%s")' % self.json_escaped(said), j, x)
+            write += "if (to.Options.IncludeFields) { %s} " % one if field else one
+        write += "to.Close('}');"
+        if info.abstract or info.iface:
+            return write, 'throw new NotSupportedException("Deserialization of interface or abstract types is not ' \
+                          "supported. Type '%s'.\");" % info.full_name()
+        ctors = [m for m in info.ctors if m.node is not None and "public" in m.node.mods]
+        taken, args = set(), []
+        if ctors and not info.struct and not any(not m.params for m in ctors):
+            if len(ctors) > 1:
+                return write, 'throw new NotSupportedException("Deserialization of types without a parameterless ' \
+                              "constructor or a singular parameterized constructor is not supported. Type '%s'.\");" \
+                              % info.full_name()
+            for k, p in enumerate(ctors[0].params):
+                at = [f for f in found if f[0].lower() == p.name.lower()]
+                if not at:
+                    self.err("JsonSerializer: the parameter %s of %s's constructor has no property of its name"
+                             % (p.name, info.name), c.node)
+                x, said, j, _, _, t = at[0]
+                taken.add(x)
+                tn = j[8:-1]
+                read += "%s a%d = default(%s); %s if (e != null) a%d = %s.Read(e, options); " % (
+                    tn, k, tn, self.json_member(x, said), k, j)
+                args.append("a%d" % k)
+        read += "var v = new T(%s); " % ", ".join(args)
+        for x, said, j, settable, field, _ in found:
+            if x not in taken and settable:
+                read += "%s if (e != null%s) v.%s = %s.Read(e, options); " % (
+                    self.json_member(x, said), " && options.IncludeFields" if field else "", x, j)
+        return write, read + "return v;"
+
+    @staticmethod
+    def json_escaped(s):
+        return s.replace("\\", "\\\\").replace('"', '\\"')
+
+    def json_member(self, name, said):
+        if said is None:
+            return 'e = cs_JsonIn.Member(from, "%s", options);' % name
+        return 'e = cs_JsonIn.Named(from, "%s", options);' % self.json_escaped(said)
 
     # ---- foreach over an object ----
     def foreach_class(self, n, v, ind):

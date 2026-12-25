@@ -20,6 +20,7 @@
 #include "util.cpp"
 #include "sha1.cpp"
 #include "store.cpp"
+#include "index.cpp"
 #include "sql.cpp"
 #include "exec.cpp"
 #include "proto.cpp"
@@ -119,7 +120,7 @@ void TermOut::column(const char *text, int length, int type, int w)
 {
     name[at] = text;
     len[at] = length;
-    right[at] = type == V_INT;
+    right[at] = type != V_STR;
     if (mode == T_MEASURE)
         width[at] = length;
     at++;

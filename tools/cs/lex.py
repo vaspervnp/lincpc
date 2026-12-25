@@ -42,6 +42,9 @@ DIRECTIVE = re.compile(r"#[ \t]*(\w+)[ \t]*([^\n]*)")
 DEFINES = {"LINCPC"}
 
 
+RAWHOLES = re.compile(r'(\$+)"""')
+
+
 class Lexer:
     def __init__(self, text, path, line=1, defines=None):
         self.s, self.path, self.i, self.line = text, path, 0, line
@@ -132,6 +135,54 @@ class Lexer:
             parts.append(("text", "".join(text)))
         return parts
 
+    def raw(self, braces):
+        """A string between three quotes or more, taken as it stands, on one line or on several; self.i is at the first
+        quote. What stands in front of the closing quotes of several lines is taken off every line. braces:
+        how many { begin a hole (the $ in front), 0 for a string without any. -> the text, or the parts."""
+        s = self.s
+        n = 0
+        while s[self.i:self.i + 1] == '"':
+            n += 1
+            self.i += 1
+        m = re.compile(r'(?<!")"{%d}(?!")' % n).search(s, self.i)
+        if not m:
+            self.err("the string does not end: it closes with %d quotes" % n)
+        body, line = s[self.i:m.start()], self.line
+        self.i = m.end()
+        self.line += body.count("\n")
+        if "\n" in body:
+            lines = body.replace("\r", "").split("\n")
+            indent = lines[-1]
+            if lines[0].strip() or indent.strip():
+                self.err("a string of several lines begins on the line after its quotes, and they close on a line of their own")
+            for k, l in enumerate(lines[1:-1]):
+                if l.strip() and not l.startswith(indent):
+                    self.line = line + 1 + k
+                    self.err("a line of this string begins further to the left than its closing quotes")
+            body = "\n".join(l[len(indent):] for l in lines[1:-1])
+            line += 1
+        if not braces:
+            for c in body:
+                self.char_code(c)
+            return body
+        sub, parts, text = Lexer(body, self.path, line), [], []
+        while sub.i < len(body):
+            c = body[sub.i]
+            if body.startswith("{" * braces, sub.i):
+                sub.i += braces
+                if text:
+                    parts.append(("text", "".join(text)))
+                    text = []
+                parts.append(sub.hole())
+                sub.i += braces - 1
+                continue
+            sub.i += 1
+            sub.line += c == "\n"
+            text.append(chr(sub.char_code(c)))
+        if text:
+            parts.append(("text", "".join(text)))
+        return parts
+
     def hole(self):
         """{expression[,alignment][:format]}; self.i is behind the {."""
         s, start, depth, line = self.s, self.i, 0, self.line
@@ -206,6 +257,14 @@ class Lexer:
                     self.i += 1
                 if word and word.group(1) in ("if", "elif", "else", "endif", "define", "undef"):
                     self.directive(word.group(1), word.group(2).split("//")[0].strip())
+                continue
+            if s.startswith('"""', self.i):
+                add("str", self.raw(0))
+                continue
+            m = RAWHOLES.match(s, self.i) if c == "$" else None
+            if m:
+                self.i = m.end(1)
+                add("interp", self.raw(len(m.group(1))))
                 continue
             if c == '"':
                 self.i += 1

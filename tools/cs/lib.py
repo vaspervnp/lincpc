@@ -311,7 +311,7 @@ class Lib:
             return Val("exit((int)%s)" % self.conv(vals[0], INT, node).code, VOID, pure=False)
         if tname == "GC":
             if name == "Collect":
-                return Val("cs_collect()", VOID, pure=False)
+                return Val("%s()" % self.rt("cs_gc"), VOID, pure=False)
             if name == "CollectionCount":
                 self.ins(args, node, 1, what)
                 return Val("((long)cs_gcs)", INT)

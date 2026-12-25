@@ -9,7 +9,7 @@ enum {
     K_DATABASE, K_DATABASES, K_TABLES, K_SHOW, K_USE, K_DESCRIBE, K_DESC, K_ASC, K_AND, K_OR, K_NOT, K_NULL, K_IS,
     K_LIKE, K_ORDER, K_BY, K_LIMIT, K_INT, K_INTEGER, K_VARCHAR, K_CHAR, K_PRIMARY, K_KEY, K_UNIQUE, K_AS, K_JOIN,
     K_INNER, K_ON, K_IF, K_EXISTS, K_GROUP, K_DIV, K_MOD, K_IN, K_BETWEEN, K_DEFAULT, K_TRUE, K_FALSE, K_EXPLAIN,
-    K_CROSS, K_LEFT, K_DISTINCT, K_HAVING,
+    K_CROSS, K_LEFT, K_DISTINCT, K_HAVING, K_RIGHT, K_OUTER,
     K_OFFSET, K_AUTO_INCREMENT, K_COUNT, K_SUM, K_MIN, K_MAX, K_AVG, K_COLUMNS, K_FIELDS, K_SCHEMA, K_SCHEMAS,
     K_USER, K_PASSWORD, K_FOR, K_IDENTIFIED, K_BEGIN, K_START, K_TRANSACTION, K_COMMIT, K_ROLLBACK, K_NAMES, K_WORK,
     K_FULL, K_SESSION, K_GLOBAL, K_VARIABLES,                   // SHOW [FULL | SESSION | GLOBAL] ...
@@ -75,6 +75,7 @@ static int keyword(const char *p, int n)        // its K_ number, or -1
         "select from where insert into values update set delete create drop table database databases tables show "
         "use describe desc asc and or not null is like order by limit int integer varchar char primary key unique "
         "as join inner on if exists group div mod in between default true false explain cross left distinct having "
+        "right outer "
         "offset auto_increment count sum min max avg columns fields schema schemas user password for identified "
         "begin start transaction commit rollback names work full session global variables status engines charset "
         "character collation index indexes keys triggers procedure function ");
@@ -298,16 +299,13 @@ static int column(const char *p, int n)         // a column, with the table's na
 
 static int aggregate(int fn)
 {
-    int e;
+    int e, distinct;
     int arg = 0;
     next();
     if (want('(') < 0)
         return -1;
-    if (gotk(K_DISTINCT)) {
-        unsupported("DISTINCT");
-        return -1;
-    }
-    if (fn == A_COUNT && got('*'))
+    distinct = gotk(K_DISTINCT);        // COUNT(DISTINCT x): every value once
+    if (fn == A_COUNT && !distinct && got('*'))
         fn = A_COUNT_ALL;
     else
         arg = expr();
@@ -321,6 +319,7 @@ static int aggregate(int fn)
     if (e < 0)
         return -1;
     g_node[e].num = g_st.nagg;
+    g_node[e].tab = distinct && fn < A_MIN;     // (of the smallest and the largest it is all the same)
     g_st.agg[g_st.nagg++] = e;
     return e;
 }
@@ -401,10 +400,8 @@ static int primary(void)
             return aggregate(A_MIN);
         if (tk == TK_KW + K_MAX)
             return aggregate(A_MAX);
-        if (tk == TK_KW + K_AVG) {
-            unsupported("AVG (numbers here are integers)");
-            return -1;
-        }
+        if (tk == TK_KW + K_AVG)
+            return aggregate(A_AVG);
         if (is_name() || tk == TK_KW + K_DATABASE) {
             p = tkp;
             n = tkn;
@@ -715,8 +712,7 @@ static int select(void)
     char *start;
     int e;
     g_st.kind = S_SELECT;
-    if (tk == TK_KW + K_DISTINCT)
-        return unsupported("DISTINCT");
+    g_st.distinct = gotk(K_DISTINCT);
     do {
         if (g_st.nsel == MAXSEL)
             return unsupported("more than 16 columns in an answer");
@@ -772,9 +768,16 @@ static int select(void)
                     return -1;
                 if (gotk(K_ON) && also(expr()) < 0)
                     return -1;
-            } else if (tk == TK_KW + K_LEFT)
-                return unsupported("LEFT JOIN");
-            else
+            } else if (tk == TK_KW + K_LEFT || tk == TK_KW + K_RIGHT) {
+                g_st.left = tk == TK_KW + K_LEFT ? 1 : 2;
+                next();
+                gotk(K_OUTER);
+                if (wantk(K_JOIN) < 0 || table_ref() < 0 || wantk(K_ON) < 0)
+                    return -1;
+                g_st.on = expr();
+                if (g_st.on < 0)
+                    return -1;
+            } else
                 break;
         }
     }
@@ -787,8 +790,15 @@ static int select(void)
         if (g_st.ngroup < 0)
             return -1;
     }
-    if (tk == TK_KW + K_HAVING)
-        return unsupported("HAVING");
+    if (gotk(K_HAVING)) {
+        e = g_nnodes;
+        g_st.having = expr();
+        if (g_st.having < 0)
+            return -1;
+        for (; e < g_nnodes; e++)       // names given with AS are good there: exec.cpp sees which they are
+            if (g_node[e].op == N_COL)
+                g_node[e].tab = 1;
+    }
     if (gotk(K_ORDER)) {
         if (wantk(K_BY) < 0)
             return -1;
@@ -866,6 +876,47 @@ static int update(void)
     return limit();
 }
 
+static int key_list_end(void)           // (length) and ASC or DESC behind the column of a key: read and left alone
+{
+    if (got('(')) {
+        next();
+        if (want(')') < 0)
+            return -1;
+    }
+    if (!gotk(K_ASC))
+        gotk(K_DESC);
+    return 0;
+}
+
+static int key_columns(Table *t, int flag)      // [name] (column): in CREATE TABLE
+{
+    const char *kp = 0;
+    const char *p;
+    int kn = 0;
+    int c, n;
+    if (is_name() && name(&kp, &kn) < 0)        // (the key's own name)
+        return -1;
+    if (want('(') < 0 || name(&p, &n) < 0 || key_list_end() < 0)
+        return -1;
+    c = tb_column(t, p, n);
+    if (c < 0)
+        return failn(1072, "Key column '%s' doesn't exist in table", p, n);
+    if (tk == ',') {
+        if (flag != F_INDEX)
+            return unsupported("a key of several columns");
+        while (tk != TK_EOF && tk != ')')       // an index only finds rows sooner: the first column will do
+            next();
+    }
+    if (want(')') < 0)
+        return -1;
+    t->col[c].flags |= flag;
+    if (!(flag & F_PRIMARY)) {          // (exec.cpp writes the name down)
+        g_st.setcol[c] = kp;
+        g_st.setlen[c] = kn;
+    }
+    return 0;
+}
+
 static int column_def(Table *t)
 {
     Column *k;
@@ -874,28 +925,12 @@ static int column_def(Table *t)
     if (tk == TK_KW + K_PRIMARY || tk == TK_KW + K_UNIQUE) {    // PRIMARY KEY (name), UNIQUE (name)
         c = tk == TK_KW + K_PRIMARY ? F_PRIMARY | F_NOTNULL : F_UNIQUE;
         next();
-        gotk(K_KEY);
-        if (is_name())
-            next();                     // (the key's own name)
-        if (want('(') < 0 || name(&p, &n) < 0)
-            return -1;
-        if (tk == ',')
-            return unsupported("a key of several columns");
-        if (want(')') < 0)
-            return -1;
-        n = tb_column(t, p, n);
-        if (n < 0)
-            return fail(1072, "Key column doesn't exist in table", 0);
-        t->col[n].flags |= c;
-        return 0;
+        if (!gotk(K_KEY))
+            gotk(K_INDEX);
+        return key_columns(t, c);
     }
-    if (gotk(K_KEY) || gotk(K_INDEX)) {         // KEY name (columns): there are no indexes
-        if (tk == TK_IDENT)
-            next();
-        while (tk != TK_EOF && tk != ')')
-            next();
-        return want(')');
-    }
+    if (gotk(K_KEY) || gotk(K_INDEX))           // KEY name (columns): an index of the first of them
+        return key_columns(t, F_INDEX);
     if (t->ncols == MAXCOLS)
         return fail(1117, "Too many columns: a HellenDB table has 16 at most", 0);
     if (name(&p, &n) < 0)
@@ -990,6 +1025,20 @@ static int create_table(void)
     return 0;
 }
 
+static int index_of(int unique)         // CREATE [UNIQUE] INDEX name ON table (column), DROP INDEX name ON table
+{
+    if (name(&g_st.str, &g_st.slen) < 0 || wantk(K_ON) < 0 || table_ref() < 0)
+        return -1;
+    if (g_st.kind == S_DROP_INDEX)
+        return 0;
+    g_st.full = unique;
+    if (want('(') < 0 || name(&g_st.setcol[0], &g_st.setlen[0]) < 0 || key_list_end() < 0)
+        return -1;
+    if (tk == ',')
+        return unsupported("an index of several columns");
+    return want(')');
+}
+
 static int user_name(void)              // 'name'@'host': the name
 {
     if (tk != TK_STR && !is_name())
@@ -1017,7 +1066,7 @@ static int password(void)               // PASSWORD('text'), or 'text'
 
 static int statement(void)
 {
-    int n;
+    int n, c;
     if (gotk(K_SELECT))
         return select();
     if (gotk(K_INSERT))
@@ -1035,6 +1084,10 @@ static int statement(void)
         return name(&g_st.db, &g_st.dblen);
     }
     if (gotk(K_DESCRIBE) || gotk(K_DESC) || gotk(K_EXPLAIN)) {
+        if (gotk(K_SELECT)) {           // EXPLAIN SELECT: how it would be done
+            g_st.explain = 1;
+            return select();
+        }
         g_st.kind = S_DESCRIBE;
         return table_ref();
     }
@@ -1057,6 +1110,15 @@ static int statement(void)
                 return -1;
         } else if (gotk(K_VARIABLES))
             g_st.kind = S_SHOW_VARS;
+        else if (gotk(K_INDEX) || gotk(K_INDEXES) || gotk(K_KEYS)) {
+            g_st.kind = S_SHOW_INDEX;
+            if (!gotk(K_FROM) && !gotk(K_IN))
+                return syntax();
+            if (table_ref() < 0)
+                return -1;
+            if ((gotk(K_FROM) || gotk(K_IN)) && name(&g_st.db, &g_st.dblen) < 0)
+                return -1;
+        }
         else if (tk >= TK_KW + K_STATUS) {      // what clients ask on their own (MySQL Workbench at every
             g_st.kind = S_SHOW_NONE;            // connection): HellenDB has none of it, the answer no rows
             while (tk != TK_EOF && tk != ';')
@@ -1075,6 +1137,13 @@ static int statement(void)
     if (tk == TK_KW + K_CREATE || tk == TK_KW + K_DROP) {
         n = tk == TK_KW + K_DROP;
         next();
+        c = !n && gotk(K_UNIQUE);
+        if (gotk(K_INDEX)) {
+            g_st.kind = n ? S_DROP_INDEX : S_CREATE_INDEX;
+            return index_of(c);
+        }
+        if (c)
+            return syntax();
         if (gotk(K_TABLE)) {
             if (!n)
                 return create_table();
@@ -1142,6 +1211,8 @@ int parse(char *sql)
     depth = 0;
     memset(&g_st, 0, sizeof(Stmt));
     g_st.where = -1;
+    g_st.having = -1;
+    g_st.on = -1;
     g_st.limit = -1;
     g_sql = sql;
     lx = sql;

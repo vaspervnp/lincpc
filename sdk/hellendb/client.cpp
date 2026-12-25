@@ -177,8 +177,10 @@ int c_login(const char *host, int port, const char *user, const char *password, 
     return 0;
 }
 
-static int c_numeric(int type)          // MariaDB's whole-number types
+static int c_numeric(int type)          // MariaDB's whole-number types: 1; decimals: 2
 {
+    if (type == 0 || type == 246)
+        return 2;
     return type == 1 || type == 2 || type == 3 || type == 8 || type == 9 || type == 13;
 }
 
@@ -242,7 +244,7 @@ static int c_run(const char *sql, Out *out)
             char *name = pool + used;
             used += strlen(name) + 1;
             numeric[i] = c_numeric(g_pk[at] & 255);
-            out->column(name, strlen(name), numeric[i] ? V_INT : V_STR, (int)v);
+            out->column(name, strlen(name), numeric[i] == 2 ? V_DEC : numeric[i] ? V_INT : V_STR, (int)v);
         }
     }
     out->columns_end();
@@ -262,7 +264,7 @@ static int c_run(const char *sql, Out *out)
         for (i = 0; i < ncol && at < n; i++) {
             v = c_lenenc(&at, &null);
             if (i < kept) {
-                val.type = null ? V_NULL : numeric[i] ? V_INT : V_STR;
+                val.type = null ? V_NULL : numeric[i] == 1 ? V_INT : V_STR;
                 val.str = g_pk + at;
                 val.len = at + (int)v > n ? n - at : (int)v;
                 val.num = 0;

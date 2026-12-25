@@ -167,6 +167,8 @@ def main():
         open(os.path.join(work, "SPR.SB"), "w").write(USES_SHEET)
         files.append((os.path.join(work, "SPR.SB"), "SPR.SB"))
         files.append((os.path.join(BUILD, "SBSPRITE"), "SBSPR"))
+        dsk2 = os.path.join(BUILD, "sb2.dsk")           # (the last three on a disc of their own: the first is full)
+        subprocess.run(["iDSK", dsk2, "-n"], check=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
         for path, name in files:
             p = os.path.join(work, name)
             if path != p:
@@ -174,8 +176,10 @@ def main():
                 if name.endswith(".SB"):
                     b = b + b"\x1a" * (-len(b) % 128)
                 open(p, "wb").write(b)
-            subprocess.run(["iDSK", dsk, "-i", p, "-t", "2" if name in ("SB", "SHAPE.BIN", "SBSPR") else "0"], check=True,
+            subprocess.run(["iDSK", dsk2 if name in ("SCR.SB", "SPR.SB", "SBSPR") else dsk, "-i", p, "-t", "2" if name in ("SB", "SHAPE.BIN", "SBSPR") else "0"], check=True,
                            stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        if min(cpctest.disc_free(d)[0] for d in (dsk, dsk2)) < 0:       # (iDSK says nothing: a file loses its end)
+            sys.exit("FAIL: a test disc is full")
         s = cctest.login(dsk)
         ok = cctest.until(s, "cp /media/fd0/sb /tmp/sb; chmod 755 /tmp/sb", "c0")   # (a line takes 98 characters)
         ok = cctest.until(s, "cp /media/fd0/shape.bin /tmp/SHAPE.BIN; cd /tmp", "c1") and ok
@@ -212,6 +216,7 @@ def main():
                   and got[len(want):] == ["mx=1"], lambda: got)
         # the screen of its own, as it is seen: mode 1, a bar, a letter of the system's font; the
         # picture stays until a key, and then the console is back
+        cctest.swap(s, dsk2)
         cctest.until(s, "cp /media/fd0/scr.sb /tmp/p.sb; clear", "cp")
         s.line("/tmp/sb p.sb", settle=0)
         for _ in range(60):

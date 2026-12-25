@@ -17,7 +17,7 @@ It is written in C++ for the SDK ([SDK.md](SDK.md)): `sdk/code/code.cpp` and the
 ```
 root@lincpc:/root# cpk install code                  (over the network)
 root@lincpc:/root# cpk -s /media/fd0 install code    (or with the code disc in the drive)
-2 to install: cc 1.0 code 1.0
+2 to install: cc 1.1 code 1.0
 ```
 
 **Memory.** You need a RAM expansion. The editor takes 32 of the 127 pages of process memory and `cc` takes 44 (before the screen moved to base RAM page 1 there were 64 pages), and the two are still never in memory together: for a build the editor steps aside (see "How a build works" below). The programs take RAM for files too: `cdb` alone is 28K of it. If a large file or a build by `csc` runs short, `rm /usr/bin/cdb` gives that back.

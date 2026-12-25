@@ -244,6 +244,8 @@ class Source:
     def __init__(self, path, incdirs):
         self.incdirs, self.defines, self.tokens = incdirs, {"__LINCPC__": "1"}, []
         self.everypart = set()          # #pragma everypart: functions every part gets a copy of
+        self.even = 0                   # #pragma evenlocals: every variable of a function begins at an even place of
+                                        # its frame, so that every word on the stack does (sdk/cs/csrt.cpp)
         self.newfn = None               # #pragma new: the function "new Class" gets its memory from
         self.checks = {}                # #pragma nonzero: functions that are a test for zero, done in line
         self.elems = {}                 # #pragma element: functions f(p, long) done by a routine that takes p in BC
@@ -324,6 +326,8 @@ class Source:
                 elif cmd == "pragma":
                     if rest.split()[:1] == ["everypart"]:
                         self.everypart.update(rest.split()[1:])
+                    elif rest.split() == ["evenlocals"]:
+                        self.even = 1
                     elif rest.split()[:1] == ["new"] and len(rest.split()) == 2:
                         self.newfn = rest.split()[1]
                     elif rest.split()[:1] == ["nonzero"] and len(rest.split()) == 3:
@@ -466,6 +470,7 @@ class Compiler:
         self.fnstrs = []                # strings that stay with the function being compiled
         self.everypart = source.everypart
         self.newfn = source.newfn
+        self.even = source.even
         self.checks = source.checks
         self.elems = source.elems
         self.speed = source.speed
@@ -1398,6 +1403,8 @@ class Compiler:
         if name in self.scopes[-1]:
             self.err("%s is declared twice" % name)
         self.frame += t.size()
+        if self.even:
+            self.frame += self.frame & 1
         if named:
             self.fvar(name, t, -self.frame)
         v = Var(name, t, "local", off=-self.frame)

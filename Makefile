@@ -97,7 +97,7 @@ $(BUILD)/HELLO: sdk/include/lincpc.inc $(SDKSRC)
 
 $(BUILD)/FM: sdk/include/lincpc.inc $(SDKSRC)
 	@mkdir -p $(BUILD)
-	$(PYTHON) tools/lcc.py sdk/examples/fm.cpp -o $(BUILD)/FM --pages 24
+	$(PYTHON) tools/lcc.py sdk/examples/fm.cpp -o $(BUILD)/FM --pages 30
 
 # cpk, the package manager (sdk/cpk/cpk.cpp, pkmanager.md): on the boot
 # disc, from where root copies it to /usr/bin once; every other package comes
@@ -193,7 +193,8 @@ $(APPDSK): $(APPS) tools/mkrepo.py
 # Its three stages (sdk/cc/cc0.c, cc1.c, cc2.c) are C that tools/lcc.py turns
 # into the LX programs CC, CC1 and CC2. CC1, the parser, is larger than a bank:
 # it is a program in two parts, and its data needs 44 pages of private memory. tools/mklib.py links the C library
-# once into LIBC.LIB, which the last stage puts in front of every program.
+# once into LIBC.LIB, which the last stage puts in front of every program (LIBCP.LIB: of every part of one
+# that is larger than a bank).
 # These and the compiler's own small headers are the package cc (tools/mkrepo.py),
 # on the code disc beside the editor.
 CCDISC := $(BUILD)/cc/disc
@@ -201,8 +202,9 @@ $(CCDISC)/CC: sdk/include/lincpc.inc $(SDKSRC) tools/mklib.py tools/cpmtext.py
 	@mkdir -p $(CCDISC)
 	@rm -f $(CCDISC)/CC
 	$(PYTHON) tools/lcc.py sdk/cc/cc1.c -o $(CCDISC)/CC1 --pages 44
-	$(PYTHON) tools/lcc.py sdk/cc/cc2.c -o $(CCDISC)/CC2 --pages 32
+	$(PYTHON) tools/lcc.py sdk/cc/cc2.c -o $(CCDISC)/CC2 --pages 44
 	$(PYTHON) tools/mklib.py -o $(CCDISC)/LIBC.LIB
+	$(PYTHON) tools/mklib.py --parts -o $(CCDISC)/LIBCP.LIB
 	$(PYTHON) tools/lcc.py sdk/cc/cc0.c -o $(CCDISC)/CC --pages 32
 
 # ---- 2. Extended DSK ------------------------------------------------------------
@@ -218,7 +220,7 @@ $(DSK): $(BUILD)/LCLOW.BIN $(BUILD)/LCLOAD.BIN $(BUILD)/HELLO $(BUILD)/FM $(BUIL
 	$(IDSK) $(DSK) -i src/boot/LINCPC.BAS -t 0
 	$(IDSK) $(DSK) -i $(BUILD)/LCLOAD.BIN -t 1 -c 8000 -e 8000
 	$(IDSK) $(DSK) -i $(BUILD)/LCLOW.BIN  -t 1 -c 4000
-	$(IDSK) $(DSK) -i $(BUILD)/LCROOT.BIN -t 1 -c 9000
+	$(IDSK) $(DSK) -i $(BUILD)/LCROOT.BIN -t 1 -c 8900
 	$(IDSK) $(DSK) -i $(BUILD)/LCK1.BIN   -t 1 -c 4000
 	$(IDSK) $(DSK) -i $(BUILD)/LCK2.BIN   -t 1 -c 4000
 	$(IDSK) $(DSK) -i $(BUILD)/LCU1.BIN   -t 1 -c 4000
@@ -265,7 +267,7 @@ HDBDSK  := $(DIST)/lincpc-hdb.dsk
 HDBSQL  := tests/hdb/shop.sql
 $(HDBPROG): sdk/include/lincpc.inc $(SDKSRC) $(HDBSRC)
 	@mkdir -p $(BUILD)/hdb
-	$(PYTHON) tools/lcc.py sdk/hellendb/hellendb.cpp -o $(HDBPROG) --pages 32
+	$(PYTHON) tools/lcc.py sdk/hellendb/hellendb.cpp -o $(HDBPROG) --pages 33
 hdb: $(HDBDSK)
 $(HDBDSK): $(HDBPROG) $(BUILD)/SERVICE $(HDBSQL) tools/mkrepo.py
 	@mkdir -p $(DIST)
@@ -1023,6 +1025,9 @@ test-keep: $(DSK) $(BUILD)/sb/SB $(BUILD)/cpcemu1m/libcpcheadless.so
 test-deskplay: $(DSK) $(BUILD)/desk/DESKNOTE $(BUILD)/desk/DESK $(BUILD)/desk/STARTX $(BUILD)/games/VROUVES2 \
                $(BUILD)/desk/kmod.bin $(BUILD)/cpcemu1m/libcpcheadless.so
 	CPCEMU_DIR=$(BUILD)/cpcemu1m $(PYTHON) tests/deskplay.py
+# The windows of C# programs (plan item 215): sdk/desk/plotcs.cs, its picture dot by dot, its dialogs.
+test-deskcs: $(DSK) $(BUILD)/desk/DESK $(BUILD)/desk/STARTX $(BUILD)/desk/kmod.bin $(BUILD)/cpcemu1m/libcpcheadless.so
+	CPCEMU_DIR=$(BUILD)/cpcemu1m $(PYTHON) tests/deskcs.py
 test-sbdesk: $(DSK) $(BUILD)/sb/SB $(BUILD)/desk/DESKSB $(BUILD)/desk/DESK $(BUILD)/desk/STARTX $(BUILD)/desk/DESKTERM \
              $(BUILD)/desk/SBHELP $(BUILD)/sb/HELP.HLP \
              $(BUILD)/desk/kmod.bin $(BUILD)/cpcemu1m/libcpcheadless.so
@@ -1032,6 +1037,7 @@ test-sbdesk: $(DSK) $(BUILD)/sb/SB $(BUILD)/desk/DESKSB $(BUILD)/desk/DESK $(BUI
 # on a plain 6128: run from /tmp, and a loop on the floppy disc, which stops.
 test-sh: $(DSK) $(BUILD)/cpcemu576/libcpcheadless.so
 	CPCEMU_DIR=$(BUILD)/cpcemu576 $(PYTHON) tests/shscript.py
+	env -u CPCEMU_DIR $(PYTHON) tests/shscript.py --plain
 
 # How fast C# arrays and collections are (docs/CSHARP.md): timed on the CPC,
 # what they compute checked against .NET.
@@ -1062,5 +1068,5 @@ clean:
 	rm -f $(BUILD)/*.BIN $(BUILD)/*.sym $(BUILD)/*.cpr $(BUILD)/*.rom $(BUILD)/*.bin
 	rm -rf $(DIST)
 
-.PHONY: test-charts test-chess all dsk rom src hdb games apps sprites hellendb check test test-gif test-keep test-paint test-music test-deskgames test-slides test-zip test-deskcal test-webpic test-deskmode test-winsize test-sb test-sbdesk test-sh test-savepace test-ramusr test-cpkcache test-ldcard test-svboot test-csspeed test-sdk test-parts test-cc test-cc-native test-fm \ test-irc test-joe test-desklogin test-sbwin test-deskedit test-deskplay test-termkeys
+.PHONY: test-deskcs test-charts test-chess all dsk rom src hdb games apps sprites hellendb check test test-gif test-keep test-paint test-music test-deskgames test-slides test-zip test-deskcal test-webpic test-deskmode test-winsize test-sb test-sbdesk test-sh test-savepace test-ramusr test-cpkcache test-ldcard test-svboot test-csspeed test-sdk test-parts test-cc test-cc-native test-fm \ test-irc test-joe test-desklogin test-sbwin test-deskedit test-deskplay test-termkeys
 	test-hdb test-hdb-cpc test-neofetch test-service test-cs test-snake test-code test-csc test-where test-areas test-trace test-cdb test-gfx test-snd test-romboot test-crypto test-sshd test-autosave test-kexec sshd sshd-pc test-vrouves test-editmd test-curl test-browse test-mail test-desk test-xlsx test-docx test-lang test-pccs pc-vrouves pc-comet lang desk code csc net sdk clean rvm win1984 mailbridge-setup

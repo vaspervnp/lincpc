@@ -17,6 +17,7 @@ is "boxed", a small object of its own that both point at.
 Which variables need a box is found before the method is compiled, by looking
 for their names inside the lambdas of its body.
 """
+import re
 from .lex import CsError
 from .parse import Node
 from .types import (T, Val, Field, Method, Param, Prop, ClassInfo, BOOL, INT, STRING, OBJECT, VOID, NULL, NEVER, GROUP,
@@ -201,6 +202,8 @@ class Funcs:
             chain.append(f["lam"])
         return None
 
+    ALLOCS = re.compile(r"\bnew \w|\b(?!cs_nn\b|cs_ns\b|cs_far\b)\w+\(")      # code that may make something
+
     def decl_lines(self, loc, t, v, ind):
         """The lines that declare the variable loc of type t and give it the value v (a Val, or None)."""
         if v is None and t.is_struct():         # a struct is there from the start, all zeroes
@@ -217,7 +220,12 @@ class Funcs:
             return ["%s%s%s%s;" % (ind, ctype, star, loc.cname)]
         if t.big:
             return ["%s%s %s;" % (ind, t.ctype(), loc.cname), "%s%s;" % (ind, self.put(loc.cname, v))]
-        return ["%s%s%s%s = %s;" % (ind, ctype, star, loc.cname, self.own(v).code)]
+        code = self.own(v).code
+        if t.is_ref() and self.ALLOCS.search(code):
+            # while the value is made the variable's place on the stack still holds what lay there: the
+            # array of the last round, or of the last call of this method. The collector would keep it
+            return ["%s%s%s%s = 0;" % (ind, ctype, star, loc.cname), "%s%s = %s;" % (ind, loc.cname, code)]
+        return ["%s%s%s%s = %s;" % (ind, ctype, star, loc.cname, code)]
 
     # ---- generic classes, interfaces and delegates ----
     def binds_now(self):
@@ -369,7 +377,7 @@ class Funcs:
                                                     self.params_text(fn)))
         if fields:
             decl += ["    %s *cs_init(%s);" % (lam.cname, ", ".join(params)), "    virtual void cs_scan();"]
-            marks = " ".join("cs_mark((char *)%s);" % f for f in refs)
+            marks = " ".join("cs_ref((char **)&%s);" % f for f in refs)
             self.bodies += ["%s *%s::cs_init(%s) { %s return this; }" % (lam.cname, lam.cname, ", ".join(params), " ".join(sets)),
                             "void %s::cs_scan() { %s }" % (lam.cname, marks), ""]
         self.lambda_decls += decl + ["};", ""]

@@ -100,4 +100,4 @@ rf13_e:
         db 0
 initrd_end:
         print "initrd bytes: ",initrd_end-initrd_start
-        assert initrd_end-initrd_start <= INITRD_PAGES*256, "seed image too big"
+        assert initrd_end-initrd_start <= SEED_PAGES*256, "seed image too big"

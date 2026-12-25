@@ -9,7 +9,7 @@ This is the reference of what a C or C++ program for LinCPC can call: every func
 | runs on | the PC (Python 3 and RASM) | the CPC, inside LinCPC (the package `cc`; a RAM expansion) |
 | language | C and a good part of C++ (section 2) | C with classes (section 2) |
 | headers | `sdk/include`, and with `-I` any other directory (the cryptography of `sdk/crypto`, say) | `/usr/include` on the CPC: short copies kept in `sdk/cc/include` |
-| library | `sdk/lib/crt0.asm`, `libx.asm` and `libc.asm`, assembled with the program; only the routines it calls are put in | `/usr/lib/libc.lib`: `crt0.asm` and all of `libc.asm` but the routines marked "lcc only", linked once by `tools/mklib.py`; every program carries all of it (1.6K) |
+| library | `sdk/lib/crt0.asm`, `libx.asm` and `libc.asm`, assembled with the program; only the routines it calls are put in | `/usr/lib/libc.lib`: `crt0.asm` and all of `libc.asm` but the routines marked "lcc only", linked once by `tools/mklib.py`; every program carries all of it (2.1K). Every part of a program that is larger than a bank carries `/usr/lib/libcp.lib`, the same with its variables in private memory |
 | `long`, `float` | yes (`libx.asm`) | no |
 
 Both compilers follow the same conventions, so a routine of the library is the same routine for both: arguments pushed last one first, the result in HL (DE and HL for a `long` or a `float`), IX and IY kept, the C name `f` is the label `_f` ([SDK.md](SDK.md), section 5).
@@ -123,6 +123,7 @@ A program has its **image** (code, constants, globals; in a bank) and its **priv
 | `#pragma new name` | `new Class` takes its memory from the program's function `name(size)` instead of `malloc` |
 | `#pragma nonzero name other` | a call `name(x)` is `x` itself, with `other()` called first when it is 0 (a check done in line) |
 | `#pragma element name routine [function]` | a call `name(p, i)` is the assembly routine, with `p` in BC and the `long` `i` in DEHL |
+| `#pragma evenlocals` | every local variable begins at an even place of its frame (the collector of the C# runtime reads the stack by words) |
 | `#pragma speed name ...`, `#pragma loops name ...` | the functions, or their loops, are left as they were compiled: no repeated code is shared out of them |
 
 **Costs worth knowing.** The Z80 has no multiplication and no division. `__mul` (16 × 16 bits) runs a loop over the bits; a 16-bit division takes about 1400 T-states. `long` and `float` arithmetic are library routines of 24 to 32 steps for a multiplication or division (a `long` one between numbers that fit in 16 bits takes 16 steps). A call of a compiled function costs a frame (`call __enter`); a call into another part of a program in parts about 800 T-states ([SDK.md](SDK.md), section 3).
@@ -205,10 +206,18 @@ There is no `strncpy`, `strncmp`, `strrchr`, `strstr`, `strdup`, `sprintf` or `t
 | | |
 |---|---|
 | `float fabs(float x)` | `x` without its sign. |
-| `float sqrt(float x)` | Five steps of Newton's method from a guess of half the exponent; 0 for a negative `x`. |
-| `float floor(float x)` | The largest whole number not above `x` (`floor(-1.5)` is −2). |
+| `float sqrt(float x)` | Five steps of Newton's method from a guess of half the exponent; 0 for a negative `x`. 14 ms. |
+| `float floor(float x)`, `float ceil(float x)` | The largest whole number not above `x` (`floor(-1.5)` is −2), the smallest not below it. |
+| `float sin(float x)`, `float cos(float x)`, `float tan(float x)` | Of an angle in radians. 24 ms, `tan` 49. From 1048576 on a `float` says nothing of an angle any more: as of 0. |
+| `float atan(float x)`, `float atan2(float y, float x)` | The angle whose tangent is `x`, −π/2 to π/2; the angle of the point (`x`, `y`), −π to π. 18 to 20 ms. |
+| `float exp(float x)` | e to the power of `x`; `inf` above 88.7, 0 below −87.3. 26 ms. |
+| `float log(float x)`, `float log10(float x)` | The natural logarithm, and that of base 10. 28 to 30 ms. Of 0 and of what is below it: `-inf`. |
+| `float pow(float x, float y)` | `x` to the power of `y`. A whole `y` of −255 to 255 multiplies (`pow(x, 3)`: 7 ms, and any sign of `x`); otherwise `exp(y * log(x))`, 52 ms, 0 for a negative `x`. |
+| `M_PI`, `M_E` | π and e. |
 
-There is no `sin`, `cos`, `exp`, `log` or `pow` yet (plan.md, Proposed). `float` itself: six to seven digits, the four operations rounded as IEEE 754 says (the same bits as a PC), no numbers below 1.2e-38 (they become 0), no NaN, a division by 0 gives `inf` ([SDK.md](SDK.md), section 2). A cast from `float` to `int` or `long` cuts off what is behind the point.
+**How exact they are**: at 40 points in each of three ranges a function, against the PC's double precision, the result was the nearest `float` or the one beside it (`tan` and `atan2` two beside it, once each). `pow` with a `y` that has a fraction loses more the larger the result is: up to 14 steps of the last bit, so five to six digits. They take the angle, or the number, into a small range and work out a polynomial there (the coefficients of the Cephes library). A program has only what it calls, 0.5K to 1K each beside the `float` arithmetic. A picture or a game that needs many sines makes a table of them once at its start.
+
+`float` itself: six to seven digits, the four operations rounded as IEEE 754 says (the same bits as a PC), no numbers below 1.2e-38 (they become 0), no NaN, a division by 0 gives `inf` ([SDK.md](SDK.md), section 2). A cast from `float` to `int` or `long` cuts off what is behind the point.
 
 ### 5.5 setjmp.h
 

@@ -13,18 +13,22 @@ cmd_init:
         SYS NR_GETPID
         dec a
         jr z,.pid1
-        SAY "init: must be process 1\n"
+        SAY "not PID 1\n"
         ld a,1
         ret
 .pid1   ld a,4
         SYS NR_VT                       ; init itself has no terminal
-        ld hl,in_s_sh                   ; /etc/rc: what root wants done at
-        ld de,in_s_rc                   ; every boot (swapon, telnetd ...)
-        ld bc,in_attr
+        ld hl,in_s_null                 ; descriptor 0, and 0-2 of rc's shell:
+        ld b,O_RDWR                     ; without them the first file a line of
+        SYS NR_OPEN                     ; rc wrote was the output of all of it,
+        ld hl,in_s_sh                   ; open until the end
+        ld de,in_s_rc                   ; /etc/rc: what root wants done at
+        ld bc,in_nullio                 ; every boot (swapon, telnetd ...)
         SYS NR_SPAWN
         xor a
-        ld de,#FFFF
-        call in_getty                   ; tty1 right away
+        SYS NR_CLOSE
+        xor a
+        call in_gettyn                  ; tty1 right away
 .loop
 .reap   xor a
         ld b,WNOHANG
@@ -40,8 +44,7 @@ cmd_init:
         jr nc,.vn
         push af
         push bc
-        ld de,#FFFF
-        call in_getty
+        call in_gettyn
         pop bc
         pop af
 .vn     inc a
@@ -75,6 +78,8 @@ cmd_init:
 
 ; in_getty - A = terminal (0-5 tty1-6, 6-13 pts0-7), DE = uid of a session
 ; that needs no password (window opened from a running session) or #FFFF
+in_gettyn:
+        ld de,#FFFF
 in_getty:
         ld c,a
         push de
@@ -115,6 +120,10 @@ in_getty:
         ret
 in_attr:
         db #FF,#FF,#FF,1                ; no descriptors, own process group
+in_s_null:
+        db "/dev/null"
+in_nullio:
+        db 0,0,0,1                      ; (the first is the end of the name, too)
 in_s_sh:
         db "/bin/sh",0
 in_s_rc:

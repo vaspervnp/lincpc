@@ -142,8 +142,25 @@ while test -f /tmp/busy; do sleep 5; done
 
 - `if LIST; then ... elif LIST; then ... else ... fi`; `while LIST; do ... done` repeats while the commands succeed, `until` while they fail; `for NAME in WORDS; do ... done` gives NAME each word in turn, after `$`, `~` and `*` have done their work (once, at the start). `break` and `continue` act on the innermost loop. A condition is any commands; its status decides, as `$?` shows it.
 - A keyword starts a line or follows a `;`, so `if test -f x; then echo yes; fi` works on one line too. Blocks nest eight deep.
-- They work in scripts only, not at the prompt. A loop goes back in its file, which a file on a floppy disc does not allow (`sh: no loops on floppy`): copy such a script to your home or `/tmp` first. A block that is wrong (a `fi` without `if`, more than eight deep, a `for` without `in`) ends the script with `sh: if or loop wrong`. The blocks borrow the memory of the line history: after `. file` with blocks, the up arrow finds nothing.
-- `test` (or `[ ... ]`) checks one thing: `-e`, `-f`, `-d` FILE (there, a file, a directory), `-z` and `-n` TEXT (empty, not empty), `A = B` and `A != B` for text, `-eq -ne -lt -le -gt -ge` for whole numbers from -32768 to 32767; `!` in front turns it round. It sets `$?` to 0 if it holds, 1 if not, 2 if it makes no sense. There is no arithmetic: count with files, or with the words of a `for`.
+- **At the prompt** too, and in `sh -c`, on a machine with a RAM expansion (base 0.9.8): `for f in *.c; do echo $f; done`. A line that leaves a block open is answered with `> `, and the block runs when its `fi` or `done` has come; Ctrl+C there gives it up. Ctrl+C also ends a loop that runs, a script's as well when the program it was running ends of it. The up arrow brings the line back. (The shell writes the block to a file in `/tmp` and runs that.)
+- A loop goes back in its file, which a file on a floppy disc does not allow (`sh: no loops on floppy`): copy such a script to your home or `/tmp` first. A block that is wrong (a `fi` without `if`, more than eight deep, a `for` without `in`) ends the script with `sh: if or loop wrong`. The blocks borrow the memory of the line history: after `. file` with blocks, the up arrow finds nothing.
+- `test` (or `[ ... ]`) checks one thing: `-e`, `-f`, `-d` FILE (there, a file, a directory), `-z` and `-n` TEXT (empty, not empty), `A = B` and `A != B` for text, `-eq -ne -lt -le -gt -ge` for whole numbers from -32768 to 32767; `!` in front turns it round. It sets `$?` to 0 if it holds, 1 if not, 2 if it makes no sense.
+
+**Arithmetic**, with a RAM expansion: `$((EXPR))` is the value of a sum in whole numbers of 32 bits (-2147483648 to 2147483647), anywhere in a line, at the prompt and in scripts:
+
+```
+root@lincpc:/# i=0; while [ $i -lt 3 ]; do i=$((i+1)); echo $i $((i*i)); done
+1 1
+2 4
+3 9
+root@lincpc:/# echo $(( (100 - 32) * 5 / 9 )) $((0xC000 + 80)) $((17 % 5))
+37 49232 2
+```
+
+- `* / %`, `+ -`, `<< >>`, `< <= > >=`, `== !=`, `&`, `^`, `|`, `&&`, `||`, which bind in this order as in C, brackets, and `- + ! ~` in front. A comparison is 1 or 0. Numbers are decimal, or hexadecimal with `0x`; a name is the variable's value (with or without a `$`), 0 if it is not a number.
+- Write a sum that has `|`, `||` or `&&` between double quotes, `"$((a || b))"`: the shell cuts its line at those before it looks further.
+- What is wrong is said (`sh: division by 0`, `sh: $((...)) is wrong`), and the command does not run. `test` compares numbers of 16 bits: for larger ones, `[ $((a > b)) = 1 ]`. There is no `=`, `++` or `+=` inside: `i=$((i+1))`.
+- On a plain 6128 there is no memory for this code: `$((1+2))` stays as it is, and `for` at the prompt is a command that is not found.
 
 **The editor.** `edit file` shows the file a screen at a time with a bar on the current line; a file that does not exist starts empty and is created by the first line you add.
 
@@ -405,7 +422,7 @@ root@lincpc:/root# swapoff
 
 `swapon` creates `LINCPC.SWP` on the SD card (128K; `swapon 512` for another size, 32K to 1024K). From then on a full memory does not mean `No space left on device`: the oldest pages of file data are written to that file, and read back when somebody needs them. A 60K file fits on a machine with 22K free. `free` shows how much of the swap file is in use. `swapoff` brings everything back and removes the file; it answers `Out of memory` if what is out no longer fits.
 
-- To have it at every boot, take the `#` away from `swapon` in `/etc/rc`. That file is a shell script that `init` runs once, as root, before the first login; the services of section 15 start there too.
+- To have it at every boot, take the `#` away from `swapon` in `/etc/rc`. That file is a shell script that `init` runs once, as root, before the first login. Its commands have `/dev/null` as their input and output: what they say goes where a `>` sends it, or nowhere; the services of section 15 start there too.
 - `sync`, `shutdown` and `reboot` save swapped pages with the rest. If the saved system has grown larger than memory, the kernel starts the swap file by itself at the next boot (`dmesg`: `vfs: the saved system is larger than memory: swap file started`).
 - Without an M4 Board `swapon` answers `No such device`.
 
@@ -452,15 +469,17 @@ Each panel shows a directory, the one you start it in and `/`: directories first
 | `2` | read both directories again |
 | `3` | view the file a page at a time: SPACE for the next page, `0` to come back |
 | `4` | change it with `edit` |
-| `5` | copy the file to the directory of the other panel |
-| `6` | move it there |
+| SPACE | mark the entry (`*` in front of it), or no longer; the bar goes on |
+| `*` | turn all marks round: from none, everything is marked |
+| `5` | copy to the directory of the other panel |
+| `6` | move there |
 | `7` | make a directory |
-| `8` | delete the file, or the directory if it is empty |
+| `8` | delete |
 | `0` or `Q` | leave |
 
-Copy, move and delete ask first, and `y` does it; the question says so when a file of that name is already there and would be replaced. CTRL+C ends a program that was started with RETURN, not the manager. The manager may do what the user who started it may do; what the system refuses is shown with its reason (`skel: Directory not empty`). A directory moves only within a file system, a file anywhere. A panel shows the first 96 entries of a directory. `fm -a` draws the frames with `+ - |`: use it in a telnet session, where the CPC's line characters do not exist.
+`5`, `6` and `8` take what is marked, or else the entry under the bar; a directory goes with all that is in it. They ask first, and `y` does it; the question says so when a file of that name is already there and would be replaced, and a directory that is not empty is deleted only after a second question. When both panels show the same directory, `5` and `6` ask for another name. CTRL+C ends a program that was started with RETURN, not the manager. The manager may do what the user who started it may do; what the system refuses is shown with its path and the reason, and the work ends there. A directory of 80 files in four levels is copied in 19 s and deleted in 5 (in the RAM file system). A panel shows the first 96 entries of a directory. `fm -a` draws the frames with `+ - |`: use it in a telnet session, where the CPC's line characters do not exist.
 
-`fm` is also the SDK's large example, C++ with classes: `sdk/examples/fm.cpp`, on the source disc as `FM.CPP`. `3` on it shows the program its own text, and `cc`, once installed, builds it on the CPC in about a minute and a quarter: `cc fm.cpp -m 24 -o /usr/bin/fm`.
+`fm` is also the SDK's large example, C++ with classes: `sdk/examples/fm.cpp`, on the source disc as `FM.CPP`. `3` on it shows the program its own text, and `cc`, once installed, builds it on the CPC in just under two minutes, as a program in two parts: `cc fm.cpp -m 30 -o /usr/bin/fm`.
 
 ![fm showing its own source](img/fm-view.png)
 
@@ -468,7 +487,7 @@ Copy, move and delete ask first, and `y` does it; the question says so when a fi
 
 ```
 root@lincpc:/root# cpk install cc                    (or, with the code disc in: cpk -s /media/fd0 install cc)
-cc 1.0 is installed
+cc 1.1 is installed
 root@lincpc:/root# su cpc
 cpc@lincpc:/root$ cd
 cpc@lincpc:/home/cpc$ edit sq.c
@@ -543,7 +562,7 @@ HellenDB answers a part of MariaDB's SQL, at the keyboard and over the network. 
 
 ```
 root@lincpc:/root# cpk install hellendb              (or from its disc: cpk -s /media/fd0 install hellendb)
-2 to install: service 1.0 hellendb 1.4
+2 to install: service 1.0 hellendb 1.5
 root@lincpc:/root# hellendb
 HellenDB 10.6.0-HellenDB-0.1. Statements end with ;  quit leaves.
 

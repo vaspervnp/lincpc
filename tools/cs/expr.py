@@ -135,7 +135,7 @@ class Exprs:
     def user_conv(self, s, t, explicit):
         """The conversion operator a class declares from s to t, or None."""
         names = ("op_implicit", "op_explicit") if explicit else ("op_implicit",)
-        for c in [x.info for x in (s, t) if x.is_cls()]:
+        for c in [c for x in (s, t) if x.is_cls() for c in x.info.chain()]:
             for name in names:
                 for m in c.methods.get(name, []):
                     if m.ret is t and (m.params[0].t is s or self.can_std(Val("", s), m.params[0].t) is not None):

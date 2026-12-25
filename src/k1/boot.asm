@@ -32,7 +32,7 @@ kinit:
         ld d,0                          ; owner: pool
         or a
         jr nz,.n0
-        ld e,INITRD_PAGES               ; base page 1 starts with the seed
+        ld e,SEED_PAGES                 ; base page 1 starts with the seed
         inc d                           ; (with a RAM expansion it becomes
         ld a,(nbanks)                   ; the screen: none of it for the pool)
         cp 6
@@ -303,7 +303,7 @@ fs_init:
         ld hl,(seed_pg)                 ; base RAM page 1, or pages kinit
         ld (ird_page),hl                ; moved it to
         call fs_unpack
-.mounts ld b,INITRD_PAGES               ; the seed is no longer needed: give
+.mounts ld b,SEED_PAGES                 ; the seed is no longer needed: give
         ld hl,(seed_pg)                 ; its pages to the pool - except page
 .fr     ld a,h                          ; id 0, which means "no page"
         or l
@@ -360,7 +360,7 @@ seed_id:
         ld hl,0
         ld (fs_seed),hl
         ld hl,(seed_pg)
-        ld b,INITRD_PAGES
+        ld b,SEED_PAGES
 .page   push bc
         push hl
         xor a

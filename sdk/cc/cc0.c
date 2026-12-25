@@ -553,7 +553,7 @@ void lex(void)
 
 int main(int argc, char **argv)
 {
-    char out[40];
+    char out[130];              /* (an argument is at most as long as a command line) */
     char *src = 0;
     char *dot;
     int i;
@@ -590,6 +590,10 @@ int main(int argc, char **argv)
         }
         *dot = 0;
     }
+    if (strlen(out) > 39) {
+        puts("cc: the name of the program is too long");
+        return 2;
+    }
     ofd = open(TOKFILE, O_WRONLY | O_CREAT | O_TRUNC, 0600);
     nfd = open(NAMFILE, O_WRONLY | O_CREAT | O_TRUNC, 0600);
     if (ofd < 0 || nfd < 0) {
@@ -622,6 +626,7 @@ int main(int argc, char **argv)
     oflush();
     close(ofd);
     close(nfd);
+    close(ifd);                 /* (cc2 may need all eight files a process can have open) */
 #ifdef __LINCPC__
     exec("/usr/bin/cc1", "");
     puts("cc: cannot start /usr/bin/cc1");

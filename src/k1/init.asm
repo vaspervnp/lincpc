@@ -22,12 +22,22 @@ kmain:
         call fs_restamp                 ; the seeded files date from this boot
         ld a,1                          ; "init: starting /sbin/init" (K2: k2_msg)
         FARCALL k2_msg
-        ld hl,#100 + K1_STAY            ; the pages of the boot's code (boot.asm
-        ld b,K1_PAGES - K1_STAY         ; of both kernel banks: bank index 1
-        call .free                      ; and 2) go to the pool
+        ld a,(nbanks)                   ; the pages of the boot's code (boot.asm of
+        cp 6                            ; both kernel banks: bank index 1 and 2) go
+        jr c,.plain                     ; to the pool; with a RAM expansion they
+        exx                             ; take what came behind the seed, which lies
+        ld hl,sx_move                   ; in the expansion's first bank (u1/shx.asm)
+        exx
+        ld a,(bank_tab+5)
+        call ucall
+        jr .up
+.plain  ld hl,#100 + K1_STAY
+        ld b,K1_PAGES - K1_STAY
+        call .free
         ld hl,#200 + K2_STAY
         ld b,K2_PAGES - K2_STAY
         call .free
+.up
         xor a
         ld (kcon_on),a
         ld hl,str_init
@@ -39,7 +49,7 @@ kmain:
         push af
         ld a,1
         ld (kcon_on),a
-        KMSG "panic: cannot execute /sbin/init, errno "
+        KMSG "panic: no /sbin/init, "
         pop af
         ld l,a
         ld h,0

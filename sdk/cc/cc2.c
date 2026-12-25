@@ -9,6 +9,15 @@
  * program, PROG.map: where its functions and the code of its lines are (the
  * format is in tools/lcc.py, write_map; here the lines come in the order of
  * the code and the functions after them).
+ *
+ * A program that is larger than a bank becomes one in several parts (the format
+ * is in src/k1/exec.asm, how they work together in tools/mklx.py): the functions
+ * in their order, each part filled to the brim behind a library of its own
+ * (LIBPARTS, whose variables are not in the code). The data goes to the private
+ * memory, where all parts see it, and in front of it a far call record for every
+ * function: a call of a function in another part, and the address of any function,
+ * is that of its record. The intermediate code is read once for the sizes, once
+ * for the parts together, once for the data and once for the map.
  */
 #include "cc.h"
 
@@ -92,21 +101,40 @@ unsigned char tp[] = {
     0x7E, 0x23, 0x66, 0x6F, 0xCD, X, XH + H_JPHL        /*        hl = (hl) / call __jphl */
 };
 
-enum { S_NONE, S_CODE, S_DATA, S_BSS, S_NUM, S_LIB };  /* what a label is */
+/* what a label is; S_PRIV: a variable of the library in private memory (errno; in LIBPARTS its address is
+   PRIV and more) */
+enum { S_NONE, S_CODE, S_DATA, S_BSS, S_NUM, S_LIB, S_PRIV, PRIV = 0x8000 };
 
 int tix[I_COUNT - I_FRAME];     /* where each template starts */
 int pass;                       /* 0 sizes, 1 code, 2 data, 3 and 4 the addresses in them */
 int sect;                       /* 0: in the code, 1: in the data */
 unsigned pc[2], base[2];        /* bytes written of each, and where each starts */
-unsigned bss, nrel;
+unsigned bss, nrel, dsize;
 unsigned *lab;                  /* the labels: address or value */
 char *lsec;
 unsigned nlab, mainlab;
 int irfd, lfd;
 unsigned hlp[NHELP];
-unsigned lsize, lrel, mainop, xsize, lstart;    /* of the library file */
+unsigned lsize, lrel, ldrel, mainop, xsize, lstart, partop, partsop;    /* of the library file */
 char *xt;                       /* its table of names */
 char outname[44];
+
+/* several parts */
+enum { PARTMAX = 15872, MAXPARTS = 8, MAXF = 600, FARSTACK = 192, FILEMAX = 65408 };
+int np;                         /* how many (0: it is a program in one part) */
+int cur;                        /* the one being written */
+unsigned pst[MAXPARTS + 2];     /* where each starts in the code, as pass 0 counted it */
+int *fl;                        /* the functions as they follow each other: their labels, */
+int nf;                         /* and how many */
+unsigned tail;                  /* where the names begin in the intermediate code, */
+unsigned irpos;                 /* and the next part's functions */
+unsigned dlen, recs, dhead;     /* the private memory: the library's part of it, the far call records, the program's */
+/* the part's two tables: words that are addresses in the part, and in the data. They are made while the
+   code is written, which they follow, and wait in two files: TABFILE and the same with "2" behind it */
+int rfd[2];
+char rbuf[2][64];
+unsigned rn[2], rend[2];        /* bytes of them, and where the last word ended */
+unsigned fpos;                  /* bytes in the file so far */
 char srcs[8][24];               /* the map: the files named so far, */
 int nsrc, cursrc;               /* how many, and the one the lines are of */
 int pages;
@@ -118,6 +146,10 @@ void fail(char *msg, char *what)
     printf("cc: %s%s\n", msg, what);
     close(ofd);
     unlink(IRFILE);
+    if (np) {
+        unlink(TABFILE);
+        unlink(TABFILE "2");
+    }
     if (pass)
         unlink(outname);
     exit(1);
@@ -130,19 +162,87 @@ void ob(int b)                  /* a byte of the program */
     pc[sect]++;
 }
 
+void tabb(int t, int b)         /* a byte of a table */
+{
+    rbuf[t][rn[t]++ & 63] = b;
+    if (!(rn[t] & 63))
+        write(rfd[t], rbuf[t], 64);
+}
+
+void addrel(int t, unsigned at) /* the word at that place of the part is an address */
+{
+    unsigned d = at - rend[t];
+    while (d >= 255) {          /* the distance from the end of the one before; 255: further */
+        tabb(t, 255);
+        d = d - 255;
+    }
+    tabb(t, d);
+    rend[t] = at + 2;
+}
+
 void reloc(void)                /* the word that follows is an address */
 {
-    if (!pass)
+    if (np) {
+        if (pass == 1 + sect)
+            addrel(0, base[sect] + pc[sect]);
+    } else if (!pass)
         nrel++;
     else if (pass == 3 + sect)
         put2(base[sect] + pc[sect]);
 }
 
-void oaddr(int l)               /* the address of label l */
+unsigned record(int l)          /* where the far call record of a function is */
+{
+    int a = 0, b = nf, m;
+    while (b - a > 1) {
+        m = (a + b) / 2;
+        if (lab[fl[m]] > lab[l])
+            b = m;
+        else
+            a = m;
+    }
+    return recs + 4 * (MAXPARTS + a);
+}
+
+int here(int l)                 /* is this place in the code in the part that is being written? */
+{
+    return lab[l] >= pst[cur] && lab[l] < pst[cur + 1];
+}
+
+void paddr(int l, int taken)    /* oaddr in a program of several parts */
+{
+    unsigned a = lab[l];
+    int k = lsec[l], t = 1;
+    if (k == S_NUM)
+        t = -1;
+    else if (k == S_PRIV)
+        ;
+    else if (k == S_DATA)
+        a = a + dhead;
+    else if (k == S_BSS)
+        a = a + dhead + dsize;
+    else if (k == S_CODE && (taken || !here(l)))
+        a = record(l);
+    else {
+        t = 0;
+        if (k == S_CODE)
+            a = a + base[0];
+    }
+    if (t >= 0 && pass == 1 + sect)
+        addrel(t, base[sect] + pc[sect]);
+    ob(a);
+    ob(a >> 8);
+}
+
+void oaddr(int l, int taken)    /* the address of label l; taken: it is not called here, but kept */
 {
     unsigned a = lab[l];
     if (pass && !lsec[l])
         fail("internal error: a label is missing", "");
+    if (np) {
+        paddr(l, taken);
+        return;
+    }
     if (lsec[l] != S_NUM)
         reloc();
     ob(a);
@@ -164,6 +264,7 @@ void external(void)             /* I_EXT: a name that the library must have */
     char name[66];
     char *p, *q;
     int n, l, i;
+    unsigned a;
     l = get2();
     n = getb();
     for (i = 0; i < n; i++)
@@ -178,7 +279,8 @@ void external(void)             /* I_EXT: a name that the library must have */
             for (i = 0; i < n && q[i] == name[i]; i++)
                 ;
             if (i == n) {
-                define(l, S_LIB, (q[n] & 255) | (q[n + 1] & 255) << 8);
+                a = (q[n] & 255) | (q[n + 1] & 255) << 8;
+                define(l, a >= PRIV ? S_PRIV : S_LIB, a & 0x7FFF);
                 return;
             }
         }
@@ -216,9 +318,18 @@ void mdec(unsigned v)           /* the map: " " and the number */
         putb(num[--n]);
 }
 
-void mname(unsigned a)          /* the map: "f addr name", the name from the intermediate code */
+void mname(int l)               /* the map: "f addr name", the name from the intermediate code */
 {
     int n;
+    unsigned a = lab[l];
+    if (np) {
+        if (!here(l)) {
+            for (n = getb(); n; n--)
+                getb();
+            return;
+        }
+        a = a + base[0];
+    }
     putb('f');
     mhex(a);
     putb(' ');
@@ -250,13 +361,15 @@ void msrc(void)                 /* I_SRC in the map: a file named before, or "F 
     putb('\n');
 }
 
-void gen(void)                  /* once through the intermediate code */
+void gen(unsigned from)         /* through the intermediate code; of several parts: through one of them */
 {
     int op, n, b, w;
     unsigned char *p;
-    reread(irfd, 2);
+    reread(irfd, from);
     sect = 0;
     pc[0] = 0;
+    if (np && pass != 2)
+        pc[0] = pst[cur];
     pc[1] = 0;
     for (;;) {
         op = getb();
@@ -287,7 +400,7 @@ void gen(void)                  /* once through the intermediate code */
                     ob(a1);
                     ob(a1 >> 8);
                 } else if (b == XL)
-                    oaddr(a1);
+                    oaddr(a1, op == I_LDA);
                 else if (b == XD)
                     ob(a1);
                 else if (b == XE)
@@ -296,7 +409,7 @@ void gen(void)                  /* once through the intermediate code */
                     ob(lab[a1]);
                     ob(lab[a1] >> 8);
                 } else if (b == XM)
-                    oaddr(a2);
+                    oaddr(a2, 0);
                 else if (b == XN) {
                     ob(a2);
                     ob(a2 >> 8);
@@ -318,9 +431,22 @@ void gen(void)                  /* once through the intermediate code */
             for (b = 0; b < n; b++)
                 outname[b] = getb();
             outname[n] = 0;
-            pages = getb();
+            n = getb();
+            if (!pass)
+                pages = n;      /* (several() makes them more) */
             break;
         case I_FUNC:
+            w = get2();
+            if (!pass) {
+                if (nf < MAXF)
+                    fl[nf] = w;
+                nf++;
+            } else if (np && pass != 2 && !here(w)) {
+                irpos = ibase + ipos - 3;       /* the next part begins here */
+                return;
+            }
+            define(w, S_CODE, pc[0]);
+            break;
         case I_LABEL:
             define(get2(), S_CODE + sect, pc[sect]);
             break;
@@ -357,7 +483,7 @@ void gen(void)                  /* once through the intermediate code */
             ob(w >> 8);
             break;
         case I_DWL:
-            oaddr(get2());
+            oaddr(get2(), 1);
             break;
         case I_DS:
             for (w = get2(); w; w--)
@@ -416,9 +542,13 @@ void gen(void)                  /* once through the intermediate code */
                     getb();
             break;
         case I_FNAME:
+            if (!tail)
+                tail = ibase + ipos - 1;
             w = get2();
+            if (np && pass == 1)
+                return;                 /* (behind the last function) */
             if (pass == 5)
-                mname(lab[w]);
+                mname(w);
             else
                 for (n = getb(); n; n--)
                     getb();
@@ -444,54 +574,292 @@ void gen(void)                  /* once through the intermediate code */
     }
 }
 
-int main(void)
+void library(char *name, int kind)      /* its header and its names */
 {
-    unsigned i, total;
-    int n, b;
-    irfd = open(IRFILE, O_RDONLY, 0);
-    lfd = open(LIBFILE, O_RDONLY, 0);
-    if (irfd < 0) {
-        puts("cc2: run cc, which starts cc2 itself");
-        return 1;
-    }
+    int n;
+    unsigned was = xsize;
+    lfd = open(name, O_RDONLY, 0);
     if (lfd < 0)
-        fail("cannot read ", LIBFILE);
-    /* the library: "LL", version, routines, size, addresses to adjust, names,
-       where main is called, bytes of the names table; then the routines' addresses */
+        fail("cannot read ", name);
+    /* "LL", 1 (2: for programs in several parts), routines, size, addresses to adjust, names,
+       where main is called, bytes of the names table, addresses in the data; then the routines' addresses */
     reread(lfd, 0);
-    if (get2() != 0x4C4C || getb() != 1 || getb() != NHELP)
-        fail("not the right library: ", LIBFILE);
+    if (get2() != 0x4C4C || getb() != kind || getb() != NHELP)
+        fail("not the right library: ", name);
     lsize = get2();
     lrel = get2();
     get2();
     mainop = get2();
     xsize = get2();
-    get2();
+    ldrel = get2();
     for (n = 0; n < NHELP; n++)
         hlp[n] = get2();
     lstart = 16 + 2 * NHELP;
-    xt = malloc(xsize);
+    if (kind == 2) {            /* then where the part's number and how many there are go, and the size of its data */
+        partop = get2();
+        partsop = get2();
+        dlen = get2();
+        lstart = lstart + 6;
+    }
+    if (xsize > was)
+        xt = malloc(xsize);
+    if (!xt)
+        fail("out of memory", "");
+    seekto(lfd, lstart + lsize + 2 * (lrel + ldrel) + dlen);
+    read(lfd, xt, xsize);
+}
+
+void libnames(void)             /* the map: the functions of the library */
+{
+    unsigned i, a;
+    int b;
+    for (i = 0; i < xsize; i = i + (xt[i] & 255) + 3) {
+        a = (xt[i + 1 + (xt[i] & 255)] & 255) | (xt[i + 2 + (xt[i] & 255)] & 255) << 8;
+        if (a >= PRIV)
+            continue;
+        putb('f');
+        mhex(a);
+        putb(' ');
+        for (b = 0; b < (xt[i] & 255); b++)
+            putb(xt[i + 1 + b]);
+        putb('\n');
+    }
+}
+
+void divide(void)               /* which functions go to which part */
+{
+    int i;
+    unsigned room, end, a;
+    if (nf > MAXF)
+        fail("the program is larger than a bank, and has more than 600 functions", "");
+    if (dhead + dsize > PARTMAX - lsize || dhead + dsize < dsize)
+        fail("the program has too much data that starts with values", "");
+    room = PARTMAX - lsize - dhead - dsize;     /* part 0 carries the data as well */
+    np = 1;
+    for (i = 0; i < nf; i++) {
+        a = lab[fl[i]];
+        end = i + 1 < nf ? lab[fl[i + 1]] : pc[0];
+        if (end - pst[np - 1] > room) {
+            room = PARTMAX - lsize;
+            if (end - a > room)
+                fail("a function is larger than a bank", "");
+            if (np == MAXPARTS)
+                fail("the program is larger than 8 banks", "");
+            pst[np++] = a;
+        }
+    }
+    pst[np] = pc[0];
+}
+
+void tables(unsigned head)      /* the part's two tables behind it, and their sizes into its header */
+{
+    int t, n;
+    oflush();
+    for (t = 0; t < 2; t++) {
+        write(rfd[t], rbuf[t], rn[t] & 63);
+        seekto(rfd[t], 0);
+        while ((n = read(rfd[t], (char *)obuf, 128)) > 0)
+            write(ofd, (char *)obuf, n);
+        close(rfd[t]);
+    }
+    if (fpos > (unsigned)FILEMAX - rn[0] - rn[1])
+        fail("the program is larger than a file can be", "");
+    fpos = fpos + rn[0] + rn[1];
+    seekto(ofd, head + 4);
+    put2(rn[0]);
+    put2(rn[1]);
+    oflush();
+    seekto(ofd, fpos);
+}
+
+void record_out(unsigned at, int part)          /* a far call record: rst #20, the place, the part */
+{
+    putb(0xE7);
+    put2(at);
+    putb(part);
+}
+
+void several(void)              /* the program in parts */
+{
+    unsigned i, at, size, end, head;
+    int n, b, k;
+    unsigned pat[12];           /* what cc2 fills in in the library: the places, and the bytes */
+    int val[12];
+    close(lfd);
+    close(0);                   /* (a process has eight files: with those cc was started with there may be none left) */
+    library(LIBPARTS, 2);
+    recs = 4 + dlen;
+    for (i = 0; i < nlab; i++)
+        if (lsec[i] == S_LIB)
+            lsec[i] = 0;
+    dsize = pc[1];
+    size = pc[0];
+    gen(tail);                  /* pass 0 still: where the functions are in this library */
+    pc[0] = size;
+    dhead = recs + 4 * (MAXPARTS + nf);
+    divide();
+    end = dhead + dsize + bss + FARSTACK;       /* the private memory: then the heap, and the stack from its end */
+    if (end < bss || end > 95 * 256 - 1024)
+        fail("the data does not fit in the memory of a program", "");
+    pages = pages + (end + 255) / 256;
+    if (pages > 96)
+        pages = 96;
+
+    ofd = open(outname, O_WRONLY | O_CREAT | O_TRUNC, 0755);
+    if (ofd < 0)
+        fail("cannot write ", outname);
+    putb('L');                  /* the header of an LX 2 file */
+    putb('X');
+    putb(2);
+    putb(pages);
+    putb(np);
+    putb(0);
+    put2(0);
+    put2(lsize + pst[1] + recs);
+    put2(MAXPARTS + nf);
+    put2(0);
+    put2(0);
+    fpos = 16;
+    irpos = 2;
+    for (cur = 0; cur < np; cur++) {
+        base[0] = lsize - pst[cur];
+        base[1] = lsize + pst[1] + dhead;
+        size = lsize + pst[cur + 1] - pst[cur];
+        for (n = 0; n < 2; n++) {
+            rn[n] = 0;
+            rend[n] = 0;
+            rfd[n] = open(n ? TABFILE "2" : TABFILE, O_RDWR | O_CREAT | O_TRUNC, 0600);
+            if (rfd[n] < 0)
+                fail("cannot write ", TABFILE);
+        }
+        head = fpos;
+        put2(cur ? size : size + dhead + dsize);
+        put2(0);
+        put2(0);
+        put2(0);
+        fpos = fpos + 8 + size;
+        /* the library. Its start-up code (part 0; sdk/lib/crt0.asm): ld hl,__dimg / ld de,__data /
+           ld bc,what the data starts as / ldir / ... / ld bc,the zeroes behind it - 1 / ldir / ld hl,its end */
+        for (n = 0; n < 5; n++) {
+            i = n == 0 ? size : n == 1 ? dhead + dsize : n == 2 ? bss + FARSTACK - 1 : n == 3 ? end : record(mainlab);
+            at = n == 0 ? 2 : n == 1 ? 8 : n == 2 ? 18 : n == 3 ? 23 : mainop;
+            pat[2 * n] = at;
+            pat[2 * n + 1] = at + 1;
+            val[2 * n] = i;
+            val[2 * n + 1] = i >> 8;
+        }
+        pat[10] = partop;
+        val[10] = cur;
+        pat[11] = partsop;
+        val[11] = np;
+        reread(lfd, lstart);
+        k = 0;
+        for (i = 0; i < lsize; i++) {
+            b = getb();
+            if (k < 12 && i == pat[k])
+                b = val[k++];
+            putb(b);
+        }
+        for (i = 0; i < lrel; i++)
+            addrel(0, get2());
+        for (i = 0; i < ldrel; i++)
+            addrel(1, get2());
+        pass = 1;
+        gen(irpos);
+        if (!cur) {             /* what the private memory starts as: the far stack's pointer and limit, */
+            addrel(1, size);
+            addrel(1, size + 2);
+            put2(end - FARSTACK);
+            put2(end);
+            reread(lfd, lstart + lsize + 2 * (lrel + ldrel));
+            for (i = 0; i < dlen; i++)          /* the library's, */
+                putb(getb());
+            for (n = 0; n < MAXPARTS; n++)      /* the records of the parts and of the functions, */
+                record_out(0, n < np ? n : 0);
+            k = 0;
+            for (n = 0; n < nf; n++) {
+                while (lab[fl[n]] >= pst[k + 1])
+                    k++;
+                record_out(lab[fl[n]] - pst[k] + lsize, k);
+            }
+            at = irpos;
+            pass = 2;
+            gen(2);                             /* and the program's own */
+            irpos = at;
+            fpos = fpos + dhead + dsize;
+        }
+        tables(head);
+    }
+    close(ofd);
+    strcat(outname, ".map");
+    ofd = open(outname, O_WRONLY | O_CREAT | O_TRUNC, 0644);
+    if (ofd >= 0) {
+        mstr("LXMAP 1\nR");
+        mhex(recs);
+        putb('\n');
+        pass = 5;
+        irpos = 2;
+        for (cur = 0; cur < np; cur++) {
+            base[0] = lsize - pst[cur];
+            putb('P');
+            mdec(cur);
+            putb('\n');
+            libnames();
+            gen(irpos);
+            if (cur + 1 < np) {         /* (the last one went on through the names) */
+                at = irpos;
+                gen(tail);
+                irpos = at;
+            }
+            putb('e');
+            mhex(lsize + pst[cur + 1] - pst[cur]);
+            putb('\n');
+        }
+        oflush();
+        close(ofd);
+    }
+    outname[strlen(outname) - 4] = 0;
+    unlink(IRFILE);
+    unlink(TABFILE);
+    unlink(TABFILE "2");
+    printf("%s: %u bytes in %d parts, ", outname, fpos, np);
+    printf("%u of data, %d pages of memory\n", end, pages);
+}
+
+int main(void)
+{
+    unsigned i, total;
+    int n, b;
+    irfd = open(IRFILE, O_RDONLY, 0);
+    if (irfd < 0) {
+        puts("cc2: run cc, which starts cc2 itself");
+        return 1;
+    }
+    library(LIBFILE, 1);
     reread(irfd, 0);
     nlab = get2();
     lab = (unsigned *)malloc(nlab * sizeof(unsigned));
     lsec = malloc(nlab);
-    if (!xt || !lab || !lsec)
+    fl = (int *)malloc(MAXF * sizeof(int));
+    if (!lab || !lsec || !fl)
         fail("out of memory", "");
     memset(lsec, 0, nlab);
-    seekto(lfd, lstart + lsize + 2 * lrel);
-    read(lfd, xt, xsize);
     n = 0;
     for (b = 0; b < I_COUNT - I_FRAME; b++) {
         tix[b] = n;
         n = n + (tp[n] & 31) + 1;
     }
 
-    gen();                      /* pass 0: the sizes, the labels */
+    gen(2);                     /* pass 0: the sizes, the labels */
     if (!mainlab)
         fail("no main()", "");
     base[0] = lsize;
     base[1] = lsize + pc[0];
     total = base[1] + pc[1];
+    if (total + bss > PARTMAX || total + bss < total || total < base[1] || base[1] < lsize) {
+        several();
+        return 0;
+    }
     for (i = 0; i < nlab; i++) {
         if (lsec[i] == S_CODE)
             lab[i] = lab[i] + base[0];
@@ -500,8 +868,6 @@ int main(void)
         else if (lsec[i] == S_BSS)
             lab[i] = lab[i] + total;
     }
-    if (total + bss > 15872 || total + bss < total)
-        fail("the program is larger than 15872 bytes", "");
 
     ofd = open(outname, O_WRONLY | O_CREAT | O_TRUNC, 0755);
     if (ofd < 0)
@@ -526,33 +892,26 @@ int main(void)
             b = lab[mainlab] >> 8;
         putb(b);
     }
-    gen();                      /* pass 1: the code */
+    gen(2);                     /* pass 1: the code */
     pass = 2;
-    gen();                      /* pass 2: the data */
+    gen(2);                     /* pass 2: the data */
     reread(lfd, lstart + lsize);
     for (i = 0; i < lrel; i++)
         put2(get2());
     put2(mainop);
     pass = 3;
-    gen();
+    gen(2);
     pass = 4;
-    gen();
+    gen(2);
     oflush();
     close(ofd);
     strcat(outname, ".map");    /* pass 5: the map, with the functions of the library first */
     ofd = open(outname, O_WRONLY | O_CREAT | O_TRUNC, 0644);
     if (ofd >= 0) {
         mstr("LXMAP 1\nP 0\n");
-        for (i = 0; i < xsize; i = i + (xt[i] & 255) + 3) {
-            putb('f');
-            mhex((xt[i + 1 + (xt[i] & 255)] & 255) | (xt[i + 2 + (xt[i] & 255)] & 255) << 8);
-            putb(' ');
-            for (b = 0; b < (xt[i] & 255); b++)
-                putb(xt[i + 1 + b]);
-            putb('\n');
-        }
+        libnames();
         pass = 5;
-        gen();
+        gen(2);
         putb('e');
         mhex(total);
         putb('\n');
