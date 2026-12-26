@@ -1,0 +1,18 @@
+@page "/account/confirm"
+@model LinCPC.Web.Pages.Account.ConfirmModel
+@{ ViewData["Title"] = T["Your mail address"]; }
+<section class="win narrow">
+    <h1>@T["Your mail address"]</h1>
+    <div class="in">
+        @if (Model.Good)
+        {
+            <p>@T["It is confirmed."]</p>
+            <p><a class="go" href="/account/login">@T["Log in"]</a></p>
+        }
+        else
+        {
+            <p>@T["This link is not valid any more. Log in with your password, and a new one is sent."]</p>
+            <p><a class="go" href="/account/login">@T["Log in"]</a></p>
+        }
+    </div>
+</section>

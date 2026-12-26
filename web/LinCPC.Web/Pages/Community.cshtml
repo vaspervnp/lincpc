@@ -1,0 +1,23 @@
+@page "/community"
+@{ ViewData["Title"] = T["How an Amstrad gets here"]; }
+<section class="win">
+    <h1>@T["How an Amstrad gets here"]</h1>
+    <div class="in">
+        <p>@T["The program Community of LinCPC sends your programs, pictures, music and source code to this site, and your scores; and it fetches what others have sent. The Amstrad needs an M4 Board with its WiFi set up. An emulator that has the M4 does too."]</p>
+        <ol>
+            <li>@T["Install it:"] <code>cpk install community</code> <span class="hint">(@T["for the desktop:"] <code>deskcommunity</code>)</span></li>
+            <li>@T["Make an account here, and let the site give you a code."] <a href="/mine">@T["Give me a code"]</a></li>
+            <li>@T["Log in once on the Amstrad with that code. It stays logged in until you log it out, here or there."]</li>
+        </ol>
+        <pre class="term">$ community login
+Code: K7QM-2XRD-9HTA
+$ community send sunset.scr "Sunset at Matala"
+$ community list pictures
+$ community get 12
+$ community scores</pre>
+        <p class="public"><strong>@T["What you send is public."]</strong>
+            @T["Everybody can see it, download it and pass it on, and your name is beside it. Send only what you made yourself or may pass on, and nothing personal: no addresses, no passwords, no letters."]</p>
+        <h3>@T["Is it safe?"]</h3>
+        <p>@T["The M4 Board has no encryption, so what an Amstrad sends and fetches can be read on its way. Therefore your password is never typed on the Amstrad, and the code is not sent either: the Amstrad only proves that it knows it."]</p>
+    </div>
+</section>

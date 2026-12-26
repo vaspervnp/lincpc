@@ -8,8 +8,9 @@ screen then lives in base RAM page 1, src/low/term.asm), and an area must be
 in one piece.
 At boot /etc/rc can start a service (HellenDB takes 32 pages) by way of a
 shell and `service`, which end afterwards and leave their pages free below
-it. A large area therefore comes from the top and a small one from the
-bottom: what is left for a C# program (24 pages) stays in one piece.
+it. A large area comes from the top and a small one from the bottom, but a
+service from the bottom too, and one of 64 pages or more goes to the very
+top: what is left for another large program stays in one piece.
 
 The same order here, without a network: a script (a shell of 6 pages)
 starts a program of 32 pages with `service` (6 pages more) and ends; a program of 24
@@ -17,13 +18,18 @@ pages must then start, and so must a second small one beside it. The pages
 used are read from /proc/meminfo. With the 512K expansion of the test machine
 there are 127 pages: a program of 64 starts beside the service too.
 
-Then more than fits (src/k2/area.asm): with the service asleep at the top, a
+One of 86 (the desktop) goes to the very top, so that the 41 pages below it
+are in one piece: a program of 41 that it starts itself,
+which may not lie over it, has them (plan item 209).
+
+Then more than fits (src/k2/area.asm): with the service asleep, a
 program of 96 pages can only start over part of it, and one of 32 started
 beside them only over the first. The pages of whoever does not run wait in
 the pool. Both programs fill their memory (malloc) with a pattern and read it
 back again and again while they take turns: every byte must still be there,
 the two programs and the service must have tables meanwhile, and once the
-service has stopped too, no table may be left and the pool must have its
+service has stopped too, no table of theirs may be left (a shell that one of
+them lay over keeps its own as long as it lives) and the pool must have its
 pages back (but the one kept for swapping).
 """
 import os, shutil, subprocess, sys, tempfile
@@ -44,6 +50,22 @@ int main(int argc, char **argv)
     printf("%s up\n", NAME);
     if (argc > 1)
         sleep(atoi(argv[1]));
+    return 0;
+}
+"""
+
+KID = r"""#include <stdio.h>
+#include <unistd.h>
+
+int main()
+{
+    int r, pid = spawn("/usr/bin/bigd", "");
+    if (pid < 0) {
+        printf("no room for it\n");
+        return 1;
+    }
+    r = waitpid(pid, 0);
+    printf("the child has ended\n");
     return 0;
 }
 """
@@ -94,6 +116,10 @@ def main():
             open(os.path.join(work, "big.cpp"), "w").write('#define NAME "%s"\n' % name.lower() + BIG)
             subprocess.run([sys.executable, os.path.join(ROOT, "tools", "lcc.py"), "big.cpp", "-o", name,
                             "--pages", str(pages), "--no-map"], cwd=work, check=True, stdout=subprocess.DEVNULL)
+        for name, pages, text in (("BIGD", 41, '#define NAME "bigd"\n' + BIG), ("HALF", 86, KID)):
+            open(os.path.join(work, "big.cpp"), "w").write(text)
+            subprocess.run([sys.executable, os.path.join(ROOT, "tools", "lcc.py"), "big.cpp", "-o", name,
+                            "--pages", str(pages), "--no-map"], cwd=work, check=True, stdout=subprocess.DEVNULL)
         for name, pages in (("FILLA", 96), ("FILLB", 32)):
             open(os.path.join(work, "fill.cpp"), "w").write('#define NAME "%s"\n' % name.lower() + FILL)
             subprocess.run([sys.executable, os.path.join(ROOT, "tools", "lcc.py"), "fill.cpp", "-o", name,
@@ -102,7 +128,7 @@ def main():
         dsk = os.path.join(BUILD, "areas.dsk")
         shutil.copy(os.path.join(ROOT, "dist", "lincpc.dsk"), dsk)
         cpctest.disc_remove(dsk, "FM", "CPK")
-        for f in ("BIGA", "BIGB", "BIGC", "FILLA", "FILLB", "S.SH"):
+        for f in ("BIGA", "BIGB", "BIGC", "BIGD", "HALF", "FILLA", "FILLB", "S.SH"):
             subprocess.run(["iDSK", dsk, "-i", os.path.join(work, f), "-t", "2"], check=True,
                            stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
         s = cctest.login(dsk)
@@ -134,6 +160,13 @@ def main():
         s.frames(20)
         check("a program of 64 pages starts beside the service of 32", ok, s.text)
 
+        s.line("cp /media/fd0/half /usr/bin/half; cp /media/fd0/bigd /usr/bin/bigd"); s.settle()
+        s.line("clear; chmod 755 /usr/bin/half /usr/bin/bigd"); s.settle()
+        s.line("clear; half; echo mark_e_$?", settle=0)
+        ok = s.wait_for("mark_e_0", frames=3000) and "bigd up" in s.text()
+        s.frames(20)
+        check("one of 86 pages, beside the service, starts one of 41", ok, s.text)
+
         # ---- more than fits: areas over others, whose pages wait in the pool ----
         word = lambda a: s.byte(a) | s.byte(a + 1) << 8
         tables = lambda: sum(1 for i in range(NPROC) if word(s.sym["AS_TAB"] + 2 * i))
@@ -161,7 +194,9 @@ def main():
         s.frames(200)
         s.line("clear"); s.settle()
         free1 = word(s.sym["PAGES_FREE"])
-        check("once all have ended no table is left", tables() == 0, lambda: "%d tables" % tables())
+        dead = [i for i in range(NPROC) if word(s.sym["AS_TAB"] + 2 * i) and not s.byte(s.sym["PROCTAB"] + 64 * i + 0)]          # (P_STATE)
+        out = [i for i in range(NPROC) if s.byte(s.sym["AS_CNT"] + i)]
+        check("once they have ended no table of theirs is left, and nobody's pages are out", not dead and not out, (dead, out))
         check("and the pool has its pages back, but the spare (%d before, %d after)" % (free0, free1),
               free1 >= free0 - 1, s.text)
     finally:

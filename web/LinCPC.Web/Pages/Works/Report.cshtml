@@ -1,0 +1,20 @@
+@page "/works/{id:int}/report"
+@inject Db Db
+@inject WorkStore Store
+@using Microsoft.EntityFrameworkCore
+@functions {
+    public IActionResult OnGet(int id) => Redirect("/works/" + id);
+
+    public async Task<IActionResult> OnPost(int id, string? reason)
+    {
+        if (!await Store.Seen.AnyAsync(w => w.Id == id))
+            return NotFound();
+        if (WorkRules.Text(reason, 500) is { Length: > 0 } text && await Db.Reports.CountAsync(r => r.WorkId == id && !r.Done) < 20)
+        {
+            Db.Reports.Add(new Report { WorkId = id, Reason = text, When = DateTime.UtcNow });
+            await Db.SaveChangesAsync();
+            TempData["Say"] = T["Thank you. An administrator will look at it."];
+        }
+        return Redirect("/works/" + id);
+    }
+}

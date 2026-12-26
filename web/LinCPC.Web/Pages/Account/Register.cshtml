@@ -1,0 +1,24 @@
+@page "/account/register"
+@model LinCPC.Web.Pages.Account.RegisterModel
+@{ ViewData["Title"] = T["A new account"]; }
+<section class="win narrow">
+    <h1>@T["A new account"]</h1>
+    <div class="in">
+        <partial name="_Errors" />
+        <form method="post">
+            <label asp-for="UserName">@T["Name"]</label>
+            <input asp-for="UserName" autocomplete="username" maxlength="16" required spellcheck="false">
+            <p class="hint">@T["Everybody sees it beside your works. 3 to 16 letters a-z, digits, - or _."]</p>
+            <label asp-for="Email">@T["Mail address"]</label>
+            <input asp-for="Email" type="email" autocomplete="email" required>
+            <p class="hint">@T["Nobody sees it. A link is sent there, to confirm it."]</p>
+            <label asp-for="Password">@T["Password"]</label>
+            <input asp-for="Password" type="password" autocomplete="new-password" minlength="8" required>
+            <p class="hint">@T["At least 8 characters."]</p>
+            <label class="check"><input asp-for="Agreed" required><span>@T["What I send from my Amstrad is public: everybody can see it, download it and pass it on, with my name."]
+                <a href="/terms">@T["Terms"]</a></span></label>
+            <p><button class="go">@T["Make the account"]</button></p>
+        </form>
+        <p><a href="/account/login">@T["I have an account"]</a></p>
+    </div>
+</section>

@@ -347,6 +347,20 @@ $(BUILD)/cpcrun/go.h: sdk/cpcrun/go.asm tools/mkblob.py
 	$(PYTHON) tools/mkblob.py sdk/cpcrun/go.asm $@ go
 $(BUILD)/cpcrun/CPCRUN: sdk/include/lincpc.inc $(SDKSRC) sdk/cpcrun/cpcrun.cpp $(BUILD)/cpcrun/go.h
 	$(PYTHON) tools/lcc.py sdk/cpcrun/cpcrun.cpp -o $@ -I $(BUILD)/cpcrun --pages 16
+# Community, the site of LinCPC from the console and from the desktop, and what the site gives away
+# (plan item 209, docs/COMMUNITY.md; the site itself: web/README.md)
+COMMUNITY := $(BUILD)/community/COMMUNIT $(BUILD)/community/DESKCOMM
+community: $(COMMUNITY)
+$(COMMUNITY): sdk/include/lincpc.inc $(SDKSRC) $(wildcard sdk/community/*) $(BUILD)/desk/crcb.h sdk/crypto/sha256.h \
+              sdk/desk/crc.h sdk/desk/util.h sdk/desk/filedlg.h sdk/desk/opener.h
+$(BUILD)/community/COMMUNIT:
+	@mkdir -p $(BUILD)/community
+	$(PYTHON) tools/lcc.py sdk/community/community.cpp -o $@ -I $(BUILD)/desk --pages 36
+$(BUILD)/community/DESKCOMM:
+	@mkdir -p $(BUILD)/community
+	$(PYTHON) tools/lcc.py sdk/community/deskcomm.cpp -o $@ -I $(BUILD)/desk --pages 41
+site: all
+	$(PYTHON) tools/mksite.py $(DIST)/site
 games: $(GAME2DSK)
 $(GAME2DSK): $(GAMES2) $(wildcard sdk/games/*.app) tools/mkrepo.py
 	@mkdir -p $(DIST)
@@ -675,7 +689,7 @@ $(REPO)/INDEX: $(BUILD)/LCLOW.BIN $(BUILD)/kexec/KEXEC $(BUILD)/cpk/CPK $(BUILD)
                $(BUILD)/SERVICE $(BUILD)/MORE $(BUILD)/FM $(BUILD)/NEOFETCH $(BUILD)/HELLO $(GAMES) $(GAMES2) $(wildcard sdk/games/*.app) $(APPS) $(NETAPPS) $(SRCFILES) $(HDBSQL) tools/mkrepo.py \
                $(BUILD)/games/VROUVES $(wildcard sdk/vrouves/data/*.DAT) \
                $(BUILD)/lang/LANG $(BUILD)/lang/kmod.bin $(LANGPK) $(DESKPRG) $(wildcard sdk/desk/apps/*) \
-               $(BUILD)/WORKBNCH sdk/hellendb/workbench.app $(BUILD)/sshd/SSHD $(BUILD)/desk/DESKMD sdk/desk/markdown.app \
+               $(COMMUNITY) $(BUILD)/WORKBNCH sdk/hellendb/workbench.app $(BUILD)/sshd/SSHD $(BUILD)/desk/DESKMD sdk/desk/markdown.app \
                $(BUILD)/desk/DESKCALC $(BUILD)/desk/XLSX sdk/desk/calc.app \
                $(BUILD)/desk/DESKDOC $(BUILD)/desk/DOCX sdk/desk/docedit.app $(BUILD)/desk/DESKMAIL sdk/desk/mail.app \
                $(BUILD)/desk/DESKWEB $(BUILD)/desk/GIFPIC sdk/desk/web.app $(BUILD)/desk/DESKSNAKE sdk/desk/snake.app \
@@ -1006,6 +1020,14 @@ test-savenet: $(DSK)
 test-webcs: $(DSK)
 	$(PYTHON) tests/webcs.py $(EMU1984)
 
+# the web site (it needs the .NET 10 SDK); Community against it, in 1984
+test-web: $(BUILD)/dawn.mus
+	$(PYTHON) tests/web.py
+test-community: $(DSK) $(COMMUNITY) $(BUILD)/dawn.mus
+	$(PYTHON) tests/community.py $(EMU1984)
+test-deskcomm: $(DSK) $(REPO)/INDEX $(BUILD)/cpk/CPK $(BUILD)/island.mus
+	$(PYTHON) tests/deskcomm.py $(EMU1984)
+
 # blocks, bricks and boxes, played by a program that looks at the screen (plan item 224)
 test-games: $(DSK) $(GAMES2) $(BUILD)/cpcemu576/libcpcheadless.so
 	CPCEMU_DIR=$(BUILD)/cpcemu576 $(PYTHON) tests/games.py
@@ -1139,5 +1161,5 @@ clean:
 	rm -f $(BUILD)/*.BIN $(BUILD)/*.sym $(BUILD)/*.cpr $(BUILD)/*.rom $(BUILD)/*.bin
 	rm -rf $(DIST)
 
-.PHONY: mcp test-mcp test-deskcs test-charts test-chess all dsk rom src hdb games apps sprites hellendb check test test-gif test-keep test-paint test-music test-deskgames test-slides test-zip test-deskcal test-webpic test-deskmode test-winsize test-sb test-sbdesk test-sh test-savepace test-savenet test-webcs test-games test-cpcrun test-cpcrun1984 test-ramusr test-cpkcache test-ldcard test-svboot test-csspeed test-sdk test-parts test-cc test-cc-native test-fm \ test-irc test-joe test-desklogin test-sbwin test-deskedit test-deskplay test-termkeys
+.PHONY: community site test-web test-community test-deskcomm mcp test-mcp test-deskcs test-charts test-chess all dsk rom src hdb games apps sprites hellendb check test test-gif test-keep test-paint test-music test-deskgames test-slides test-zip test-deskcal test-webpic test-deskmode test-winsize test-sb test-sbdesk test-sh test-savepace test-savenet test-webcs test-games test-cpcrun test-cpcrun1984 test-ramusr test-cpkcache test-ldcard test-svboot test-csspeed test-sdk test-parts test-cc test-cc-native test-fm \ test-irc test-joe test-desklogin test-sbwin test-deskedit test-deskplay test-termkeys
 	test-hdb test-hdb-cpc test-neofetch test-service test-cs test-snake test-code test-csc test-where test-areas test-trace test-cdb test-gfx test-snd test-romboot test-crypto test-sshd test-autosave test-kexec sshd sshd-pc test-vrouves test-editmd test-curl test-browse test-mail test-desk test-xlsx test-docx test-lang test-pccs pc-vrouves pc-comet lang desk code csc net sdk clean rvm win1984 mailbridge-setup

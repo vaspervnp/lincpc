@@ -1,0 +1,20 @@
+@page "/mine/work/{id:int}"
+@model LinCPC.Web.Pages.Mine.WorkModel
+@{ ViewData["Title"] = Model.Work.Title; }
+<section class="win narrow">
+    <h1>@Model.Work.FileName</h1>
+    <div class="in">
+        <partial name="_Errors" />
+        <form method="post" asp-page-handler="Texts">
+            <label asp-for="Title">@T["Title"]</label>
+            <input asp-for="Title" maxlength="60" required>
+            <label asp-for="Description">@T["Description"]</label>
+            <textarea asp-for="Description" maxlength="1000"></textarea>
+            <p><button class="go">@T["Save"]</button></p>
+        </form>
+        <p class="hint">@T["The file itself is changed from the Amstrad: send it again with the same name."]</p>
+        <h3>@T["Remove it"]</h3>
+        <p>@T["The work goes from the site at once. Copies that others have fetched stay with them."]</p>
+        <form method="post" asp-page-handler="Remove"><p><button class="go danger">@T["Remove"]</button></p></form>
+    </div>
+</section>

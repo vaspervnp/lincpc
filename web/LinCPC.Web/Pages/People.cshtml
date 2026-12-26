@@ -1,0 +1,45 @@
+@page "/people/{name}"
+@inject WorkStore Store
+@inject Db Db
+@using Microsoft.EntityFrameworkCore
+@functions {
+    public AppUser Who { get; set; } = null!;
+    public async Task<IActionResult> OnGet(string name)
+    {
+        string n = name.ToUpperInvariant();
+        var u = await Db.Users.FirstOrDefaultAsync(x => x.NormalizedUserName == n && x.EmailConfirmed && !x.Blocked);
+        if (u == null)
+            return NotFound();
+        Who = u;
+        return Page();
+    }
+}
+@{
+    ViewData["Title"] = Who.UserName;
+    var works = await Store.Seen.Where(w => w.UserId == Who.Id).OrderByDescending(w => w.Changed).ToListAsync();
+    var scores = await Db.Scores.Where(s => s.UserId == Who.Id).ToListAsync();
+}
+<section class="win">
+    <h1>@Who.UserName</h1>
+    <div class="in">
+        <p>@T["Here since {0}.", Who.Created.ToString("MMMM yyyy")]</p>
+        @if (works.Count == 0 && scores.Count == 0)
+        {
+            <p>@T["Nothing was sent yet."]</p>
+        }
+        <partial name="_Works" model="works" />
+        @if (scores.Count > 0)
+        {
+            <h3>@T["Scores"]</h3>
+            <table>
+                @foreach (var g in Games.All)
+                {
+                    if (scores.FirstOrDefault(s => s.Game == g.Id) is { } s)
+                    {
+                        <tr><td><a href="/scores/@g.Id">@T[g.Name]</a></td><td class="n">@s.Points.ToString("N0") @T[g.Unit]</td><td>@s.When.ToString("d MMM yyyy")</td></tr>
+                    }
+                }
+            </table>
+        }
+    </div>
+</section>

@@ -1,0 +1,49 @@
+@page "/works"
+@inject WorkStore Store
+@using Microsoft.EntityFrameworkCore
+@functions {
+    [BindProperty(SupportsGet = true, Name = "kind")] public string? KindName { get; set; }
+    [BindProperty(SupportsGet = true, Name = "q")] public string? Words_ { get; set; }
+    [BindProperty(SupportsGet = true, Name = "p")] public int At { get; set; } = 1;
+}
+@{
+    const int page = 24;
+    ViewData["Title"] = T["Works"];
+    Kind? kind = Enum.TryParse<Kind>(KindName, true, out var k) && Enum.IsDefined(k) ? k : null;
+    int at = Math.Clamp(At, 1, 100000);
+    var works = await Store.Find(kind, Words_).Skip((at - 1) * page).Take(page + 1).ToListAsync();
+    string Link(string? to, int p) => "/works?" + string.Join("&", new[] { to == null ? null : "kind=" + to,
+        string.IsNullOrEmpty(Words_) ? null : "q=" + Uri.EscapeDataString(Words_), p > 1 ? "p=" + p : null }.Where(x => x != null));
+    string? now = kind?.ToString().ToLowerInvariant();
+}
+<section class="win">
+    <h1>@T["Works"]</h1>
+    <div class="in">
+        <p>@T["Programs, pictures, music and source code. All of it was sent from an Amstrad, by the people who made it."]
+            <a href="/community">@T["How an Amstrad gets here"]</a></p>
+        <ul class="tabs">
+            <li><a href="@Link(null, 1)" aria-current="@(kind == null ? "page" : "false")">@T["All"]</a></li>
+            @foreach (var x in Enum.GetValues<Kind>())
+            {
+                <li><a href="@Link(x.ToString().ToLowerInvariant(), 1)" aria-current="@(kind == x ? "page" : "false")">@T[WorkRules.Many(x)]</a></li>
+            }
+        </ul>
+        <form class="search" method="get" action="/works" role="search">
+            @if (now != null)
+            {
+                <input type="hidden" name="kind" value="@now">
+            }
+            <input type="search" name="q" value="@Words_" maxlength="60" aria-label="@T["Search the works"]" placeholder="@T["A title, a file, a person"]">
+            <button class="go small">@T["Search"]</button>
+        </form>
+        @if (works.Count == 0)
+        {
+            <p>@T["Nothing was found."]</p>
+        }
+        <partial name="_Works" model="works.Take(page)" />
+        <div class="pager">
+            <span>@if (at > 1) { <a href="@Link(now, at - 1)">@T["Newer"]</a> }</span>
+            <span>@if (works.Count > page) { <a href="@Link(now, at + 1)">@T["Older"]</a> }</span>
+        </div>
+    </div>
+</section>

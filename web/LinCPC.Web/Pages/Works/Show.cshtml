@@ -1,0 +1,76 @@
+@page "/works/{id:int}"
+@model LinCPC.Web.Pages.Works.ShowModel
+@{
+    var w = Model.Work;
+    ViewData["Title"] = w.Title;
+}
+<section class="win">
+    <h1>@w.Title</h1>
+    <div class="in">
+        @if (w.Hidden)
+        {
+            <p class="wrong">@T["An administrator took this off. Only you and the administrators see it."]</p>
+        }
+        @if (w.Kind == Kind.Picture && !w.Hidden)
+        {
+            <img class="picture" src="/works/@w.Id/picture.png?v=@w.Changed.Ticks" width="640" height="400" alt="@w.Title">
+        }
+        @if (w.Kind == Kind.Music && !w.Hidden)
+        {
+            <div id="player" data-song="/works/@w.Id/song?v=@w.Changed.Ticks">
+                <button class="go" data-play="@T["Play"]" data-stop="@T["Stop"]">@T["Play"]</button>
+                <progress max="1" value="0" aria-label="@T["Where the song is"]"></progress>
+                <noscript>@T["The player needs JavaScript."]</noscript>
+            </div>
+        }
+        @foreach (string line in w.Description.Split('\n', StringSplitOptions.RemoveEmptyEntries))
+        {
+            <p>@line</p>
+        }
+        <dl class="facts">
+            <dt>@T["By"]</dt><dd><a href="/people/@w.User.UserName">@w.User.UserName</a></dd>
+            <dt>@T["What"]</dt><dd>@T[WorkRules.One(w.Kind)]</dd>
+            <dt>@T["File"]</dt><dd><span class="mono">@w.FileName</span>, @w.Size.ToString("N0") @T["bytes"]</dd>
+            <dt>@T["Sent"]</dt><dd>@w.Changed.ToString("d MMMM yyyy")</dd>
+            <dt>@T["Fetched"]</dt><dd>@T["{0} times", w.Downloads]</dd>
+            <dt>SHA-256</dt><dd class="sha">@w.Sha256</dd>
+        </dl>
+        @if (!w.Hidden)
+        {
+            <p><a class="go" href="/works/@w.Id/get/@w.FileName" download>@T["Download"]</a></p>
+            <p class="hint">@T["On an Amstrad:"] <code>community get @w.Id</code></p>
+        }
+        @if (w.Kind == Kind.Program)
+        {
+            <p class="hint">@T["Nobody has looked at what this program does. Run it on a machine where nothing can be lost."]</p>
+        }
+        @if (Model.Mine)
+        {
+            <p><a href="/mine/work/@w.Id">@T["Change the texts, or remove it"]</a></p>
+        }
+        @if (Model.Text != null)
+        {
+            <pre><code>@Model.Text</code></pre>
+        }
+    </div>
+</section>
+@if (!Model.Mine && !w.Hidden)
+{
+    <details class="win">
+        <summary>@T["Should this not be here?"]</summary>
+        <div class="in">
+            <form method="post" action="/works/@w.Id/report">
+                @Html.AntiForgeryToken()
+                <label for="reason">@T["Why (an administrator reads it)"]</label>
+                <textarea id="reason" name="reason" maxlength="500" required></textarea>
+                <p><button class="go small second">@T["Tell the administrators"]</button></p>
+            </form>
+        </div>
+    </details>
+}
+@section Scripts {
+    @if (w.Kind == Kind.Music)
+    {
+        <script src="~/js/song.js" asp-append-version="true" defer></script>
+    }
+}

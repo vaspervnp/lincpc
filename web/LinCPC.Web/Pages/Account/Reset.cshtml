@@ -1,0 +1,17 @@
+@page "/account/reset"
+@model LinCPC.Web.Pages.Account.ResetModel
+@{ ViewData["Title"] = T["A new password"]; }
+<section class="win narrow">
+    <h1>@T["A new password"]</h1>
+    <div class="in">
+        <partial name="_Errors" />
+        <form method="post">
+            <input type="hidden" name="user" value="@Model.UserId">
+            <input type="hidden" asp-for="Token">
+            <label asp-for="Password">@T["Password"]</label>
+            <input asp-for="Password" type="password" autocomplete="new-password" minlength="8" required>
+            <p class="hint">@T["At least 8 characters."]</p>
+            <p><button class="go">@T["Set it"]</button></p>
+        </form>
+    </div>
+</section>

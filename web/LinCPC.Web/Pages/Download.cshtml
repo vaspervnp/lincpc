@@ -1,0 +1,68 @@
+@page "/download"
+@inject Release Release
+@inject Microsoft.Extensions.Options.IOptions<SiteOptions> Site
+@{
+    ViewData["Title"] = T["Download"];
+    var info = Release.Info;
+}
+<section class="win">
+    <h1>@T["Download"]</h1>
+    <div class="in">
+        @if (info == null)
+        {
+            <p>@T["The files are not here yet. The sources, from which all of them are made, are on GitHub."]</p>
+        }
+        else
+        {
+            <p>@T["Release {0} of {1}. A CPC 6128, or a 464 or 664 with a disc drive and 64K more; an M4 Board gives it the network and the SD card, and more memory the desktop.", info.Release, info.Date]</p>
+            <h3>@T["To start with"]</h3>
+            <ol>
+                <li>@T["Write lincpc.dsk on a disc, or put it on the SD card of an M4 Board, or into an emulator."]</li>
+                <li>@T["In BASIC: RUN\"LINCPC"]</li>
+                <li>@T["Log in as root, password root, and change it with passwd."]</li>
+                <li>@T["With an M4 Board: cpk update, and then cpk alone shows what there is to install."]</li>
+            </ol>
+        }
+        <p><a class="go" href="@Site.Value.GitHub">@T["Sources and documents on GitHub"]</a></p>
+    </div>
+</section>
+@if (info != null)
+{
+    foreach (var group in info.Files.GroupBy(f => f.Group))
+    {
+        <section class="win">
+            <h2>@T[group.Key]</h2>
+            <div class="in wide">
+                <table>
+                    <thead><tr><th>@T["File"]</th><th>@T["What it is"]</th><th class="n">@T["Size"]</th></tr></thead>
+                    @foreach (var f in group)
+                    {
+                        <tr>
+                            <td><a class="mono" href="/files/@f.Name" download>@f.Name</a></td>
+                            <td>@T[f.Text]<div class="sha">SHA-256 @f.Sha256</div></td>
+                            <td class="n">@((f.Size + 1023) / 1024)K</td>
+                        </tr>
+                    }
+                </table>
+            </div>
+        </section>
+    }
+    <section class="win">
+        <h2>@T["Packages"]</h2>
+        <div class="in">
+            <p>@T["cpk fetches these from this site: cpk install name, or a whole group with cpk install @group."]</p>
+            @foreach (var group in info.Packages.GroupBy(p => p.Group))
+            {
+                <details>
+                    <summary><strong>@T[info.Groups.GetValueOrDefault(group.Key, group.Key)]</strong> (@group.Count())</summary>
+                    <table>
+                        @foreach (var p in group)
+                        {
+                            <tr><td class="mono">@p.Name</td><td>@p.Version</td><td>@p.Text</td></tr>
+                        }
+                    </table>
+                </details>
+            }
+        </div>
+    </section>
+}

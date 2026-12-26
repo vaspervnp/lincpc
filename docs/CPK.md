@@ -175,7 +175,7 @@ Anything that changes what is installed is for root (or `sudo cpk ...`); `list`,
 
 With an M4 Board the system is a package too, `base`: the kernel and the programs inside it (`/bin`, `/sbin`), which until now only a new boot disc or new ROMs could change.
 
-Its version is the system's release: what `uname -r` says, and neofetch after `OS:` and `Kernel:` (0.9.10 as this is written; one line of the sources, `src/release.asm`). After `cpk upgrade` and a reboot, `uname -r` says the new one; `kexec` says which system runs and which is on the card.
+Its version is the system's release: what `uname -r` says, and neofetch after `OS:` and `Kernel:` (0.9.11 as this is written; one line of the sources, `src/release.asm`). After `cpk upgrade` and a reboot, `uname -r` says the new one; `kexec` says which system runs and which is on the card.
 
 ```
 root@lincpc:/root# cpk update

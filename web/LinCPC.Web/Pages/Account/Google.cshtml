@@ -1,0 +1,18 @@
+@page "/account/google"
+@model LinCPC.Web.Pages.Account.GoogleModel
+@{ ViewData["Title"] = T["A new account"]; }
+<section class="win narrow">
+    <h1>@T["A new account"]</h1>
+    <div class="in">
+        <partial name="_Errors" />
+        <p>@T["Google has confirmed your address. One thing is missing: a name."]</p>
+        <form method="post" asp-page-handler="Name" asp-route-returnUrl="@Model.ReturnUrl">
+            <label asp-for="UserName">@T["Name"]</label>
+            <input asp-for="UserName" autocomplete="username" maxlength="16" required spellcheck="false">
+            <p class="hint">@T["Everybody sees it beside your works. 3 to 16 letters a-z, digits, - or _."]</p>
+            <label class="check"><input asp-for="Agreed" required><span>@T["What I send from my Amstrad is public: everybody can see it, download it and pass it on, with my name."]
+                <a href="/terms">@T["Terms"]</a></span></label>
+            <p><button class="go">@T["Make the account"]</button></p>
+        </form>
+    </div>
+</section>

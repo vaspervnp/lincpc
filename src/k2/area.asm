@@ -9,11 +9,18 @@
 ;
 ; A new area goes where no live process has its area, first fit. A small
 ; one (shells, commands: under AREA_BIG pages) is looked for from the
-; bottom, a large one (a service, a C# program, the editor, cc) from the
+; bottom, a large one (the editor, cc, a program of the desktop) from the
 ; top: the many small processes that come and go then leave their holes at
-; the bottom, and what is free for a large program stays in one piece. With
-; HellenDB's 32 pages taken at boot by way of /etc/rc, service and their
-; shells, a C# program of 24 still finds the 24 that are left.
+; the bottom, and what is free for a large program stays in one piece.
+;
+; Two are not so (plan item 209). One of 64 pages or more (the desktop,
+; SuperBASIC) goes to the very top, over others if need be. And a service
+; (what a process without a terminal starts, under 48 pages) is looked for
+; from the bottom.
+; With mcpd's 20 pages at the top and the desktop's 86 below them, the 41
+; that are left were in two pieces, and no program of more than 21 came from
+; the start menu, for a program that the desktop starts may not lie over it;
+; and with the desktop over mcpd the two would change places twice a second.
 ;
 ; When there is no such run, the new area lies over the areas of processes
 ; that are not running, where it covers the fewest of their pages (never
@@ -61,14 +68,9 @@ AS_KEEP         equ 25
 
 ; as_tabp - A = slot -> HL = its word in as_tab. Keeps DE, BC.
 as_tabp:
-        ld l,a
-        ld h,0
-        add hl,hl
-        push de
-        ld de,as_tab
-        add hl,de
-        pop de
-        ret
+        add a,a
+        ld hl,as_tab
+        jr as_ad
 
 ; as_cntp - A = slot -> HL = its byte in as_cnt. Keeps A, DE, BC.
 as_cntp:
@@ -115,7 +117,7 @@ as_mapa:
 ; as_occa - A = HIGH page -> HL = its byte in as_occ
 as_occa:
         ld hl,as_occ
-        add a,l
+as_ad:  add a,l
         ld l,a
         ret nc
         inc h
@@ -220,10 +222,51 @@ as_probe:
         ld a,(as_n)                     ; ---- a free run, first fit
         ld b,a
         cp AREA_BIG
-        jr nc,.top
-        ld hl,as_occ
-        ld e,0                          ; page
-        ld d,0                          ; run
+        jr c,.low
+        cp 48                           ; (cpk, from /etc/rc: 60 pages, and what it starts
+        jr nc,.big                      ; wants as much beside its shell)
+        ld ix,(cur_proc)
+        ld a,(ix+P_TTY)                 ; a service: whoever starts it has no terminal
+        inc a
+        jr z,.low
+.big    ld a,(high_npg)
+        bit 6,b
+        jr z,.top
+        sub b                           ; half of HIGH or more: the very top
+        ld e,a
+        call as_occa
+        push bc
+.huge   ld a,(hl)
+        inc a
+        jr z,.hno                       ; (not over the running one)
+        inc hl
+        djnz .huge
+.hno    pop bc
+        ld a,e
+        jp nz,.ok
+        ld a,(high_npg)
+.top    dec a                           ; (from the top: E the page, D the run)
+        ld e,a
+        ld d,0
+        call as_occa
+.tscan  ld a,(hl)
+        or a
+        jr nz,.tused
+        inc d
+        ld a,d
+        cp b
+        ld a,e
+        jr z,.ok
+        jr .tadv
+.tused  ld d,0
+.tadv   dec hl
+        ld a,e
+        sub 1
+        ld e,a
+        jr nc,.tscan
+        jr .over
+.low    ld hl,as_occ
+        ld de,0                         ; E the page, D the run
 .scan   ld a,(hl)
         or a
         jr nz,.used
@@ -243,27 +286,6 @@ as_probe:
         sub b
         inc a
         jr .ok
-.top    ld a,(high_npg)                 ; (from the top: E the page, D the run)
-        dec a
-        ld e,a
-        ld d,0
-        ld hl,as_occ
-        add hl,de
-.tscan  ld a,(hl)
-        or a
-        jr nz,.tused
-        inc d
-        ld a,d
-        cp b
-        ld a,e
-        jr z,.ok
-        jr .tadv
-.tused  ld d,0
-.tadv   dec hl
-        ld a,e
-        sub 1
-        ld e,a
-        jr nc,.tscan
 .over   ld a,#FF                        ; ---- none: over the fewest pages of
         ld (as_bc),a                    ; others, none of the running one's
         xor a

@@ -1,0 +1,12 @@
+@page "/error/{code:int?}"
+@functions {
+    [BindProperty(SupportsGet = true, Name = "code")] public int Code { get; set; } = 500;
+}
+@{ ViewData["Title"] = T["An error"]; }
+<section class="win narrow">
+    <h1>@(Code == 404 ? T["There is no such page"] : T["That did not work"])</h1>
+    <div class="in">
+        <p>@(Code == 404 ? T["The address may be mistyped, or what was here has been removed."] : T["The site has written down what went wrong. Please try again."])</p>
+        <p><a href="/">@T["To the front page"]</a></p>
+    </div>
+</section>

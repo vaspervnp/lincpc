@@ -1,0 +1,14 @@
+@page "/account/forgot"
+@model LinCPC.Web.Pages.Account.ForgotModel
+@{ ViewData["Title"] = T["A new password"]; }
+<section class="win narrow">
+    <h1>@T["A new password"]</h1>
+    <div class="in">
+        <partial name="_Errors" />
+        <form method="post">
+            <label asp-for="Email">@T["Mail address"]</label>
+            <input asp-for="Email" type="email" autocomplete="email" required>
+            <p><button class="go">@T["Send me a link"]</button></p>
+        </form>
+    </div>
+</section>

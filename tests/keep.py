@@ -173,7 +173,9 @@ class Machine:
         while not any(done(r) for r in s.screen()) and n < limit:
             s.frames(1)
             n += 1
-        return (s.word(self.sym["JIFFIES"]) - t0) & 0xFFFF, [r.rstrip() for r in s.screen() if r.strip()]
+        n = (s.word(self.sym["JIFFIES"]) - t0) & 0xFFFF
+        s.frames(10)                    # (the row may still be on its way to the screen)
+        return n, [r.rstrip() for r in s.screen() if r.strip()]
 
 
 def differ(want, mem, places=()):

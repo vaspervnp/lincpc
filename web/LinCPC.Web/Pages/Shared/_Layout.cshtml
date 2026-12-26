@@ -1,0 +1,66 @@
+@inject Microsoft.Extensions.Options.IOptions<SiteOptions> Site
+@{
+    var user = await Person.User();
+    string back = Context.Request.Path + Context.Request.QueryString;
+    string here = Context.Request.Path.Value ?? "";
+    string On(string p) => here.StartsWith(p, StringComparison.OrdinalIgnoreCase) ? "page" : "false";
+}
+<!doctype html>
+<html lang="@(Words.IsGreek ? "el" : "en")">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>@(ViewData["Title"] is string t ? t + " · LinCPC" : "LinCPC")</title>
+    <meta name="description" content="@T["LinCPC, a multi-user system for the Amstrad CPC, and what people make with it."]">
+    <link rel="stylesheet" href="~/css/site.css" asp-append-version="true">
+    <link rel="icon" href="~/img/icon.svg" type="image/svg+xml">
+</head>
+<body>
+<a class="skip" href="#main">@T["To the text"]</a>
+<header class="bar">
+    <a class="start" href="/">LinCPC</a>
+    <nav aria-label="@T["The site"]">
+        <a href="/download" aria-current="@On("/download")">@T["Download"]</a>
+        <a href="/works" aria-current="@On("/works")">@T["Works"]</a>
+        <a href="/scores" aria-current="@On("/scores")">@T["Scores"]</a>
+        <a href="@Site.Value.GitHub" rel="noopener">GitHub</a>
+    </nav>
+    <div class="who">
+        @if (user != null)
+        {
+            <a href="/mine" aria-current="@On("/mine")">@user.UserName</a>
+            @if (await Person.IsAdmin())
+            {
+                <a href="/admin" aria-current="@On("/admin")">@T["Admin"]</a>
+            }
+            <form method="post" action="/account/logout">@Html.AntiForgeryToken()<button class="plain">@T["Log out"]</button></form>
+        }
+        else
+        {
+            <a href="/account/login" aria-current="@On("/account")">@T["Log in"]</a>
+        }
+        @if (Words.IsGreek)
+        {
+            <a href="/language/en?back=@Uri.EscapeDataString(back)" lang="en" hreflang="en">English</a>
+        }
+        else
+        {
+            <a href="/language/el?back=@Uri.EscapeDataString(back)" lang="el" hreflang="el">Ελληνικά</a>
+        }
+    </div>
+</header>
+<main id="main">
+    @if (TempData["Say"] is string say)
+    {
+        <p class="say" role="status">@say</p>
+    }
+    @RenderBody()
+</main>
+<footer>
+    <a href="/community">@T["How an Amstrad gets here"]</a>
+    <a href="/terms">@T["Terms"]</a>
+    <a href="/privacy">@T["Privacy"]</a>
+</footer>
+@await RenderSectionAsync("Scripts", required: false)
+</body>
+</html>

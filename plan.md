@@ -753,14 +753,15 @@ Frames of 1/50 s to the last change of the screen (1MB emulator, Mode 1), before
 **The compiler** (`tools/lcc.py`): a comment's marks inside a string are no comment (`csc` 1.1: the first line of what it writes was cut); `#if` with anything but a number is an error now, and was taken for true; `#pragma part` (item 199). All other packages are the same to the byte.
 **Tests**: all the desktop's suites, `test-csc`, `test-sb`, `test-code`, `test-cdb`, `test-trace`, `test-where`, `test-sdk`, `test-gif`, `test-docx`, `test-xlsx`, and `tests/gfx.py` with 128K. Tried in the headless emulator only, not in 1984 nor on a CPC.
 
-Asked 2026-12-24 ("Γράψε στο πλάνο, θα φτιάξεις ένα site (.net 10) για το lincpc ... Δεν το ξεκινάς μέχρι να σου πω"). **Not to be started until the user says so:**
+Asked 2026-12-24 ("Γράψε στο πλάνο, θα φτιάξεις ένα site (.net 10) για το lincpc ... Δεν το ξεκινάς μέχρι να σου πω"); begun 2026-12-25 ("και μετά 209"). **The base system changed: 0.9.11** (LOW did not):
 
-209. A web site for LinCPC, in .NET 10:
-   - LinCPC to download, and the way to its GitHub.
-   - The users leave their works there from the Amstrad itself, over the M4's wifi: programs, pictures, music, source code. They are told plainly that what they leave is public.
-   - The scores of the games in a table.
-   - Accounts, also with Gmail, and their confirmation.
-   - Login on the Amstrad with a one-time code, by a program, Community, for the console and for the desktop.
+209. ~~A web site for LinCPC, in .NET 10: LinCPC to download, and the way to its GitHub; the users leave their works there from the Amstrad itself, over the M4's wifi (programs, pictures, music, source code), and are told plainly that what they leave is public; the scores of the games in a table; accounts, also with Gmail, and their confirmation; login on the Amstrad with a one-time code, by a program, Community, for the console and for the desktop.~~ — done 2026-12-25, but for putting it on the server
+**The site** (`web/LinCPC.Web`, [web/README.md](web/README.md)): ASP.NET Core, SQLite, English and Greek, in the looks of LinCPC's desktop. Accounts with a mail that confirms them, with Google where its two keys are set; the page of a work shows a `.scr` as a picture, plays a `.mus` in the browser, shows source; people's pages, scores, terms, privacy (all of one's data to download, the account to delete), a page for administrators. `make site` gathers what it gives away, the packages for `cpk` among it.
+**Works come only from an Amstrad** (or an emulator with an M4): the browser changes their texts and removes them. That was how it was asked, and it keeps the place what it is.
+**`community` and `deskcommunity`** ([docs/COMMUNITY.md](docs/COMMUNITY.md), `sdk/community`): login, send, list, get, remove, scores. The M4 has no TLS, so nothing secret travels: the code is not sent, both sides make a key of it, and requests are signed with it and counted.
+**Found on the way**: with a service of 16 pages or more running (`mcpd`, HellenDB) the desktop lay below it, and no program of more than 21 pages started from the start menu, without a word. With a RAM expansion a service goes as low as it fits now, and an area of 64 pages or more to the very top (`src/k2/area.asm`; `make test-areas`).
+**Tests**: `make test-web` (the site, with an Amstrad in Python), `make test-community`, `make test-deskcomm` (LinCPC in 1984, the window moved by its own MCP server).
+**Not done, not tested**: the site on a server; a real mail server; Google's side (it needs the keys); a real CPC.
 
 Asked 2026-12-24 ("Βάλε στο πλάνο να μπορούνε να εγκατασταθούν πακέτα σε ομάδες. ... Μέσω cpk. Aν το cpk τρέξει χωρίς παραμέτρους να βγάζει μενού με επιλογή πακέτων."):
 

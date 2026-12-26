@@ -1,0 +1,41 @@
+@page "/admin"
+@model LinCPC.Web.Pages.Admin.AdminModel
+@{ ViewData["Title"] = T["Admin"]; }
+<section class="win">
+    <h1>@T["Admin"]</h1>
+    <div class="in">
+        <h3>@T["What people have written about works"]</h3>
+        @if (Model.Reports.Length == 0)
+        {
+            <p>@T["Nothing is waiting."]</p>
+        }
+        @foreach (var r in Model.Reports)
+        {
+            <div class="public">
+                <p><a href="/works/@r.WorkId">@r.Work.Title</a> (@r.Work.User.UserName), @r.When.ToString("d MMM yyyy")</p>
+                <p>@r.Reason</p>
+                <form class="inline" method="post" asp-page-handler="Hide" asp-route-id="@r.WorkId" asp-route-hidden="true"><button class="go small danger">@T["Take the work off"]</button></form>
+                <form class="inline" method="post" asp-page-handler="Done" asp-route-id="@r.Id"><button class="go small second">@T["It may stay"]</button></form>
+            </div>
+        }
+        <h3>@T["Taken off"]</h3>
+        @foreach (var w in Model.Hidden)
+        {
+            <form method="post" asp-page-handler="Hide" asp-route-id="@w.Id" asp-route-hidden="false">
+                <p><a href="/works/@w.Id">@w.Title</a> (@w.User.UserName) <button class="go small second">@T["Put it back"]</button></p>
+            </form>
+        }
+        <h3>@T["Somebody"]</h3>
+        <form method="post" asp-page-handler="Block">
+            <label for="name">@T["Name"]</label>
+            <input id="name" name="name" required>
+            <p><button class="go small danger" name="blocked" value="true">@T["Block"]</button>
+                <button class="go small second" name="blocked" value="false">@T["Let in again"]</button></p>
+        </form>
+        @if (Model.Blocked.Length > 0)
+        {
+            <p>@T["Blocked"]: @string.Join(", ", Model.Blocked)</p>
+        }
+        <p class="hint">@T["{0} people, {1} works, {2} scores", Model.People, Model.Works, Model.Scores]</p>
+    </div>
+</section>

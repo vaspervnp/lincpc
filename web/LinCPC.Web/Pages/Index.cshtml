@@ -1,0 +1,71 @@
+@page
+@inject WorkStore Store
+@inject Db Db
+@inject Release Release
+@inject Microsoft.Extensions.Options.IOptions<SiteOptions> Site
+@using Microsoft.EntityFrameworkCore
+@{
+    var works = await Store.Find(null, null).Take(8).ToListAsync();
+    var scores = new List<(Game Game, Score Best)>();
+    foreach (var g in Games.All)
+        if (await LinCPC.Web.Api.Amstrad.Scores(Db, g).FirstOrDefaultAsync() is { } best)
+            scores.Add((g, best));
+}
+<section class="hero">
+    <div>
+        <h1>@T["Many tasks, users and windows on an Amstrad CPC"]</h1>
+        <p>@T["LinCPC is an operating system in the manner of Unix for the Amstrad CPC: 24 programs at once, users and passwords, a shell, a desktop with windows, compilers for C++ and C#, and the network through the M4 Board."]</p>
+        <p>
+            <a class="go" href="/download">@T["Download"]@(Release.Info is { } r ? " " + r.Release : "")</a>
+            <a class="go second" href="@Site.Value.GitHub">GitHub</a>
+        </p>
+    </div>
+    <img src="~/img/desk-paint1.png" width="1536" height="1088" alt="@T["The desktop: Paint in a window, the taskbar below it"]">
+</section>
+
+<div class="two">
+    <section class="win">
+        <h2>@T["New from the Amstrads"]</h2>
+        <div class="in">
+            @if (works.Count == 0)
+            {
+                <p>@T["Nothing yet. The first one is sent with the program Community."]</p>
+                <p><a href="/community">@T["How an Amstrad gets here"]</a></p>
+            }
+            else
+            {
+                <partial name="_Works" model="works" />
+                <p><a href="/works">@T["All the works"]</a></p>
+            }
+        </div>
+    </section>
+    <section class="win">
+        <h2>@T["The best at the games"]</h2>
+        <div class="in">
+            @if (scores.Count == 0)
+            {
+                <p>@T["Nobody has sent a score yet."]</p>
+            }
+            else
+            {
+                <table>
+                    @foreach (var (g, s) in scores)
+                    {
+                        <tr>
+                            <td><a href="/scores/@g.Id">@T[g.Name]</a></td>
+                            <td><a href="/people/@s.User.UserName">@s.User.UserName</a></td>
+                            <td class="n">@s.Points.ToString("N0") @T[g.Unit]</td>
+                        </tr>
+                    }
+                </table>
+            }
+        </div>
+    </section>
+</div>
+
+<div class="shots">
+    <figure><img src="~/img/fm-panels.png" width="768" height="544" alt="" loading="lazy"><figcaption>@T["fm, a file manager with two panels"]</figcaption></figure>
+    <figure><img src="~/img/desk-corners.png" width="1536" height="1088" alt="" loading="lazy"><figcaption>@T["Notepad, for texts of any length"]</figcaption></figure>
+    <figure><img src="~/img/desk-music.png" width="1536" height="1088" alt="" loading="lazy"><figcaption>@T["Music, a tracker for the AY chip"]</figcaption></figure>
+    <figure><img src="~/img/vrouves.png" width="768" height="544" alt="" loading="lazy"><figcaption>@T["Let's Go for Vrouves, one of the games"]</figcaption></figure>
+</div>

@@ -1,0 +1,66 @@
+@page "/mine"
+@model LinCPC.Web.Pages.Mine.MineModel
+@{
+    var me = (await Person.User())!;
+    ViewData["Title"] = me.UserName;
+}
+<section class="win">
+    <h1>@T["An Amstrad of yours"]</h1>
+    <div class="in">
+        @if (Model.Code != null)
+        {
+            <p>@T["Type this on the Amstrad within ten minutes. It is good for one login."]</p>
+            <p class="code" aria-label="@T["The code"]">@Model.Code</p>
+            <pre class="term">$ community login
+Code: @Model.Code</pre>
+            <p class="hint">@T["On the desktop: Community, in the start menu under Internet. Small letters and the dashes do not matter."]</p>
+        }
+        else
+        {
+            <p>@T["To log in on an Amstrad you need no password there. You get a code here and type it into the program Community."]</p>
+        }
+        <form method="post" asp-page-handler="Code"><p><button class="go">@(Model.Code == null ? T["Give me a code"] : T["Another code"])</button></p></form>
+        @if (Model.Machines.Length > 0)
+        {
+            <h3>@T["Logged in"]</h3>
+            <table>
+                @foreach (var d in Model.Machines)
+                {
+                    <tr>
+                        <td class="mono">@d.Name</td>
+                        <td>@T["last seen {0}", d.Seen.ToString("d MMM yyyy")]</td>
+                        <td class="n">
+                            <form class="inline" method="post" asp-page-handler="Remove" asp-route-id="@d.Id"><button class="go small second" aria-label="@T["Log out {0}", d.Name]">@T["Log out"]</button></form>
+                        </td>
+                    </tr>
+                }
+            </table>
+        }
+    </div>
+</section>
+<section class="win">
+    <h2>@T["My works"]</h2>
+    <div class="in">
+        @if (Model.Works.Length == 0)
+        {
+            <p>@T["Nothing was sent yet."] <a href="/community">@T["How an Amstrad gets here"]</a></p>
+        }
+        else
+        {
+            <div class="wide"><table>
+                <thead><tr><th>@T["Title"]</th><th>@T["File"]</th><th>@T["Sent"]</th><th class="n">@T["Fetched"]</th><th></th></tr></thead>
+                @foreach (var w in Model.Works)
+                {
+                    <tr>
+                        <td><a href="/works/@w.Id">@w.Title</a> @if (w.Hidden) { <em>(@T["taken off"])</em> }</td>
+                        <td class="mono">@w.FileName</td>
+                        <td>@w.Changed.ToString("d MMM yyyy")</td>
+                        <td class="n">@w.Downloads</td>
+                        <td class="n"><a href="/mine/work/@w.Id">@T["Change"]</a></td>
+                    </tr>
+                }
+            </table></div>
+        }
+        <p><a href="/people/@me.UserName">@T["My page, as everybody sees it"]</a> · <a href="/mine/account">@T["Password, address, and leaving"]</a></p>
+    </div>
+</section>

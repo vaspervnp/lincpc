@@ -1,0 +1,9 @@
+@if (!ViewData.ModelState.IsValid)
+{
+    <div class="wrong" role="alert">
+        @foreach (var e in ViewData.ModelState.Values.SelectMany(v => v.Errors))
+        {
+            <p>@(e.ErrorMessage.Length > 0 ? e.ErrorMessage : T["That did not work. Please try again."])</p>
+        }
+    </div>
+}

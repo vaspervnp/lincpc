@@ -1,0 +1,44 @@
+@page "/scores/{game?}"
+@inject Db Db
+@using Microsoft.EntityFrameworkCore
+@functions {
+    [BindProperty(SupportsGet = true, Name = "game")] public string? GameId { get; set; }
+    public IActionResult OnGet() => GameId == null || Games.Find(GameId) != null ? Page() : NotFound();
+}
+@{
+    var game = Games.Find(GameId) ?? Games.All[0];
+    ViewData["Title"] = T["Scores"] + ": " + T[game.Name];
+    var scores = await LinCPC.Web.Api.Amstrad.Scores(Db, game).Take(100).ToListAsync();
+    int n = 0;
+}
+<section class="win">
+    <h1>@T["Scores"]</h1>
+    <div class="in">
+        <ul class="tabs">
+            @foreach (var g in Games.All)
+            {
+                <li><a href="/scores/@g.Id" aria-current="@(g == game ? "page" : "false")">@T[g.Name]</a></li>
+            }
+        </ul>
+        @if (scores.Count == 0)
+        {
+            <p>@T["Nobody has sent a score yet."]</p>
+        }
+        else
+        {
+            <table>
+                <thead><tr><th class="n">#</th><th>@T["Who"]</th><th class="n">@T[game.Unit]</th><th>@T["When"]</th></tr></thead>
+                @foreach (var s in scores)
+                {
+                    <tr>
+                        <td class="n">@(++n)</td>
+                        <td><a href="/people/@s.User.UserName">@s.User.UserName</a></td>
+                        <td class="n">@s.Points.ToString("N0")</td>
+                        <td>@s.When.ToString("d MMM yyyy")</td>
+                    </tr>
+                }
+            </table>
+        }
+        <p class="hint">@T["The games keep their best on the Amstrad; \"community scores\" sends them here. The table believes what the Amstrads say."]</p>
+    </div>
+</section>

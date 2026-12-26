@@ -1,0 +1,27 @@
+@page "/account/login"
+@model LinCPC.Web.Pages.Account.LoginModel
+@{ ViewData["Title"] = T["Log in"]; }
+<section class="win narrow">
+    <h1>@T["Log in"]</h1>
+    <div class="in">
+        <partial name="_Errors" />
+        @if (Model.Google)
+        {
+            <form method="post" action="/account/google?handler=Go">
+                @Html.AntiForgeryToken()
+                <input type="hidden" name="returnUrl" value="@Model.ReturnUrl">
+                <p><button class="go">@T["With Google"]</button></p>
+            </form>
+        }
+        <form method="post">
+            <input type="hidden" asp-for="ReturnUrl">
+            <label asp-for="Who">@T["Name or mail address"]</label>
+            <input asp-for="Who" autocomplete="username" required spellcheck="false">
+            <label asp-for="Password">@T["Password"]</label>
+            <input asp-for="Password" type="password" autocomplete="current-password" required>
+            <label class="check"><input asp-for="Stay"><span>@T["Stay logged in on this computer"]</span></label>
+            <p><button class="go">@T["Log in"]</button></p>
+        </form>
+        <p><a href="/account/register">@T["A new account"]</a> · <a href="/account/forgot">@T["The password is forgotten"]</a></p>
+    </div>
+</section>

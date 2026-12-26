@@ -1,0 +1,62 @@
+@page "/mine/account"
+@model LinCPC.Web.Pages.Mine.AccountModel
+@{ ViewData["Title"] = T["My account"]; }
+<section class="win narrow">
+    <h1>@T["My account"]</h1>
+    <div class="in">
+        <partial name="_Errors" />
+        <dl class="facts">
+            <dt>@T["Name"]</dt><dd>@Model.Me.UserName</dd>
+            <dt>@T["Mail address"]</dt><dd>@Model.Me.Email</dd>
+        </dl>
+        <h3>@(Model.HasPassword ? T["Another password"] : T["A password"])</h3>
+        <form method="post" asp-page-handler="Password">
+            @if (Model.HasPassword)
+            {
+                <label for="old1">@T["The one you have"]</label>
+                <input id="old1" name="Old" type="password" autocomplete="current-password" required>
+            }
+            <label asp-for="New">@T["The new one"]</label>
+            <input asp-for="New" type="password" autocomplete="new-password" minlength="8" required>
+            <p><button class="go small">@T["Set it"]</button></p>
+        </form>
+        <h3>@T["Another mail address"]</h3>
+        <form method="post" asp-page-handler="Email">
+            <label asp-for="Email">@T["Mail address"]</label>
+            <input asp-for="Email" type="email" autocomplete="email" required>
+            @if (Model.HasPassword)
+            {
+                <label for="old2">@T["Password"]</label>
+                <input id="old2" name="Old" type="password" autocomplete="current-password" required>
+            }
+            <p><button class="go small">@T["Send me a link"]</button></p>
+        </form>
+        @if (Model.Google || Model.HasGoogle)
+        {
+            <h3>Google</h3>
+            @if (Model.HasGoogle)
+            {
+                <form method="post" asp-page-handler="NoGoogle"><p>@T["You can log in with Google."] <button class="go small second">@T["Take it away"]</button></p></form>
+            }
+            else
+            {
+                <form method="post" action="/account/google?handler=Go">@Html.AntiForgeryToken()<input type="hidden" name="returnUrl" value="/mine/account">
+                    <p><button class="go small">@T["Log in with Google too"]</button></p></form>
+            }
+        }
+        <h3>@T["What the site knows about me"]</h3>
+        <form method="post" asp-page-handler="Export"><p><button class="go small second">@T["Download it"]</button></p></form>
+        <h3>@T["Leave"]</h3>
+        <p>@T["The account goes, with all works, scores and Amstrads. It cannot be brought back."]</p>
+        <form method="post" asp-page-handler="Delete">
+            <label asp-for="Sure">@T["Your name, to be sure"]</label>
+            <input asp-for="Sure" autocomplete="off" required>
+            @if (Model.HasPassword)
+            {
+                <label for="old3">@T["Password"]</label>
+                <input id="old3" name="Old" type="password" autocomplete="current-password" required>
+            }
+            <p><button class="go small danger">@T["Delete my account"]</button></p>
+        </form>
+    </div>
+</section>

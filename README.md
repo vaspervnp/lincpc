@@ -17,6 +17,7 @@ A preemptive, multi-user, Linux-like operating system for the **Amstrad CPC 6128
 - Swap: with an M4 Board, file data that does not fit in RAM goes to a file on the SD card and comes back when it is read, so files can be larger than memory.
 - TCP/IP through the M4 Board: `ifconfig`, `ping`, `nc`, `wget`, and `telnetd`: log in from a PC with any telnet client. A socket can be given a time limit for connecting, accepting, reading and writing.
 - **An AI at the keyboard**: `mcpd`, a server of the Model Context Protocol. A client such as Claude takes screenshots of the CPC, types, moves the mouse and clicks, on the consoles, on the desktop and in games ([docs/MCP.md](docs/MCP.md)).
+- **A community**: `community` on the console, and Community on the desktop, send programs, pictures, music, source code and the scores of the games to the site of LinCPC, and fetch what others have sent. The login is a code from the site: no password travels over the M4's plain http ([docs/COMMUNITY.md](docs/COMMUNITY.md)). The site is here too, in .NET 10 ([web/README.md](web/README.md)).
 - SYMBiFACE II: real-time clock, 512K RAM, PS/2 mouse. Without a clock it asks for the date at boot and accepts nothing before **11/12/2026**.
 - RAM expansions from 64K to 4MB are found at boot (dk'tronics scheme, ports `#7Fxx` down to `#78xx`).
 - `cpk`: packages, like `apt-get`. `cpk install code` fetches the editor and the compiler it needs over the M4's network (from `lincpc.revive8bit.com`, or from your PC with `tools/cpkd.py`), or from the extra discs, which are repositories; `remove`, `upgrade`, `list`, `search`, `show`. Each package is checked (size and CRC-32) before any of it is in place ([docs/CPK.md](docs/CPK.md)).
@@ -104,6 +105,7 @@ make repo                                    # dist/repo/0.9.0: every package, f
 | `dist/rom/LCK1.ROM` `LCK2.ROM` `LCU1.ROM` `LCU2.ROM` | The four code banks; any free slots 0–31, found by signature |
 | `dist/lincpc-rom.dsk` | `RUN"ROMINST"` writes the five ROMs into SYMBiFACE II slots 1–5 |
 | `dist/repo/0.9.0` | Every package, laid out for a web server: what `cpk` fetches over the M4's network ([docs/CPK.md](docs/CPK.md)) |
+| `dist/site` | What the web site gives away (`make site`): the discs, the ROMs, the packages, with their sizes and SHA-256 ([web/README.md](web/README.md)) |
 | `dist/lincpc-code.dsk` | Packages `cc`, the C/C++ compiler on the CPC, and `code`, the editor for projects with `codemk`, `rbuild`, `where` and the debugger `cdb`: `cpk -s /media/fd0 install code` |
 | `dist/lincpc-csc.dsk` | Package `csc`, the C# compiler that runs in LinCPC, and its runtime |
 | `dist/lincpc-hdb.dsk` | Packages `hellendb`, the database, and `service` |

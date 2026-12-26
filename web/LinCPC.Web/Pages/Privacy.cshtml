@@ -1,0 +1,17 @@
+@page "/privacy"
+@{ ViewData["Title"] = T["Privacy"]; }
+<section class="win">
+    <h1>@T["Privacy"]</h1>
+    <div class="in">
+        <p>@T["What the site keeps, and why:"]</p>
+        <ul>
+            <li>@T["Your name here, your works and your scores: everybody sees them. That is what the site is for."]</li>
+            <li>@T["Your mail address, to confirm the account and to send you a new password. Nobody sees it but the administrators, and nothing else is sent to it."]</li>
+            <li>@T["Your password, only as a hash from which it cannot be read. If you log in with Google: the number Google has for you, and nothing else of your Google account."]</li>
+            <li>@T["The names of your Amstrads, and when they were last here."]</li>
+            <li>@T["Like every web server, this one keeps a log of what was asked for and from which address, to find faults and attacks."]</li>
+        </ul>
+        <p>@T["Cookies: one that keeps you logged in, one that protects the forms, one for the language. No advertising, no statistics, nothing from other sites."]</p>
+        <p>@T["You can download all of it, and delete the account with everything in it, on the page of your account."] <a href="/mine/account">@T["My account"]</a></p>
+    </div>
+</section>
