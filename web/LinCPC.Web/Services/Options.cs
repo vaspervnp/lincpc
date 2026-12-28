@@ -22,6 +22,42 @@ public class MailOptions
     public string From { get; set; } = "";
 }
 
+/// <summary>"Map" in the settings: where the maps come from (web/README.md has the rules of those who give them).</summary>
+public class MapOptions
+{
+    public string Tiles { get; set; } = "https://vector.openstreetmap.org/shortbread_v1/{z}/{x}/{y}.mvt";
+    public string Search { get; set; } = "";                        // a Nominatim's address up to "/search": without it places are not searched
+    public string Contact { get; set; } = "";                       // a mail address for them, if something is wrong
+    public string Agent { get; set; } = "";                         // the whole User-Agent, instead of the one made of Address and Contact
+    public int Pause { get; set; } = 1000;                          // milliseconds from one request to the next, of all there are (MapQueue)
+    public int Days { get; set; } = 7;                              // so long a tile is taken from the store without asking
+    public int CacheMb { get; set; } = 500;
+
+    /// <summary>What asks their servers: it says whose it is and where to complain. connected: a new connection stands.</summary>
+    public static HttpClient Client(MapOptions o, SiteOptions site, Action connected)
+    {
+        var web = new HttpClient(new SocketsHttpHandler
+        {
+            AutomaticDecompression = System.Net.DecompressionMethods.All,
+            PooledConnectionLifetime = TimeSpan.FromMinutes(10),
+            PlaintextStreamFilter = (c, _) =>
+            {
+                connected();
+                return ValueTask.FromResult(c.PlaintextStream);
+            }
+        })
+        {
+            Timeout = TimeSpan.FromSeconds(10),                     // (the others in the queue wait meanwhile)
+            DefaultRequestVersion = System.Net.HttpVersion.Version20,
+            DefaultVersionPolicy = HttpVersionPolicy.RequestVersionOrLower,
+            MaxResponseContentBufferSize = 8 * 1024 * 1024
+        };
+        string contact = o.Contact.Length > 0 ? "; " + o.Contact : "";
+        web.DefaultRequestHeaders.TryAddWithoutValidation("User-Agent", o.Agent.Length > 0 ? o.Agent : $"LinCPC-maps/1.0 (+{site.Address}{contact})");
+        return web;
+    }
+}
+
 public static class Limits
 {
     public const int FileSize = 1024 * 1024;            // a work: four sides of a 3-inch disc and a bit

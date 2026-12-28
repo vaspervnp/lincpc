@@ -22,5 +22,7 @@ Programming:
 Programs:
 
 - [HELLENDB.md](HELLENDB.md): HellenDB, the database: its SQL, the service, the client and the Workbench.
+- [COMMUNITY.md](COMMUNITY.md): Community, the site of LinCPC from the console and the desktop, and its protocol.
+- [MAPS.md](MAPS.md): Maps, OpenStreetMap on the desktop, and how the site draws it for the CPC.
 - [MCP.md](MCP.md): `mcpd`, the server through which an AI client such as Claude sees the screen, types and moves the mouse.
 - [MAIL.md](MAIL.md): `mail`, local mail and IMAP and SMTP through a bridge on the PC.

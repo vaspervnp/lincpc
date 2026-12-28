@@ -17,7 +17,7 @@
 ; picture being those at c AND 3, y AND 7 (four bytes are 8, 16 or 32 pixels).
 ;
 ; With PIXONLY it is what pix.h's programs draw with, a quarter of the bytes: b_rect alone, with
-; BITS=1 b_bits too (Solitaire, Mines), with MAN=1 b_man (Chess).
+; BITS=1 b_bits too (Solitaire, Mines), with MAN=1 b_man (Chess), with MAP=1 b_rows and b_move (Maps).
 ;=============================================================================
         org BLORG
         jp b_rect                       ; +0 rect(st, y0 + 256 * y1, x0, x1, pat): the pixels x0 to x1
@@ -51,7 +51,15 @@ b_sy:   db 1                            ; +8
     else                                ;   sixteen pixels a row (the low one first), its ones in the byte
         ds 3                            ;   `ink`; from the third pixel of byte `column` on; four of its pixels
     endif                               ;   are a byte of the picture, by the table b_nib
+    ifdef MAP
+        jp b_rows                       ; +12 rows(st, y + 256 * n, column, from, w): n rows of w bytes from
+                                        ;   memory into the picture, from line y and byte `column` on
+        jp b_move                       ; +15 move(st, from, to, w + 256 * n): n rows of w bytes to another place
+                                        ;   of the picture: from the first byte to the first, or, when they go
+        ds 9                            ;   to higher addresses, from the last byte of the last row to the last
+    else
         ds 15
+    endif
     endif
 b_bset: dw 0                            ; +27 the address of bank_set
 b_curb: dw 0                            ; +29 that of cur_bank
@@ -444,6 +452,84 @@ b_dots: push ix
         ld (.at+1),a
 .fst    ld e,0
         ret
+    endif
+
+    ifdef MAP
+;-----------------------------------------------------------------------------
+b_rows: push ix
+        call b_in
+        ld a,(ix+2)
+        call b_row
+        ld e,(ix+4)
+        ld d,0
+        add hl,de
+        ex de,hl
+        ld l,(ix+6)
+        ld h,(ix+7)
+.row    ld c,(ix+8)
+        ld b,0
+        push de
+        ldir
+        pop de
+        ld a,(b_strd)
+        add a,e
+        ld e,a
+        jr nc,.nc
+        inc d
+.nc     dec (ix+3)
+        jr nz,.row
+        jp b_out
+
+b_move: push ix
+        call b_in
+        ld de,(b_at)
+        ld l,(ix+2)
+        ld h,(ix+3)
+        add hl,de
+        push hl
+        ld l,(ix+4)
+        ld h,(ix+5)
+        add hl,de
+        ex de,hl
+        pop hl
+        or a
+        sbc hl,de
+        add hl,de
+        jr c,.up
+.down   ld c,(ix+6)
+        ld b,0
+        push hl
+        push de
+        ldir
+        pop de
+        pop hl
+        ld a,(b_strd)
+        ld c,a
+        add hl,bc
+        ex de,hl
+        add hl,bc
+        ex de,hl
+        dec (ix+7)
+        jr nz,.down
+        jp b_out
+.up     ld c,(ix+6)
+        ld b,0
+        push hl
+        push de
+        lddr
+        pop de
+        pop hl
+        ld a,(b_strd)
+        ld c,a
+        or a
+        sbc hl,bc
+        ex de,hl
+        or a
+        sbc hl,bc
+        ex de,hl
+        dec (ix+7)
+        jr nz,.up
+        jp b_out
     endif
 
     ifdef MAN

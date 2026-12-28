@@ -602,6 +602,13 @@ $(BUILD)/desk/DESKSOL: sdk/include/lincpc.inc $(SDKSRC) sdk/desk/solitaire.cpp s
 $(BUILD)/desk/DESKMINE: sdk/include/lincpc.inc $(SDKSRC) sdk/desk/mines.cpp sdk/desk/pix.h $(BUILD)/desk/pixb.h \
                        sdk/desk/util.h sdk/include/desk.h sdk/include/deskdraw.h
 	$(PYTHON) tools/lcc.py sdk/desk/mines.cpp -o $@ -I $(BUILD)/desk --pages 26
+# Maps (plan item 225): the package deskmaps; paint.asm's routines with two more. The other half of it is the site's
+$(BUILD)/desk/pixg.h: sdk/desk/paint.asm tools/mkblob.py
+	mkdir -p $(BUILD)/desk
+	$(PYTHON) tools/mkblob.py sdk/desk/paint.asm $@ paint gaps -DPIXONLY=1 -DBITS=1 -DMAP=1
+$(BUILD)/desk/DESKMAPS: sdk/include/lincpc.inc $(SDKSRC) sdk/desk/maps.cpp sdk/desk/pix.h $(BUILD)/desk/pixg.h \
+                        sdk/desk/util.h sdk/include/desk.h sdk/include/deskdraw.h sdk/include/http.h
+	$(PYTHON) tools/lcc.py sdk/desk/maps.cpp -o $@ -I $(BUILD)/desk --pages 41
 # Slides (plan item 204): the package deskslides; slides has the fonts of the desktop
 $(BUILD)/desk/SLIDES: sdk/include/lincpc.inc $(SDKSRC) sdk/desk/slides.cpp sdk/desk/slide.h sdk/desk/scr.h sdk/desk/util.h \
                       sdk/include/gfx.h $(BUILD)/desk/font4.h $(BUILD)/desk/font8.h
@@ -696,8 +703,8 @@ $(REPO)/INDEX: $(BUILD)/LCLOW.BIN $(BUILD)/kexec/KEXEC $(BUILD)/cpk/CPK $(BUILD)
                $(BUILD)/desk/DESKPNT $(BUILD)/desk/SCRVIEW sdk/desk/paint.app \
                $(BUILD)/desk/DESKMUS $(BUILD)/PLAY $(SONGS) $(BUILD)/desk/DESKSOL $(BUILD)/desk/DESKMINE $(BUILD)/desk/DESKCHES \
                $(BUILD)/ZIP $(BUILD)/UNZIP $(BUILD)/desk/DESKZIP $(BUILD)/desk/DESKSLID $(BUILD)/desk/SLIDES \
-               $(BUILD)/desk/DESKCAL $(BUILD)/desk/CALWATCH sdk/desk/calendar.auto \
-               $(foreach a,music solitaire mines chess zip slides calendar,sdk/desk/$(a).app) \
+               $(BUILD)/desk/DESKCAL $(BUILD)/desk/CALWATCH sdk/desk/calendar.auto $(BUILD)/desk/DESKMAPS \
+               $(foreach a,music solitaire mines chess zip slides calendar maps,sdk/desk/$(a).app) \
                $(BUILD)/MAIL $(BUILD)/mcp/MCPD $(BUILD)/mcp/tools.json \
                $(BUILD)/sb/SB $(BUILD)/sb/SBSPRITE $(BUILD)/desk/DESKSB $(BUILD)/desk/CALCULAT sdk/desk/calculator.app sdk/desk/sbedit.app $(BUILD)/sb/help.txt $(BUILD)/sb/HELP.HLP $(BUILD)/desk/SBHELP sdk/desk/sbhelp.app $(wildcard sdk/sb/examples/*)
 	$(PYTHON) tools/mkrepo.py --repo $(REPO)
@@ -1028,6 +1035,12 @@ test-community: $(DSK) $(COMMUNITY) $(BUILD)/dawn.mus
 test-deskcomm: $(DSK) $(REPO)/INDEX $(BUILD)/cpk/CPK $(BUILD)/island.mus
 	$(PYTHON) tests/deskcomm.py $(EMU1984)
 
+# the maps that the site draws, of tiles made for the test (it needs the .NET 10 SDK); Maps with them, in 1984 (plan item 225)
+test-maps:
+	$(PYTHON) tests/maps.py
+test-deskmaps: $(DSK) $(REPO)/INDEX $(BUILD)/cpk/CPK
+	$(PYTHON) tests/deskmaps.py $(EMU1984)
+
 # blocks, bricks and boxes, played by a program that looks at the screen (plan item 224)
 test-games: $(DSK) $(GAMES2) $(BUILD)/cpcemu576/libcpcheadless.so
 	CPCEMU_DIR=$(BUILD)/cpcemu576 $(PYTHON) tests/games.py
@@ -1161,5 +1174,5 @@ clean:
 	rm -f $(BUILD)/*.BIN $(BUILD)/*.sym $(BUILD)/*.cpr $(BUILD)/*.rom $(BUILD)/*.bin
 	rm -rf $(DIST)
 
-.PHONY: community site test-web test-community test-deskcomm mcp test-mcp test-deskcs test-charts test-chess all dsk rom src hdb games apps sprites hellendb check test test-gif test-keep test-paint test-music test-deskgames test-slides test-zip test-deskcal test-webpic test-deskmode test-winsize test-sb test-sbdesk test-sh test-savepace test-savenet test-webcs test-games test-cpcrun test-cpcrun1984 test-ramusr test-cpkcache test-ldcard test-svboot test-csspeed test-sdk test-parts test-cc test-cc-native test-fm \ test-irc test-joe test-desklogin test-sbwin test-deskedit test-deskplay test-termkeys
+.PHONY: test-maps test-deskmaps community site test-web test-community test-deskcomm mcp test-mcp test-deskcs test-charts test-chess all dsk rom src hdb games apps sprites hellendb check test test-gif test-keep test-paint test-music test-deskgames test-slides test-zip test-deskcal test-webpic test-deskmode test-winsize test-sb test-sbdesk test-sh test-savepace test-savenet test-webcs test-games test-cpcrun test-cpcrun1984 test-ramusr test-cpkcache test-ldcard test-svboot test-csspeed test-sdk test-parts test-cc test-cc-native test-fm \ test-irc test-joe test-desklogin test-sbwin test-deskedit test-deskplay test-termkeys
 	test-hdb test-hdb-cpc test-neofetch test-service test-cs test-snake test-code test-csc test-where test-areas test-trace test-cdb test-gfx test-snd test-romboot test-crypto test-sshd test-autosave test-kexec sshd sshd-pc test-vrouves test-editmd test-curl test-browse test-mail test-desk test-xlsx test-docx test-lang test-pccs pc-vrouves pc-comet lang desk code csc net sdk clean rvm win1984 mailbridge-setup

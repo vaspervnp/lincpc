@@ -2,6 +2,7 @@ using System.Globalization;
 using System.Threading.RateLimiting;
 using LinCPC.Web.Api;
 using LinCPC.Web.Data;
+using LinCPC.Web.Map;
 using LinCPC.Web.Services;
 using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.DataProtection;
@@ -23,7 +24,12 @@ bool production = builder.Environment.IsProduction();
 
 services.Configure<SiteOptions>(builder.Configuration.GetSection("Site"));
 services.Configure<MailOptions>(builder.Configuration.GetSection("Mail"));
+services.Configure<MapOptions>(builder.Configuration.GetSection("Map"));
 services.AddSingleton(folders);
+services.AddSingleton<MapQueue>();
+services.AddSingleton<MapTiles>();
+services.AddSingleton<Maps>();
+services.AddSingleton<MapFinder>();
 services.AddSingleton<Words>();
 services.AddSingleton<Release>();
 services.AddSingleton<Mailer>();
@@ -136,6 +142,11 @@ app.Use(async (c, next) =>
 {
     var h = c.Response.Headers;
     h.XContentTypeOptions = "nosniff";
+    if (c.Request.Path.StartsWithSegments("/api/map"))      // (no page, and every line of the head costs an Amstrad time)
+    {
+        await next();
+        return;
+    }
     h.XFrameOptions = "DENY";
     h["Referrer-Policy"] = "same-origin";
     h.ContentSecurityPolicy = "default-src 'self'; img-src 'self' data:; object-src 'none'; base-uri 'self'; frame-ancestors 'none'; "
@@ -179,5 +190,6 @@ app.MapGet("/language/{to}", (string to, string? back, HttpContext c) =>
 app.MapRazorPages();
 app.MapWorkFiles();
 app.MapAmstrad();
+app.MapMaps();
 
 app.Run();

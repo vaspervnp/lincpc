@@ -87,6 +87,8 @@ cpc@lincpc:/home/cpc$ startx
 
   ![A picture in colour, with the desktop in Mode 0](img/desk-colour.png)
 
+- **Maps** (`deskmaps`, the package `deskmaps`, under Internet; plan item 225, [MAPS.md](MAPS.md)): OpenStreetMap, from the whole world to the houses of a street, by way of LinCPC's site. Drag it or use the cursor keys, `+` and `-`, **Find** a place by its name; in all three modes, each with its own colours.
+
 - **Snake** (`desksnake [1-6]`, the package `desksnake`, under Games): the game of `snake` in the terminal in a window of its own: eat, grow, and do not run into the wall or into yourself. The cursor keys or W A S D turn the snake (two turns typed fast wait for their steps), P or SPACE pause, N starts again, Q or ESC ends it; the menu **Snake** (New game, Pause, Quit) does the same. The field is 24 by 16 squares, a square two cells of a grid; the snake and the wall are in inverse video, the head has eyes, the food is `()`. A bite is worth 10 points a speed; every fourth one the speed goes up, to 6 (160 ms a step at 1, 60 at 6); the number given starts it higher. Each step sends the desktop only the squares that changed. The best score is the terminal game's, in `~/.snake`, written once a game. 8 pages.
 - **Solitaire**, **Mines** and **Chess** (`desksol`, `deskmines [1-3]`, `deskchess`; the package `deskgames`, under Games; plan items 202 and 206), drawn in pixels in all three modes: in Mode 0 in colours of their own, in Mode 2 red suits are hollow.
   - **Solitaire** (Klondike): drag a card, or click on it and then where it goes; a second click sends it to its suit. SPACE turns the next card (one or three: the menu), `u` takes back, up to 250 moves, `f` sends to the suits all that can go, `n` deals anew.

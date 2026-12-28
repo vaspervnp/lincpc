@@ -51,8 +51,20 @@ WantedBy=multi-user.target
 | `Site__Https` | `true`: browsers are sent from http to https |
 | `Mail__Host`, `Mail__Port`, `Mail__Tls`, `Mail__User`, `Mail__Password`, `Mail__From` | the mail server. Without it nobody can confirm an account |
 | `Google__ClientId`, `Google__ClientSecret` | for the button **With Google**; without them there is none |
+| `Map__Contact` | a mail address that OpenStreetMap can write to when something is wrong with what this site asks |
+| `Map__Search` | the address of a Nominatim, for finding places. Empty: Maps finds none (see below) |
+| `Map__Tiles` | the vector tiles, `https://vector.openstreetmap.org/shortbread_v1/{z}/{x}/{y}.mvt` unless set |
+| `Map__Pause` | milliseconds from one request to OpenStreetMap to the next, of all there are (1000). Less only for servers of your own |
+| `Map__Days`, `Map__CacheMb` | how long a tile is good without asking (7), how much of them is kept (500) |
 
 **Google** gives the two at console.cloud.google.com: a project, *OAuth consent screen* (external; the scopes `email` and `profile`), *Credentials*, *OAuth client ID*, *Web application*, with the redirect address `https://lincpc.revive8bit.com/signin-google`.
+
+**Maps.** The program Maps of LinCPC ([docs/MAPS.md](../docs/MAPS.md)) gets its map from this site, and the site from OpenStreetMap, whose servers live on donations. What they ask is kept by the program, but the one who runs the site answers for it. All that the site asks of them, tiles and searches of all its users, stands in **one queue: one request in a second, in the order in which they came** (`Map/MapQueue.cs`); what is in the store is answered at once.
+
+- **The map**, [Vector Tile Usage Policy](https://operations.osmfoundation.org/policies/vector/): the site says who it is in every request (`LinCPC-maps/1.0`, with `Site__Address` and `Map__Contact`, so set both), keeps each tile for a week at least and fetches none that nobody looks at. Nobody may use it to download maps in bulk. If they ask you to stop or to go elsewhere, `Map__Tiles` is the place.
+- **The search is off until you turn it on.** The public Nominatim of OpenStreetMap wants whoever uses it to have decided so and to be responsible for it. **Read its [usage policy](https://operations.osmfoundation.org/policies/nominatim/) first.** In short: one request in a second at most for all your users together, never a request that a person has not just asked for, no lists of places fetched one after the other, answers kept, a User-Agent that names you, no service whose main purpose is the search. The site keeps to that (the queue, answers for a month). If you agree: `Map__Search=https://nominatim.openstreetmap.org/search`. A Nominatim of your own does as well.
+
+What was fetched lies in `Site__Data/map` and need not be backed up.
 
 **In front of it** stands Apache (or another), which has the certificate. An Amstrad has no TLS, so **`/api` and `/repo` have to be reachable over plain http, without a redirect**:
 
@@ -89,8 +101,9 @@ WantedBy=multi-user.target
 | `Services/Devices.cs` | the login of an Amstrad with a code, and its signatures |
 | `Services/WorkStore.cs`, `WorkRules.cs` | the works: what is taken, how much, where it lies |
 | `Services/Screens.cs`, `wwwroot/js/song.js` | a CPC screen as PNG; a song of Music in the browser |
+| `Map/`, `Api/MapsApi.cs` | the map: vector tiles read (`VectorTile`) and kept (`MapTiles`), asked for one in a second (`MapQueue`), drawn for the CPC (`MapSheet`), put together (`Maps`), places found (`MapFinder`); `MapFonts.cs` is made by `tools/mkmapfont.py` |
 | `Pages/` | the pages; `Lang/el.json` has their Greek, by the English sentence |
 
 After a change of the tables: `cd web/LinCPC.Web && dotnet tool restore && dotnet ef migrations add Name -o Data/Migrations`.
 
-`make test-web` starts the site with a directory of its own and goes through all of it: accounts, mails, the login of an Amstrad (one in Python, `tests/webrig.py`), works, scores, administrators, leaving. `make test-community` and `make test-deskcomm` do it from LinCPC, in 1984.
+`make test-web` starts the site with a directory of its own and goes through all of it: accounts, mails, the login of an Amstrad (one in Python, `tests/webrig.py`), works, scores, administrators, leaving. `make test-maps` tries the maps, with a stand-in for OpenStreetMap. `make test-community` and `make test-deskcomm` do it from LinCPC, in 1984.

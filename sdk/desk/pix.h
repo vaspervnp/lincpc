@@ -19,6 +19,9 @@
 #include <string.h>
 #include <unistd.h>
 #include <fcntl.h>
+#ifdef PX_MAP                           // (rows of a picture's bytes and small bitmaps: maps.cpp)
+#include "pixg.h"
+#else
 #ifdef PX_BITS                          // (tools/mkblob.py, of paint.asm with PIXONLY: rectangles alone, or
 #include "pixb.h"                       // small bitmaps too (pix_bits), or men of 16 pixels (chess.cpp))
 #else
@@ -28,9 +31,10 @@
 #include "pixr.h"
 #endif
 #endif
+#endif
 
 int desk_call(int address, int a, int b, int c, int d, int e);
-enum { PX_RECT = 0, PX_DOTS = 3, PX_STEP = 6, PX_SX = 7, PX_SY = 8, PX_MAN = 9, PX_NIB = 60, PX_BSET = 27, PX_SH = 31, PX_AND = 32, PX_LM = 33, PX_RM = 41, PX_PM = 49, PX_LPAT = 57 };
+enum { PX_RECT = 0, PX_DOTS = 3, PX_STEP = 6, PX_SX = 7, PX_SY = 8, PX_MAN = 9, PX_ROWS = 12, PX_MOVE = 15, PX_NIB = 60, PX_BSET = 27, PX_SH = 31, PX_AND = 32, PX_LM = 33, PX_RM = 41, PX_PM = 49, PX_LPAT = 57 };
 
 int px_b;                               // where paint.asm's code is
 int px_win, px_ctl;                     // the window, the picture's control

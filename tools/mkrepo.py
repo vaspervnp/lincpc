@@ -379,6 +379,10 @@ PACKAGES = {
     "deskcommunity": ("1.0", "Community in a window of the desktop (deskcommunity)",
                       "desk", "m4 ram", lambda: prog(os.path.join(B, "community", "DESKCOMM"), "/usr/bin/deskcommunity")
                       + [(os.path.join(ROOT, "sdk", "community", "community.app"), "/usr/share/desk/apps/community", 0o644)], []),
+    # OpenStreetMap, drawn by the site of LinCPC (plan item 225, docs/MAPS.md)
+    "deskmaps": ("1.0", "Maps: OpenStreetMap on the desktop, by way of LinCPC's site (deskmaps)",
+                 "desk", "m4 ram", lambda: prog(os.path.join(B, "desk", "DESKMAPS"), "/usr/bin/deskmaps")
+                 + [(os.path.join(ROOT, "sdk", "desk", "maps.app"), "/usr/share/desk/apps/maps", 0o644)], []),
     # SuperBASIC (plan items 155-157, docs/SUPERBASIC.md)
     # (1.1: the map editor in sbsprite; sb's statements of a loop in assembly, three times as fast;
     #  1.2: help.txt made of sdk/sb/help.src, as desksb's book is;
@@ -439,7 +443,7 @@ PACKAGES = {
 GROUPS = [
     ("desktop", "The desktop and its accessories", "desk calculator deskpaint deskmusic zip"),
     ("office", "Office: texts, sheets, slides, calendar", "markdown spreadsheet document deskslides deskcal"),
-    ("internet", "Internet: web, mail, IRC, ssh", "browse community curl mail irc sshd mcp deskweb deskmail deskcommunity"),
+    ("internet", "Internet: web, mail, IRC, ssh", "browse community curl mail irc sshd mcp deskweb deskmail deskcommunity deskmaps"),
     ("games", "Games", "blocks bricks boxes snake snakecs comet cometcs vrouves vrouves2 cpcrun deskgames desksnake"),
     ("devel", "Programming: C, C++, C#, BASIC, SQL",
      "cc code csc superbasic desksb hellendb workbench hello src"),
