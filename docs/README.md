@@ -5,6 +5,7 @@ The system:
 - [ARCHITECTURE.md](ARCHITECTURE.md): memory and banks, the kernel, the display and terminals, the file systems, the hardware, security, the boot.
 - [USAGE.md](USAGE.md): using the system, section by section, with what to type and what to see: the shell, users, discs, the network, services, packages.
 - [CPK.md](CPK.md): `cpk`, the package manager: installing from the network or from discs, and making packages.
+- [HWTEST.md](HWTEST.md): the test disc and `hwtest`: does LinCPC work on your CPC, with its boards?
 - [DESKTOP.md](DESKTOP.md): `startx`, the graphical desktop for 1MB machines, and programs with windows.
 
 Programming:
@@ -22,7 +23,7 @@ Programming:
 Programs:
 
 - [HELLENDB.md](HELLENDB.md): HellenDB, the database: its SQL, the service, the client and the Workbench.
-- [COMMUNITY.md](COMMUNITY.md): Community, the site of LinCPC from the console and the desktop, and its protocol.
+- [COMMUNITY.md](COMMUNITY.md): Community, the site of LinCPC from the console and the desktop, chess over it, and its protocol.
 - [MAPS.md](MAPS.md): Maps, OpenStreetMap on the desktop, and how the site draws it for the CPC.
 - [MCP.md](MCP.md): `mcpd`, the server through which an AI client such as Claude sees the screen, types and moves the mouse.
 - [MAIL.md](MAIL.md): `mail`, local mail and IMAP and SMTP through a bridge on the PC.

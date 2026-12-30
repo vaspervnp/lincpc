@@ -976,17 +976,13 @@ rp_flush:
 
 ; rf_chunk - BC = min(rw_len, bytes to the end of the page, 128)
 rf_chunk:
+        ld bc,128
         ld a,(rw_pos)
         neg                             ; 256 - offset (0 means 256)
+        jr z,.len
+        cp c
+        jr nc,.len
         ld c,a
-        ld b,0
-        or a
-        jr nz,.lim
-        ld c,128
-.lim    ld a,c
-        cp 129
-        jr c,.len
-        ld c,128
 .len    ld hl,(rw_len)
         ld a,h
         or a
@@ -1014,15 +1010,20 @@ rf_advance:
         ld (rw_len),hl
         ret
 
+; rf_left - HL = the size of the loaded inode less the position (DE), and its flags
+rf_left:
+        ld hl,(ino+I_SIZE)
+        ld de,(rw_pos)
+        or a
+        sbc hl,de
+        ret
+
 rf_read:
         ld hl,0
         ld (rw_cnt),hl
         ld hl,(rw_ino)
         call iget
-        ld hl,(ino+I_SIZE)
-        ld de,(rw_pos)
-        or a
-        sbc hl,de
+        call rf_left
         jr c,.none
         jr z,.none
         ex de,hl                        ; DE = bytes available
@@ -1070,13 +1071,18 @@ rf_write:
         ld (rw_cnt),hl
         ld hl,(rw_ino)
         call iget
-        ld hl,(ino+I_SIZE)              ; no holes: clamp the position
-        ld de,(rw_pos)
-        or a
-        sbc hl,de
-        jr nc,.loop
-        ld hl,(ino+I_SIZE)
+        call rf_left                    ; no holes: clamp the position
+        jr nc,.end
+        add hl,de
         ld (rw_pos),hl
+        ex de,hl
+.end    ld hl,(rw_len)                  ; a file ends at 65,535 bytes, all that its size can say (until 0.9.12
+        add hl,de                       ; what came after them went over its beginning, and nobody was told)
+        jr nc,.loop
+        ld hl,0
+        sbc hl,de                       ; (CF=1: 65535 - the position)
+        ld (rw_len),hl
+        jr z,.full
 .loop   ld hl,(rw_len)
         ld a,h
         or l
@@ -1109,10 +1115,7 @@ rf_write:
         ld a,ENOSPC
         scf
         ret
-.done   ld hl,(ino+I_SIZE)
-        ld de,(rw_pos)
-        or a
-        sbc hl,de
+.done   call rf_left
         jr nc,.keep
         ld (ino+I_SIZE),de
 .keep   call istamp
@@ -1502,7 +1505,8 @@ sys_rename:
 
 rn_card:
         push hl                         ; the new name (user memory)
-        call m4_dperm                   ; may the old one leave its directory?
+        call spec_stat                  ; is there an old one? (m4_ren takes a name that is gone for moved)
+        call nc,m4_dperm                ; may it leave its directory?
         ld hl,(n_rest)
         ld de,kpath2
         ld bc,PATHMAX

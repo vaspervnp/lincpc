@@ -7,7 +7,8 @@
 //
 // browse's way (sdk/examples/browse.cpp): FrogFind (http://frogfind.com/) searches the web and
 // its reader turns any page, https ones too, into plain HTML over HTTP, which the M4 Board can
-// fetch. The page is read as it comes and shown as soon as its first rows are there; while it
+// fetch. With an account at the site of LinCPC it is that site which does it, and turns PNG and
+// JPEG pictures into the screen's bytes too (plan item 228: by_site, webpass.cpp). The page is read as it comes and shown as soon as its first rows are there; while it
 // loads the cursor keys, the scroll bar and SPACE move about what has come, and a click on a link
 // (or another key) stops it and does what it asks.
 //
@@ -769,6 +770,17 @@ void do_tag()                           // the tag in `tag` is complete
         form_input(v);
 }
 
+void title_byte(int c)                  // the title's next byte (UTF-8 as it came: the status line shows Greek)
+{
+    int n = strlen(title);
+    if (c < 32)
+        c = ' ';
+    if (n < (int)sizeof title - 4 && (c != ' ' || (n && title[n - 1] != ' '))) {
+        title[n] = c;
+        title[n + 1] = 0;
+    }
+}
+
 void html_byte(int c)                   // a byte of the page
 {
     c &= 255;
@@ -814,7 +826,9 @@ void html_byte(int c)                   // a byte of the page
         ent[elen] = 0;
         state = S_TEXT;
         unsigned v = entity(ent);
-        if (v && (c == ';' || ent[0] == '#'))
+        if (in_title)
+            title_byte(v && v < 128 ? v : ' ');
+        else if (v && (c == ';' || ent[0] == '#'))
             text_cp(v);
         else {
             text_cp('&');
@@ -842,14 +856,7 @@ void html_byte(int c)                   // a byte of the page
     if (in_select)
         return;
     if (in_title) {
-        int n = strlen(title);
-        if (c < 32)
-            c = ' ';
-        if (n < (int)sizeof title - 4 && (c != ' ' || (n && title[n - 1] != ' '))) {     // (UTF-8 as
-                                        // it came: the status line shows Greek)
-            title[n] = c;
-            title[n + 1] = 0;
-        }
+        title_byte(c);
         return;
     }
     if (u8left) {                       // UTF-8: put the character together
@@ -1092,6 +1099,107 @@ int rline(char *l, int size)            // a line of the head: its length, -1 at
 char g_dtext[ROWS * (COLS + 1)];        // the text of the rows draw() shows; and room for request
 int g_gif;                              // request: the answer is a picture, 1 a GIF, 2 another
 
+// ---- by the site of LinCPC (plan item 228) ----
+// For who has an account there (Community's login) http://SITE/api/web/s/HOST/PATH is the page
+// https://HOST/PATH made simple, h/ one of http://. webpass asks the site for a pass and leaves it
+// in /tmp/web/pass: the start of those addresses in a line, the pass in another. Nobody logged in:
+// FrogFind's reader, as before.
+char g_nopass;                          // there is none, and it was asked for (r asks again)
+
+int run(const char *prog, const char *args)     // a program, to its end: 0 when it is not there
+{
+    int st, pid;
+    desk_busy(1);
+    pid = spawn(prog, args);
+    if (pid > 0)
+        while (wait(&st) != pid)
+            ;
+    desk_busy(0);
+    return pid > 0;
+}
+
+char *pass_file()                       // its first line, the pass behind the 0; 0: no such file
+{
+    char *b = g_dtext + 5 * UL, *e;
+    int fd = open("/tmp/web/pass", O_RDONLY, 0), n;
+    if (fd < 0)
+        return 0;
+    n = read(fd, b, 120);
+    close(fd);
+    b[n > 0 ? n : 0] = 0;
+    e = strchr(b, '\n');
+    if (!e)
+        return 0;
+    *e = 0;
+    return b;
+}
+
+char *pass()                            // the same, and one is asked for if there is none
+{
+    char *b = pass_file();
+    if (b || g_nopass)
+        return b;
+    status("Asking the site for a pass");
+    run("/usr/bin/webpass", "");
+    b = pass_file();
+    g_nopass = !b;
+    return b;
+}
+
+int by_site(char *u)                    // u becomes the site's address for it: 1, or 0
+{
+    char *b = pass(), *t = g_dtext + 2 * UL;
+    int s = starts(u, "https://"), i;
+    if (!b)
+        return 0;
+    if (find(u, b) == 0)                // (it is one)
+        return 1;
+    i = find(u, "#");
+    if (i >= 0)
+        u[i] = 0;
+    copyn(t, b, UL);
+    addn(t, s ? "s/" : "h/", UL);
+    if (strlen(t) + strlen(u) > UL + 5)
+        return 0;
+    addn(t, u + 7 + s, UL);
+    copyn(u, t, UL);
+    return 1;
+}
+
+int hexd(int c) { return c <= '9' ? c - '0' : (c | 32) - 87; }
+
+void unfrog(char *u)                    // a page of FrogFind's reader (its results' links): the page
+{                                       // itself, by the site
+    int i = find(u, "read?a="), j = 0;
+    if (i < 0 || !starts(u, FROG) || !pass())
+        return;
+    for (i += 7; u[i] && u[i] != '&'; i++)
+        if (u[i] == '%' && u[i + 1] && u[i + 2]) {
+            u[j++] = hexd(u[i + 1]) << 4 | hexd(u[i + 2]);
+            i += 2;
+        } else
+            u[j++] = u[i];
+    u[j] = 0;
+    if (!local(u))
+        by_site(u);
+}
+
+void unsite(char *u)                    // an address of the site's, to be seen: the one it stands for
+{
+    int i = find(u, "/api/web/");
+    if (i < 0)
+        return;
+    for (i += 9; u[i] && u[i] != '/'; i++)
+        ;
+    copyn(u, u + i + (u[i] != 0), UL);
+}
+
+void through(char *u)                   // https://
+{
+    if (!by_site(u))
+        through_frog(u);
+}
+
 // (Its path and its lines are in g_dtext, which only draw() uses otherwise: 400 bytes that were on
 // the stack, of which Web has 1.6K, under a link followed, a form sent and a page loading: over
 // 1.8K at the deepest, more than there was. Plan item 169.)
@@ -1134,10 +1242,19 @@ int request(const char *u, char *location, int *code)  // GET u: 0 and its head 
     }
     socktimeout(sock, 1500);
     copyn(l, "GET ", UL);
-    addn(l, path, UL);
-    addn(l, " HTTP/1.1\r\nHost: ", UL);
+    addn(l, path, UL + 10);
+    addn(l, " HTTP/1.1\r\n", UL + 40);
     write(sock, l, strlen(l));
-    copyn(l, host, UL);
+    char *b = starts(path, "/api/web/") ? pass_file() : 0;
+    if (b && find(u, b) == 0) {         // (the pass goes to the site alone)
+        copyn(l, "Pass: ", UL);
+        addn(l, b + strlen(b) + 1, UL);
+        l[strlen(l) - 1] = 0;           // (its line's end)
+        addn(l, "\r\n", UL);
+        write(sock, l, strlen(l));
+    }
+    copyn(l, "Host: ", UL);
+    addn(l, host, UL);
     if (port != 80) {
         addn(l, ":", UL);
         num(l + strlen(l), port);
@@ -1709,6 +1826,7 @@ void show_status()                      // the link chosen's address, or the pag
         char h[UL];
         lread(lk_off[g_sel], h, sizeof h);
         resolve_url(h, s);
+        unsite(s);
     } else if (g_sel >= 0)
         copyn(s, lk_kind[g_sel] == FIELD ? "A text field: RETURN or a click to fill it in"
               : "A button: RETURN sends the form", sizeof s);
@@ -1808,6 +1926,7 @@ void tick()                             // between pieces of the page: what came
 int pic_take();
 void pic_show(const char *file, char *args);
 void not_gif();
+int pic_site(const char *u, char *args);
 
 // u: 0 when a page came (an error page too), -1 when not (g_msg says why)
 int load(const char *u0)
@@ -1841,9 +1960,10 @@ int load(const char *u0)
         g_loading = 0;
         return 0;
     }
+    unfrog(u);
     for (tries = 0;; tries++) {
         if (starts(u, "https://"))
-            through_frog(u);
+            through(u);
         if (!starts(u, "http://")) {
             copyn(g_msg, "Not possible here: ", sizeof g_msg);
             addn(g_msg, u, sizeof g_msg);
@@ -1862,13 +1982,24 @@ int load(const char *u0)
             resolve_url(loc, u);
             continue;
         }
+        if (code == 401 && !tries && starts(g_dtext, "/api/web/")) {    // (the pass is too old: another)
+            close(sock);
+            sock = -1;
+            unlink("/tmp/web/pass");
+            if (pass())
+                continue;
+            copyn(g_msg, "Log in to Community first", sizeof g_msg);
+            g_loading = 0;
+            return -1;
+        }
         break;
     }
     if (g_gif) {                        // no page: a picture, which the page that is there shows
         if (g_gif > 1) {                // (it stays as it is)
             close(sock);
             sock = -1;
-            not_gif();
+            if (!pic_site(u, loc))
+                not_gif();
         } else if (pic_take())
             pic_show(0, loc);
         g_loading = 0;
@@ -2111,7 +2242,28 @@ int pic_take()                          // the answer's body into the file g: 1,
 
 void not_gif()                          // (what is said here fits the status line: 32 characters)
 {
-    copyn(g_msg, "Only GIF pictures are shown", sizeof g_msg);
+    copyn(g_msg, "GIF only (log in to Community)", sizeof g_msg);
+}
+
+void pic_put(int whose);
+
+// The picture at u by the site, which makes any kind the bytes of this screen (webpass fetches it): 0 when
+// nobody has a pass. (Its address goes in a file: a program's arguments are short.)
+int pic_site(const char *u, char *args)
+{
+    if (!pass())
+        return 0;
+    int fd = open(nm('g'), O_WRONLY | O_CREAT | O_TRUNC, 0600);
+    write(fd, u, strlen(u));
+    close(fd);
+    num(args, g_cols);
+    addn(args, " ", UL);
+    addn(args, nm('g'), UL);
+    addn(args, " ", UL);
+    addn(args, nm('p'), UL);
+    unlink(nm('p'));
+    pic_put(run("/usr/bin/webpass", args) ? 2 : 0);
+    return 1;
 }
 
 // the GIF in `file` (0: the one fetched, the file g, which goes) in the page (args: UL bytes of room).
@@ -2121,29 +2273,36 @@ void not_gif()                          // (what is said here fits the status li
 // screen's two, 'L' '2', a byte a column (plan item 171).
 void pic_show(const char *file, char *args)
 {
-    char *b = g_dtext;                  // (the rows' text buffer: free here, and Web's stack is short)
     status("Drawing the picture ...");
-    desk_busy(1);
     copyn(args, "-h 133 ", UL);
     addn(args, file ? file : nm('g'), UL);
     addn(args, " ", UL);
     addn(args, nm('p'), UL);
     unlink(nm('p'));
-    int st = 1, pid = spawn("/usr/bin/gifpic", args);
-    if (pid > 0)
-        while (wait(&st) != pid)
-            ;
-    desk_busy(0);
+    pic_put(run("/usr/bin/gifpic", args));
+}
+
+void pic_put(int whose)                 // the picture in the file p, made by gifpic (1) or the site (2), into the page
+{
+    char *b = g_dtext;                  // (the rows' text buffer: free here, and Web's stack is short)
     unlink(nm('g'));
     int fd = open(nm('p'), O_RDONLY, 0);
     int sixteen = fd >= 0 && read(fd, b, 4) == 4 && b[0] == 'L' ? (b[1] == '0') + (b[1] == 'P') * 2 + (b[1] == '2') * 3 : 0;
     if (!sixteen || (sixteen == 1 && read(fd, b + 4, 12) != 12)) {      // (1: sixteen pens, 2: four, 3: two)
-        if (fd >= 0)
-            close(fd);
-        if (pid > 0)
+        if (whose == 2) {               // (the site says why)
+            int n = rd(fd, 0, g_msg, 70);
+            g_msg[n] = 0;
+            n = find(g_msg, "\n");
+            if (n >= 0)
+                g_msg[n] = 0;
+            if (!g_msg[0])
+                copyn(g_msg, "No picture came", sizeof g_msg);
+        } else if (whose)
             not_gif();
         else
             copyn(g_msg, "gifpic is missing: no pictures", sizeof g_msg);
+        if (fd >= 0)
+            close(fd);
         unlink(nm('p'));
         return;
     }
@@ -2195,11 +2354,18 @@ void pic_show(const char *file, char *args)
     copyn(g_msg, "RETURN again closes the picture", sizeof g_msg);
 }
 
+int gif_name(const char *u);
+
 void picture(char *u, char *loc)        // the picture at u (loc: room for an address, UL bytes)
 {
     int code = 0, tries;
     if (local(u)) {
         pic_show(u, loc);
+        return;
+    }
+    if ((!gif_name(u) || starts(u, "https://") || find(u, "/api/web/") > 0) && pass()) {
+        status("Loading the picture ...");
+        pic_site(u, loc);
         return;
     }
     status("Loading the picture ...");
@@ -2426,6 +2592,7 @@ void key(int c)                         // a key, not while a page loads
         go(FROG);
     else if (c == 'r') {
         pics_close();
+        g_nopass = 0;                   // (somebody may have logged in since)
         int top = g_top, sel = g_sel;
         char u[UL];
         copyn(u, url, sizeof u);

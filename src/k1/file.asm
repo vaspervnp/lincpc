@@ -789,7 +789,7 @@ sys_read:
         cp FT_PIPE
         jp z,pipe_read
         cp FT_PROC
-        jr z,.proc
+        jp z,.proc
         cp FT_M4
         jr z,.m4
         cp FT_SOCK
@@ -812,23 +812,11 @@ sys_read:
         ld a,EISDIR
         scf
         ret nz
-        ld (rw_buf),hl
-        ld (rw_len),bc
-        ld l,(iy+F_ID)
-        ld h,(iy+F_ID+1)
-        ld (rw_ino),hl
-        ld l,(iy+F_POS)
-        ld h,(iy+F_POS+1)
-        ld (rw_pos),hl
+        call rw_args
         push iy
         call rf_read
         pop iy
-        ld hl,(rw_pos)
-        ld (iy+F_POS),l
-        ld (iy+F_POS+1),h
-        ld bc,(rw_cnt)
-        xor a
-        ret
+        jr rw_over
 .proc   ld a,(iy+F_AUX)                 ; snapshot page: F_AUX = text length
         sub (iy+F_POS)
         jr z,.pe
@@ -865,6 +853,12 @@ sys_read:
         xor a
         ret
 .pe     ld bc,0
+        xor a
+        ret
+rw_over ld hl,(rw_pos)
+        ld (iy+F_POS),l
+        ld (iy+F_POS+1),h
+        ld bc,(rw_cnt)
         xor a
         ret
 io_ebadf:
@@ -915,14 +909,7 @@ sys_write:
         ld a,(iy+F_ID)
         FARCALL sock_write
         ret
-.ram    ld (rw_buf),hl
-        ld (rw_len),bc
-        ld l,(iy+F_ID)
-        ld h,(iy+F_ID+1)
-        ld (rw_ino),hl
-        ld l,(iy+F_POS)
-        ld h,(iy+F_POS+1)
-        ld (rw_pos),hl
+.ram    call rw_args
         bit 4,(iy+F_FLAGS)              ; O_APPEND: always at the end
         jr z,.go
         push iy
@@ -934,12 +921,19 @@ sys_write:
 .go     push iy
         call rf_write
         pop iy
-        ret c
-        ld hl,(rw_pos)
-        ld (iy+F_POS),l
-        ld (iy+F_POS+1),h
-        ld bc,(rw_cnt)
-        xor a
+        jp nc,rw_over
+        ret
+
+; rw_args - a call's buffer HL and length BC, and the file's inode and position, for rf_read and rf_write
+rw_args:
+        ld (rw_buf),hl
+        ld (rw_len),bc
+        ld l,(iy+F_ID)
+        ld h,(iy+F_ID+1)
+        ld (rw_ino),hl
+        ld l,(iy+F_POS)
+        ld h,(iy+F_POS+1)
+        ld (rw_pos),hl
         ret
 
 ; seek(A = fd, HL = absolute position; for a file of the SD card DE:HL, which

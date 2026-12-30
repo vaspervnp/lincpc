@@ -8,7 +8,8 @@
 // chooses a line; a second click on it (or Open, or RETURN) opens it: a directory is shown, a file
 // goes to the program that its name asks for (opener.h), or to Notepad. Zip puts what is chosen into a
 // zip beside it. Parent goes up, Home to the user's home; the cursor keys move the choice and the list
-// follows it.
+// follows it. Delete puts what is chosen into the bin (bin.h), and Bin shows that: there Restore puts a
+// thing back where it was, Delete and Empty take one or all of them away for good.
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -17,8 +18,10 @@
 #include <lincpc.h>
 #define DESK_SIZE                       // (EV_SIZE and ctl_place: the window's size is the user's)
 #include <desk.h>
+#define U_BUF 768                       // (/etc/passwd, /proc/mounts, a piece of the bin's index)
 #include "util.h"
 #include "opener.h"
+#include "bin.h"
 
 // The window's size is the user's (plan item 172): 16 rows of 40 columns as it comes, as many as
 // fit the window after that, up to the whole desktop's (g_cols x g_rows).
@@ -30,6 +33,9 @@ char g_dir[NMAX];                       // 1: a directory
 int g_n, g_top, g_sel = -1;
 char g_path[64];
 int g_win, g_grid, g_where, g_info, g_bar;
+int g_b;                                // the first of the six buttons
+int g_bin;                              // the list is the bin: g_size is a thing's number there, and g_dir has
+                                        // from bit 1 on in which of the bins it is (bin_which)
 
 void unum(unsigned v, char *t)          // v in decimal
 {
@@ -52,6 +58,40 @@ void join(char *to, const char *dir, const char *name)
     strcat(to, name);
 }
 
+void insert(int at, const char *name, unsigned size, int dir)       // a line of the list, before line at
+{
+    if (g_n < NMAX)
+        g_n++;
+    for (int i = g_n - 1; i > at; i--) {
+        strcpy(g_name[i], g_name[i - 1]);
+        g_size[i] = g_size[i - 1];
+        g_dir[i] = g_dir[i - 1];
+    }
+    strcpy(g_name[at], name);
+    g_size[at] = size;
+    g_dir[at] = dir;
+}
+
+void read_bin()                         // the bins' lists as one, what was deleted last first
+{
+    char path[BIN_PATH];
+    struct stat st;
+    int no;
+    g_n = 0;
+    for (int k = 0; bin_which(k); k++)
+        if (bin_open())
+            while ((no = bin_line(path))) {
+                char *s = path;
+                for (char *p = path; *p; p++)
+                    if (*p == '/')
+                        s = p + 1;
+                if (strlen(s) < 16 && bin_stat(no, &st) == 0)
+                    insert(0, s, no, k * 2 + ((st.st_mode & S_IFMT) == S_IFDIR));
+            }
+    g_top = 0;
+    g_sel = -1;
+}
+
 void read_dir()
 {
     g_n = 0;
@@ -71,16 +111,9 @@ void read_dir()
             size = st.st_sizehi ? 65535 : st.st_size;
         }
         int at = g_n;                   // directories first, each kind in the order of names
-        while (at > 0 && (g_dir[at - 1] < dir || (g_dir[at - 1] == dir && strcmp(g_name[at - 1], name) > 0))) {
-            strcpy(g_name[at], g_name[at - 1]);
-            g_size[at] = g_size[at - 1];
-            g_dir[at] = g_dir[at - 1];
+        while (at > 0 && (g_dir[at - 1] < dir || (g_dir[at - 1] == dir && strcmp(g_name[at - 1], name) > 0)))
             at--;
-        }
-        strcpy(g_name[at], name);
-        g_size[at] = size;
-        g_dir[at] = dir;
-        g_n++;
+        insert(at, name, size, dir);
     }
     if (d >= 0)
         close(d);
@@ -97,11 +130,11 @@ void show()
         t[g_cols] = 0;
         if (i < g_n) {
             int n = strlen(g_name[i]);
-            t[0] = icon_char(g_dir[i] ? ICON_FOLDER : ICON_FILE);
+            t[0] = icon_char(g_dir[i] & 1 ? ICON_FOLDER : ICON_FILE);
             memcpy(t + 3, g_name[i], n);
-            if (g_dir[i])
+            if (g_dir[i] & 1)
                 t[3 + n] = '/';
-            else {
+            else if (!g_bin) {
                 char num[8];
                 if (g_size[i] == 65535)
                     strcpy(num, ">64K");
@@ -118,7 +151,7 @@ void show()
     }
     grid_mark(g_win, g_grid, g_sel >= g_top && g_sel < g_top + g_rows ? g_sel - g_top : -1);
     scroll_set(g_win, g_bar, g_top, g_n, g_rows);
-    ctl_text(g_win, g_where, g_path);
+    ctl_text(g_win, g_where, g_bin ? "What was deleted" : g_path);
     char info[24];
     strcpy(info, "");
     u_num(info, g_n);
@@ -126,10 +159,38 @@ void show()
     ctl_text(g_win, g_info, info);
 }
 
+void buttons()                          // for a directory or the bin, side by side in a narrow window
+{
+    const char *w = g_bin ? "\010\006\011\001\010\007" : "\010\006\006\005\010\005";
+    for (int k = 0, x = 1; k < 6; k++) {
+        if (g_bin && k == 3)
+            x = 120;                    // (Zip: out of sight)
+        ctl_place(g_win, g_b + k, x, 12, w[k], 0);
+        if (g_bin && k == 3)
+            x = g_cols < C0 ? 24 : 27;
+        else
+            x += w[k] + (g_cols >= C0);
+    }
+    ctl_text(g_win, g_b + 2, g_bin ? "Restore" : "Open");
+    ctl_text(g_win, g_b + 5, g_bin ? "Empty" : "Bin");
+}
+
+void bin()
+{
+    g_bin = 1;
+    read_bin();
+    buttons();
+    show();
+}
+
 void go(const char *path)
 {
     if (strlen(path) < 64)
         strcpy(g_path, path);
+    if (g_bin) {
+        g_bin = 0;
+        buttons();
+    }
     read_dir();
     show();
 }
@@ -148,6 +209,16 @@ void choose(int i)
         show();
     else
         grid_mark(g_win, g_grid, g_sel - g_top);
+    if (g_bin && bin_which(g_dir[i] >> 1)) {    // where it was
+        char path[BIN_PATH], t[34];
+        if (!bin_path(g_size[i], path))
+            return;
+        int n = strlen(path);
+        strcpy(t, "was ");
+        strcat(t, n > 27 ? ".." : "");
+        strcat(t, n > 27 ? path + n - 25 : path);
+        ctl_text(g_win, g_info, t);
+    }
 }
 
 void open_sel()
@@ -155,8 +226,12 @@ void open_sel()
     if (g_sel < 0 || g_sel >= g_n)
         return;
     char full[80];
+    if (g_bin)
+        return;
     join(full, g_path, g_name[g_sel]);
-    if (g_dir[g_sel])
+    if (g_dir[g_sel] && !memcmp(g_name[g_sel], ".trash", 6))
+        bin();
+    else if (g_dir[g_sel])
         go(full);
     else                                // (the program its name asks for: opener.h)
         u_open(full);
@@ -211,8 +286,134 @@ void zip_sel()
         ctl_text(g_win, g_info, "zip is not installed");
 }
 
+void size(struct DeskEvent *e)          // the user gave the window another size: the list for it
+{
+    g_cols = e->ctl - 5;
+    g_rows = (e->key - 38) / 7;
+    if (g_cols > COLS) g_cols = COLS;
+    if (g_cols < 20) g_cols = 20;
+    if (g_rows > ROWS) g_rows = ROWS;
+    if (g_rows < 2) g_rows = 2;
+    buttons();
+    ctl_place(g_win, g_grid, 1, 27, g_cols, g_rows);
+    ctl_place(g_win, g_bar, g_cols + 2, 27, 2, g_rows * 7);
+    ctl_place(g_win, g_info, 1, 28 + g_rows * 7, 0, 0);
+    if (g_top > g_n - g_rows) g_top = g_n - g_rows;
+    if (g_top < 0) g_top = 0;
+    show();
+}
+
+int sure(const char *what, const char *more)    // for good? asked in a window: 1 yes
+{
+    struct DeskEvent e;
+    int w = win_new("Delete", 16, 50, 36, 38), yes = 0;
+    if (w < 0)
+        return 0;
+    ctl_label(w, 2, 3, what);
+    ctl_label(w, 2, 12, more);
+    int b = ctl_button(w, 6, 23, 10, "Delete");
+    ctl_button(w, 20, 23, 10, "Keep");
+    win_show(w);
+    while (desk_event(&e, -1) > 0)
+        if (e.win == g_win && e.kind == EV_SIZE)
+            size(&e);
+        else if (e.win == w && (e.kind == EV_CLICK || e.kind == EV_CLOSE)) {
+            yes = e.kind == EV_CLICK && e.ctl == b;
+            break;
+        }
+    win_close(w);
+    return yes;
+}
+
+void again(int r, int err)              // the list anew where it was; r < 0: why it did not work
+{
+    char t[40];
+    int top = g_top;
+    if (g_bin)
+        read_bin();
+    else
+        read_dir();
+    g_top = top < g_n ? top : 0;
+    show();
+    if (r < 0) {
+        strerror_r(err, t, 32);
+        ctl_text(g_win, g_info, t);
+    }
+}
+
+// Delete: into the bin; what is there already, or lies on a floppy, goes for good after a question
+void delete_sel()
+{
+    char p[BIN_PATH + 8];
+    int r, no = 0;
+    if (g_sel < 0 || g_sel >= g_n) {
+        ctl_text(g_win, g_info, "Choose what to delete");
+        return;
+    }
+    if (g_bin) {
+        no = g_size[g_sel];
+        bin_which(g_dir[g_sel] >> 1);
+        bin_no(p, no);
+    } else {
+        join(p, g_path, g_name[g_sel]);
+        r = bin_put(p);
+        if (r == 0 || errno != EXDEV) {
+            again(r, errno);
+            if (!r)
+                ctl_text(g_win, g_info, "It is in the bin");
+            return;
+        }
+    }
+    if (!sure(g_name[g_sel], "goes for good."))
+        return;
+    desk_busy(1);
+    r = bin_wipe(p);
+    int err = errno;
+    if (no && !r)
+        bin_drop(no);
+    desk_busy(0);
+    again(r, err);
+}
+
+void restore_sel()
+{
+    char path[BIN_PATH];
+    if (g_sel < 0 || g_sel >= g_n) {
+        ctl_text(g_win, g_info, "Choose what to restore");
+        return;
+    }
+    bin_which(g_dir[g_sel] >> 1);
+    int r = bin_back(g_size[g_sel], path), err = errno;
+    again(r, err);
+    if (r < 0 && err == EEXIST)
+        ctl_text(g_win, g_info, "One of that name is there");
+}
+
+void empty()
+{
+    int r = 0, err = 0;
+    if (!g_n || !sure("All that is in the bin", "goes for good."))
+        return;
+    desk_busy(1);
+    for (int k = 0; bin_which(k); k++)  // (the bins themselves, with what the list has no room for)
+        if (bin_open()) {
+            close(bin_fd);
+            bin_fd = -1;
+            if (bin_wipe(bin_at) < 0) {
+                r = -1;
+                err = errno;
+            }
+        }
+    desk_busy(0);
+    again(r, err);
+}
+
 void parent()
 {
+    if (g_bin) {                        // (back to where one was)
+        go(g_path);
+        return;
+    }
     char *s = 0;
     for (char *p = g_path; *p; p++)
         if (*p == '/')
@@ -234,12 +435,13 @@ int main(int argc, char **argv)
     }
     g_win = win_new("Files", 10, 4, C0 + 5, 28 + R0 * 7 + 10);
     win_adapt(g_win);                  // (it lays its window out for its size: plan item 174)
-    ctl_icon(g_win, 1, 2, ICON_FOLDER);
-    g_where = ctl_label(g_win, 4, 2, "");
-    int up = ctl_button(g_win, 1, 12, 10, "Parent");
-    int home = ctl_button(g_win, 12, 12, 8, "Home");
-    int open_b = ctl_button(g_win, 21, 12, 8, "Open");
-    int zip_b = ctl_button(g_win, 30, 12, 7, "Zip");
+    g_where = ctl_label(g_win, 1, 2, "");       // (a window has ten controls at most)
+    g_b = ctl_button(g_win, 1, 12, 8, "Parent");
+    ctl_button(g_win, 10, 12, 6, "Home");
+    ctl_button(g_win, 17, 12, 6, "Open");
+    ctl_button(g_win, 24, 12, 5, "Zip");
+    ctl_button(g_win, 30, 12, 8, "Delete");
+    ctl_button(g_win, 39, 12, 5, "Bin");
     g_grid = ctl_grid(g_win, 1, 27, C0, R0);
     g_bar = ctl_scroll(g_win, C0 + 2, 27, R0 * 7);
     g_info = ctl_label(g_win, 1, 28 + R0 * 7, "");
@@ -257,30 +459,28 @@ int main(int argc, char **argv)
     while (desk_event(&e, -1) > 0) {
         if (e.kind == EV_CLOSE)
             break;
-        if (e.kind == EV_SIZE) {        // the user gave the window another size: the list for it
-            g_cols = e.ctl - 5;
-            g_rows = (e.key - 38) / 7;
-            if (g_cols > COLS) g_cols = COLS;
-            if (g_cols < 20) g_cols = 20;
-            if (g_rows > ROWS) g_rows = ROWS;
-            if (g_rows < 2) g_rows = 2;
-            ctl_place(g_win, g_grid, 1, 27, g_cols, g_rows);
-            ctl_place(g_win, g_bar, g_cols + 2, 27, 2, g_rows * 7);
-            ctl_place(g_win, g_info, 1, 28 + g_rows * 7, 0, 0);
-            if (g_top > g_n - g_rows) g_top = g_n - g_rows;
-            if (g_top < 0) g_top = 0;
-            show();
-        } else if (e.kind == EV_CLICK) {
-            if (e.ctl == up)
+        if (e.kind == EV_SIZE)
+            size(&e);
+        else if (e.kind == EV_CLICK) {
+            int k = e.ctl - g_b;
+            if (k == 0)
                 parent();
-            else if (e.ctl == home) {
+            else if (k == 1) {
                 char h[64];
                 u_home(h);
                 go(h);
-            } else if (e.ctl == open_b)
+            } else if (k == 2 && g_bin)
+                restore_sel();
+            else if (k == 2)
                 open_sel();
-            else if (e.ctl == zip_b)
+            else if (k == 3)
                 zip_sel();
+            else if (k == 4)
+                delete_sel();
+            else if (k == 5 && g_bin)
+                empty();
+            else if (k == 5)
+                bin();
         } else if (e.kind == EV_SCROLL) {
             int top = g_top + (e.key == SCROLL_UP ? -1 : e.key == SCROLL_DOWN ? 1
                                : e.key == SCROLL_PAGEUP ? -(g_rows - 1) : g_rows - 1);

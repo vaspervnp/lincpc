@@ -17,7 +17,11 @@
 
 enum { PAWN = 1, KNIGHT, BISHOP, ROOK, QUEEN, KING, BLACK = 8, OFF = 0x88, NOSQ = 0x80 };
 enum { M_DOUBLE = 1, M_EP, M_CASTLE, M_PROMO };         // a move's kind; M_PROMO + 0 to 3: to knight, bishop, rook, queen
+#ifdef NETCHESS                         // (netchess.cpp: the rules alone, no player)
+enum { CH_MOVES = 240, CH_PLY = 3, CH_MATE = 10000 };
+#else
 enum { CH_MOVES = 400, CH_PLY = 24, CH_MATE = 10000 };
+#endif
 
 struct Move {
     unsigned char from, to, kind, score;
@@ -499,6 +503,7 @@ unsigned ch_sum()                       // a number for the position (two that a
     return b;
 }
 
+#ifndef NETCHESS
 // ---- the player ----------------------------------------------------------------------------------
 int ch_ask();                           // the program's: called every few positions; 1: enough
 int ch_stop, ch_depth;                  // ch_depth: the ply that is looked at now
@@ -603,4 +608,5 @@ int ch_think(int deepest)
     ch_mp = ch_m;
     return 0;
 }
+#endif
 #endif

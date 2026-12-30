@@ -93,6 +93,32 @@ Lines of text in UTF-8, their fields parted by tabs. An error is a line of Engli
 | `POST /api/scores` (signed) | the body: lines `game points`. For each `game place of-how-many best` |
 | `POST /api/logout` (signed) | `logged out` |
 
+### Chess
+
+Two people play over the site, each at an Amstrad (`netchess`, plan item 231; [DESKTOP.md](DESKTOP.md)). The site keeps the game and knows the rules: it refuses a move that they do not allow and says when a game is over, so that neither has to trust the other's machine. The requests are signed, with a line of words as their body, all but the one that waits:
+
+| | |
+|---|---|
+| `POST /api/chess/list` | a line `KIND ID COLOUR NAME PLIES STATE` for each game, then `end`: `game` (one of mine), `mine` (I offer it), `asked` (offered to me alone), `open` (offered to everybody). COLOUR is mine, or what would be mine. What waits for me comes first, what is over last |
+| `POST /api/chess/new` | `w`, `b` or `-` (by chance), and a name if it is for that person alone. Three offers at a time, twenty games |
+| `POST /api/chess/join` | `ID`: an offer taken |
+| `POST /api/chess/open` | `ID`: one of my games |
+| `POST /api/chess/move` | `ID PLY MOVE`: `17 0 e2e4`, `17 88 e7e8q`. PLY counts the moves before it, so the same request twice makes one move |
+| `POST /api/chess/end` | `ID resign`, `ID draw` (offers one, or takes the other's), `ID cancel` (an offer of mine) |
+| `GET /api/chess/watch/ID/KEY/VERSION` | the game, as soon as it is not VERSION any more; `nothing new` after 14 seconds |
+
+All but `list` answer with the game:
+
+```
+ID COLOUR OPPONENT STATE DRAW VERSION KEY PLIES
+e2e4 e7e5 f1c4 b8c6 d1h5 g8f6 h5f7
+end
+```
+
+the first line parted by tabs, the moves twelve in a line. STATE is `offer`, `play`, or how it ended: `mate`, `stale`, `three` (a position for the third time), `fifty` (moves without a pawn or a capture), `bare` (nobody has enough men left), `given`, `agreed`, `late` (whose turn it was did not move for 30 days), `long` (218 plies, what the Amstrad has room for). DRAW is `m` when I have offered one, `y` when the other has; in a game given up it says who did. An offer that nobody takes goes after 7 days, a game that is over 60 days after its last move.
+
+KEY is a number of the site's for this game and this player. The waiting is not signed, because each signature writes the count into a file on the Amstrad, and this would be one every few seconds; whoever overhears the key can watch that game, and do nothing else with it.
+
 `sdk/community/net.h` is all of this in C++, for a program of your own; a game may well send its score itself with it.
 
-**Tests**: `make test-web` (the site, with an Amstrad in Python), `make test-community` and `make test-deskcomm` (LinCPC in 1984 with its M4 Board, against the site on this PC).
+**Tests**: `make test-web` (the site, with an Amstrad in Python), `make test-chessnet` (chess: the site plays 500 games of random moves by the rules of the CPC's engine, every position with the same moves and the same end; its requests, by three Amstrads in Python; the window; with `EMU1984=` LinCPC in 1984 against an Amstrad in Python), `make test-community` and `make test-deskcomm` (LinCPC in 1984 with its M4 Board, against the site on this PC).

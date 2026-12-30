@@ -303,18 +303,7 @@ fs_init:
         ld hl,(seed_pg)                 ; base RAM page 1, or pages kinit
         ld (ird_page),hl                ; moved it to
         call fs_unpack
-.mounts ld b,SEED_PAGES                 ; the seed is no longer needed: give
-        ld hl,(seed_pg)                 ; its pages to the pool - except page
-.fr     ld a,h                          ; id 0, which means "no page"
-        or l
-        jr z,.fr0
-        push bc
-        push hl
-        call pg_free
-        pop hl
-        pop bc
-.fr0    inc l
-        djnz .fr
+.mounts call seed_free                  ; the seed is no longer needed
         ld hl,str_dev
         ld a,FS_DEVFS
         ld de,0
@@ -352,6 +341,28 @@ fs_init:
         FARCALL k2_msg
 .done   xor a
         ld (fs_nostamp),a
+        ret
+
+; seed_free - give the seed's pages to the pool, once: when the tree has it all, or before a
+; stored image of this same system is unpacked, which has nothing to take from it (a plain
+; 6128 had no room for both: the last files of a large tree came back cut, until base 0.9.12)
+seed_free:
+        ld hl,(seed_pg)
+        bit 7,l
+        ret nz                          ; (gone already: a bank has 63 pages)
+        ld b,SEED_PAGES
+.fr     ld a,h                          ; except page id 0, which means "no page"
+        or l
+        jr z,.fr0
+        push bc
+        push hl
+        call pg_free
+        pop hl
+        pop bc
+.fr0    inc l
+        djnz .fr
+        ld hl,seed_pg
+        set 7,(hl)
         ret
 
 ; seed_id - fs_seed = checksum of the seed image: it tells a stored image
@@ -546,8 +557,8 @@ ird_read:
 
 
 ; fs_restore - rebuild the tree from the store.
-; out: A = 0 nothing there, 1 restored, 2 restored and written by this same
-; system image
+; out: A = 2 restored, and written by this same system image; 1 the seed is to be unpacked
+; too (nothing there, or of another system)
 fs_restore:
         FARCALL sv_avail
         ret z
@@ -556,9 +567,7 @@ fs_restore:
         jr nc,.done
         ld a,SV_SAV
         call fs_load
-        jr nc,.done
-        xor a
-        ret
+        jr c,.seed
 .done   ld a,(fs_file)                  ; LINCPC.SAV whole: batches may follow it (from .NEW:
         xor 1                           ; the first save is the whole image again)
         ld (fs_base),a
@@ -568,12 +577,10 @@ fs_restore:
         call fs_clean0                  ; (what came back is not to be saved again)
         ld a,3                        ; "vfs: root file system restored from LINC..." (K2: k2_msg)
         FARCALL k2_msg
-        ld hl,(fs_hseed)
-        ld de,(fs_seed)
-        or a
-        sbc hl,de
+.seed   ld a,(seed_pg)                  ; its pages gone: the same system, as fs_load saw
+        add a,a
         ld a,2
-        ret z
+        ret c
         dec a
         ret
 
@@ -599,7 +606,12 @@ fs_load:
         jr c,.fits
         ld a,4                        ; "vfs: the saved system is larger than mem..." (K2: k2_msg)
         FARCALL k2_msg
-.fits   xor a
+.fits   ld hl,(fs_hseed)                ; whole, and of this same system: the seed makes room
+        ld de,(fs_seed)
+        or a
+        sbc hl,de
+        call z,seed_free
+        xor a
 .pass   ld (fs_dry),a
         ld a,(fs_file)
         ld c,O_RDONLY

@@ -38,8 +38,14 @@ int g_level;                            // 0 to 4
 int g_flip;                             // black is below
 int g_names = -1;                       // the names of files and ranks are drawn: as g_flip was
 int g_over;                             // the game has ended: OV_...
-enum { OV_NO, OV_MATE, OV_STALE, OV_THREE, OV_FIFTY, OV_BARE, OV_GIVEN };
+enum { OV_NO, OV_MATE, OV_STALE, OV_THREE, OV_FIFTY, OV_BARE, OV_GIVEN, OV_AGREED, OV_LATE, OV_LONG };
+#ifdef NETCHESS                         // (netchess.cpp takes this file in: the board without the player)
+const char *g_ends[10] = {"", "Checkmate", "Stalemate", "Draw: 3 times", "Draw: 50 moves", "Draw", "Resigned", "Draw agreed",
+                          "A month's pause", "Draw: too long"};
+void tell(const char *why);
+#else
 const char *g_ends[7] = {"", "Checkmate", "Stalemate", "Draw: 3 times", "Draw: 50 moves", "Draw", "Resigned"};
+#endif
 const char *g_levels[5] = {"at once", "2 moves", "5 seconds", "20 seconds", "1 minute"};
 const int g_secs[5] = {0, 0, 5, 20, 60};
 int g_sel = NOSQ;                       // the man that is chosen
@@ -291,6 +297,46 @@ int ended()                             // does the game end here? g_over
     return g_over;
 }
 
+#ifdef NETCHESS
+int g_id;                               // the game (0: none)
+char g_vs[18];                          // who the other is
+char g_offer, g_draw;                   // nobody has come yet; a draw is offered: 'm' by me, 'y' by the other
+int g_unsent;                           // my last move is not there yet
+
+void strncpy_(char *to, const char *s, int size)
+{
+    int n = strlen(s);
+    if (n > size - 1)
+        n = size - 1;
+    memcpy(to, s, n);
+    to[n] = 0;
+}
+
+void state()                            // whose turn it is, or how it ended; who the other is
+{
+    char t[24];
+    int mine = g_me == ch_side;
+    if (!g_id) {
+        say("No game");
+        strcpy(t, "Game, Games...");
+    } else {
+        say(g_offer ? "Nobody yet" : g_over ? g_ends[g_over] : g_unsent ? "Not sent yet" : g_draw == 'y' ? "A draw? (Play)"
+            : mine ? ch_check() ? "Check! You move" : "Your move" : g_draw == 'm' ? "Draw offered" : "The other moves");
+        strcpy(t, g_over ? "" : "vs ");
+        if (g_over == OV_MATE || g_over == OV_LATE)
+            strcpy(t, mine ? "You lose" : "You win");
+        else if (g_over == OV_GIVEN)
+            strcpy(t, g_draw == 'm' ? "You lose" : "You win");
+        else if (g_over)
+            strcpy(t, "Nobody wins");
+        else
+            strncpy_(t + 3, g_vs, 14);
+    }
+    while (strlen(t) < 16)
+        strcat(t, " ");
+    ctl_text(g_win, g_lv, t);
+}
+#else
 void state()                            // who is to move, or how it ended
 {
     if (g_over) {
@@ -315,6 +361,8 @@ void state()                            // who is to move, or how it ended
     }
     ctl_text(g_win, g_lv, t);
 }
+
+#endif
 
 void do_move(const Move *m)             // in the game: made, written down (nothing is drawn)
 {
@@ -460,6 +508,10 @@ int to_there(int sq)                    // the chosen man goes to sq, if it may:
 
 int mine()                              // is it the user's turn?
 {
+#ifdef NETCHESS
+    if (!g_id || g_offer || g_unsent)
+        return 0;
+#endif
     return !g_over && !g_thinks && (g_me == 16 || g_me == ch_side);
 }
 
@@ -498,6 +550,7 @@ void typed(int c)                       // the squares of a move: e2e4
     say(g_typed[0] ? g_typed : ch_side ? "Black to move" : "White to move");
 }
 
+#ifndef NETCHESS
 // ---- the program's ---------------------------------------------------------------------------------
 int square_of(int c)                    // of a character of the book (tools/mkmen.py)
 {
@@ -634,6 +687,8 @@ void kept()
         again(0);
 }
 
+#endif
+
 // ---- the window ------------------------------------------------------------------------------------
 int make(int mode)                      // the picture and what lies beside it, for this mode: 0, or -1
 {
@@ -646,14 +701,20 @@ int make(int mode)                      // the picture and what lies beside it, 
     ctl_place(g_win, g_st, x, 2, 0, 0);
     ctl_place(g_win, g_lv, x, 11, 0, 0);
     ctl_place(g_win, g_grid, x, 22, WIDE, LINES);
+#ifdef NETCHESS
+    ctl_place(g_win, g_b[0], x, 117, 7, 0);
+    ctl_place(g_win, g_b[1], x + 8, 117, 6, 0);
+#else
     ctl_place(g_win, g_b[0], x, 117, 5, 0);
     ctl_place(g_win, g_b[1], x + 6, 117, 6, 0);
     ctl_place(g_win, g_b[2], x, 131, 6, 0);
     ctl_place(g_win, g_b[3], x + 7, 131, 6, 0);
+#endif
     show_all();
     return 0;
 }
 
+#ifndef NETCHESS
 int menu(int m, int k)                  // 1: the program ends
 {
     if (m == 1) {
@@ -791,3 +852,4 @@ int main(int argc, char **argv)
     desk_close();
     return 0;
 }
+#endif

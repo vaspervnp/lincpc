@@ -67,6 +67,26 @@ public class LoginCode
     public DateTime Expires { get; set; }
 }
 
+/// <summary>A game of chess between two of them, or one that is offered: then one side has nobody yet.</summary>
+public class ChessGame
+{
+    public int Id { get; set; }
+    public string? WhiteId { get; set; }
+    public AppUser? White { get; set; }
+    public string? BlackId { get; set; }
+    public AppUser? Black { get; set; }
+    [MaxLength(32)] public string? For { get; set; }        // offered to this one alone (the name in capitals)
+    [MaxLength(8)] public required string State { get; set; }   // ChessState
+    [MaxLength(1400)] public string Moves { get; set; } = "";   // " e2e4 e7e5 ..."
+    public int Plies { get; set; }
+    public string? DrawBy { get; set; }                     // who has offered a draw
+    public int Version { get; set; }                        // one more with every change
+    [MaxLength(16)] public required string WhiteKey { get; set; }   // with it one may look at the game
+    [MaxLength(16)] public required string BlackKey { get; set; }
+    public DateTime Created { get; set; }
+    public DateTime Changed { get; set; }
+}
+
 /// <summary>Somebody says that a work should not be here.</summary>
 public class Report
 {

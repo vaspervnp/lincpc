@@ -6,7 +6,8 @@
    WEB_KEYS    the keys, a word each: RET, UP, DOWN, LEFT, or the characters themselves. A key is
                given only when Web waits for one (not while a page loads), to the window opened
                last that is still open; after the last, the desktop ends (EV_QUIT)
-   WEB_GIFPIC  gifpic, built for the PC */
+   WEB_GIFPIC  gifpic, built for the PC
+   WEB_WEBPASS what is run for webpass (none: there is no such program) */
 #include "../browse/pc.h"
 #include <errno.h>
 #include <sys/stat.h>
@@ -30,10 +31,13 @@ static int setnice(int, int) { return 0; }
 #define memchr(p, c, n) ((const char *)memchr(p, c, n))
 
 static int pc_status;
-static int pc_spawn(const char *, const char *args)     /* gifpic: at once, its status kept for wait */
+static int pc_spawn(const char *prog, const char *args)     /* gifpic or webpass: at once, its status kept for wait */
 {
     char c[1024];
-    snprintf(c, sizeof c, "%s %s 2>/dev/null", getenv("WEB_GIFPIC"), args);
+    const char *what = strstr(prog, "webpass") ? getenv("WEB_WEBPASS") : getenv("WEB_GIFPIC");
+    if (!what)
+        return -1;
+    snprintf(c, sizeof c, "%s %s 2>/dev/null", what, args);
     pc_status = system(c) ? 1 : 0;
     return 77;
 }

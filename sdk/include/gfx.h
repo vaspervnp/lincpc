@@ -104,6 +104,7 @@ int gfx_pen(int mode, int pen)          /* a byte all of whose pixels are that p
     return b;
 }
 
+#ifndef GFX_NO_PLOT                     /* (a program short of room says so) */
 void gfx_plot(int mode, int x, int y, int pen)  /* one pixel: x in pixels (slow; for what is no sprite) */
 {
     char b[1];
@@ -113,6 +114,7 @@ void gfx_plot(int mode, int x, int y, int pen)  /* one pixel: x in pixels (slow;
     b[0] = (b[0] & ~gfx_bit(mode, x % n, 15)) | gfx_bit(mode, x % n, pen);
     gfx_blit(at, b, 1, 1);
 }
+#endif
 
 /* text in the system's 8x8 font: at = gfx_at(x, y), a character is 4 bytes wide in Mode 0, 2 in
    Mode 1, 1 in Mode 2 (20, 40 or 80 to a line); pen on paper */

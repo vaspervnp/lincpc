@@ -58,6 +58,16 @@ public class MapOptions
     }
 }
 
+/// <summary>"Reader" in the settings: pages and pictures of the web for Amstrads whose users have an account.</summary>
+public class ReaderOptions
+{
+    public bool On { get; set; } = true;
+    public int PerMinute { get; set; } = 60;                        // pages and pictures together, for one person
+    public string Agent { get; set; } = "";                         // the whole User-Agent, instead of the one made of Address
+    public string Languages { get; set; } = "el,en;q=0.8";          // what the pages are asked for in
+    public bool Anywhere { get; set; }                              // the tests': also addresses of this machine and its network
+}
+
 public static class Limits
 {
     public const int FileSize = 1024 * 1024;            // a work: four sides of a 3-inch disc and a bit

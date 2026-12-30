@@ -7,7 +7,7 @@
 sx_move:
         ld hl,(seed_pg)
         ld a,l
-        add a,SEED_PAGES
+        add a,SEED_PAGES+#80            ; (bit 7: seed_free, k1/boot.asm)
         ld l,a
         ld de,#100 + ((SX_BASE - WIN_BASE) >> 8)  ; (bank index 1: kernel bank 1)
         ld b,INITRD_PAGES-SEED_PAGES

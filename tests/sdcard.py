@@ -36,6 +36,8 @@ ls -l /usr/bin
 echo hello > /mnt/a.txt
 mv /mnt/a.txt /mnt/b.txt
 echo mv=$?
+mv /mnt/nothing /mnt/c.txt
+echo mvnone=$?
 cat /mnt/b.txt
 chmod 600 /mnt/b.txt
 chown 1000 /mnt/b.txt
@@ -150,7 +152,7 @@ def main():
           os.path.isdir(os.path.join(sd, "usr", "bin")) and os.path.isfile(os.path.join(sd, "usr", "bin", "more")), o1)
     check("a program runs from the card", "lincpc\nmore=0" in o1, o1)
     check("chmod 775 is kept", "-rwxrwxr-x   1 root     root        1800" in o1, o1)
-    check("mv of a file", "mv=0\nhello" in o1, o1)
+    check("mv of a file, and of one that is not there", "mv=0\n" in o1 and "mvnone=1\nhello" in o1, o1)
     check("chmod 600 and chown cpc", "-rw-------   1 cpc " in o1, o1)
     check("mv of a directory keeps its mode, its file inherits it",
           "mvd=0" in o1 and any(l.startswith("-rwx------   1 root ") and l.endswith(" f") for l in o1.split("\n")), o1)

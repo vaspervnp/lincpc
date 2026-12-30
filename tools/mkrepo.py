@@ -142,6 +142,10 @@ PACKAGES = {
            "", "", lambda: prog(os.path.join(B, "FM"), "/usr/bin/fm"), []),
     "neofetch": ("1.0", "Tells what the system and the machine are, beside a picture of the CPC",
                  "", "ram", lambda: prog(os.path.join(B, "NEOFETCH"), "/usr/bin/neofetch"), []),
+    "hwtest": ("1.0", "Tests the machine: memory, SD card, network, clock, mouse, floppy, screen, sound, keys; and a report (hwtest)",
+               "", "ram", lambda: prog(os.path.join(B, "hwtest", "HWTEST"), "/usr/bin/hwtest")
+               + sum((prog(os.path.join(B, "hwtest", p), "/usr/lib/hwtest/" + p.lower()) for p in
+                      ("HWINFO", "HWMEM", "HWCLOCK", "HWCARD", "HWFLOPPY", "HWNET", "HWSCREEN", "HWSOUND", "HWKEYS", "HWMOUSE")), []), []),
     "more": ("1.0", "A screen at a time: ps | more, more FILE",
              "", "", lambda: prog(os.path.join(B, "MORE"), "/usr/bin/more"), []),
     "editmd": ("1.2", "A Markdown editor, after V-OS's MARKDOWN: the text, and the page it makes, in C++",
@@ -165,6 +169,18 @@ PACKAGES = {
     "joe": ("1.1", "joe: Joe's Own Editor, its keys as on Linux (CTRL+K H shows them), files of up to 64K",
             "", "ram", lambda: prog(os.path.join(B, "joe", "JOE"), "/usr/bin/joe")
             + [(os.path.join(ROOT, "sdk", "joe", "joe.app"), "/usr/share/desk/apps/joe", 0o644)], []),
+    # (plan item 229; webshare --install puts it in /etc/svctab and makes the service's code, /etc/webshare.conf)
+    "webshare": ("1.0", "Files from your PC and to it, with the PC's browser (webshare, service webshare start)",
+                 "service", "ram", lambda: prog(os.path.join(B, "WEBSHARE"), "/usr/bin/webshare")
+                 + [(os.path.join(ROOT, "sdk", "webshare", "page.html"), "/usr/share/webshare/page.html", 0o644),
+                    (os.path.join(ROOT, "sdk", "webshare", "webshare.app"), "/usr/share/desk/apps/webshare", 0o644)],
+                 ['X "/usr/bin/webshare --install"']),
+    # (plan item 230)
+    "utils": ("1.0", "find, sort and diff, as Linux has them, for the console",
+              "", "ram", lambda: sum((prog(os.path.join(B, "utils", p.upper()), "/usr/bin/" + p) for p in ("find", "sort", "diff")), []), []),
+    "man": ("1.0", "The manual: man NAME shows the page of a command (97 pages)",
+            "", "ram", lambda: prog(os.path.join(B, "utils", "MAN"), "/usr/bin/man")
+            + [(os.path.join(B, "utils", "man.db"), "/usr/share/man/man.db", 0o644)], []),
     "hello": ("1.0", "The smallest program of the SDK",
               "", "", lambda: prog(os.path.join(B, "HELLO"), "/usr/bin/hello"), []),
     # (1.2, snake and snakecs: the cursor keys in a Terminal window, over telnet and over ssh, where
@@ -255,7 +271,7 @@ PACKAGES = {
     #  202 to 205; pictures, titles and scroll bars drawn faster: plan item 208)
     # (2.35: Apps has room for 72 packages; it had 40, and the last eight of 48 were not in its list)
     # (2.36: its module built for the LOW of base 0.9.8, plan item 214)
-    "desk": ("2.36", "A graphical desktop for 1MB of RAM and more: startx, windows, a start menu, Terminal, Files, Notepad, Apps (desk)",
+    "desk": ("2.37", "A graphical desktop for 1MB of RAM and more: startx, windows, a start menu, Terminal, Files, Notepad, Apps (desk)",
              "", "ram 1024", lambda: prog(os.path.join(B, "desk", "DESK"), "/usr/bin/desk")
              + prog(os.path.join(B, "desk", "STARTX"), "/usr/bin/startx")
              + prog(os.path.join(B, "desk", "DESKLOGIN"), "/usr/bin/desklogin")
@@ -331,6 +347,13 @@ PACKAGES = {
                   + [(os.path.join(ROOT, "sdk", "desk", f + ".app"), "/usr/share/desk/apps/" + f, 0o644)
                      for f in ("solitaire", "mines", "chess")],
                   []),
+    # (plan item 231; community or deskcommunity: the login)
+    "netchess": ("1.0", "Chess with somebody else, each at an Amstrad, over the site of LinCPC (netchess)",
+                 "desk community", "ram",
+                 lambda: prog(os.path.join(B, "desk", "NETCHESS"), "/usr/bin/netchess")
+                 + prog(os.path.join(B, "desk", "CHESWIRE"), "/usr/bin/chesswire")
+                 + [(os.path.join(ROOT, "sdk", "desk", "netchess.app"), "/usr/share/desk/apps/netchess", 0o644)],
+                 []),
     "zip": ("1.1", "zip and unzip: files and directories in one file, as every PC has them; on the desktop "
             "Zip, and a button of Files (deskzip)",
             "", "ram",
@@ -367,9 +390,10 @@ PACKAGES = {
     # screen; it wants desk 2.22: plan items 171 and 177)
     # (2.5: a picture is shown in the page, under its link, and scrolls with it; it wants desk 2.28:
     # plan item 182)
-    "deskweb": ("2.6", "Web: a browser on the desktop for FrogFind, its pages kept for Back, GIF pictures in colour (deskweb, gifpic)",
+    "deskweb": ("2.7", "Web: a browser on the desktop; https and PNG or JPEG pictures by the site of LinCPC, or FrogFind (deskweb, gifpic)",
                 "desk", "ram",
                 lambda: prog(os.path.join(B, "desk", "DESKWEB"), "/usr/bin/deskweb")
+                + prog(os.path.join(B, "desk", "WEBPASS"), "/usr/bin/webpass")
                 + prog(os.path.join(B, "desk", "GIFPIC"), "/usr/bin/gifpic")
                 + [(os.path.join(ROOT, "sdk", "desk", "web.app"), "/usr/share/desk/apps/web", 0o644)],
                 []),
@@ -443,11 +467,11 @@ PACKAGES = {
 GROUPS = [
     ("desktop", "The desktop and its accessories", "desk calculator deskpaint deskmusic zip"),
     ("office", "Office: texts, sheets, slides, calendar", "markdown spreadsheet document deskslides deskcal"),
-    ("internet", "Internet: web, mail, IRC, ssh", "browse community curl mail irc sshd mcp deskweb deskmail deskcommunity deskmaps"),
-    ("games", "Games", "blocks bricks boxes snake snakecs comet cometcs vrouves vrouves2 cpcrun deskgames desksnake"),
+    ("internet", "Internet: web, mail, IRC, ssh", "browse community curl mail irc sshd mcp webshare deskweb deskmail deskcommunity deskmaps"),
+    ("games", "Games", "blocks bricks boxes snake snakecs comet cometcs vrouves vrouves2 cpcrun deskgames desksnake netchess"),
     ("devel", "Programming: C, C++, C#, BASIC, SQL",
      "cc code csc superbasic desksb hellendb workbench hello src"),
-    ("tools", "Tools for the console", "fm joe more neofetch service editmd editmdcs zip"),
+    ("tools", "Tools for the console", "fm joe more utils man hwtest neofetch service editmd editmdcs zip"),
     ("languages", "Languages of the console", "lang lang-el lang-we lang-ce"),
 ]
 NO_GROUP = {"cpk", "base", "linpk"}     # (the system's own)

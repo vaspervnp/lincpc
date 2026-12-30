@@ -90,6 +90,68 @@ namespace LinCPC.Web.Data.Migrations
                     b.ToTable("AspNetUsers", (string)null);
                 });
 
+            modelBuilder.Entity("LinCPC.Web.Data.ChessGame", b =>
+                {
+                    b.Property<int>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("INTEGER");
+
+                    b.Property<string>("BlackId")
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("BlackKey")
+                        .IsRequired()
+                        .HasMaxLength(16)
+                        .HasColumnType("TEXT");
+
+                    b.Property<DateTime>("Changed")
+                        .HasColumnType("TEXT");
+
+                    b.Property<DateTime>("Created")
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("DrawBy")
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("For")
+                        .HasMaxLength(32)
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("Moves")
+                        .IsRequired()
+                        .HasMaxLength(1400)
+                        .HasColumnType("TEXT");
+
+                    b.Property<int>("Plies")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<string>("State")
+                        .IsRequired()
+                        .HasMaxLength(8)
+                        .HasColumnType("TEXT");
+
+                    b.Property<int>("Version")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<string>("WhiteId")
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("WhiteKey")
+                        .IsRequired()
+                        .HasMaxLength(16)
+                        .HasColumnType("TEXT");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("BlackId");
+
+                    b.HasIndex("State");
+
+                    b.HasIndex("WhiteId");
+
+                    b.ToTable("ChessGames");
+                });
+
             modelBuilder.Entity("LinCPC.Web.Data.Device", b =>
                 {
                     b.Property<int>("Id")
@@ -335,6 +397,23 @@ namespace LinCPC.Web.Data.Migrations
                     b.HasKey("UserId", "LoginProvider", "Name");
 
                     b.ToTable("AspNetUserTokens", (string)null);
+                });
+
+            modelBuilder.Entity("LinCPC.Web.Data.ChessGame", b =>
+                {
+                    b.HasOne("LinCPC.Web.Data.AppUser", "Black")
+                        .WithMany()
+                        .HasForeignKey("BlackId")
+                        .OnDelete(DeleteBehavior.Cascade);
+
+                    b.HasOne("LinCPC.Web.Data.AppUser", "White")
+                        .WithMany()
+                        .HasForeignKey("WhiteId")
+                        .OnDelete(DeleteBehavior.Cascade);
+
+                    b.Navigation("Black");
+
+                    b.Navigation("White");
                 });
 
             modelBuilder.Entity("LinCPC.Web.Data.Device", b =>

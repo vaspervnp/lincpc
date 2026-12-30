@@ -17,6 +17,7 @@ DIST = os.path.join(ROOT, "dist")
 MORE, ROMS = "More discs", "For ROM boards"
 FILES = [
     ("lincpc.dsk", "The system", "The boot disc: LinCPC itself"),
+    ("lincpc-test.dsk", MORE, "The test disc: does LinCPC work on your CPC, with its boards?"),
     ("lincpc-code.dsk", MORE, "cc, the C++ compiler that runs on the CPC, and the editor for projects with its debugger"),
     ("lincpc-csc.dsk", MORE, "csc, the C# compiler that runs on the CPC (with cc)"),
     ("lincpc-games.dsk", MORE, "Games: snake and comet, in C++ and in C#"),

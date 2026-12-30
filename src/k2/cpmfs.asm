@@ -1126,9 +1126,10 @@ cpm_close:
         call nc,fd_get
         jr c,.fail
         call cpm_inbuf
-.pad    ld (hl),#1A
-        inc hl
-        ld a,l                          ; fd_buf is at a multiple of 128
+        ld a,(cw_pos)                   ; (by the place in the file, not by the address: fd_buf is not
+.pad    ld (hl),#1A                     ; at a multiple of 128, and up to 24 bytes behind it were
+        inc hl                          ; written over, ld_tab among them, until base 0.9.12)
+        inc a
         and 127
         jr nz,.pad
         ld a,1

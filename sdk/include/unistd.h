@@ -156,7 +156,9 @@ int netinfo(char *buf);                         /* 52 bytes: +0 bit 0: an M4 Boa
 unsigned uptime(int *seconds);                  /* minutes since the system started; *seconds: the seconds beyond them */
 long jiffies(void);                             /* the same in fiftieths of a second */
 
-/* the clock */
+int portread(int select, int reg, int port);    /* a chip's register: reg written to the port `select`, then `port`
+                                                   read, with no interrupt between them (docs: sdk/hwtest); lcc only */
+
 /* the clock */
 struct lc_time {
     int year;

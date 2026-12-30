@@ -48,7 +48,7 @@ def build(work, port):
     ok = check("gifpic.cpp builds cleanly with g++", r.returncode == 0 and "warning" not in r.stdout, r.stdout)
     src = open(os.path.join(ROOT, "sdk", "desk", "web.cpp")).read()
     src = re.sub(r"#include <(stdio|string|stdlib|unistd|fcntl)\.h>", "", src).replace("socket(SOCK_STREAM)", "socket(1)")
-    src = src.replace('"/tmp/web/"', '"web/"').replace('"/tmp/web"', '"web"')   # (its files: in the test's folder)
+    src = src.replace('"/tmp/web/"', '"web/"').replace('"/tmp/web"', '"web"').replace('"/tmp/web/pass"', '"web/pass"')   # (its files: in the test's folder)
     frog = '"/frogfind.com/"'           # (and FrogFind is the test's server)
     if not check("web.cpp names FrogFind once, where the test puts its own server", src.count(frog) == 1):
         return None
@@ -80,6 +80,8 @@ class Server:
 
     def __init__(self, pics):
         self.asked = []
+        self.passes = []                # the pass of every request to /api/web/
+        self.elsewhere = []             # and whether one came to an address that is not there
         outer = self
 
         class H(BaseHTTPRequestHandler):
@@ -108,9 +110,22 @@ class Server:
                 self.close_connection = True
 
             def do_GET(self):
+                if len(self.headers.get_all("Host", [])) != 1 or not self.headers["Host"]:
+                    self.send(400, b"", "text/plain")       # (as real ones do)
+                    return
                 outer.asked.append((self.path, self.headers.get("Accept", "")))
                 port = self.server.server_address[1]
-                if self.path == "/a.html":
+                if self.path == "/away.html":
+                    outer.elsewhere.append(self.headers.get("Pass"))
+                if self.path.startswith("/api/web/"):   # the site of LinCPC: the first pass is too old
+                    outer.passes.append(self.headers.get("Pass"))
+                    if self.headers.get("Pass") in (None, "ticket-1-abcdefghijk"):
+                        self.send(401, b"pass\n", "text/plain")
+                    elif self.path.endswith("/looks-like-a-page"):
+                        self.send(200, b"", "image/x-cpc")
+                    else:
+                        self.send(200, SITE.replace("PORT", str(port)).encode(), "text/html; charset=utf-8")
+                elif self.path == "/a.html":
                     self.send(200, PAGE.replace("PORT", str(port)).encode(), "text/html")
                 elif self.path in ("/pic.gif", "/image?id=7"):
                     self.send(200, pics["pic"][0], "image/gif")
@@ -154,8 +169,94 @@ PAGE = """<html><head><title>Pictures</title></head><body><h1>Pictures</h1>
 <p><a href="/pics/photo.GIF?size=2">Photo</a> <a href="/image?id=7">Script</a> <a href="/shot?id=1">Shot</a>
 <a href="b.html">Next</a></p></body></html>
 """
+SITE = """<title>Far</title>
+<p>A far page <a href="/api/web/s/near.example/">near</a>
+<img src="/api/web/is/near.example/pic.gif" alt="One"> <img src="/api/web/is/bad.example/x.png" alt="Two">
+<a href="/api/web/s/near.example/looks-like-a-page">three</a>
+<a href="http://127.0.0.1:PORT/away.html">four</a>
+"""
 KEYS = ("RET x DOWN RET x DOWN RET x DOWN RET DOWN RET DOWN RET DOWN DOWN RET x "      # the images
         "DOWN RET x DOWN RET x DOWN RET DOWN RET")                                     # the links
+
+
+def runs(exe, work, name, keys, port, page, gp, helper):
+    """Web with those keys: its messages' texts and rows, its pictures, what the sanitizers say"""
+    log = os.path.join(work, name)
+    env = dict(os.environ, WEB_LOG=log, WEB_KEYS=keys, WEB_GIFPIC=gp + " -m 1", WEB_WEBPASS=helper, BROWSE_FREE_K="500")
+    r = subprocess.run([exe, page], cwd=work, env=env, stdout=subprocess.PIPE, stderr=subprocess.PIPE, timeout=300)
+    text = lambda b: b.split(b"\0")[0].decode("latin1")
+    said, rows, pics = [], [], []
+    for l in open(log).read().splitlines():
+        p = l.split(" ")
+        b = bytes(int(x, 16) for x in p[1:])
+        if p[0] == "T":
+            said.append(text(b[2:]))
+        elif p[0] == "R":
+            rows.append(text(b[4:]))
+        elif p[0] in "Cj" and len(b) > 5:
+            pics.append([b[4], b[5], {}])
+        elif p[0] == "Q" and pics:
+            pics[-1][2][b[2]] = b[4:]
+    return r.returncode, r.stderr.decode("utf-8", "replace"), said, rows, pics
+
+
+HELPER = r'''import sys, os
+os.makedirs("web", exist_ok=True)
+a = sys.argv[1:]
+open("asked", "a").write(repr([a[0], open(a[1]).read()] if a else "pass") + "\n")
+n = len([l for l in open("asked") if "pass" in l])
+if not a:
+    if not os.path.exists("nobody"):
+        open("web/pass", "w").write("http://127.0.0.1:PORT/api/web/\nticket-%d-abcdefghijk\n" % n)
+elif "bad" in open(a[1]).read():
+    open(a[2], "w").write("There is no such host.\nmore")
+else:
+    open(a[2], "wb").write(open("site.pic", "rb").read())
+'''
+
+
+def site_way(work, exe, gp, srv, pics):
+    """by the site of LinCPC (plan item 228): webpass is a few lines here, the site this test's server"""
+    base = "http://127.0.0.1:%d" % srv.port
+    open(os.path.join(work, "helper.py"), "w").write(HELPER.replace("PORT", str(srv.port)))
+    helper = "python3 helper.py"
+    asked = lambda: [eval(l) for l in open(os.path.join(work, "asked"))] if os.path.exists(os.path.join(work, "asked")) else []
+    open(os.path.join(work, "site.pic"), "wb").write(pics["pic"][1])
+
+    srv.asked.clear(), srv.passes.clear()
+    code, err, said, rows, seen = runs(exe, work, "s1", "DOWN RET x DOWN RET x DOWN RET x DOWN RET x", srv.port, "https://far.example/page?x=1#top", gp, helper)
+    check("an https address with somebody logged in: one pass is asked for, and the site for s/HOST/PATH?QUERY, without its #",
+          code == 0 and not err and asked()[0] == "pass" and asked().count("pass") == 2 and srv.asked[0][0] == "/api/web/s/far.example/page?x=1",
+          lambda: (code, err[:3000], asked(), srv.asked))
+    check("the site says 401, the pass is too old: another is asked for, once, and the page again with it",
+          [p for p in srv.passes[:2]] == ["ticket-1-abcdefghijk", "ticket-2-abcdefghijk"] and any(t.startswith("A far page") for t in rows),
+          lambda: (srv.passes, rows[:10]))
+    check("a link is seen as the address it stands for", "near.example/pic.gif" in said and not any("/api/web/" in t for t in said), said)
+    check("its pictures come by webpass, a GIF's too, as wide as the page: every byte as it was made there",
+          [a for a in asked() if a != "pass"][:1] == [["56", base + "/api/web/is/near.example/pic.gif"]] and len(seen) >= 1
+          and seen[0][:2] == [pics["pic"][1][2], pics["pic"][1][3]]
+          and [seen[0][2].get(y) for y in range(seen[0][1])] == [pics["pic"][1][4 + y * seen[0][0]:4 + (y + 1) * seen[0][0]] for y in range(seen[0][1])],
+          lambda: (asked(), [(s[0], s[1], len(s[2])) for s in seen]))
+    check("why there is no picture is said in the site's words", "There is no such host." in said, said)
+    check("a link that turns out to be a picture: by webpass too, and shown", ["56", base + "/api/web/s/near.example/looks-like-a-page"] in asked()
+          and len(seen) == 2, lambda: (asked(), len(seen)))
+    check("a link that leaves the site for another server: no pass goes there", srv.elsewhere == [None], srv.elsewhere)
+
+    srv.asked.clear()
+    code, err, said, rows, seen = runs(exe, work, "s2", "x", srv.port, "%s/read?a=https%%3A%%2F%%2Ffar.example%%2Fpage%%3Fx%%3D1&k=abc" % base, gp, helper)
+    check("a result of FrogFind's, its reader's address: the page itself by the site",
+          code == 0 and not err and [a for a, _ in srv.asked] == ["/api/web/s/far.example/page?x=1"], lambda: (code, err[:2000], srv.asked))
+
+    srv.asked.clear()
+    os.unlink(os.path.join(work, "web", "pass"))
+    os.unlink(os.path.join(work, "asked"))
+    for f in os.listdir(os.path.join(work, "web")):
+        os.unlink(os.path.join(work, "web", f))
+    open(os.path.join(work, "nobody"), "w").close()
+    code, err, said, rows, seen = runs(exe, work, "s3", "g h t t p s : / / f a r . e x a m p l e / RET x", srv.port, "https://far.example/page", gp, helper)
+    check("nobody logged in: asked for a pass once, and FrogFind for the page, as before",
+          code == 0 and not err and asked() == ["pass"] and srv.asked and srv.asked[0][0] == "/?q=" + urllib.parse.quote("https://far.example/page", safe=""),
+          lambda: (code, err[:2000], asked(), srv.asked))
 
 
 def main():
@@ -244,7 +345,7 @@ def main():
           paths)
     check("it is asked for image/gif too", all("image/gif" in a for _, a in srv.asked), srv.asked)
     for what, t, n in (("one that is not there", "No picture there", 1),
-                       ("one that is no GIF, and a link that the server calls image/png", "Only GIF pictures are shown", 2),
+                       ("one that is no GIF, and a link that the server calls image/png", "GIF only (log in to Community)", 2),
                        ("one of more than 60K", "Picture too large (60K at most)", 1)):
         check("%s: the status line says so" % what, said.count(t) == n, said)
     check("after them all the page is still the page: its last link goes on to the next",
@@ -324,6 +425,7 @@ def main():
           r.returncode == 0 and not err and made is not None and made[4:7] == bytes([wb, h, 2]) and len(made) == 7
           and (wb, h) == (30, 60) and [lines.get(y) for y in range(h)] == [want[4 + y * wb:4 + (y + 1) * wb] for y in range(h)],
           lambda: (r.returncode, err[:2000], made.hex() if made else None, len(lines)))
+    site_way(work, exe, gp, srv, pics)
     print("webpic: %s" % ("all ok" if not bad else "%d FAILED" % bad))
     return 1 if bad else 0
 

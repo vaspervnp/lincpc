@@ -58,7 +58,7 @@ bank_free:      ds MAXBANK      ; free pages per bank
 bank_own:       ds MAXBANK      ; 0 pool, 1 kernel code, 2 user code, pid+16 = process
 high_map:       ds HIGH_MAXPG   ; owner tag per HIGH page
 high_npg:       ds 1            ; HIGH pages: 64, or 127 once the screen moved
-seed_pg:        ds 2            ; first page of the seed root file system
+seed_pg:        ds 2            ; first page of the seed root file system; bit 7: its pages are given back
 
 ; ---- screen / terminals ---------------------------------------------------------
 scr_off:        ds 2
@@ -189,7 +189,7 @@ fx_lim:         ds 2            ;   and where a word of the part may not start
 lx_rttake:      ds 100           ; rt_take, copied here at the boot (u1/lowx1.asm)
 cur_pend:       ds 2            ; the terminal whose cursor is to be drawn by the bottom half, 0 none
 lx_status:      ds 72           ; the status bar after a scroll, copied here at the boot (u2/lowx.asm)
-fd_buf:         ds 512          ; the floppy's sector buffer (page aligned)
+fd_buf:         ds 512          ; the floppy's sector buffer
 ; (added at the end: what is above keeps its places, and the buffers their pages)
 fs_dirty:       ds 1            ; the root file system changed since the last save (2: since
 fs_defer:       ds 1            ;  init's last sync); init's saves put off while it kept changing

@@ -1,0 +1,54 @@
+<!DOCTYPE html>
+<html lang=en><meta charset=utf-8><meta name=viewport content="width=device-width"><title>LinCPC</title>
+<style>
+body{font:16px/1.5 system-ui,sans-serif;max-width:46em;margin:1.5em auto;padding:0 1em;color:#222;background:#fff}
+h1{font-size:1.2em}a{color:#00c}table{width:100%;border-collapse:collapse}
+td{padding:.2em .4em;border-top:1px solid #ddd}td+td{text-align:right;white-space:nowrap;color:#666}
+button,label{font:inherit;padding:.2em .8em;border:1px solid #888;border-radius:.3em;background:#eee;cursor:pointer;display:inline-block}
+td button{padding:0 .5em}.over{background:#ffd}
+@media(prefers-color-scheme:dark){body{color:#ddd;background:#181818}a{color:#8bf}button,label{background:#333;color:#ddd}
+td{border-color:#444}.over{background:#332}}
+</style>
+<h1 id=head></h1>
+<p id=bar><label>Send files here<input id=files type=file multiple hidden></label> <button id=dir>New folder</button> or drop them on this page</p>
+<p id=said></p>
+<table id=list></table>
+<script>
+// webshare (sdk/webshare, LinCPC). Behind this page comes f(name, size, date, folder) for every entry of the folder and at
+// last g(its path, 1: on the SD card, K free in memory, 1: may be changed)
+var L=[],$=i=>document.getElementById(i),E=encodeURIComponent,say=t=>{$('said').textContent=t}
+function f(n,s,d,r){L.push([n,s,d,r])}
+function ask(m,to,file){return new Promise(k=>{
+ var x=new XMLHttpRequest;x.open(m,to)
+ x.upload.onprogress=e=>{if(file)say('Sending '+file.name+': '+(e.loaded>>10)+'K of '+(e.total>>10)+'K')}
+ x.onloadend=()=>k(x.status>199&&x.status<300?'':x.responseText||'The CPC does not answer')
+ x.send(file||null)})}
+async function then(w){w=await w;w?say(w):location.reload()}
+function g(path,card,free,write){
+ document.title='LinCPC '+path;$('head').textContent=path;$('bar').hidden=!write
+ L.sort((a,b)=>b[3]-a[3]||(a[0].toLowerCase()<b[0].toLowerCase()?-1:1))
+ if(path!='/')L.unshift(['..','','',2])
+ L.forEach(e=>{
+  var r=$('list').insertRow(),l=document.createElement('a'),b=document.createElement('button')
+  l.textContent=e[0]+(e[3]?'/':'');l.href=e[3]>1?'../':E(e[0])+(e[3]?'/':'');r.insertCell().append(l)
+  r.insertCell().textContent=e[3]?'':e[1].toLocaleString();r.insertCell().textContent=e[2]
+  if(!write||e[3]>1)return
+  b.textContent='Delete';r.insertCell().append(b)
+  b.onclick=()=>{if(confirm('Delete '+e[0]+'? It does not come back.'))then(ask('DELETE',l.href))}})
+ if(!write)return
+ async function send(files){
+  for(var x of files){
+   var n=x.name,k=x.size>>10,w
+   if(!card&&x.size>65535)return say(n+' is '+k+'K: only a folder of the SD card (/mnt) holds files over 64K')
+   if(!card&&k>=free)return say(n+' is '+k+'K, and '+free+'K of memory are free')
+   while(n&&(n.length>14||/[^!-.0-~]/.test(n)))n=prompt('A name here has 14 letters at most, without spaces or accents:',
+    n.normalize('NFD').replace(/[^!-.0-~]/g,'').replace(/^\./,'file.').replace(/^(.{1,9}).*?(\.[^.]{0,4})?$/,'$1$2'))
+   if(!n||L.some(e=>e[0]==n)&&!confirm(n+' is there already. Replace it?'))continue
+   if(w=await ask('PUT',E(n),x))return say(n+': '+w)}
+  location.reload()}
+ $('files').onchange=e=>send($('files').files)
+ $('dir').onclick=()=>{var n=prompt('Its name:');if(n)then(ask('MKCOL',E(n)))}
+ var o=c=>{document.body.className=c}
+ document.ondragover=e=>{e.preventDefault();o('over')};document.ondragleave=()=>o('')
+ document.ondrop=e=>{e.preventDefault();o('');send(e.dataTransfer.files)}}
+</script>

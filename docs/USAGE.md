@@ -105,6 +105,21 @@ The line's first word is a command: its name is looked for in `/bin`, `/sbin` an
 
 `more` shows what a command writes a screen at a time: `ps | more`, `ls -l /bin | more`, or files, `more /etc/rc /etc/fstab`. When the screen is full it waits: SPACE a screen more, RETURN a line more, q or ESC no more. The keys come from the terminal, so the input can be a pipe; when the output is not a terminal (`... | more > file`) everything goes through. `more` is a program of its own (`sdk/examples/more.cpp`, 1.8K), on the boot disc like `fm`: as root, once, `cp /media/fd0/more /usr/bin; chmod 755 /usr/bin/more`, or `cpk install more`.
 
+**`find`, `sort` and `diff`** are in the package `utils` (`cpk install utils`; it needs a RAM expansion), and work as those of Linux in what they have:
+
+| | |
+|---|---|
+| `find [PATH]... [TEST]... [ACTION]` | the files in a directory and all below it. Tests: `-name PATTERN`, `-iname PATTERN`, `-type f` or `d`, `-size +N` or `-N` (in K), `-newer FILE`, `-maxdepth N`. Actions: `-print` (the usual one), `-delete`, `-exec 'COMMAND {}'` (one word in quotes, unlike on Linux; the shell runs it) |
+| `sort [-r] [-n] [-u] [-f] [-t C] [-k N] [-o FILE] [FILE]...` | lines in order: backwards, by number, equal ones once, capitals as small letters, by the N-th field and what follows, fields parted by C. What does not fit in memory goes through `/tmp` (1500 lines, 23K: 26 seconds) |
+| `diff [-u] [-q] [-i] [-b] OLD NEW` | what is different, as `patch` reads it; `-u` with three lines around each change. Two files with 2400 lines together, 600 lines each in some 12 seconds. `$?` is 0 when they are the same, 1 when not |
+
+```
+root@lincpc:/root# find /usr -name '*.c' -size +4 | sort
+root@lincpc:/root# diff -u /etc/rc /etc/rc.old | more
+```
+
+**The manual.** `man ls` shows the page of a command, a screen at a time; `man` alone lists all 97 pages, `man -k disc` those with a word in their name or title. The package is `man` (`cpk install man`). A package can bring a page of its own in `/usr/share/man/NAME`; the form is described at the top of `tools/mkman.py`, the system's pages are in [sdk/man/pages.txt](../sdk/man/pages.txt).
+
 ```
 cpc@lincpc:/home/cpc$ touch a1 a2 b1; echo a? : *1 : "a*" : x*
 a1 a2 : a1 b1 : a* : x*
@@ -284,7 +299,7 @@ cpc@lincpc:/home/cpc$ curl -s -f http://172.19.25.156:8080/nothere; echo $?
 - What it knows: `-o FILE`, `-O` (the remote file's name), several addresses with an `-o` or `-O` each, `-s` `-S` `-v`, `-i` (the head too), `-I` (HEAD), `-D FILE` (the head to a file), `-L` and `--max-redirs N`, `-X METHOD`, `-d` / `--data-raw` / `--data-binary` / `--data-urlencode` (`@file` reads a file, which is sent as it is read when it is the only data: any size), `-G` (the data in the address), `-H 'Name: value'` (`'Name:'` takes a header away, `'Name;'` sends it empty), `-A`, `-e`, `-u user:pass` (and `http://user:pass@host/`), `-T FILE` (PUT), `-f` and `--fail-with-body`, `-w` (`%{http_code}`, `%{size_download}`, `%{url_effective}`, `%{num_redirects}`, `%{time_total}`, `%{content_type}` ...), `-m` and `--connect-timeout`, `-0`, `-h`, `-V`; short options together (`-sSL`). An address without `http://` is taken as one, as curl does.
 - HTTP/1.1, an answer's body by its length, in chunks, or until the server closes. The exit codes are curl's: 1 protocol, 2 the command line, 3 the address, 6 host, 7 connection (also: no M4 Board), 18 a body cut short, 22 `-f`, 23 writing, 26 reading, 28 time, 47 redirects, 52 an empty answer.
 - What it does not have: a progress meter (it writes nothing of its own unless something goes wrong, as with `-s -S`), cookies, HTTPS, IPv6, `-F` (multipart forms), `-C`, `-x`.
-- A line of LinCPC's shell holds 100 characters: for long addresses, put them in a variable (`U=http://172.19.25.156:8080; curl $U/hello.txt`).
+- A line of LinCPC's shell holds 98 characters: for long addresses, put them in a variable (`U=http://172.19.25.156:8080; curl $U/hello.txt`).
 
 **irc.** `irc` is an IRC client: the package `irc`, on the network (`cpk install irc`; it needs a RAM expansion). It talks to a server's plain port, 6667 unless `-p` names another (there is no TLS on the CPC: a network that offers only port 6697 is out of reach).
 
@@ -326,6 +341,31 @@ cpc@lincpc:/home/cpc$ browse -dump -s cpc > f    the page as text, its links aft
 **startx, the desktop.** With 1MB of RAM or more, the package `desk` (`cpk install desk`) gives a graphical desktop: `startx` on a console, a taskbar with a start menu, windows, the mouse or the cursor keys; Leave the desktop in the start menu comes back to the shell. Everything else: [DESKTOP.md](DESKTOP.md).
 
 **mail, email.** `mail` reads and writes mail between the users of the system (`/var/mail/NAME`) and, through `tools/mailbridge.py` on a PC (the M4 has no TLS), a real mailbox over IMAP and SMTP: the package `mail`, on the network and on the net disc (`cpk install mail`; it needs a RAM expansion). `mail -s "Subject" cpc < file` sends from the command line, `mail` alone is the full screen (TAB: local / IMAP, RETURN reads, c writes, r replies, CTRL+X sends). Everything else: [MAIL.md](MAIL.md).
+
+**Files from the PC and to it.** The package `webshare` (`cpk install webshare`; it needs a RAM expansion) makes the CPC a small web server for its files, used from any browser of the same network. Nothing has to be installed on the PC:
+
+```
+cpc@lincpc:/home/cpc$ webshare /mnt/games
+In a browser on your PC:
+  http://192.168.1.50:8080/
+The code: k7qm2x
+Its files: /mnt/games
+CTRL+C ends it.
+got /mnt/games/elite.dsk, 194816 bytes
+```
+
+The browser asks for the code once and shows the directory: a click fetches a file, **Send files here** or a drop on the page sends some, other buttons make a folder and delete. Names on the CPC have 14 characters, without blanks or accents; the page proposes one where that is needed, and asks before it replaces a file. A file goes beside the old one first and takes its place when it has come whole. Files over 64K fit on the SD card only. A program of LinCPC's can be run at once, without `chmod`.
+
+| | |
+|---|---|
+| `webshare [DIR]` | DIR, or the current directory, and all that is in it, until CTRL+C, with your rights and a new code each time |
+| `webshare -r [DIR]` | to be read only |
+| `webshare -p 8000` | another port than 8080 |
+| `service webshare start` | in the background, as root: what `/etc/webshare.conf` says (`code`, `port`, `dir`, `write no`), `/mnt` as it comes. `webshare -k` shows its code |
+
+`curl` on the PC works too: `curl -u :k7qm2x -T game.dsk http://192.168.1.50:8080/` sends, `curl -u :k7qm2x -O http://192.168.1.50:8080/game.dsk` fetches. On the desktop it is **Files for the PC**, under Internet.
+
+It is plain http: whoever listens in your network can read the code and the files, as with telnet. Do not open its port to the internet.
 
 **Logging in over the network.** As root, `telnetd` waits for a telnet client on port 23 (`telnetd 2323` for another port) and stays when you log out; with `service` installed (section 15), `service telnetd start` does the same and `service telnetd stop` ends it. From a PC, `telnet <address of the CPC>` then gives a login prompt:
 

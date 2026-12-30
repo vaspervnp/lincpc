@@ -9,6 +9,7 @@ public class Db(DbContextOptions<Db> options) : IdentityUserContext<AppUser>(opt
     public DbSet<Score> Scores => Set<Score>();
     public DbSet<Device> Devices => Set<Device>();
     public DbSet<LoginCode> LoginCodes => Set<LoginCode>();
+    public DbSet<ChessGame> ChessGames => Set<ChessGame>();
     public DbSet<Report> Reports => Set<Report>();
 
     protected override void OnModelCreating(ModelBuilder b)
@@ -18,5 +19,8 @@ public class Db(DbContextOptions<Db> options) : IdentityUserContext<AppUser>(opt
         b.Entity<Work>().HasIndex(w => new { w.Kind, w.Changed });
         b.Entity<Score>().HasIndex(s => new { s.Game, s.UserId }).IsUnique();
         b.Entity<LoginCode>().HasIndex(c => c.Lookup).IsUnique();
+        b.Entity<ChessGame>().HasOne(g => g.White).WithMany().HasForeignKey(g => g.WhiteId).OnDelete(DeleteBehavior.Cascade);
+        b.Entity<ChessGame>().HasOne(g => g.Black).WithMany().HasForeignKey(g => g.BlackId).OnDelete(DeleteBehavior.Cascade);
+        b.Entity<ChessGame>().HasIndex(g => g.State);
     }
 }

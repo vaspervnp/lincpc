@@ -863,6 +863,30 @@ _gfx_sys:                               ;   all its registers, for the requests 
         ret
 endif
 
+ifused _portread                        ; int portread(int select, int reg, int port)   out (select),reg; in (port)
+_portread:                              ;   with no interrupt between them (hwtest: the clock's and the CRTC's
+        ld hl,2                         ;   registers). C++ has no IN and no OUT
+        add hl,sp
+        ld c,(hl)
+        inc hl
+        ld b,(hl)
+        inc hl
+        ld a,(hl)
+        inc hl
+        inc hl
+        ld e,(hl)
+        inc hl
+        ld d,(hl)
+        di
+        out (c),a
+        ld b,d
+        ld c,e
+        in l,(c)
+        ei
+        ld h,0
+        ret
+endif
+
 ifused _memrun                          ; int memrun(const char *s, int n, int lo, int hi)
 _memrun:                                ;   how many of the n bytes from s, one after the other, are
         ld hl,2                         ;   lo to hi (unsigned): runs of plain text found at once

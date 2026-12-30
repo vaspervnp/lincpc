@@ -1,8 +1,10 @@
 using System.Globalization;
 using System.Threading.RateLimiting;
 using LinCPC.Web.Api;
+using LinCPC.Web.Chess;
 using LinCPC.Web.Data;
 using LinCPC.Web.Map;
+using LinCPC.Web.Reader;
 using LinCPC.Web.Services;
 using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.DataProtection;
@@ -16,6 +18,7 @@ using Microsoft.Extensions.FileProviders;
 
 // The web site of LinCPC (plan item 209). web/README.md: how it is set up and what the settings are.
 
+System.Text.Encoding.RegisterProvider(System.Text.CodePagesEncodingProvider.Instance);      // (pages in windows-1253 and its like)
 var builder = WebApplication.CreateBuilder(args);
 var services = builder.Services;
 var site = builder.Configuration.GetSection("Site").Get<SiteOptions>() ?? new SiteOptions();
@@ -25,11 +28,19 @@ bool production = builder.Environment.IsProduction();
 services.Configure<SiteOptions>(builder.Configuration.GetSection("Site"));
 services.Configure<MailOptions>(builder.Configuration.GetSection("Mail"));
 services.Configure<MapOptions>(builder.Configuration.GetSection("Map"));
+services.Configure<ReaderOptions>(builder.Configuration.GetSection("Reader"));
 services.AddSingleton(folders);
 services.AddSingleton<MapQueue>();
 services.AddSingleton<MapTiles>();
 services.AddSingleton<Maps>();
 services.AddSingleton<MapFinder>();
+services.AddMemoryCache(o => o.SizeLimit = 96L * 1024 * 1024);         // (the reader's pages and pictures)
+services.AddSingleton<PageAddress>();
+services.AddSingleton<PageFetch>();
+services.AddSingleton<PageText>();
+services.AddSingleton<ReaderPass>();
+services.AddSingleton<ChessBell>();
+services.AddScoped<ChessTable>();
 services.AddSingleton<Words>();
 services.AddSingleton<Release>();
 services.AddSingleton<Mailer>();
@@ -142,7 +153,7 @@ app.Use(async (c, next) =>
 {
     var h = c.Response.Headers;
     h.XContentTypeOptions = "nosniff";
-    if (c.Request.Path.StartsWithSegments("/api/map"))      // (no page, and every line of the head costs an Amstrad time)
+    if (c.Request.Path.StartsWithSegments("/api/map") || c.Request.Path.StartsWithSegments("/api/web"))      // (no page, and every line of the head costs an Amstrad time)
     {
         await next();
         return;
@@ -191,5 +202,7 @@ app.MapRazorPages();
 app.MapWorkFiles();
 app.MapAmstrad();
 app.MapMaps();
+app.MapReader();
+app.MapChess();
 
 app.Run();

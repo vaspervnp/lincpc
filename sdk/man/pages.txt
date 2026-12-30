@@ -1,0 +1,1210 @@
+@sh	shell	The shell: the command line and scripts
+ sh
+ sh FILE
+ sh -c "LINE"
+ sh -l
+
+The shell reads a line and runs it. The one you get at login is a login shell: it runs /etc/profile and then .profile in your home first. sh FILE runs the lines of a file in a shell of its own, sh -c one line.
+
+Commands are looked for in /bin, /sbin and /usr/bin. Give a path for a program elsewhere: ./hello
+
+Commands are joined and redirected like this.
+a | b	the output of a is the input of b; 4 at most
+a < FILE	input from FILE
+a > FILE	output to FILE; >> adds at its end
+a ; b	one after the other
+a && b	b only if a succeeded
+a || b	b only if a failed
+a &	in the background; a & b starts b at once
+# text	a comment
+
+Errors cannot be redirected: there is no 2>.
+In the words of a line, these mean something.
+'text'	taken as it is
+"text"	one word, $ is still replaced
+* and ?	names that fit, in the last part of a path
+~	your home directory
+NAME=value	sets a variable of the shell
+$NAME	its value
+$? $$	status of the last command; the shell's pid
+$((EXPR))	a sum in whole numbers (RAM expansion)
+
+In a sum: * / % + - << >> < <= > >= == != & ^ | && || ( ) and in front - + ! ~. Numbers are decimal or 0x hexadecimal. A sum that has | or && goes between double quotes. There is no $(command).
+Scripts can use these.
+ if LIST; then ...; elif LIST; then ...; else ...; fi
+ while LIST; do ...; done     until LIST; do ...; done
+ for NAME in WORDS; do ...; done
+break and continue act on the innermost loop. With a RAM expansion these work at the prompt too: the shell asks for the rest with >. A script with loops cannot run from a floppy disc.
+test checks one thing and sets $?. It is also written [ ... ]:
+-e -f -d FILE	it is there, is a file, is a directory
+-z -n TEXT	TEXT is empty, is not empty
+A = B  A != B	the same text, not the same
+A -eq B	numbers; also -ne -lt -le -gt -ge
+! in front	turns the answer round
+The shell does these commands itself.
+cd [DIR]	change directory; alone: home
+exit [N]	leave the shell; also logout
+. FILE	run a script in this shell
+export N=value	the same as N=value
+unset NAME	forget a variable
+env, set	list the variables
+umask [MODE]	the rights new files do not get
+history	the last lines typed (4 are kept)
+jobs	the jobs of this shell, 4 at most
+fg [N]  bg [N]	go on in front, in the back
+true  false	set $? to 0, to 1
+Keys: cursor left and right edit the line, up and down recall lines, DEL and CLR delete, CTRL+U empties the line, CTRL+C stops a program, CTRL+Z suspends it, CTRL+D on an empty line leaves. TAB completes names, a second TAB lists them (RAM expansion). A line holds 98 characters.
+Examples:
+ ls /bin | grep ch
+ test -d old || mkdir old
+ for f in *.txt; do echo $f; done
+ i=0; while [ $i -lt 3 ]; do i=$((i+1)); echo $i; done
+
+@help	shell	A short list of the commands and keys
+ help
+
+Lists the commands of the system, what the shell understands and the keys for consoles and windows. man NAME tells more about one.
+
+@man	system	Read the manual pages
+ man NAME
+ man -k WORD
+ man
+
+man NAME shows the page of a command. man -k WORD lists the pages with that word in their name or title. man alone lists all pages.
+
+SPACE	a page more
+RETURN	a line more
+q	leave
+
+Examples:
+ man ls
+ man -k file
+
+@ls	files	List files and directories
+ ls [-a] [-l] [-d] [PATH]...
+
+-a	names that begin with a dot too
+-l	one a line: rights, links, owner, group, size, date
+-d	a directory itself, not what is in it
+
+Without a PATH it lists the current directory.
+
+Examples:
+ ls -l /etc
+ ls -d /home/cpc
+
+@cat	text	Write files to the screen
+ cat [FILE]...
+
+Writes the files one after the other. Without a FILE it copies its input. It has no options.
+
+Examples:
+ cat /etc/fstab
+ cat part1 part2 > whole
+
+@echo	text	Write its words
+ echo [-n] [WORD]...
+
+-n	no new line at the end
+
+Examples:
+ echo hello $USER
+ echo one > list; echo two >> list
+
+@pwd	files	Show the current directory
+ pwd
+
+@cp	files	Copy a file
+ cp SOURCE DESTINATION
+
+Copies one file. If DESTINATION is a directory the copy keeps its name there. It does not copy directories and takes one SOURCE only.
+
+Examples:
+ cp notes notes.old
+ cp /media/fd0/hello /tmp
+
+@mv	files	Rename or move a file
+ mv SOURCE DESTINATION
+
+If DESTINATION is a directory the file goes into it. mv does not move between the RAM file system and the SD card ("Invalid cross-device link"): copy with cp and remove with rm.
+
+Examples:
+ mv draft letter
+ mv letter old
+
+@rm	files	Remove files
+ rm [-r] [-f] FILE...
+
+-r	a directory with all that is in it
+-f	say nothing about a file that is not there
+
+There is no way back, and rm does not ask.
+
+Examples:
+ rm notes.old
+ rm -r old
+
+@mkdir	files	Make directories
+ mkdir DIRECTORY...
+
+The directory above must be there already.
+
+Example:
+ mkdir letters letters/old
+
+@rmdir	files	Remove empty directories
+ rmdir DIRECTORY...
+
+For a directory that has files in it use rm -r.
+
+@touch	files	Make an empty file
+ touch FILE...
+
+Makes each file that is not there yet. What a file holds is not changed.
+
+Example:
+ touch list
+
+@find	files	Search a directory and all below it
+ find [PATH]... [TEST]... [ACTION]
+
+A file is taken when all the tests are true.
+
+-name PATTERN	the name fits; * and ? may be used, in quotes
+-iname PATTERN	the same, capitals as small letters
+-type f	files only; -type d: directories
+-size +N	larger than N K; -N: smaller
+-newer FILE	changed after FILE
+-maxdepth N	no more than N levels down
+-print	write the path (the usual action)
+-delete	remove it
+-exec 'CMD {}'	run CMD, {} is the path
+
+The command of -exec is one word in quotes and is run by sh -c.
+
+Examples:
+ find /etc -name '*.defs'
+ find . -type f -size +16
+ find /tmp -type f -exec 'wc -l {}'
+
+@head	text	The first lines of a file
+ head [-n N] [FILE]...
+
+-n N	N lines instead of 10 (also -N); 255 at most
+
+Examples:
+ head -n 3 /etc/passwd
+ ls /bin | head
+
+@tail	text	The last lines of a file
+ tail [-n N] [FILE]...
+
+-n N	N lines instead of 10 (also -N); 255 at most
+
+tail looks only at the last 512 bytes, so long lines give fewer of them.
+
+Example:
+ tail -n 5 /var/log/auth.log
+
+@grep	text	Find lines that hold a text
+ grep [-i] [-v] [-n] [-c] TEXT [FILE]...
+
+-i	capitals and small letters are the same
+-v	the lines that do not hold TEXT
+-n	with the line's number
+-c	only how many lines
+
+TEXT is plain text: there are no patterns. $? is 0 if a line was found, 1 if not.
+
+Examples:
+ grep cpc /etc/passwd
+ ps | grep -v root
+
+@wc	text	Count lines, words and characters
+ wc [-l] [-w] [-c] [FILE]...
+
+-l	lines
+-w	words
+-c	characters
+
+Without an option it gives all three.
+
+Examples:
+ wc -l /etc/passwd
+ ls /bin | wc -w
+
+@sort	text	Put lines in order
+ sort [-r] [-n] [-u] [-f] [-t C] [-k N] [-o FILE] [FILE]...
+
+-r	backwards
+-n	by the number at the beginning
+-u	equal lines only once
+-f	capitals as small letters
+-k N	compare from field N on
+-t C	fields are parted by C (else by blanks)
+-o FILE	result into FILE, which may be one of those read
+
+Examples:
+ sort names
+ sort -t : -k 3 -n /etc/passwd
+ sort -u -o list list
+
+@diff	text	Show how two files differ
+ diff [-u] [-q] [-i] [-b] OLD NEW
+
+-u	three lines around each change, as patches have it
+-q	only say whether they differ
+-i	capitals as small letters
+-b	any number of blanks as one
+
+Without -u a change is shown as 3c3 with lines marked < (OLD) and > (NEW).
+
+$? is 0 if the files are the same, 1 if they differ, 2 on an error. Each file may be up to 64K, and both together 2400 lines.
+
+Examples:
+ diff /etc/rc rc.new
+ diff -u old.c new.c > changes
+
+@more	text	Read a screen at a time
+ COMMAND | more
+ more FILE...
+
+SPACE	a screen more
+RETURN	a line more
+q, ESC	stop
+
+When its output is not a terminal everything goes through.
+
+Examples:
+ ls -l /bin | more
+ more /etc/rc /etc/fstab
+
+It is in the package more: cpk install more.
+
+@edit	text	A small editor of lines
+ edit FILE
+
+Shows the file a screen at a time with a bar on one line. A new file is made when you add its first line.
+
+Up, down	move the bar
+SPACE, B	next page, page before
+RETURN, E	change the line
+I	a new line above
+A, O	a new line below
+D	delete the line
+Q, CTRL+C	leave
+
+Every change is written at once: there is nothing to save. Lines over 98 characters are shown but cannot be changed.
+
+Example:
+ edit .profile
+
+@joe	text	Joe's Own Editor, a full screen editor
+ joe [+LINE] [FILE]
+
+The keys are those of joe on Linux. CTRL+K and then H shows them at the top of the screen. ^ means CTRL.
+
+^KD	save
+^KX	save and leave
+^C	leave without saving
+^B ^F ^P ^N	left, right, up, down
+^A ^E	start, end of the line
+^U ^V	a screen up, down
+^KL	go to a line number
+^D ^Y	delete a character, a line
+^_  ^^	undo, redo
+^KB ^KK	mark begin and end of a block
+^KC ^KM ^KY	copy, move, delete the block
+^KF ^L	find and replace, find the next
+^KE ^KR	edit another file, insert a file
+^KJ	fill the paragraph
+^T	options
+
+Files may be up to 64K, with 255 characters a line. It needs a RAM expansion.
+
+Example:
+ joe +10 hello.c
+
+It is in the package joe: cpk install joe.
+
+@editmd,editmdcs	text	A Markdown editor with a page view
+ editmd [FILE.md]
+
+Edit the text as it is, and see it as a page with headings, bold, lists and links.
+
+^P	the page; RETURN or ESC goes back
+^O ^S ^W	open, save, save as
+^N	new
+^F	find
+^K	start of a selection
+^C ^X ^V	copy, cut, paste
+^U ^D	a screen up, down
+^T ^Z	top, end of the text
+ESC	the menu
+^Q	quit
+
+editmdcs is the same editor written in C#, from the package editmdcs. It needs a RAM expansion.
+
+It is in the package editmd: cpk install editmd.
+
+@chmod	files	Change the rights of files
+ chmod [-R] MODE FILE...
+
+-R	a directory and all below it (give it first)
+
+MODE is octal, as 644 or 4750, or one clause of u g o a, then + - =, then r w x s t. For the owner of a file, or root.
+
+Examples:
+ chmod 700 private
+ chmod +x script
+ chmod -R go-w work
+
+@chown,chgrp	files	Change the owner or group of files
+ chown [-R] OWNER[:GROUP] FILE...
+ chgrp [-R] GROUP FILE...
+
+-R	a directory and all below it (give it first)
+
+Names or numbers may be given. Changing the owner is for root.
+
+Examples:
+ sudo chown cpc:users report
+ sudo chown -R alice /home/alice
+
+@su	users	Become another user
+ su [-] [USER]
+
+Without USER it is root. It asks for that user's password (root is not asked). With - the new shell starts in that user's home. exit goes back.
+
+Examples:
+ su
+ su - alice
+
+@sudo	users	Run one command as root
+ sudo COMMAND [ARGUMENTS]
+
+Asks for your own password. You must be listed in /etc/sudoers, by name or by group (%wheel); others are refused and logged.
+
+Examples:
+ sudo mount /dev/fd0
+ sudo useradd bob
+
+@passwd	users	Set a password
+ passwd [USER]
+ passwd -e USER
+
+Changes your password; root may name another user. It must be at least 6 characters long (PASS_MIN_LEN in /etc/login.defs).
+
+-e USER	(root) USER must choose a new one at next login
+
+@useradd	users	Add a user
+ useradd [-u UID] [-g GROUP] NAME
+
+For root. The name has up to 16 letters, digits or _. Without -g the user gets a group of the same name. The home is /home/NAME, with a copy of the files in /etc/skel. The account is locked until it has a password.
+
+Example:
+ useradd alice; passwd alice
+
+@userdel	users	Remove a user
+ userdel [-r] NAME
+
+For root.
+
+-r	also remove the home, if it is empty
+
+@usermod	users	Change a user
+ usermod -aG GROUP NAME
+ usermod -rG GROUP NAME
+ usermod -L NAME
+ usermod -U NAME
+ usermod -s SHELL NAME
+ usermod -d HOME NAME
+
+For root.
+
+-aG GROUP	add to a group
+-rG GROUP	take out of a group
+-L	lock the account
+-U	unlock it, also after too many wrong passwords
+-s SHELL	another shell
+-d HOME	another home directory
+
+Example:
+ usermod -aG wheel alice
+
+@groupadd	users	Add a group
+ groupadd [-g GID] NAME
+
+For root.
+
+@groupdel	users	Remove a group
+ groupdel NAME
+
+For root. A group that is the first group of a user stays.
+
+@id	users	Show your numbers and groups
+ id
+
+Writes the user, group and groups you have, as numbers and names.
+
+@groups	users	List your groups
+ groups
+
+@whoami	users	Show your user name
+ whoami
+
+@who	users	Show who is logged in
+ who
+
+Each line is a user and the terminal: tty1 to tty6 are the consoles, pts are windows and logins over the network.
+
+@login,logout	users	Log in and out
+ login:
+ logout
+
+At the login: prompt give your name and password. logout, exit or CTRL+D ends the session. CTRL+f1 to f6 give six consoles, each with its own login.
+
+The login command itself is run by the system and by root only. After too many wrong passwords in a row an account is locked (not root's); root opens it with usermod -U.
+
+@init,getty	system	Programs that start the system
+ init
+ getty
+
+The system runs these itself; there is nothing to type. init runs /etc/rc at boot and saves the files now and then. getty puts the login prompt on a terminal.
+
+@ps	processes	List the processes
+ ps
+
+Columns: PID, parent (PPID), user, terminal, desktop (WSID), state, CPU time, command. States: R running, S sleeping, T stopped, Z ended. N after it is a lower priority, < a higher one.
+
+Example:
+ ps | grep sh
+
+@top	processes	Watch processes and their CPU use
+ top
+
+Shows the load, the memory and the processes, again every two seconds. q or CTRL+C leaves.
+
+@kill	processes	Send a signal to a process
+ kill [-SIGNAL] PID...
+ kill -l
+
+-l	list the signals
+
+The signals are HUP INT QUIT KILL TERM CONT STOP TSTP, by name or number; TERM if none is given. %1 stands for job 1 of the shell. Only your own processes, unless you are root.
+
+Examples:
+ kill 7
+ kill -KILL 7
+ kill %2
+
+@nice	processes	Run a command at another priority
+ nice [-n N] COMMAND [ARGUMENTS]
+
+-n N	from -20 to 19; 10 if not given
+
+A higher number gets less of the CPU. Only root may use a negative one.
+
+Example:
+ nice -n 10 cc big.c
+
+@sleep	processes	Wait some seconds
+ sleep SECONDS
+
+Example:
+ sleep 60 &
+
+@watch	processes	Run a command again and again
+ watch [-n SECONDS] COMMAND
+
+-n SECONDS	the pause between runs; 2 if not given
+
+CTRL+C ends it.
+
+Example:
+ watch -n 5 free
+
+@uname	system	Show the system's name and version
+ uname [-a | -s | -n | -r | -v | -m]
+
+-s	the system's name (the default)
+-n	the host name
+-r	the release
+-v	the version
+-m	the machine
+-a	all of them
+
+@free	system	Show free memory
+ free
+
+The pool holds files, pipes, consoles and windows; process pages hold programs. A swap file in use is shown too.
+
+@df	system	Show the file systems and their room
+ df
+
+The sizes are of the RAM file systems (they share one memory); others show -.
+
+@mount,umount	system	Attach and detach file systems
+ mount
+ mount DIRECTORY
+ mount [-t TYPE] SOURCE DIRECTORY
+ umount DIRECTORY
+
+mount alone lists what is mounted. With one name the rest comes from /etc/fstab. Users may mount only the entries marked "user" there; the rest is for root.
+
+-t TYPE	tmpfs, m4fs, cpmfs, proc, devfs
+
+/mnt is the SD card (M4 Board) and /media/fd0 the floppy disc. Unmount a disc before you take it out.
+
+Examples:
+ mount /media/fd0
+ umount /media/fd0
+ sudo mount -t tmpfs none /mnt
+
+@date	system	Show or set the date and time
+ date
+ date dd/MM/yyyy HH:MM[:SS]
+
+Setting it is for root. Dates before 11/12/2026 are refused.
+
+Example:
+ date 12/12/2026 08:30
+
+@clear	system	Clear the screen
+ clear
+
+@dmesg	system	Show the kernel's messages
+ dmesg
+
+What the system found at boot and said since.
+
+Example:
+ dmesg | more
+
+@sync	system	Save the files now
+ sync
+
+Writes the whole root file system to LINCPC.SAV, on the SD card with an M4 Board, else on the disc in drive A. The machine stands still meanwhile. /tmp is not saved. With a card the system also saves changes by itself.
+
+@shutdown	system	Save and stop or restart the machine
+ shutdown [-h | -r]
+
+For root.
+
+-h	save, then halt (the default): switch off
+-r	save, then restart
+
+@reboot	system	Save and restart the machine
+ reboot
+
+For root. The same as shutdown -r.
+
+@swapon	system	Use the SD card when memory is full
+ swapon [K]
+
+For root, with an M4 Board. Makes LINCPC.SWP of K kilobytes (128; 32 to 1024) on the card, and file data goes there when memory is full.
+
+To have it at every boot, remove the # before swapon in /etc/rc.
+
+Example:
+ swapon 512
+
+@swapoff	system	Stop swapping to the SD card
+ swapoff
+
+For root. Brings everything back to memory and removes the file. It fails if that no longer fits.
+
+@chvt	system	Show another console or desktop
+ chvt N
+
+N is 1 to 6 for the consoles, 7 to 10 for the desktops 1 to 4. The keys CTRL+f1 to f6 and CTRL+f7, f8, f9, f0 do the same.
+
+@fgconsole	system	Show which console is on screen
+ fgconsole
+
+Writes the number, as chvt takes it.
+
+@openvt	system	Run a command on a free console
+ openvt [-s] [COMMAND]
+
+-s	also switch to it
+
+Without COMMAND it starts a shell. It runs as you, on the first console that is not used.
+
+Example:
+ openvt -s top
+
+@ws	desktop	Show or choose a desktop of text windows
+ ws [N]
+
+ws N shows desktop N (1 to 4); ws alone says which is current. These are the desktops of text windows, see xterm.
+
+@wmctrl	desktop	List and move text windows
+ wmctrl -l
+ wmctrl -s N
+ wmctrl -a W | -c W | -m W | -u W
+ wmctrl -t W N
+ wmctrl -e W X Y
+
+-l	list the windows
+-s N	show desktop N
+-a W  -c W	raise, close window W
+-m W  -u W	minimise, restore
+-t W N	send window W to desktop N
+-e W X Y	move it to column X, row Y
+
+Examples:
+ wmctrl -l
+ wmctrl -t 0 2
+
+@xterm	desktop	Open a text window
+ xterm [COMMAND]
+
+Opens a window on the current desktop, with a shell or with COMMAND. CTRL+f7 shows desktop 1.
+
+COPY+RETURN	another window
+COPY+TAB	the next window
+COPY+arrows	move it
+COPY+M  R	minimise, restore all
+COPY+Q	close
+
+Example:
+ xterm top
+
+@startx	desktop	Start the graphical desktop
+ startx
+
+Starts the desktop on this console: windows, a start menu, Terminal, Files, Notepad and more. It needs 1MB of RAM or more. /etc/rc loads its kernel part with desk -k at boot; the install puts that line there.
+
+It is in the package desk: cpk install desk.
+
+@ifconfig	network	Show or set the network
+ ifconfig
+ ifconfig [net0] up | down
+ ifconfig [net0] ADDRESS [NETMASK] [GATEWAY]
+
+Shows the addresses and the counts. Changing anything is for root. It needs an M4 Board.
+
+Example:
+ sudo ifconfig net0 192.168.1.50 255.255.255.0 192.168.1.1
+
+@ping	network	See whether a host answers
+ ping [-c COUNT] [-p PORT] HOST
+
+-c COUNT	how many times; 4 if not given
+-p PORT	the port; 80 if not given
+
+The M4 Board cannot send a real ping: ping opens a TCP connection. A refused one also shows that the host is there.
+
+Example:
+ ping -c 2 -p 22 192.168.1.10
+
+@nc	network	Talk over a TCP connection
+ nc HOST PORT
+ nc -l PORT
+
+-l PORT	wait for one connection (below 1024: root)
+
+What you type goes to the other side and what it sends is shown, until CTRL+C or it closes. From a pipe, all the input is sent. It needs an M4 Board.
+
+Example:
+ echo hello | nc 192.168.1.10 9000
+
+@wget	network	Fetch a file from a web server
+ wget [-O FILE] http://HOST[:PORT]/PATH
+
+-O FILE	the file's name; -O - writes to the screen
+
+Without -O the name is the end of the path, or index.html. Plain http only. It needs an M4 Board.
+
+Example:
+ wget http://192.168.1.10:8080/hello.txt
+
+@curl	network	Transfer data with a web server
+ curl [OPTIONS] URL...
+
+Works as Linux's curl over plain HTTP, with the same exit codes. There is no HTTPS.
+
+-o FILE, -O	save to FILE, or to the remote name
+-s, -S, -v	silent, show errors, show the talk
+-i, -I	show the head too, only the head
+-L	follow redirects
+-X METHOD	another method
+-d DATA	send DATA with POST (@file: from a file)
+-H 'N: value'	a header of your own
+-u user:pass	log in
+-T FILE	upload FILE with PUT
+-f	fail on an HTTP error (22)
+-w FORMAT	write %{http_code} and the like
+-m SECONDS	the longest it may take
+-h	help
+
+It needs an M4 Board and a RAM expansion. Put a long address in a variable, and quote one that has & in it.
+
+Examples:
+ curl -o page.html http://example.com/
+ curl -d 'name=cpc&x=1' http://192.168.1.10:8080/form
+
+It is in the package curl: cpk install curl.
+
+@browse	network	A web browser in text
+ browse [ADDRESS | FILE]
+ browse -s WORDS...
+ browse -dump ADDRESS
+
+It searches with FrogFind and reads pages, https ones too, through FrogFind's reader. No pictures and no scripts.
+
+Up, down	from link to link
+SPACE, -	a screen on, back
+RETURN, right	follow the link
+left, DEL	go back
+s, g	search, go to an address
+a number	choose that link
+=, r	show addresses, load again
+h, q	FrogFind, quit
+
+It needs an M4 Board and a RAM expansion.
+
+Examples:
+ browse -s amstrad cpc
+ browse -dump http://example.com/
+
+It is in the package browse: cpk install browse.
+
+@mail	network	Read and write email
+ mail
+ mail -s "SUBJECT" USER... < FILE
+ mail -H [-i]
+ mail -p N | -d N | -r N  [-i]
+
+Mail between the users of this system needs no network. A real mailbox is read over IMAP and SMTP, through mailbridge on a PC or from a server without TLS.
+
+-s "SUBJECT"	send the input to users or addresses
+-H	list the mailbox
+-p N	show message N (1 is the newest)
+-d N	delete it
+-r N	reply to it
+-i	the IMAP mailbox, not the local one
+
+Keys on the screen:
+RETURN	read
+c, r, d	write, reply, delete
+TAB	local mail or IMAP
+g	look for new mail
+a	the account (writes ~/.mailrc)
+b	bridge on or off
+q	quit
+
+When you write, CTRL+X sends and ESC gives up. It needs a RAM expansion. After adding a user run mail --setup as root.
+
+Example:
+ echo done | mail -s "Build" root
+
+It is in the package mail: cpk install mail.
+
+@irc	network	Chat on an IRC server
+ irc [-n NICK] [-p PORT] [-v] [-w] [SERVER [#CHANNEL]]
+
+-n NICK	your nick
+-p PORT	the port (6667)
+-v	show the server's welcome and other notes
+-w	wait for a key at the end
+
+Without a server it asks. A line you type goes to the channel in the prompt. Commands: /join /part /msg /me /query /nick /names /topic /whois /raw /quit /help
+
+It needs an M4 Board. There is no TLS.
+
+Example:
+ irc -n cpcuser irc.example.org '#amstrad'
+
+It is in the package irc: cpk install irc.
+
+@community	network	Share your work on LinCPC's web site
+ community
+ community login [CODE]
+ community send FILE [TITLE [DESCRIPTION]]
+ community list [KIND] [WORDS]
+ community show N | get N [FILE] | remove N
+ community scores | table [GAME] | logout
+
+KIND is programs, pictures, music or source. The login code comes from the site, in a browser on another machine. -y in front asks no questions.
+
+What you send is public, with your name. Send only what is yours to give. A program from others may do anything: be careful.
+
+It needs an M4 Board and a RAM expansion.
+
+Example:
+ community list music
+
+It is in the package community: cpk install community.
+
+@telnetd	network	Let someone log in over telnet
+ telnetd [PORT]
+
+For root, with an M4 Board. Waits on PORT (23) and gives a login, one session at a time. The password travels as it is, so use it only in your own network.
+
+Examples:
+ telnetd
+ service telnetd start
+
+@sshd	network	An SSH server
+ sshd [-p PORT] [-1] [-d]
+ sshd --install
+
+For root, with an M4 Board and a RAM expansion.
+
+-p PORT	the port (22)
+-1	serve one client, then end
+-d	say how long things took
+
+Start it with service sshd start. The first start makes a host key (about 2 minutes). Before each client it prepares for about 3.5 minutes, and a login takes about 1.5 minutes. One client at a time, password login and a shell only.
+
+It is in the package sshd: cpk install sshd.
+
+@mcpd	network	Let an AI client use this machine
+ mcpd [-p PORT]
+ mcpd -s | -k | --install
+
+A server of the Model Context Protocol: the client sees the screen, types and moves the mouse. For root, with an M4 Board, a RAM expansion and base 0.9.9 or later.
+
+-p PORT	another port than 8000
+-k	show the secret the client must send
+-s	talk on the input and output, not the network
+
+Start it with service mcp start. The address is http://ADDRESS:8000/mcp with the header Authorization: Bearer SECRET.
+
+It is in the package mcp: cpk install mcp.
+
+@webshare	network	Move files with the PC's web browser
+ webshare [-r] [-p PORT] [DIR]
+ webshare -d | -k | --install
+
+Shows DIR (or the current directory) to a browser until CTRL+C: fetch, send, delete and make folders. The browser must first give the code shown here.
+
+-r	read only
+-p PORT	another port
+-d	run as the service (/etc/webshare.conf)
+-k	show the service's code
+
+It uses plain http: only in your own network. It needs an M4 Board and a RAM expansion.
+
+Example:
+ webshare /mnt
+
+It is in the package webshare: cpk install webshare.
+
+@service	system	Start and stop services
+ service
+ service NAME start | stop | restart | status
+
+service alone lists the services of /etc/svctab and whether each is up. Starting and stopping are for root. What a service writes goes to /var/log/NAME.log.
+
+To start one at every boot, put its start line in /etc/rc.
+
+Examples:
+ service
+ service telnetd start
+
+It is in the package service: cpk install service.
+
+@cpk	system	Install and remove packages
+ cpk
+ cpk install NAME... | remove [--purge] NAME...
+ cpk update | upgrade | clean
+ cpk list [--installed] [WORD]
+ cpk search WORD | show NAME | group [NAME]
+ cpk source [add URL | del N]
+
+cpk alone is a menu of groups and packages. Changing anything is for root.
+
+update	fetch the lists of packages
+install	install, with what is needed
+remove	remove; --purge takes settings too
+upgrade	newer versions of all that is installed
+list, search	what there is
+show	all about a package
+group	the groups; @games is all of one
+clean	empty the download cache
+source	where packages come from
+-y	do not ask
+-s SOURCE	only this source, as /media/fd0
+
+In the menu SPACE marks to install, r to remove, g does it, u marks upgrades, l updates, q leaves.
+
+Packages come over the network (M4 Board) or from a disc. The package base is the system itself; reboot after it is upgraded.
+
+Examples:
+ sudo cpk update
+ sudo cpk install fm joe
+ cpk -s /media/fd0 list
+
+@ram,noram	system	Keep installed programs in RAM or on the card
+ ram
+ noram
+ ram -s
+ ram -p [N]
+
+For root, with an M4 Board. ram keeps the programs of /usr in RAM: they start at once but take memory, and booting takes longer. noram puts them back on the SD card (the usual place).
+
+-s	where they are, and why
+-p N	share of the CPU (1 to 100) the save may take
+
+It is in the package cpk: cpk install cpk.
+
+@kexec	system	Start the system that is on the SD card
+ kexec
+ kexec -r
+
+kexec alone says which system runs and which is on the card. The package base puts the system on the card and it is started at boot.
+
+-r	try the card's system again after a failed start
+
+It is in the package base: cpk install base.
+
+@neofetch	system	Show the system and the machine
+ neofetch
+
+A picture of the CPC with facts beside it. It needs a RAM expansion.
+
+It is in the package neofetch: cpk install neofetch.
+
+@hwtest	system	Test the machine and write a report
+ hwtest [-a] [TEST]...
+
+-a	only the tests that need nobody there
+
+Tests: machine memory clock card floppy network screen sound keys mouse. Without one it runs all. The report is /mnt/hwtest.txt, or on the disc without a card. For root, with a RAM expansion.
+
+Examples:
+ hwtest
+ hwtest memory card
+
+It is in the package hwtest: cpk install hwtest.
+
+@lang	system	Other languages on the console
+ lang [PACK...]
+ lang -l
+ lang off
+
+lang loads all installed packs, or those named (greek latin1 latin2). Loading is for root.
+
+-l	list the installed packs
+off	unload
+
+CTRL+SPACE changes the keyboard layout. The packs are the packages lang-el, lang-we and lang-ce. It needs a RAM expansion.
+
+It is in the package lang: cpk install lang.
+
+@fm	files	A file manager with two panels
+ fm [-a]
+
+-a	draw frames with + - | (for telnet)
+
+Up, down	move
+left, right	a page
+TAB	the other panel
+ENTER	open a directory, run a program
+SPACE, *	mark one, mark all
+2	read again
+3, 4	view, edit
+5, 6	copy, move to the other panel
+7, 8	make a directory, delete
+0	quit
+
+The digits are also on the keypad. Copy, move and delete take the marked files, else the one under the bar.
+
+It is in the package fm: cpk install fm.
+
+@zip	files	Put files into a zip
+ zip FILE.zip NAME...
+ zip -d FILE.zip NAME...
+
+-d	take these entries out of the zip
+
+Directories go in with all that is in them. Files are stored, not made smaller. It needs a RAM expansion.
+
+Example:
+ zip work.zip notes letters
+
+It is in the package zip: cpk install zip.
+
+@unzip	files	Take files out of a zip
+ unzip [-l] [-o] [-d DIR] FILE.zip [NAME...]
+
+-l	only list what is inside
+-o	write over files that are there
+-d DIR	put them in DIR
+
+It needs a RAM expansion.
+
+Examples:
+ unzip -l work.zip
+ unzip -d /tmp/w work.zip
+
+It is in the package zip: cpk install zip.
+
+@cpcrun	programs	Leave LinCPC to run a CPC program
+ cpcrun FILE.dsk [PROGRAM]
+ cpcrun -l FILE.dsk
+ cpcrun FILE.sna | FILE.bas | FILE.bin
+ cpcrun -d [PROGRAM] | -t 'LINE' | -a
+ cpcrun
+
+Saves the files, ends all that runs here and starts BASIC with the program, from the SD card (M4 Board). A reset brings LinCPC back. It is for whoever sits at the machine, or root.
+
+-l	list a disc image
+-d	the disc in the drive
+-t 'LINE'	any line of BASIC
+-a	correct the card's AUTOEXEC.BAS
+-y	do not ask
+-n	only show the line BASIC would get
+
+cpcrun alone goes to BASIC.
+
+Example:
+ cpcrun /mnt/games/elite.dsk
+
+It is in the package cpcrun: cpk install cpcrun.
+
+@play	programs	Play songs on the sound chip
+ play [-r] [-b] FILE.mus...
+ play -s
+
+-r	again and again
+-b	in the background
+-s	stop the one in the background
+
+A key goes to the next song, q or ESC ends.
+
+Example:
+ play -b /usr/share/music/dawn.mus
+
+It is in the package deskmusic: cpk install deskmusic.
+
+@cc	languages	The C and C++ compiler
+ cc FILE.c [-o PROGRAM] [-m PAGES]
+
+-o PROGRAM	the program's name (else FILE without .c)
+-m PAGES	its memory in 256-byte pages: 2 to 96 (4)
+
+It knows C with classes and a few more things of C++, not templates. Headers come from /usr/include. Errors are shown as file:line: message. It needs a RAM expansion.
+
+Example:
+ cc hello.c
+ ./hello
+
+It is in the package cc: cpk install cc.
+
+@csc	languages	The C# compiler
+ csc FILE.cs... [-o PROGRAM] [-m PAGES] [-n] [-v]
+ csc NAME.csproj | DIRECTORY
+ csc
+
+-o PROGRAM	the program's name
+-m PAGES	its memory in 256-byte pages (24)
+-n	only write the C++, in /tmp/csc.cpp
+-v	say what it is doing
+
+csc alone builds the project of the current directory. It knows a smaller C# than .NET; int is 16 bits. It needs cc and a RAM expansion.
+
+Example:
+ csc hello.cs; ./hello
+
+It is in the package csc: cpk install csc.
+
+@code	languages	An editor for C++ and C# projects
+ code [DIRECTORY | PROJECT | FILE]
+
+Edits the files of a project, builds it and runs it, and goes to the line of a mistake. C++ is built by cc, C# by csc, or on a PC with rbuild.
+
+ESC	all commands, and help
+^S ^O	save, the files
+^B ^R	build, run
+^L ^K	what the build said, the next place
+^F ^N	find, the next
+^G	go to a line
+^X ^C ^V	cut, copy, paste lines
+^P	open a project
+ESC N, ESC D	new project, debug with cdb
+^Q	quit
+
+It needs a RAM expansion.
+
+Example:
+ code hello.c
+
+It is in the package code: cpk install code.
+
+@cdb	languages	A debugger that follows the source lines
+ cdb PROGRAM [ARGUMENTS]
+
+It needs the map file the compiler wrote beside the program (PROGRAM.map).
+
+b FILE:LINE	a breakpoint (also b LINE, b FUNCTION)
+run (r)	start the program
+c	go on
+n, s	next line: over calls, into them
+finish, si	to the return, one instruction
+bt	who called this function
+frame N	look at one of them (also up, down)
+p EXPR	a variable: a, s.x, p->x, a[3], *p
+info locals	the variables here; also info break
+list (l)	the source
+delete N	remove a breakpoint
+quit (q)	leave
+
+Programs built by cc and csc show no variables. CTRL+C ends the program.
+
+It is in the package code: cpk install code.
+
+@rbuild	languages	Build a project on a PC
+ rbuild [-o PROGRAM] [PROJECT | FILE | DIRECTORY]
+ rbuild -s HOST[:PORT]
+
+Sends the sources to tools/rbuildd.py on a PC and gets the program back. It needs an M4 Board.
+
+-s HOST	remember where the PC is (port 6128)
+-o PROGRAM	the program's name
+
+Example:
+ rbuild -s 192.168.1.20
+ rbuild
+
+It is in the package code: cpk install code.
+
+@sb	languages	SuperBASIC, a BASIC for games
+ sb FILE.SB
+ sb -c FILE.SB
+ sb -w FILE.SB
+
+-c	only look for mistakes
+-w	wait for a key at the end
+
+CTRL+C stops a program. mode 0, 1 or 2 in it takes the whole screen. Write it with edit or joe. It needs a RAM expansion.
+
+Example:
+ cp /usr/share/sb/examples/ball.sb .
+ sb ball.sb
+
+It is in the package superbasic: cpk install superbasic.
+
+@hellendb	programs	HellenDB, an SQL database
+ hellendb [-d DIR] [-t] [DATABASE]
+ hellendb [-d DIR] -e "STATEMENT"
+ hellendb [-d DIR] -s [-p PORT]
+ hellendb -h HOST [-P PORT] [-u USER] [-p[PASS]] [DATABASE]
+
+Alone it reads SQL statements, each ended with ; and quit leaves. Its SQL is a part of MariaDB's.
+
+-d DIR	where the databases are (/var/lib/hellendb)
+-t	draw boxes also into a file
+-e "STMT"	one statement
+-s	serve MariaDB and MySQL clients (port 3306)
+-h HOST	be a client of a server
+
+The server is also started with service hellendb start. It needs a RAM expansion.
+
+Example:
+ hellendb -t < /usr/share/hellendb/shop.sql
+
+It is in the package hellendb: cpk install hellendb.

@@ -172,6 +172,8 @@ public class AccountModel(UserManager<AppUser> users, SignInManager<AppUser> log
             Works = await db.Works.Where(w => w.UserId == Me.Id)
                 .Select(w => new { w.Id, Kind = w.Kind.ToString(), w.FileName, w.Title, w.Description, w.Size, w.Sha256, w.Created, w.Changed, w.Downloads }).ToListAsync(),
             Scores = await db.Scores.Where(s => s.UserId == Me.Id).Select(s => new { s.Game, s.Points, s.When }).ToListAsync(),
+            Chess = await db.ChessGames.Where(g => g.WhiteId == Me.Id || g.BlackId == Me.Id)
+                .Select(g => new { g.Id, White = g.White!.UserName, Black = g.Black!.UserName, g.State, Moves = g.Moves.Trim(), g.Created, g.Changed }).ToListAsync(),
         };
         return File(JsonSerializer.SerializeToUtf8Bytes(all, new JsonSerializerOptions { WriteIndented = true }), "application/json",
                     $"lincpc-{Me.UserName}.json");

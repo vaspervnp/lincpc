@@ -285,7 +285,7 @@ Pipes, terminals, `/dev/zero`, `/dev/mem`, `/dev/kmsg` and `/proc` give at most 
 |---|---|
 | in | A = descriptor; HL = buffer; BC = bytes |
 | out | BC = bytes written |
-| errors | `EBADF`, `ENOSPC`, `EPIPE`, `EINVAL` (a device that cannot be written), `EINTR`, `ETIMEDOUT` (a socket) |
+| errors | `EBADF`, `ENOSPC` (also: a file in memory ends at 65,535 bytes; what fits is written and counted first), `EPIPE`, `EINVAL` (a device that cannot be written), `EINTR`, `ETIMEDOUT` (a socket) |
 | C | `int write(int fd, const char *buf, int n)` |
 
 A pipe write sleeps until everything is in (the pipe holds 256 bytes). A write to a pipe that has no reader left gives `EPIPE` and the writer dies of `SIGPIPE` (13) on the way out of the call. A write to `/dev/kmsg` puts a line of at most 120 bytes into the kernel log.
