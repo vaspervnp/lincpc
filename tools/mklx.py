@@ -68,6 +68,7 @@ FILE_MAX = 65408                    # bytes of a file of LinCPC, 511 records of 
                                     # come from a disc as 64K, which no file holds (--file-max: less, to try the second)
 MAXPARTS = 8
 STARTS = []                         # #pragma part: the functions that begin a new part
+LASTS = []                          # #pragma last: (label, function, size): memory at the end of that function's part
 MAXPAGES = 96                       # of private memory: all processes together have 64, 127 with a RAM expansion
 DORG = 0x8000                       # where the data is assembled: anywhere clear of the code
 KEEP = 0x80                         # in the header's byte 5: may be started again from its code in memory
@@ -98,7 +99,7 @@ def rasm(src, defs, incs, cwd, out="out", fatal=True):
           ["-D%s=%d" % d for d in list(defs.items()) + list(LIBDEFS.items())]
     for d in incs:
         cmd.append("-I" + d + os.sep)
-    r = subprocess.run(cmd, cwd=cwd, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
+    r = subprocess.run(cmd, cwd=cwd, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, errors="replace")
     if r.returncode != 0:
         if not fatal and ("output exceed limit" in r.stdout or "Assembling overwrite" in r.stdout):
             return None
@@ -327,11 +328,16 @@ class Parts:
             L += self.each[e]
         L += ['        include "libx.asm"', '        include "libc.asm"', "__dimg:", "__cend:"]
         L += list(extra)
+        L += [("%s equ 0" % l) if extra else ("%s: ds %d" % (l, n)) for l, _, n in self.lasts(parts[k])]    # (extra: it is only measured)
         L += ["__info: dw __dend-__dzero",
               '        save "c.bin",LX_ORG,__cend-LX_ORG',
               '        save "d.bin",__data,__dzero-__data',
               '        save "i.bin",__info,2', ""]
         return "\n".join(L)
+
+    def lasts(self, part):
+        """What "#pragma last" puts at the end of this part: it starts as zeros, and is not in the file."""
+        return [x for x in LASTS if self.home.get(x[1]) in part]
 
     def run(self, text, org, dorg, keep=None, fatal=True, part=0, nparts=1, fill=0):
         self.n += 1
@@ -447,7 +453,12 @@ class Parts:
                 dimg = rebase(da, drel0, DORG)
             elif len(da) != len(dimg):
                 die("the data of %s is laid out differently" % what)
-            out.append([bytes(rebase(ca, drel, DORG)), 0, rel, drel])
+            more = sum(n for _, _, n in self.lasts(parts[k]))
+            if more and k == 0:
+                die("#pragma last: not in part 0, whose end is the data's first values")
+            if more and len(ca) + more > PART_MAX:      # (a part that is too large by itself: several() tries again)
+                die("part %d has %d bytes: %d too many for what is at its end" % (k, len(ca), len(ca) + more - PART_MAX))
+            out.append([bytes(rebase(ca, drel, DORG)), more, rel, drel])
         where = {u: p for p, us in enumerate(parts) for u in us}
         for j, x in enumerate(th):              # every record from the part that knows the routine
             p = where[self.home[x]] if x in self.home else 0
@@ -566,7 +577,7 @@ def build(src, pages=4, incs=(), split=0, farstack=64, listing=None, keep=False)
            [os.path.join(ROOT, "sdk", "lib"), os.path.join(ROOT, "sdk", "include")]
     src = os.path.abspath(src)
     with tempfile.TemporaryDirectory() as tmp:
-        one = None if split or keep else single(src, incs, tmp)
+        one = None if split or keep or LASTS else single(src, incs, tmp)
         if one is None:
             return several(open(src).read(), pages, incs, tmp, split, farstack, listing, keep)
     code, bss, relocs, syms = one

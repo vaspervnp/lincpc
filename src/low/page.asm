@@ -453,25 +453,32 @@ sw_slot:
 
 ; far_rd - copy from a page to kernel memory.
 ;   HL = page id, A = offset in page, DE = destination (LOW/HIGH), BC = length
-far_rd:
-        push hl
-        push de
-        push af
-        call pg_enter
-        pop af
-        pop de
-        pop hl
-        ld h,l
-        ld l,a
-        ld a,h
-        add a,WIN_BASE >> 8
-        ld h,a
-        ldir
-        jp pg_leave
-
 ; far_wr - copy kernel memory into a page.
 ;   HL = page id, A = offset in page, DE = source (LOW/HIGH), BC = length
+; (By eights of LDI, 17.3 T-states a byte for LDIR's 21, what is no whole eight
+; first: a program that starts spent 0.23 of its 0.53 s here: plan item 243.)
 far_wr:
+        call far_at
+        ex de,hl
+        jr far_cp
+far_rd:
+        call far_at
+far_cp:
+        xor a
+        sub c
+        and 7
+        add a,a
+        ld (.j+1),a
+.j      jr .l
+.l      repeat 8
+        ldi
+        rend
+        jp pe,.l
+        jp pg_leave
+
+; far_at - page HL into the window; HL = the address there of its byte A.
+; Keeps BC, DE.
+far_at:
         push hl
         push de
         push af
@@ -484,9 +491,7 @@ far_wr:
         ld a,h
         add a,WIN_BASE >> 8
         ld h,a
-        ex de,hl
-        ldir
-        jp pg_leave
+        ret
 
 ; pg_zero - fill page HL with zeroes
 pg_zero:
@@ -499,8 +504,10 @@ pg_zero:
         ld h,a
         ld l,0
         xor a
-.loop   ld (hl),a
+.loop   repeat 4
+        ld (hl),a
         inc l
+        rend
         jr nz,.loop
         call pg_leave
         pop hl

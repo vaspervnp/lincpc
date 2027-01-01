@@ -61,10 +61,13 @@ sn_play:
         cp SQ_N
         jr nc,.done
         push hl
+        di                              ; (the tick takes a note and changes both: between the two reads
+        ld a,(hl)                       ; the place was one too far, and an old note was played: item 240)
         dec hl                          ; snd_qh + E
         dec hl
         dec hl
         add a,(hl)                      ; the free slot: (head + waiting) & 7
+        ei
         and SQ_N-1
         ld l,e
         ld h,0
@@ -85,10 +88,7 @@ sn_play:
         push bc
         ld hl,(sn_hl)
         ld bc,6
-        call ufrom
-        ld hl,(sn_hl)
-        ld bc,6
-        add hl,bc
+        call ufrom                      ; (HL: behind it, the next note)
         ld (sn_hl),hl
         pop bc
         pop de

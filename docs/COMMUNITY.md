@@ -29,14 +29,14 @@ The Amstrad stays logged in until `community logout`, or until it is logged out 
 | `community` | who is logged in, and this list |
 | `community login [CODE]`, `community logout` | |
 | `community send FILE [TITLE [DESCRIPTION]]` | sends a file. Without a title it asks for the two; before it sends, it says that it will be public and asks. The same file name again changes the work that is there |
-| `community list [programs\|pictures\|music\|source] [WORDS]` | the newest first, fifteen at a time; words of the title, the file, the description or the person |
+| `community list [programs\|pictures\|music\|source\|rooms] [WORDS]` | the newest first, fifteen at a time; words of the title, the file, the description or the person |
 | `community show N` | the description of work N |
 | `community get N [FILE]` | fetches it. Nobody has looked at what a program does: be careful with it |
 | `community remove N` | takes one of yours off the site |
 | `community scores` | sends the best that the games have kept in your home directory |
 | `community table [GAME]` | who is best: at all games, or the first twenty at one |
 
-`-y` in front (`community -y send ...`) asks nothing. The end of a file's name says what it is: `.scr` a picture (as Paint saves it), `.mus` a song of Music's, `.c .cpp .h .cs .sb .bas .asm .sql .md .txt .sh` source, all else a program. A work is one file of 1024K at most, with a name of 14 characters: a program in several files goes as a package or a zip.
+`-y` in front (`community -y send ...`) asks nothing. The end of a file's name says what it is: `.scr` a picture (as Paint saves it), `.mus` a song of Music's, `.box` rooms for Boxes (made with `boxedit`; [USAGE.md](USAGE.md), section 18: the site draws them, and takes only rooms that can be played), `.c .cpp .h .cs .sb .bas .asm .sql .md .txt .sh` source, all else a program. A work is one file of 1024K at most, with a name of 14 characters: a program in several files goes as a package or a zip.
 
 The scores are those of `vrouves`, `snake`, `blocks`, `bricks`, `boxes` and Mines (three sizes, in seconds). The site believes what it is told.
 
@@ -47,7 +47,7 @@ The scores are those of `vrouves`, `snake`, `blocks`, `bricks`, `boxes` and Mine
 ![Community on the desktop](img/desk-community.png)
 
 - **Show** goes through the kinds and the scores, **Find** asks for words, the arrows turn the pages. A click on a line shows what the work says of itself, the cursor keys go up and down.
-- **Get** (or RETURN) asks where the file shall go and offers to open it: a picture in Paint, a song in Music, source in Notepad, if they are installed.
+- **Get** (or RETURN) asks where the file shall go and offers to open it: a picture in Paint, a song in Music, source in Notepad, rooms in Boxes, if they are installed.
 - **Send** asks for the file, its title and a description, says that it will be public, and sends it.
 - **Scores**: a click on a game shows its table; **Send mine** sends your own.
 - **Log in** asks for the site's code.

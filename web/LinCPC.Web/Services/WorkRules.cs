@@ -10,7 +10,7 @@ public static partial class WorkRules
     [GeneratedRegex(@"^[A-Za-z0-9_-][A-Za-z0-9._-]{0,13}$")]
     private static partial Regex Name();
 
-    public static string One(Kind k) => k == Kind.Source ? "Source code" : k.ToString();
+    public static string One(Kind k) => k switch { Kind.Source => "Source code", Kind.Room => "Rooms for Boxes", _ => k.ToString() };
     public static string Many(Kind k) => k switch { Kind.Program => "Programs", Kind.Picture => "Pictures", _ => One(k) };
 
     public static bool IsName(string s) => Name().IsMatch(s);
@@ -40,6 +40,8 @@ public static partial class WorkRules
                 return "a picture is a CPC screen of 16K (.scr, as Paint saves it)";
             case Kind.Music when !IsSong(file):
                 return "music is a song of Music's (.mus)";
+            case Kind.Room when Rooms.Wrong(file) is { } why:
+                return why;
             case Kind.Source when file.Length > 256 * 1024:
                 return "source code of more than 256K";
             case Kind.Source when file.Contains((byte)0):

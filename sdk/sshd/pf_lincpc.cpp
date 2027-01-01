@@ -3,6 +3,7 @@
 #include <unistd.h>
 #include <fcntl.h>
 #include <errno.h>
+#include <lincpc.h>
 
 int g_pts = -1, g_pfd = -1, g_pid;
 
@@ -58,7 +59,14 @@ int pf_listen(int port)
 int pf_accept(int l)
 {
     socktimeout(l, 0);
-    return accept(l) >= 0 ? l : -1;
+    if (accept(l) < 0)
+        return -1;
+    // A board may not say that the connection was reset (1984 does not): the bytes that waited are gone, and a read of them, or
+    // a write that nobody takes, would never come back (item 240). So a read does not wait (pf_recv looks first), and a write
+    // half a minute
+    socktimeout(l, 1);
+    ioctl(l, SIOCSWTIMEO, 94);
+    return l;
 }
 
 int pf_recv(int c, unsigned char *buf, int n)

@@ -86,6 +86,9 @@ def main():
         files["DESK.1"] = ("desk", "DESK.1")
     for name, (d, f) in files.items():
         shutil.copy(os.path.join(ROOT, "build", d, f), os.path.join(BUILD, name))
+    if os.environ.get("COMPILED"):          # (plan item 240: what stands as sb is the program itself, compiled)
+        from sbc import compiler
+        subprocess.run([compiler()[0], src, os.path.join(BUILD, "SB")], check=True, env=dict(os.environ, SBRT=os.path.join(ROOT, "build", "sb", "sbrt")))
     dsk = os.path.join(BUILD, "sw.dsk")
     dsk2 = os.path.join(BUILD, "sw2.dsk")
     shutil.copy(os.path.join(ROOT, "dist", "lincpc.dsk"), dsk)
@@ -151,6 +154,11 @@ def main():
             e = s.cpc.read_ram(sym["PROCTAB"] + 64 * k, 64)
             if e[0] and e[52:56] == b"desk" and e[56] == 0:
                 base = 0x8000 + e[12] * 256 + 56
+                for _ in range(200):    # (its memory in its place, not sb's, which lies over it: then its clock is there)
+                    t = s.cpc.read_ram(base + dmap["g_clock"], 5)
+                    if t[2:3] == b":" and t[:2].isdigit():
+                        break
+                    s.frames(5)
                 return s.word(base + dmap["px"]), s.word(base + dmap["py"])
         return None
 

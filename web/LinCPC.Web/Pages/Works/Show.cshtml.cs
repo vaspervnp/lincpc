@@ -11,6 +11,7 @@ public class ShowModel(Db db, WorkStore store, Person person) : PageModel
     public Work Work { get; private set; } = null!;
     public bool Mine { get; private set; }
     public string? Text { get; private set; }
+    public List<Rooms.Room> Rooms { get; private set; } = [];
 
     public async Task<IActionResult> OnGet(int id)
     {
@@ -22,6 +23,8 @@ public class ShowModel(Db db, WorkStore store, Person person) : PageModel
         Work = w;
         if (w.Kind == Kind.Source)
             Text = WorkRules.Source(await store.Bytes(w));
+        if (w.Kind == Kind.Room)
+            Rooms = Services.Rooms.Read(await store.Bytes(w)) ?? [];
         return Page();
     }
 }

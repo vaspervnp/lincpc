@@ -3,6 +3,34 @@ using SkiaSharp;
 namespace LinCPC.Web.Reader;
 
 /// <summary>
+/// Which part of a picture somebody wants to see: Z times twice as near as all of it, around X, Y, both in 1024ths of its
+/// width. Web says it and keeps nothing of how it is worked out: behind the picture's lines stands what is shown, Z,
+/// the middle, and how much of the picture that is across and down.
+/// </summary>
+public sealed record Look(int Z, int X, int Y)
+{
+    public const int Lines = 133;                           // that a window of Web has for a picture
+    public static readonly Look All = new(0, 512, 0);
+
+    /// <summary>w, h: the picture's; first: the lines of it that are seen first (a page is longer). Scale: dots of the CPC for one of its.</summary>
+    public (double X, double Y, double W, double H, double Scale, byte[] Tail) Part(double w, double h, double first, int columns, int mode)
+    {
+        double across = columns * (mode == 0 ? 8 : 4), all = Math.Min(1, Math.Min(across / w, Lines / first)), unit = w / 1024;
+        int z = Math.Clamp(Z, 0, 8);
+        while (z > 0 && all * (1 << z) > 4)                 // (its dots are large squares by then)
+            z--;
+        double s = all * (1 << z), pw = Math.Min(w, across / s), ph = Math.Min(h, Lines / s);
+        double x = Math.Clamp(X * unit - pw / 2, 0, w - pw), y = Math.Clamp(Y * unit - ph / 2, 0, h - ph);
+        var tail = new byte[9];
+        tail[0] = (byte)z;
+        double[] v = [(x + pw / 2) / unit, (y + ph / 2) / unit, pw / unit, ph / unit];
+        for (int i = 0; i < 4; i++)
+            BitConverter.TryWriteBytes(tail.AsSpan(1 + 2 * i), (short)Math.Clamp(Math.Round(v[i]), 0, 32000));
+        return (x, y, pw, ph, s, tail);
+    }
+}
+
+/// <summary>
 /// A picture of the web (PNG, JPEG, WebP, GIF ...) in the bytes of the CPC's screen, as Web keeps one for the desktop
 /// (sdk/desk/gifpic.cpp makes the same of a GIF there): 'L', then 'P', '0' or '2' for Modes 1, 0 and 2, the bytes of a
 /// line, the lines; in Mode 0 the colours of pens 4 to 15; and the lines. Smaller to fit, never larger; what is missing
@@ -10,10 +38,13 @@ namespace LinCPC.Web.Reader;
 /// </summary>
 public static class CpcPicture
 {
-    const int MostPixels = 60_000_000, Lines = 133;
+    const int MostPixels = 60_000_000;
 
-    /// <summary>columns: the page's, four pixels of Mode 1 each (of Mode 0 on a desktop in that). inks: the colours of the desktop's pens 0 to 3.</summary>
-    public static byte[] Make(byte[] file, int mode, int columns, int[] inks)
+    /// <summary>
+    /// columns: the page's, four pixels of Mode 1 each (of Mode 0 on a desktop in that). inks: the colours of the desktop's
+    /// pens 0 to 3. look: the part of it that is wanted; tail: what is known of that already, for a picture that was made for it.
+    /// </summary>
+    public static byte[] Make(byte[] file, int mode, int columns, int[] inks, Look? look = null, byte[]? tail = null)
     {
         columns = Math.Clamp(columns, 8, 80);
         using var data = SKData.CreateCopy(file);
@@ -23,15 +54,18 @@ public static class CpcPicture
             throw new PageFault("The picture is too large.");
         bool turned = codec.EncodedOrigin is SKEncodedOrigin.LeftTop or SKEncodedOrigin.RightTop or SKEncodedOrigin.RightBottom or SKEncodedOrigin.LeftBottom;
         double w = turned ? info.Height : info.Width, h = turned ? info.Width : info.Height;
-        double less = Math.Min(1, Math.Min(columns * (mode == 0 ? 8 : 4) / w, Lines / h));
-        int high = Math.Max(1, (int)Math.Round(h * less));
-        double wide = Math.Max(1, w * less);
+        double done = mode == 1 ? 1 : 0.5;                  // (what comes with a tail is as large as it will be, or twice: LiveTab.Picture)
+        var (px, py, pw, ph, less, found) = tail != null ? (0, 0, Math.Min(w, columns * (mode == 0 ? 8 : 4) / done), Math.Min(h, Look.Lines / done), done, tail)
+            : (look ?? Look.All).Part(w, h, h, columns, mode);
+        int high = Math.Max(1, (int)Math.Round(ph * less));
+        double wide = Math.Max(1, pw * less);
         int across = Math.Max(1, (int)Math.Round(mode == 0 ? wide / 2 : mode == 2 ? wide * 2 : wide));
 
         var scaled = codec.GetScaledDimensions((float)Math.Min(1, less * 2));      // (a JPEG is read smaller at once)
         using var whole = new SKBitmap(new SKImageInfo(scaled.Width, scaled.Height, SKColorType.Rgba8888, SKAlphaType.Premul));
         if (codec.GetPixels(whole.Info, whole.GetPixels()) is not (SKCodecResult.Success or SKCodecResult.IncompleteInput or SKCodecResult.ErrorInInput))
             throw new PageFault("The picture is damaged.");
+        (double, double)? range = null;
         using var small = new SKBitmap(new SKImageInfo(across, high, SKColorType.Rgba8888, SKAlphaType.Premul));
         using (var c = new SKCanvas(small))
         using (var image = SKImage.FromBitmap(whole))
@@ -39,13 +73,23 @@ public static class CpcPicture
             // what is transparent is the paper: its colour, or by light the step that pen 0 stands for
             byte grey = (byte)(inks.Take(mode == 2 ? 2 : 4).Count(i => i < inks[0]) * 255 / (mode == 2 ? 1 : 3));
             c.Clear(mode == 0 ? Colour(inks[0]) : new SKColor(grey, grey, grey));
-            c.Scale((float)(across / w), (float)(high / h));
+            c.Scale((float)(across / pw), (float)(high / ph));
+            c.Translate((float)-px, (float)-py);
             Turn(c, codec.EncodedOrigin, (float)w, (float)h);
             float iw = turned ? (float)h : (float)w, ih = turned ? (float)w : (float)h;
             c.DrawImage(image, SKRect.Create(iw, ih), new SKSamplingOptions(SKFilterMode.Linear, SKMipmapMode.Linear));
+            if (found[0] > 0 && tail == null && mode != 0)      // (nearer, it is as light as it was: the range is the whole picture's)
+            {
+                using var all = new SKBitmap(new SKImageInfo(100, 100, SKColorType.Rgba8888, SKAlphaType.Premul));
+                using var a = new SKCanvas(all);
+                a.Clear(new SKColor(grey, grey, grey));
+                a.DrawImage(image, SKRect.Create(100, 100), new SKSamplingOptions(SKFilterMode.Linear, SKMipmapMode.Linear));
+                range = Range(Lights(all.Pixels));
+            }
         }
         var pixels = small.Pixels;
-        return mode == 0 ? Sixteen(pixels, across, high, inks) : Light(pixels, across, high, inks, mode == 2);
+        byte[] made = mode == 0 ? Sixteen(pixels, across, high, inks) : Light(pixels, across, high, inks, mode == 2, range);
+        return look != null || tail != null ? [.. made, .. found] : made;
     }
 
     static void Turn(SKCanvas c, SKEncodedOrigin o, float w, float h)       // as the camera was held
@@ -68,14 +112,19 @@ public static class CpcPicture
 
     // ---- Modes 1 and 2: by light. The pens stand for even steps of it, as gifpic has them; the picture's own range
     // of light is spread over them
-    static byte[] Light(SKColor[] p, int w, int h, int[] inks, bool two)
+    static double[] Lights(SKColor[] p) => [.. p.Select(c => (c.Red * 0.30 + c.Green * 0.59 + c.Blue * 0.11) / 255)];
+
+    static (double Lo, double Hi) Range(double[] light)
     {
-        var light = new double[p.Length];
-        for (int i = 0; i < p.Length; i++)
-            light[i] = (p[i].Red * 0.30 + p[i].Green * 0.59 + p[i].Blue * 0.11) / 255;
-        var sorted = (double[])light.Clone();
+        double[] sorted = [.. light];
         Array.Sort(sorted);
-        double lo = sorted[sorted.Length / 100], hi = sorted[sorted.Length - 1 - sorted.Length / 100];
+        return (sorted[sorted.Length / 100], sorted[sorted.Length - 1 - sorted.Length / 100]);
+    }
+
+    static byte[] Light(SKColor[] p, int w, int h, int[] inks, bool two, (double, double)? range)
+    {
+        double[] light = Lights(p);
+        var (lo, hi) = range ?? Range(light);
         if (hi - lo > 0.12)
             for (int i = 0; i < light.Length; i++)
                 light[i] = Math.Clamp((light[i] - lo) / (hi - lo), 0, 1);

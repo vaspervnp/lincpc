@@ -10,6 +10,12 @@ public sealed class PageFault(string message) : Exception(message);
 
 public sealed record Fetched(Uri At, string Type, byte[] Body, int Status = 200);
 
+/// <summary>What of this machine and its network may be read, against the rule: what the settings name.</summary>
+public sealed class Reach(ReaderOptions o)
+{
+    public bool Named(string host, int port) => o.Anywhere || o.Also.Contains($"{host}:{port}", StringComparer.OrdinalIgnoreCase);
+}
+
 /// <summary>
 /// Fetches from the web what somebody at an Amstrad asks for. It is their wish and this machine's place in the
 /// network, so: only http and https at their usual ports, only addresses that are the whole internet's (looked at when
@@ -22,20 +28,20 @@ public sealed class PageFetch
     const int PageBytes = 6 * 1024 * 1024, PictureBytes = 12 * 1024 * 1024;
 
     readonly HttpClient _web;
-    readonly bool _anywhere;
+    readonly Reach _reach;
     readonly SemaphoreSlim _all = new(24);              // at a time, for everybody
 
     public PageFetch(IOptions<ReaderOptions> options, IOptions<SiteOptions> site)
     {
         var o = options.Value;
-        _anywhere = o.Anywhere;
+        _reach = new Reach(o);
         var handler = new SocketsHttpHandler
         {
             AllowAutoRedirect = false, UseCookies = false, UseProxy = false, AutomaticDecompression = DecompressionMethods.All,
             ConnectTimeout = TimeSpan.FromSeconds(6), PooledConnectionLifetime = TimeSpan.FromMinutes(5),
             MaxConnectionsPerServer = 6, ConnectCallback = Connect
         };
-        if (_anywhere)                                  // (the tests' server signs for itself)
+        if (o.Anywhere)                                 // (the tests' server signs for itself)
             handler.SslOptions.RemoteCertificateValidationCallback = (_, _, _, _) => true;
         _web = new HttpClient(handler) { Timeout = TimeSpan.FromSeconds(15) };
         _web.DefaultRequestHeaders.TryAddWithoutValidation("User-Agent",
@@ -45,16 +51,20 @@ public sealed class PageFetch
     }
 
     async ValueTask<Stream> Connect(SocketsHttpConnectionContext c, CancellationToken stop)
+        => new NetworkStream(await Open(c.DnsEndPoint.Host, c.DnsEndPoint.Port, _reach, stop), ownsSocket: true);
+
+    /// <summary>A connection to a host of the public internet; PageFault if it is none. (The gate of the live pages too)</summary>
+    public static async Task<Socket> Open(string host, int port, Reach reach, CancellationToken stop)
     {
-        var all = IPAddress.TryParse(c.DnsEndPoint.Host.Trim('[', ']'), out var one) ? [one] : await Dns.GetHostAddressesAsync(c.DnsEndPoint.Host, stop);
-        var good = _anywhere ? all : [.. all.Where(IsPublic)];
+        var all = IPAddress.TryParse(host.Trim('[', ']'), out var one) ? [one] : await Dns.GetHostAddressesAsync(host, stop);
+        var good = reach.Named(host, port) ? all : [.. all.Where(IsPublic)];
         if (good.Length == 0)
             throw new PageFault(all.Length == 0 ? "There is no such host." : "That address is not on the public internet.");
         var s = new Socket(SocketType.Stream, ProtocolType.Tcp) { NoDelay = true };
         try
         {
-            await s.ConnectAsync(good, c.DnsEndPoint.Port, stop);
-            return new NetworkStream(s, ownsSocket: true);
+            await s.ConnectAsync(good, port, stop);
+            return s;
         }
         catch
         {
@@ -106,7 +116,7 @@ public sealed class PageFetch
             {
                 if (at.Scheme != Uri.UriSchemeHttp && at.Scheme != Uri.UriSchemeHttps)
                     throw new PageFault("Only http and https are fetched, not " + at.Scheme + ".");
-                if (!_anywhere && !at.IsDefaultPort)
+                if (!at.IsDefaultPort && !_reach.Named(at.Host, at.Port))
                     throw new PageFault("Only the usual ports are fetched from, 80 and 443.");
                 using var r = await _web.GetAsync(at, HttpCompletionOption.ResponseHeadersRead, limit.Token);
                 if ((int)r.StatusCode is 301 or 302 or 303 or 307 or 308 && r.Headers.Location is { } to)

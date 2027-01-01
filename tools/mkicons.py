@@ -270,13 +270,14 @@ def main():
         d, m = encode(rows)
         data += d
         mask += m
+    mask = [mask[i] & 0xF0 | mask[i + 1] & 15 for i in range(0, len(mask), 2)]      # (a pixel is a bit in both halves: a byte a row)
     with open(out, "w") as f:
         f.write("/* icons.h, made by tools/mkicons.py: the desktop's icons, 8x7, two bytes a line */\n")
         f.write("enum { NICON = %d };\n" % len(ICONS))
         for name, arr in (("icons", data), ("icon_mask", mask)):
             f.write("const unsigned char %s[%d] = {\n" % (name, len(arr)))
-            for i in range(0, len(arr), 14):
-                f.write("    " + ", ".join("%d" % v for v in arr[i:i + 14]) + ",\n")
+            for i in range(0, len(arr), len(arr) // len(ICONS)):
+                f.write("    " + ", ".join("%d" % v for v in arr[i:i + len(arr) // len(ICONS)]) + ",\n")
             f.write("};\n")
     print("mkicons: %d icons" % len(ICONS))
 

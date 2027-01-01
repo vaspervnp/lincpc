@@ -251,10 +251,11 @@ The packages `blocks`, `bricks`, `boxes`, `comet`, `cometcs`, `vrouves` and `vro
 | `blocks.cpp` | a field of squares: what should be on the screen is kept beside what is there, and only the squares that differ are drawn |
 | `bricks.cpp` | things that move over a picture: `gfx_save` keeps what is under each, `gfx_blitm` draws it through its mask, `gfx_blit` puts back what was there; places and speeds in sixteenths of a pixel; two pictures of the ball for an even and an odd pixel; the mouse |
 | `boxes.cpp` | tiles from a PNG, steps that can be taken back, rooms as text. `boxes/make.py` made the rooms: it pulls the boxes away from their goals in every possible way and keeps the state that is most pushes away |
+| `boxedit.cpp` | the editor of its rooms (plan item 239): `boxes/board.h` is what the two share, the squares and the steps, and a file of rooms read a line at a time, so that it may be longer than the memory; what is changed is written past the old one into a second file |
 
 **The time of a frame.** `bricks` ran at 25 pictures a second at first and runs at 50 now. Nothing in it was slow; everything together took 22 milliseconds, and a frame has 20. What went: a dozen calls a frame that asked for keys while no key was down (`p_isdown`, `p_isnew`), the first line written whole for every brick (now the letters that differ), signed shifts and divisions where nothing can be negative.
 
-`make test-games` plays them: a program reads the picture, pen by pen, and presses keys. It fills eleven rows in `blocks`, clears a wall in `bricks` with a bat that computes where the ball will come down, solves all 24 rooms of `boxes` on the PC and walks through the first three on the CPC.
+`make test-games` plays them: a program reads the picture, pen by pen, and presses keys. It fills eleven rows in `blocks`, clears a wall in `bricks` with a bat that computes where the ball will come down, solves all 24 rooms of `boxes` on the PC and walks through the first three on the CPC. `make test-boxedit` draws a room key by key, hears what it lacks, does it, saves it and plays it; and plays and changes a file as somebody else would have written it.
 
 ## 9. How it works
 

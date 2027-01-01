@@ -30,7 +30,7 @@
 // 5K of functions), so that what draws a band (bfill, bcol, btext, the grids, the controls, the
 // windows) is in one part: bfill and its like were in part 0 and their callers in part 1, and
 // every call between parts goes through the kernel, some 0.2 ms, hundreds for a window (plan item 147)
-#pragma first flush has home u16 memk load setup_pic number_after read_rc ptr_make1 ptr_make leave win_banks clock_text launch reap play run autostart
+#pragma first flush has home u16 memk load setup_pic number_after read_rc leave win_banks clock_text launch reap play run autostart
 // And each part begins with these (plan item 199): left to the linker, a function that grew pushed
 // the ones after it into the next part (tools/mklx.py; build/desk/DESK.map says what is where)
 #pragma part gfx_at draw_win ptr_show app_cmp click
@@ -45,7 +45,8 @@ int desk_call(int address, int a, int b, int c, int d, int e);
 const char *g_mod = "/usr/lib/desk/kmod.bin";
 
 // ---- the module: desk -k --------------------------------------------------------------------
-char g_buf[128];
+extern char g_band[];
+#define g_buf g_band                    // (128 bytes of it: `desk -k` draws nothing)
 int g_fill;
 unsigned g_at;
 
@@ -260,6 +261,7 @@ void tput(int at, const char *from, int n)
 // (A place on the screen is given to pic.asm as a column + 256 * a line: its p_sat makes the
 // address of it, which scr_at did here, a copy in every part.)
 
+extern int bx, by, bw, bh;
 int setup_pic()
 {
     // pic.asm's code runs where it is, in desk's data (plan item 128: a copy at a whole page of the
@@ -284,6 +286,8 @@ int setup_pic()
     q[22] = g_bank[nb];                 // the screen
     q[23] = STRIDE;
     q[24] = STRIDE >> 8;
+    *(int **)(q + 74) = &bx;            // the band, for rect and box: its four words in a row (tests/desk.py looks)
+    *(char **)(q + 76) = g_band;
     g_pic = a;
     return 0;
 }
@@ -457,17 +461,17 @@ void mode_tell()
 
 void pens(int fg, int bg);
 
-// a rectangle of one byte, clipped to the band
+// a rectangle of one byte, what the band holds of it (pic.asm's rect; y also says where Mode 2's dots are)
 void bfill(int x, int y, int w, int h, int byte)
 {
-    if (x < bx) { w -= bx - x; x = bx; }
-    if (y < by) { h -= by - y; y = by; }
-    if (x + w > bx + bw) w = bx + bw - x;
-    if (y + h > by + bh) h = by + bh - y;
-    if (w <= 0 || h <= 0)
-        return;
-    desk_call(g_pic + 6, (int)(g_band + (y - by) * bw + (x - bx)), (byte & 255) + (y << 8), w, h, bw);
-}                                       // (pic.asm's rfill: a memset a line here; y for Mode 2's dots)
+    desk_call(g_pic + 68, x, y, w, h, byte & 255);
+}
+
+// that, with a black line around it: a button, a field, a list (pic.asm's box: plan item 243)
+void bbox(int x, int y, int w, int h, int byte)
+{
+    desk_call(g_pic + 71, x, y, w, h, byte);
+}
 
 // one column's pixels: keep is what stays of each byte, set what is added (a border)
 void bcol(int x, int y, int h, int keep, int set)
@@ -551,16 +555,13 @@ void pens(int fg, int bg)
 
 void bframe(int x, int y, int w, int h)  // a black line around a rectangle
 {
-    bfill(x, y, w, 1, P1);
-    bfill(x, y + h - 1, w, 1, P1);
-    bcol(x, y, h, 0x77, 0x80);
-    bcol(x + w - 1, y, h, 0xEE, 0x10);
+    bbox(x, y, w, h, 0x100);
 }
 
 void bicon(int x, int y, int k);
 
-char g_row[82];                         // a row of a grid's text
-char g_rowa[82];                        // a styled grid's row of styles
+#define g_row ((char *)pic_gap + 240)   // a row of a grid's text, 82 bytes: behind the hourglass (HPTR) in what
+enum { ROW_FITS = 1 / (pic_nrel >= 322) };      // setup_pic alone reads (desk's stack has little room: plan item 243)
 enum { GA_GREEK = 16 };                 // in a styled grid's styles: the cell's character c is Greek
                                         // letter c - 32 (bit 7: inverse), from UTF-8 (grid_put)
 
@@ -592,7 +593,6 @@ void draw_grid(Ctl *c, int x, int y)
     par[8] = g_tbank;
     par[10] = c->text[2] ? (int)icons : 0;      // (characters 1-31: only in a grid that has had any)
     par[11] = (int)icon_mask;
-    par[12] = NICON;
     int cc = c->n, top = c->top;                // the cursor: its cell, if that is among those drawn
     par[13] = cc - c0;
     if (cc < c0 || cc >= c1)
@@ -628,20 +628,20 @@ void bicon(int x, int y, int k)
 {
     if (k < 0 || k >= NICON || y + 7 <= by || y >= by + bh || x + 2 <= bx || x >= bx + bw)
         return;                         // (not in the band: most of a window's icons, a row drawn)
-    const unsigned char *d = icons + k * 14, *m = icon_mask + k * 14;
+    const unsigned char *d = icons + k * 14, *m = icon_mask + k * 7;     // (a byte a row: a bit a pixel)
     if (x >= bx && x + 2 <= bx + bw && y >= by && y + 7 <= by + bh) {    // all of it: pic.asm
         desk_call(g_pic + 47, (int)(g_band + (y - by) * bw + x - bx), (int)d, (int)m, bw, 0);
         return;
     }
-    for (int r = 0; r < 7; r++, d += 2, m += 2) {
+    for (int r = 0; r < 7; r++, d += 2, m++) {
         int yy = y + r;
         if (yy < by || yy >= by + bh)
             continue;
         char *p = g_band + (yy - by) * bw + x - bx;
         if (x >= bx && x < bx + bw)     // (pic.asm's ib: in Mode 2 the byte is not the icon's own)
-            desk_call(g_pic + 35, (int)p, (int)d, (int)m, 0, 0);
+            desk_call(g_pic + 35, (int)p, (int)d, (*m >> 4) * 17, 0, 0);
         if (x + 1 >= bx && x + 1 < bx + bw)
-            desk_call(g_pic + 35, (int)(p + 1), (int)(d + 1), (int)(m + 1), 0, 0);
+            desk_call(g_pic + 35, (int)(p + 1), (int)(d + 1), (*m & 15) * 17, 0, 0);
     }
 }
 
@@ -757,8 +757,7 @@ void draw_ctl(Win *w, int k)
         pens(1, 0);
         btext(x, y, c->text, w->w - c->x - 1);
     } else if (c->kind == C_BUTTON) {
-        bfill(x, y, c->w, 12, c->down ? P2 : P0);
-        bframe(x, y, c->w, 12);
+        bbox(x, y, c->w, 12, c->down ? P2 : P0);
         int n = strlen(c->text);
         if (n > c->w - 2)
             n = c->w - 2;
@@ -781,8 +780,7 @@ void draw_ctl(Win *w, int k)
         else if (vis && c->n != 1)      // (sixteen pens: not in the band, show16)
             bcopy(g_wb[g_ib[c->lb] - 1], g_iat[c->lb] + c->text[2] * c->sel + c->text[4], c->sel, x, y, c->w, vis);
     } else if (c->kind == C_FIELD) {
-        bfill(x, y, c->w, 12, P0);
-        bframe(x, y, c->w, 12);
+        bbox(x, y, c->w, 12, P0);
         const char *t = c->text;        // (UTF-8: a column a character)
         int n = 0, vis = c->w - 3;
         for (const char *q = t; *q; q++)
@@ -798,8 +796,7 @@ void draw_ctl(Win *w, int k)
     } else if (c->kind == C_LIST) {
         int rows = c->down, h = rows * 9 + 2, more = c->n > rows;
         int tw = c->w - 2 - (more ? 2 : 0);
-        bfill(x, y, c->w, h, P0);
-        bframe(x, y, c->w, h);
+        bbox(x, y, c->w, h, P0);
         for (int r = 0; r < rows && c->top + r < c->n; r++) {
             int at = c->top + r, yy = y + 1 + r * 9;
             if (at == c->sel)
@@ -832,11 +829,14 @@ int ctl_h(Ctl *c);
 
 void draw_ctls(Win *w, int k)           // the controls from k on that meet the band
 {
-    for (; k < w->nctl; k++) {
-        Ctl *c = &w->ctl[k];
-        int cy = ctop(w) + c->y, cx = w->x + c->x;
-        int cw = c->kind == C_LABEL ? w->w - c->x : c->kind == C_ICON ? 2 : c->w;
-        if (cy >= by + bh || cy + ctl_h(c) <= by || cx >= bx + bw || cx + cw <= bx)
+    int t = ctop(w), end = by + bh, n = w->nctl;
+    Ctl *c = &w->ctl[k];                // (a pointer that steps: an index multiplies)
+    for (; k < n; k++, c++) {
+        int cy = t + c->y;
+        if (cy >= end || cy + 9 <= by && cy + ctl_h(c) <= by)       // (none is lower than an icon's 7 lines)
+            continue;
+        int cx = w->x + c->x;
+        if (cx >= bx + bw || cx + (c->kind == C_LABEL ? w->w - c->x : c->kind == C_ICON ? 2 : c->w) <= bx)
             continue;
         if (w->cut && !ctl_fits(w, c))
             continue;
@@ -879,8 +879,7 @@ void draw_win(int i)
         return;
     }
     if (w->state == W_MENU) {
-        bfill(w->x, w->y, w->w, w->h, P0);
-        bframe(w->x, w->y, w->w, w->h);
+        bbox(w->x, w->y, w->w, w->h, P0);
         pens(1, 0);
         for (int k = 0; k < w->nctl; k++) {
             Ctl *c = &w->ctl[k];
@@ -1320,6 +1319,26 @@ int grid_up(int i, Ctl *c, int r)
     return 1;
 }
 
+// the lines of the next band of window w, from line y of the desktop on, `lines` at most: one that ends in a
+// grid's rows ends with a row. (A row that a band cuts is drawn twice, its lines in two calls and its icons a
+// byte at a time: a tenth of the time that Files' window took: plan item 243.)
+int band_end(Win *w, int y, int lines)
+{
+    if (w->state != W_SHOWN)
+        return lines;
+    int t = ctop(w);
+    Ctl *c = w->ctl;
+    for (int k = 0; k < w->nctl; k++, c++)
+        if (c->kind == C_GRID) {
+            int cy = t + c->y, n = y + lines - cy;
+            if (n > 7 && n < c->down * 7) {
+                n %= 7;
+                return n < lines ? lines - n : lines;
+            }
+        }
+    return lines;
+}
+
 // a part of window i changed
 void redraw_in(int i, int x, int y, int ww, int hh)
 {
@@ -1344,18 +1363,18 @@ void redraw_in(int i, int x, int y, int ww, int hh)
         int lines = BUFSZ / ww;
         if (lines > 200)
             lines = 200;
-        for (int yy = y; yy < y + hh; yy += lines) {
+        for (int yy = y; yy < y + hh; yy += bh) {
             bx = x;
             by = yy;
             bw = ww;
-            bh = y + hh - yy < lines ? y + hh - yy : lines;
+            bh = y + hh - yy <= lines ? y + hh - yy : band_end(w, yy, lines);
             draw_win(i);
             if (got && !w->stale) {
                 set_stride(w->w);
                 pput(g_wb[w->pb - 1], w->pat + (by - w->y) * w->w + (bx - w->x), g_band, bw, bh);
                 set_stride(STRIDE);
             }
-            band_show(yy + lines < y + hh, 0);
+            band_show(yy + bh < y + hh, 0);
         }
         return;
     }
@@ -1374,45 +1393,88 @@ int on_bar(Win *w)                      // a button on the taskbar: shown, or hi
 }
 
 // Across it: the start button (9 columns), a button for each window while there is room (g_tbw
-// columns each: 13, 7 in Mode 0), the four desktops (8), the clock (5 and a column)
-void taskbar()
+// columns each: 13, 7 in Mode 0), the four desktops (8), the clock (5 and a column). Drawn in pieces, each in
+// the band, and only those that are not on the screen already: all of it took 85 ms, and a program that starts
+// had it drawn three times (plan item 243). g_tbar: what each piece shows; taskbar(1): none is there any more.
+int g_tbar[8];                          // the start button, the windows' (four at most), the desktops, the clock
+
+int tb_new(int k, int sum, int x, int w)        // piece k at column x: is it another than it was? the band for it, then
 {
-    memset(g_band, P0, DW * TBH);       // (drawn in the band and shown from it, as a band is: in
-    bx = 0; by = 0; bw = DW; bh = TBH;  // every mode. A copy of it was kept, 880 bytes, for nothing)
-    bfill(0, 0, DW, 1, P1);             // (its top line, through pic.asm: the pen's byte is the mode's)
-    int st = g_menu >= 0 && !g_win[g_menu].cid;
-    bfill(0, 1, 9, 10, st ? P1 : P2);
-    pens(st ? 0 : 1, st ? 1 : 2);
-    btext(1, 2, "LinCPC", 6);
-    int x = 10;
-    for (int k = 0; k < NW && x + g_tbw <= g_tbd; k++) {
-        Win *w = &g_win[k];
-        if (!on_bar(w))
-            continue;
-        int act = k == g_focus;
-        bfill(x, 1, g_tbw, 10, act ? P1 : P0);
-        bframe(x, 1, g_tbw, 10);
-        pens(act ? 0 : 1, act ? 1 : 0);
-        btext(x + 1, 2, w->title, g_tbw - 2);
-        x += g_tbw + 1;
-    }
-    for (int d = 0; d < 4; d++) {       // the desktops, 1-4: the one on the screen black
-        int on = d == g_ws, dx = g_tbd + 2 * d;
-        bfill(dx, 1, 2, 10, on ? P1 : P0);
-        bframe(dx, 1, 2, 10);
-        pens(on ? 0 : 1, on ? 1 : 0);
-        char n[2] = {(char)('1' + d), 0};
-        btext(dx, 2, n, 1);
-    }
-    pens(1, 0);
-    btext(DW - 6, 2, g_clock, 5);
+    if (g_tbar[k] == sum)               // (0: not drawn yet)
+        return 0;
+    g_tbar[k] = sum;
+    bx = x;
+    by = 0;
+    bw = w;
+    bh = TBH;
+    bfill(x, 0, w, TBH, P0);
+    bfill(x, 0, w, 1, P1);              // (the bar's top line)
+    return 1;
+}
+
+void tb_show()
+{
     if (g_shown) {
-        int on = g_ptr_on;
+        int on = g_ptr_on && g_uy > TBY - 10 && g_ux < bx + bw && bx < g_ux + 3;
         if (on)
             ptr_hide();
-        desk_call(g_pic + 50, TBY << 8, (int)g_band, DW, TBH, DW);
+        desk_call(g_pic + 50, bx + (TBY << 8), (int)g_band, bw, TBH, bw);
         if (on)
             ptr_show();
+    }
+}
+
+void taskbar(int all)
+{
+    if (all)
+        memset(g_tbar, 0, sizeof g_tbar);
+    int st = g_menu >= 0 && !g_win[g_menu].cid, x = 10, k = 0;
+    if (tb_new(0, 2 + st, 0, 10)) {
+        bfill(0, 1, 9, 10, st ? P1 : P2);
+        pens(st ? 0 : 1, st ? 1 : 2);
+        btext(1, 2, "LinCPC", 6);
+        tb_show();
+    }
+    Win *w = g_win;
+    for (int i = 1; x + g_tbw <= g_tbd; i++, x += g_tbw + 1) {
+        while (k < NW && !on_bar(w)) {
+            k++;
+            w++;
+        }
+        int act = k == g_focus, sum = 1;        // (no window: empty)
+        if (k < NW) {
+            sum = 2 + k * 2 + act;
+            for (char *t = w->title; *t; t++)
+                sum = sum * 3 + *t;
+            sum |= !sum;
+        }
+        if (tb_new(i, sum, x, x + 2 * g_tbw + 1 > g_tbd ? g_tbd - x : g_tbw + 1)) {
+            if (k < NW) {
+                bbox(x, 1, g_tbw, 10, act ? P1 : P0);
+                pens(act ? 0 : 1, act ? 1 : 0);
+                btext(x + 1, 2, w->title, g_tbw - 2);
+            }
+            tb_show();
+        }
+        if (k < NW) {
+            k++;
+            w++;
+        }
+    }
+    if (tb_new(6, g_ws + 1, g_tbd, 9)) {       // the desktops, 1-4: the one on the screen black
+        for (int d = 0; d < 4; d++) {
+            int on = d == g_ws, dx = g_tbd + 2 * d;
+            bbox(dx, 1, 2, 10, on ? P1 : P0);
+            pens(on ? 0 : 1, on ? 1 : 0);
+            char n[2] = {(char)('1' + d), 0};
+            btext(dx, 2, n, 1);
+        }
+        tb_show();
+    }
+    if (tb_new(7, g_clock[4] + g_clock[3] * 10 + (g_clock[1] + g_clock[0] * 10) * 60, DW - 6, 6)) {
+        pens(1, 0);
+        btext(DW - 6, 2, g_clock, 5);
+        tb_show();
     }
 }
 
@@ -1428,8 +1490,8 @@ int g_hglass[10] = {0xAAA0, 0x9560, 0x9560, 0x6590, 0x5A50, 0x5A50, 0x6590, 0xA5
 char g_ptr[4][60];                      // four shifts: 3 bytes x 10 lines of mask and picture
                                         // (In Mode 0, of two pixels a byte: two shifts of 4 bytes x
                                         // 10 lines, in the same room.) The same of the hourglass are
-#define HPTR ((char *)pic_gap)          // where pic.asm's gaps were, which setup_pic alone reads (293
-                                        // bytes of them, 240 wanted: desk's stack has little room)
+#define HPTR ((char *)pic_gap)          // where pic.asm's gaps were, which setup_pic alone reads (the
+                                        // first 240 bytes of them: desk's stack has little room)
 int g_wait;                             // the hourglass is shown
 char g_under[40];
 int g_us;                               // the pointer's byte on the screen (g_ux: its column)
@@ -1732,12 +1794,12 @@ void grid_dirty(Ctl *c, int r0, int r1)  // rows r0 to r1 of a grid to be drawn 
 void grid_blank(Ctl *c, int r0, int r1)  // rows r0 to r1 of spaces
 {
     memset(g_row, ' ', c->w);
-    memset(g_rowa, 0, c->w);
-    for (int r = r0; r <= r1; r++) {
+    for (int r = r0; r <= r1; r++)
         tput(TB_GRID + c->lb * 2048 + r * c->w, g_row, c->w);
-        if (c->text[3])                 // (plain styles)
-            tput(TB_GRID + ((c->text[3] & 255) - 1) * 2048 + r * c->w, g_rowa, c->w);
-    }
+    memset(g_row, 0, c->w);             // (plain styles)
+    if (c->text[3])
+        for (int q = r0; q <= r1; q++)
+            tput(TB_GRID + ((c->text[3] & 255) - 1) * 2048 + q * c->w, g_row, c->w);
     grid_dirty(c, r0, r1);
 }
 
@@ -1763,7 +1825,7 @@ void focus2(int i, int shown)
         } else if (!w->zw)              // (one that waits for its program to lay it out: then)
             redraw_win(i);
     }
-    taskbar();
+    taskbar(0);
 }
 
 void focus(int i)
@@ -1800,7 +1862,7 @@ void close_win(int i)
     if (g_focus < 0 && top() >= 0 && g_win[top()].state == W_SHOWN)
         focus2(top(), sh);
     else
-        taskbar();
+        taskbar(0);
 }
 
 int has_grid(Win *w)
@@ -2128,7 +2190,7 @@ void message(char *m, int n)
             redraw_in(i, w->x, w->y, w->w, TH);
         else
             w->stale = 1;
-        taskbar();
+        taskbar(0);
         return;
     }
     int j;
@@ -2494,7 +2556,7 @@ void menu_show(int i)
     g_menu = i;
     z_top(i);
     redraw_win(i);
-    taskbar();
+    taskbar(0);
 }
 
 // A menu of programs (the start menu, a category's): W_MENU, kf PM, its entries in ctl[0].text (a
@@ -2889,7 +2951,7 @@ void focus_top()                        // the keyboard to the window in front, 
             focus2(g_z[k], 1);
             return;
         }
-    taskbar();
+    taskbar(0);
 }
 
 void ws_set(int d)                      // desktop d on the screen
@@ -3785,7 +3847,7 @@ int main(int argc, char **argv)
     ttymode(0, 1 << TL_NDELAY);         // the keys, without waiting for them
     ptr_make();
     clock_text();
-    taskbar();                          // (first: the desktop takes a while)
+    taskbar(1);                         // (first: the desktop takes a while)
     redraw(0, 0, DW, DH);
     ptr_show();
     read_apps();                        // (now, with the desktop on the screen, not at the first
@@ -3911,7 +3973,7 @@ int main(int argc, char **argv)
             g_con = 0;                  // (a held window's corners went with the screen)
             gfx_inks(g_inks);
             redraw(0, 0, DW, DH);
-            taskbar();
+            taskbar(1);
             ptr_show();
         }
         char kb[8];
@@ -3970,7 +4032,7 @@ int main(int argc, char **argv)
             int mm = g_clock[4];
             clock_text();
             if (mm != g_clock[4])
-                taskbar();
+                taskbar(0);
         }
         if (g_drag >= 0 || g_size >= 0) {       // a window held by its title or an edge: its corners
             int r[4];                           // where it would be now (plan item 173). None while

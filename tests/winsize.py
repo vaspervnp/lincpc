@@ -36,6 +36,7 @@ def check(what, ok, show=None):
 def main():
     import cpctest
     import cc as cctest
+    import deskrig
     shots = sys.argv[1] if len(sys.argv) > 1 else None
     os.makedirs(BUILD, exist_ok=True)
     src = {"DESKMOD": "desk/kmod.bin", "DESK": "desk/DESK", "STARTX": "desk/STARTX", "DESKHI": "desk/DESKHI",
@@ -310,6 +311,8 @@ def main():
         check(what, wait(lambda: cornered(before, [p0, where()], rect), 20) and win(title)[:4] == place,
               lambda: (win(title), sorted(changed(before, [p0, where()]).items())[:12], sorted(marks(*rect).items())[:6]))
 
+    rig = deskrig.around(s)
+    filled = any(rig.brim("desk", "DESK") or s.frames(3) for _ in range(100))
     check("startx: Mode 1, the taskbar", s.cpc.mode == 1 and line_text(1, 191, 6) == "LinCPC", lambda: line_text(0, 191, 40))
     from_tty2("desknotepad long.txt &", first=True)
     away()
@@ -919,13 +922,10 @@ def main():
         s.frames(300)
         shot("halves")
 
-    # desk's stack: between its data and the deepest the stack came, memory nothing has written to
-    for k in range(24):
-        e = s.cpc.read_ram(sym["PROCTAB"] + 64 * k, 64)
-        if e[0] and e[52:57] == b"desk\0":
-            mem = s.cpc.read_ram(0x8000 + e[12] * 256, e[13] * 256)[-1600:]
-            room = max([len(z) for z in re.findall(b"\0+", bytes(mem))] or [0])
-            check("desk's stack has room: %d bytes of its memory were never written" % room, room >= 300, room)
+    # desk's stack: between its data and the deepest the stack came, memory nothing has written to (it was filled
+    # after startx: looked for as zeroes, what `desk -k` had left there counted as stack until plan item 243)
+    room = rig.margin("desk", "DESK", 86)
+    check("desk's stack has room: %d bytes of its memory were never written" % room, filled and room >= 300, (filled, room))
     print("winsize: %s" % ("all ok" if not bad else "%d FAILED" % bad))
     return 1 if bad else 0
 

@@ -62,7 +62,7 @@ def build():
                             ("sdk/desk/files.cpp", "DESKFILE", "17"), ("sdk/desk/filedlg.cpp", "DESKOPEN", "16"), ("sdk/desk/markdown.cpp", "DESKMD", "29"),
                             ("sdk/desk/calc.cpp", "DESKCALC", "41"), ("sdk/desk/xlsx.cpp", "XLSX", "44"),
                             ("sdk/desk/docedit.cpp", "DESKDOC", "29"), ("sdk/desk/docx.cpp", "DOCX", "40"),
-                            ("sdk/desk/mailwin.cpp", "DESKMAIL", "33"), ("sdk/examples/mail.cpp", "MAIL", "80"),
+                            ("sdk/desk/mailwin.cpp", "DESKMAIL", "35"), ("sdk/examples/mail.cpp", "MAIL", "80"),
                             ("sdk/desk/web.cpp", "DESKWEB", "32"), ("sdk/desk/snake.cpp", "DESKSNK", "8"),
                             ("sdk/desk/gifpic.cpp", "GIFPIC", "76")):
         subprocess.run([py, "tools/lcc.py", src, "-o", os.path.join(BUILD, out), "-I", "build/desk",
@@ -907,7 +907,8 @@ def main():
     check("the idle desktop sleeps to its clock's next minute, not five seconds at a time",
           250 < longest <= 3005 and sleeps <= 6, lambda: (longest, sleeps))
     check("and the clock still turns with the minute", 1 <= len(changes) <= 2 and
-          (len(changes) < 2 or abs(changes[1] - changes[0] - 300) <= 2), lambda: changes)
+          (len(changes) < 2 or -7 <= changes[1] - changes[0] - 300 <= 2), lambda: changes)   # (the first may come a
+    # second late: while the desktop is awake, after what this suite did just before, it looks once a second)
     before = grid_text(7, 41, 20)
     s.press(cpctest.K_RIGHT)
     for waited in range(40):
@@ -921,7 +922,7 @@ def main():
     size = os.path.getsize(os.path.join(BUILD, "kmod.bin"))
     check("the module fits the room desk -k reads it into (%d bytes of %s)" % (size, room and room.group(1)),
           room is not None and size <= int(room.group(1)), lambda: size)
-    menu(4)                             # Quit
+    menu(5)                             # Quit
     s.frames(200)
     ram = s.screen_ram()
     check("Quit closes it", ram[at(30, 12)] == 0xF0, lambda: hex(ram[at(30, 12)]))
@@ -951,7 +952,7 @@ def main():
         shot("opened")                  # (its first cell is the cursor, inverted)
         check("a second click opens it in Notepad", grid_text(7, 41, 20)[1:].startswith("ello notepad"),
               lambda: grid_text(7, 41, 20))
-        menu(4)
+        menu(5)
         s.frames(200)
     # Markdown: doc.md in Files, a second click opens it in Markdown (at (6, 8), as Notepad)
     rows = [grid_text(11, 41 + 7 * r, 40) for r in range(8)]
@@ -1014,7 +1015,7 @@ def main():
         ram = s.screen_ram()
         check("RETURN: the text again, plain", "Some **bold**" in grid_text(7, 48, 30)
               and ram[at(7 + 30, 41 + 3)] == 0x00, lambda: (grid_text(7, 48, 30), hex(ram[at(37, 44)])))
-        menu(4)                         # Quit
+        menu(5)                         # Quit
         s.frames(200)
     # Spreadsheet: book.xlsx in Files, a second click opens it (at (4, 8): the grid at column 5, line 41;
     # the cells' line, the letters, then rows 1, 2 ... at 55, 62 ...; columns A, B ... at 8, 17 ...)
@@ -1109,7 +1110,7 @@ def main():
         check("CTRL+S: Saved", line_text(5, 169, 5) == "Saved", lambda: line_text(5, 169, 30))
         press((4 + 3) * 4, 8 + 10 + 4)  # File, Quit
         s.frames(60)
-        press((4 + 4) * 4, 8 + 10 + 9 - 1 + 2 + 40 + 4)
+        press((4 + 4) * 4, 8 + 10 + 9 - 1 + 2 + 50 + 4)
         s.frames(200)
     # Document: letter.docx in Files, a second click opens it in Document (at (6, 8), as Markdown), on
     # its page; RETURN its text as Markdown, a line typed, CTRL+S: docx -w
@@ -1159,7 +1160,7 @@ def main():
                 break
         print("      (Document saved it %.1f s after CTRL+S)" % ((w + 5) * 0.5))
         check("a line typed, CTRL+S: Saved", line_text(7, 162, 5) == "Saved", lambda: line_text(7, 162, 30))
-        menu(4)                         # Quit
+        menu(5)                         # Quit
         s.frames(200)
     press((10 + 45 - 3) * 4, 8)         # Files' close box
     s.frames(150)

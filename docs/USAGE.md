@@ -118,7 +118,7 @@ root@lincpc:/root# find /usr -name '*.c' -size +4 | sort
 root@lincpc:/root# diff -u /etc/rc /etc/rc.old | more
 ```
 
-**The manual.** `man ls` shows the page of a command, a screen at a time; `man` alone lists all 97 pages, `man -k disc` those with a word in their name or title. The package is `man` (`cpk install man`). A package can bring a page of its own in `/usr/share/man/NAME`; the form is described at the top of `tools/mkman.py`, the system's pages are in [sdk/man/pages.txt](../sdk/man/pages.txt).
+**The manual.** `man ls` shows the page of a command, a screen at a time; `man` alone lists all 101 pages, `man -k disc` those with a word in their name or title. The package is `man` (`cpk install man`). A package can bring a page of its own in `/usr/share/man/NAME`; the form is described at the top of `tools/mkman.py`, the system's pages are in [sdk/man/pages.txt](../sdk/man/pages.txt).
 
 ```
 cpc@lincpc:/home/cpc$ touch a1 a2 b1; echo a? : *1 : "a*" : x*
@@ -367,6 +367,25 @@ The browser asks for the code once and shows the directory: a click fetches a fi
 
 It is plain http: whoever listens in your network can read the code and the files, as with telnet. Do not open its port to the internet.
 
+**The Amstrad's screen in the PC's browser.** The package `webscreen` (`cpk install webscreen`; it needs a RAM expansion and base 0.9.9) shows the CPC's screen on a page of any browser in the same network, and takes the PC's keyboard and mouse. As root:
+
+```
+root@lincpc:/root# webscreen
+In a browser on your PC:
+  http://192.168.1.50:8081/
+The code: m4t8xa
+CTRL+C ends it.
+```
+
+`service webscreen start` runs it in the background with the code and the port of `/etc/webscreen.conf` (`webscreen -k` shows the code). On the desktop it is **Screen in a browser**, under Internet, for root.
+
+- **What is shown** is the memory of the screen, with its mode, its colours and the scroll: the consoles, the desktop, Paint, games. Pictures that change the colours or the mode in the middle of the screen look as their last colours.
+- **The keys** are the CPC's: F1 to F9 and the numeric keys are the keypad's, Backspace is DEL, Delete is CLR, Insert or the right Alt is COPY. Games see them held down too. Letters that the CPC has not (Greek, accents) come as text, and so does what is pasted. Under the screen there are buttons for what a browser keeps for itself: ESC, CTRL and COPY for the next key, the consoles 1 to 6, the desktop, a keyboard for phones.
+- **The mouse** works where a program has a pointer: on the desktop, in Paint, in a text desktop.
+- **How fast** (1984): the first screen 1.6 s, a key's letter comes back in 0.3 s, a full picture changes in one to two seconds. While somebody watches, the machine works slower: the screen is looked through several times a second, less often when nothing moves.
+- One window at a time: another one takes the screen over.
+- **Whoever has the code can do everything that can be done at the keyboard**, and it is plain http: code, keys and screen can be read by whoever listens in your network, passwords too. Use it at home, stop it when you are done, and do not open its port to the internet.
+
 **Logging in over the network.** As root, `telnetd` waits for a telnet client on port 23 (`telnetd 2323` for another port) and stays when you log out; with `service` installed (section 15), `service telnetd start` does the same and `service telnetd stop` ends it. From a PC, `telnet <address of the CPC>` then gives a login prompt:
 
 ```
@@ -426,6 +445,36 @@ cpc@lincpc:/home/cpc$ umount /media/fd0
 ```
 
 The disc in drive A is an AMSDOS or CP/M 2.2 disc in DATA or SYSTEM format. Names are in capitals on the disc and any case finds them; there are no directories and no dates. A file is what is on the disc, byte for byte, an AMSDOS header included if it has one; sizes are in whole 128-byte records, and the `#1A` padding of a text file's last record is left out when it is read. `umount` before you change the disc: the drive has no way to tell LinCPC. While the drive works, everything else waits.
+
+**A whole floppy in a file, and back.** The package `dsk` (`cpk install dsk`; it needs a RAM expansion, and the SD card for the files, 191K each) copies floppies into the disc images that emulators use, and writes such images onto floppies:
+
+```
+cpc@lincpc:/home/cpc$ dsk read /mnt/games/elite.dsk       the disc in drive A into a file
+40 tracks read
+cpc@lincpc:/home/cpc$ dsk write /mnt/games/elite.dsk      and a file onto a disc
+The disc in drive A: all that is on it goes. Go on (y/n)? y
+40 tracks written and read back
+cpc@lincpc:/home/cpc$ dsk list /mnt/games/elite.dsk       the files in an image
+cpc@lincpc:/home/cpc$ dsk get /mnt/games/elite.dsk disc.bas
+cpc@lincpc:/home/cpc$ dsk format                          an empty DATA disc (-s: SYSTEM)
+```
+
+| | |
+|---|---|
+| `-b` | drive B |
+| `-2` | both sides (a 3.5" drive) |
+| `-t N` | so many tracks; without it 40, and as many more as there are |
+| `-y` | does not ask before it writes |
+| `-n` | does not read back what it wrote |
+| `-q` | says only how it ended |
+
+- The image has what the disc has: other numbers and sizes of sectors, marks of deletion, sectors that cannot be read (tried five times, marked in the image, counted at the end), tracks without anything.
+- What only a copier's hardware can write (tracks with sectors of several sizes, weak sectors) is read into an image but not written from one, and `dsk` says so.
+- LinCPC must not have the disc mounted (`umount /media/fd0`). A disc takes some 40 seconds to read, and the time of the SD card.
+- The clock stands still while the drive's bytes are read; when root runs `dsk` it is set right afterwards. Everything else waits meanwhile, as with every use of the drive.
+- On the desktop it is **Discs**, under Accessories.
+
+Tested in 1984, whose drive is an image too, and in the headless emulator at a drive's speed; not with a real drive yet.
 
 ## 12. Keeping the system across resets
 
@@ -705,9 +754,30 @@ cpc@lincpc:/home/cpc$ blocks
 
 - **`blocks`**: pieces of four squares fall into a well; a full row goes. The cursor keys, Z and X or the joystick move a piece, cursor up or A turns it, cursor down hurries it, SPACE or fire drops it. One row is 40 points, two at once 100, three 300, four 1200, times the level, which goes up every ten rows. `blocks -l 5` starts at level 5.
 - **`bricks`**: a ball, a bat and eight walls. The bat goes with the cursor keys, Z and X, the joystick or the mouse; SPACE, fire or a mouse button sends the ball off, and where it meets the bat says where it goes. Silver bricks want two hits. Some let a letter fall that is worth catching: W a wider bat, S a slower ball, B two balls more, L a life. `bricks -l 3` starts at the third wall.
-- **`boxes`**: push every box to a marked place; it can be pushed, not pulled, and one at a time. The cursor keys, W A S D or the joystick walk, U takes a step back, R begins the room again, N and B go to the next room and to the one before, as far as you have come. 24 rooms; the number behind PUSH is the fewest pushes there can be. `boxes -l 12` begins with the twelfth.
+- **`boxes`**: push every box to a marked place; it can be pushed, not pulled, and one at a time. The cursor keys, W A S D or the joystick walk, U takes a step back, R begins the room again, N and B go to the next room and to the one before, as far as you have come. 24 rooms; the number behind PUSH is the fewest pushes there can be. `boxes -l 12` begins with the twelfth. `boxes FILE.box` plays the rooms of a file instead, yours or somebody else's.
 
 ![boxes](img/boxes.png)
+
+**Rooms of your own.** `boxedit [FILE.box]` (in the package `boxes`, plan item 239; **Box rooms** in the start menu) makes them, in the game's own screen; without a name the file is `rooms.box` in your home directory.
+
+![boxedit: a room is drawn](img/boxedit.png)
+
+- The cursor keys or the joystick move the frame, and a letter puts something there: **W** a wall, **G** a goal, **B** a box, **P** the player, **X** or DEL nothing. G and B again take theirs away, and a square may have both. SPACE or fire puts the last one again; with it held down the frame draws walls. The floor makes itself: it is what the player can come to.
+- **T** tries the room, or says what it lacks: a player, as many boxes as goals, a wall that closes it. Do it, and the number of pushes that you needed is kept with the room as the one to be beaten.
+- **N** and **V** go to the next room and the one before, **A** adds one, **K** takes one away, **M** types its name, **S** saves, **H** shows all this, ESC ends.
+
+A room has at most 20 squares across and 11 down. The file is text, written as the players of Sokoban have done for decades, so their rooms can be played here too (those that are larger are passed over):
+
+```
+; The cellar
+; pushes 5
+#######
+#@ $ .#
+#  $ .#
+#######
+```
+
+`#` is a wall, `$` a box, `.` a goal, `*` a box on one, `@` the player, `+` the player on a goal; an empty line stands between two rooms. `community send my.box` puts your rooms on LinCPC's site ([COMMUNITY.md](COMMUNITY.md)), where everybody sees them drawn; `community list rooms` shows what others have made.
 
 P waits in the first two, and ESC ends each. The best scores, and the rooms reached, are kept in `~/.blocks`, `~/.bricks` and `~/.boxes`.
 
@@ -918,6 +988,43 @@ The top line, in inverse, says `I` or `O` (insert or overtype), `W` (word wrap),
 - What it has not of Linux's joe: several files or windows at once, macros, the shell, regular expressions in a search, syntax colours.
 - On the desktop it is **Joe** under Accessories, in a Terminal window; over telnet or ssh it is the same.
 - LinCPC's terminal writes some 4000 characters a second and cannot insert a line: a typed character draws the rest of its line, a new line the screen from there down; going down past the last row moves the text up a line, going up past the first jumps half a screen.
+
+## 24. Printing
+
+The package `print` (`cpk install print`; it needs a RAM expansion) has `lpr`, and **Print** for the desktop ([DESKTOP.md](DESKTOP.md)). It prints on the CPC's printer port, on a printer of the network, or into a PDF.
+
+```
+cpc@lincpc:/home/cpc$ lpr notes.txt                 80 letters on a line, 62 lines on a page of A4
+cpc@lincpc:/home/cpc$ lpr -p -n 2 letter.md         Markdown as it reads, two copies, the page's number under each
+cpc@lincpc:/home/cpc$ ls -l /etc | lpr -c           what comes in, in small letters (132 on a line)
+cpc@lincpc:/home/cpc$ lpr -o /mnt/letter.pdf letter.md     a PDF on the SD card
+cpc@lincpc:/home/cpc$ lpr picture.scr               a screen of Paint's
+cpc@lincpc:/home/cpc$ lpr -q                        what waits: its number, its state
+cpc@lincpc:/home/cpc$ lpr -k 53                     not that one
+```
+
+**Which printer** is said in `/etc/lp.conf` (an example is `/usr/share/lp/lp.conf`), and by each user in `~/.lprc`, which goes over it; without either it is this:
+
+```
+printer port            # the printer port; or an address: 192.168.1.50, its name, 192.168.1.50:9100
+type epson              # what it understands: epson, pcl, pdf, text
+paper a4                # a4 or letter
+```
+
+| type | for |
+|---|---|
+| `epson` | dot matrix printers that know ESC/P: Epson's and those that follow them |
+| `pcl` | laser printers (PCL 5) |
+| `pdf` | printers that take a PDF, as many of today's do |
+| `text` | letters alone, no styles, no Greek |
+
+`-P WHERE` and `-t TYPE` say it for one time. On the network it is port 9100, where printers listen for what is sent to them as it is.
+
+- **Letters the printer has not** (Greek, Polish and so on) are drawn from the console's 8x8 letters. The CPC's printer port has seven data lines, so an Epson gets them seven dots at a time, and `lpr` never sends it a byte over 127.
+- **Markdown** (`-m`, or a name that ends in `.md`): headings, **bold**, *slanted*, lists, quotes, code. The line breaks between words.
+- **The queue**: `lpr` is done when the text is laid out, and `lpjob` sends it in the background, one job after the other. A printer that is off (`not ready`) or does not answer (`no answer`) is waited for. Jobs are files of `/tmp`, so they do not outlive a restart. `lpr -w` prints at once, without the queue.
+- `-r` sends a file as it is, for one that is in the printer's language already.
+- A PDF has 100 pages at most.
 
 ## Running in Retro Virtual Machine
 

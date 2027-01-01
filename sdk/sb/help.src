@@ -36,7 +36,7 @@ There are no line numbers. A place in the program gets a name, a label: a line t
 >   n = n - 1
 >   if n > 0 then goto again
 
-In the editor, Run (CTRL+R) saves the program and runs it in a Terminal window; Check (CTRL+K) only looks for mistakes. On a console: sb PROG.SB runs it, sb -c PROG.SB checks it.
+In the editor, Run (CTRL+R) saves the program and runs it in a Terminal window; Check (CTRL+K) only looks for mistakes. On a console: sb PROG.SB runs it, sb -c PROG.SB checks it. Compile (sbc PROG.SB) makes machine code of it: the program PROG, which needs no sb and runs its loops ten times faster.
 
 A program that draws ({mode}, {plot}, sprites) needs the whole screen: Run gives it the desktop's, and a key at its end brings the desktop back. See {The screen|t-screen}.
 

@@ -3753,7 +3753,7 @@ sbf_let:
         ld c,(hl)
         inc hl
         ld a,(hl)
-        cp '='
+        cp #3D                          ; =
         jr nz,sbf_let0
         push hl
         ld b,0
@@ -3791,7 +3791,7 @@ sbf_let0:
         call sbf_place                  ; DE its address, A 0 a word, 1 a byte
         ld b,a
         ld a,(hl)
-        cp '='
+        cp #3D                          ; =
         jp nz,sbf_bail
         inc hl
         push de

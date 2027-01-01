@@ -448,7 +448,7 @@ int cm_logout()                         // here in any case; there, if it can be
 }
 
 // ---- files ---------------------------------------------------------------------------------------
-const char *cm_kinds[4] = {"program", "picture", "music", "source"};
+const char *cm_kinds[5] = {"program", "picture", "music", "source", "room"};
 
 int cm_ends(const char *name, const char *e)    // (e in small letters)
 {
@@ -468,6 +468,8 @@ int cm_kind(const char *name)           // what a file is, by the end of its nam
         return 1;
     if (cm_ends(name, ".mus"))
         return 2;
+    if (cm_ends(name, ".box"))          // (rooms for boxes, plan item 239)
+        return 4;
     char e[8];
     while (*src) {
         int k = 0;

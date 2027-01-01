@@ -1,0 +1,22 @@
+' What stands behind else is not done when the condition was true.
+'= 6
+'= six
+'= 6 -1 9
+'= yes no yes
+'= inner
+'= last 3
+a = 5
+if a then a = a + 1 else b = b - 1
+print a
+if a = 6 then print "six" else print "other"
+if a = 5 then b = 4 : c = 9 else b = -1 : c = 9
+print a; " "; b; " "; c
+for i = 1 to 3
+  if i <> 2 then print "yes"; else print "no";
+  if i < 3 then print " "; else print
+next
+if a = 6 then if b = -1 then print "inner" else print "wrong" else print "wrong too"
+n = 0
+repeat : n = n + 1 : if n < 3 then c = 0 else c = n
+until c
+print "last "; c

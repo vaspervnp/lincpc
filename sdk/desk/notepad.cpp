@@ -8,7 +8,7 @@
 // grid (more or fewer when the user gives the window another size), and only the lines that changed go to the desktop. The keys: what is typed goes in at
 // the cursor, RETURN a new line, DEL rubs out the character before the cursor, CLR the one under
 // it, the cursor keys move it, CTRL+S saves. The field at the top holds the file's name: RETURN
-// there opens it. The File menu: New, Open (the field), Save, Quit. The editor is edit.h's, which
+// there opens it. The File menu: New, Open (the field), Save, Print, Quit. The editor is edit.h's, which
 // Markdown (markdown.cpp) has too. Text is selected with SHIFT and the cursor keys or the mouse;
 // the Edit menu cuts, copies and pastes it (CTRL+X, CTRL+C, CTRL+V; plan item 190).
 // The window's size is the user's (plan item 172): the grid is as large as fits it, up to 75
@@ -21,6 +21,7 @@ enum { TMAX = 3000, COLS = 75, ROWS = 20 };
 #define ED_FULL "The file is full (3000 bytes)"
 #define ED_LONG "Too long: Notepad holds 3000 bytes"
 #define ED_GREEK                        // (Greek letters a byte each, as Markdown: plan item 121)
+#define ED_PRINT ".txt"
 #include "edit.h"
 
 int main(int argc, char **argv)
@@ -32,7 +33,7 @@ int main(int argc, char **argv)
     g_win = win_new("Notepad", 6, 8, ED_C0 + 5, 14 + ED_R0 * 7 + 11);
     win_adapt(g_win);                  // (it lays its window out for its size: plan item 174)
     win_select(g_win);                  // (the mouse held over the text selects: edit.h)
-    win_menu(g_win, "File|New|Open|Save|Save as|Quit");
+    win_menu(g_win, "File|New|Open|Save|Save as|Print|Quit");
     win_menu(g_win, ED_MENU);
     g_grid = ctl_sgrid(g_win, 1, 14, ED_C0, ED_R0);
     g_bar = ctl_scroll(g_win, ED_C0 + 2, 14, ED_R0 * 7);

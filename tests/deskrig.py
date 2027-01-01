@@ -31,6 +31,14 @@ def symbols(path):
     return out
 
 
+def around(s):
+    """a machine that another suite has started and logged in to: its programs' memory (brim, margin, running)"""
+    d = Desk.__new__(Desk)
+    d.s, d.sym, d.syms, d.failed, d.on2 = s, s.sym, {}, [], True
+    d.dsyms = symbols(os.path.join(ROOT, "build", "desk", "DESK.map"))
+    return d
+
+
 class Desk:
     def __init__(self, name, files, apps=(), shots=None, dirs=()):
         import cpctest
@@ -148,11 +156,32 @@ class Desk:
                 end = max(end, int(l[4:8], 16) + size)
         return end
 
+    def here(self, prog, mapfile):      # all of its memory is in its place: where a large program's lies over the
+        base = self.data(prog)          # desktop's, the pages of both hold what the last of the two to run has there
+        if not base or self.s.word(base + 2) != base + self.end(prog, mapfile):
+            return False
+        at = self.data("desk")
+        return prog == "desk" or not at or at < base or self.s.word(at + 2) != at + self.end("desk", "DESK")
+
+    def present(self):                  # the desktop's memory in its place, for who reads it: a nudge of the mouse
+        for k in range(60):             # wakes it (it may sleep to the minute's end with a large program's there)
+            if self.here("desk", "DESK"):
+                return True
+            self.mouse(1 if k & 1 else -1, 0)
+            self.s.frames(1)
+        return False
+
     def brim(self, prog, mapfile):      # its stack's room filled, for margin(): memory is given as the last program
         base, end = self.data(prog), self.end(prog, mapfile)    # left it, not with zeroes in it
+        for _ in range(300):
+            if self.here(prog, mapfile):
+                break
+            self.s.frames(1)
+        else:
+            return False
         for k in range(24):
             e = self.s.cpc.read_ram(self.sym["PROCTAB"] + 64 * k, 64)
-            if e[0] not in (0, 5) and 0x8000 + e[12] * 256 + 56 == base and self.s.word(base + 2) == base + end:
+            if e[0] not in (0, 1, 2, 5) and 0x8000 + e[12] * 256 + 56 == base and self.s.word(base + 2) == base + end:
                 sp = e[8] | e[9] << 8
                 if base + end < sp - 40:
                     self.s.cpc.write_ram(base + end, b"\xa5" * (sp - 40 - base - end))
@@ -204,8 +233,33 @@ class Desk:
         at, w = 0xC00 + c[6] * 2048, c[4]
         return [bytes(p[at + r * w:at + r * w + w]) for r in range(c[5])]
 
+    def rawlist(self, title, k=0):      # its list k: x, y, the first line shown, its block, lines
+        e = self.raw(title)
+        return [(c[2], c[3], c[6], c[7], c[8]) for c in (e[44 + 45 * n:89 + 45 * n] for n in range(e[2])) if c[0] == 4][k]
+
+    def items(self, title, k=0):        # the lines of its list k
+        x, y, top, block, n = self.rawlist(title, k)
+        b = self.s.cpc.read_ram(self.data("desk") + self.dsyms["g_items"] + block * 24 * 22, 24 * 22)
+        return [bytes(b[i * 22:i * 22 + 22]).split(b"\0")[0].decode("latin-1") for i in range(n)]
+
+    def choose(self, title, line, k=0, settle=40):          # a click on a line of its list (one that is shown)
+        x, y, top, block, n = self.rawlist(title, k)
+        w = self.win(title)
+        self.click((w[0] + x + 3) * self.col(), self.top(title) + y + 1 + (line - top) * 9 + 4, settle)
+
     def text(self, title, k=0):         # the same as text, inverse or not
         return ["".join(chr(v & 127) if v & 127 >= 32 else "~" for v in r) for r in self.grid(title, k)]
+
+    GREEK = [chr(c) for c in range(0x391, 0x3AA)] + [chr(c) for c in range(0x3B1, 0x3CA)] + list("άέήίόύώ")
+
+    def page(self, title, k=0):         # a styled grid of its (ctl_sgrid): its text, Greek too, and the styles of its cells
+        import keep
+        n, c = [(n, c) for n, c in enumerate(self.controls(title)) if c[0] == 5][k]
+        p = keep.bank_ptr(self.s, self.desk("g_tbank") & 255)
+        sat = 0xC00 + (self.raw(title)[44 + 45 * n + 11 + 3] - 1) * 2048
+        rows = self.grid(title, k)
+        st = [bytes(p[sat + r * c[4]:sat + r * c[4] + c[4]]) for r in range(c[5])]
+        return ["".join(self.GREEK[(v & 127) - 32] if a & 16 else chr(v & 127) for v, a in zip(r, s)) for r, s in zip(rows, st)], [[a & 15 for a in s] for s in st]
 
     def top(self, title):               # where its controls begin, in lines of the screen
         e = self.raw(title)
@@ -274,11 +328,12 @@ class Desk:
 
     def menu(self, title, k, item, settle=60):              # an item of a menu of the window's, both counted from 0
         import keep
+        self.present()
         c, w = self.col(), self.win(title)
         p = keep.bank_ptr(self.s, self.desk("g_tbank") & 255)
         i = next(i for i in range(12) if (lambda e: e[0] and e[0] != 4 and bytes(e[18:44]).split(b"\0")[0].decode("latin-1").startswith(title))(
             self.s.cpc.read_ram(self.data("desk") + self.dsyms["g_win"] + 512 * i, 512)))
-        names = [bytes(p[i * 256 + m * 64:i * 256 + m * 64 + 64]).split(b"\0")[0].split(b"|")[0].decode() for m in range(4)]
+        names = [bytes(p[i * 256 + m * 64:i * 256 + m * 64 + 64]).split(b"\0")[0].split(b"|")[0].decode("latin-1") for m in range(4)]    # (what a window has not is as it was)
         self.click((w[0] + 2 + sum(len(t) + 2 for t in names[:k])) * c, w[1] + 14, 50)
         for st, t, e in self.windows():
             if st == 4:

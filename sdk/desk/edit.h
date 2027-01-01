@@ -917,9 +917,34 @@ int ed_scroll(int how)                  // the scroll bar: the view moves, the c
     return 1;
 }
 
-// the File menu (New, Open, Save, Save as, Quit): item k
+#ifdef ED_PRINT                         // its files' kind for lpr: ".md" or ".txt"
+#include "toprint.h"
+void ed_print()                         // the text as it is here, saved or not (plan item 233)
+{
+    char p[24];
+    int fd = open(u_prn(p, ED_PRINT), O_WRONLY | O_CREAT | O_TRUNC, 0600);
+#ifdef ED_GREEK
+    if (fd < 0 || ed_out(g_text, g_len, fd, 0) < 0)
+#else
+    if (fd < 0 || write(fd, g_text, g_len) != g_len)
+#endif
+        status("Not printed: /tmp is full");
+    else if (u_print(p, g_path) < 0)
+        status("To print: cpk install print");
+    if (fd >= 0)
+        close(fd);
+}
+#endif
+
+// the File menu (New, Open, Save, Save as, with ED_PRINT Print, Quit): item k
 void ed_file(int k)
 {
+#ifdef ED_PRINT
+    if (k == 4) {
+        ed_print();
+        return;
+    }
+#endif
     int asked = g_naming;
     g_naming = 0;
     if (k == 0) {                       // New

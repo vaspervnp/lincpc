@@ -1,4 +1,5 @@
-// play.cpp - plays songs for the AY (.mus: the desktop's Music makes them; plan item 201)
+// play.cpp - plays songs for the AY (.mus: the desktop's Music makes them; plan item 201), and .ym and .pt3 files, those of the
+// Atari ST, the Amstrad and the Spectrum (plan item 238), which it gives to playay (sdk/play)
 //
 //      play FILE...            one after another; a key goes to the next one, q or ESC ends
 //      play -r FILE            round and round (a song that has an end, too)
@@ -31,6 +32,62 @@ void error(const char *what)            // "play: FILE: No such file or director
     printf("play: %s: %s\n", what, m);
 }
 
+int other(const char *path)             // a file for playay: a .ym, packed or not, or a .pt3
+{
+    char h[8];
+    int fd = open(path, O_RDONLY, 0), n = fd < 0 ? 0 : read(fd, h, 7);
+    if (fd >= 0)
+        close(fd);
+    return n == 7 && (!memcmp(h, "YM", 2) || !memcmp(h + 2, "-lh", 3) || !memcmp(h, "ProTrac", 7) || !memcmp(h, "Vortex ", 7));
+}
+
+void add(char *arg, const char *name)   // one more word for a program
+{
+    int q = strchr(name, ' ') != 0;
+    strcat(arg, q ? " \"" : " ");
+    strcat(arg, name);
+    if (q)
+        strcat(arg, "\"");
+}
+
+int by_playay(const char *path)         // as song()
+{
+    char arg[100];
+    int pid, st = 0, r;
+    if (strlen(path) > 90) {
+        printf("play: the name is too long\n");
+        return -1;
+    }
+    strcpy(arg, g_round ? "-r" : "");
+    add(arg, path);
+    snd_close();
+    pid = spawn("/usr/bin/playay", arg);
+    if (pid < 0) {
+        error("/usr/bin/playay");
+        return -1;
+    }
+    while ((r = wait(&st)) != pid && r > 0)
+        ;
+    return st == 0 ? 0 : st == 1 ? 1 : -1;
+}
+
+// In the background playay takes this program's place (its 32 pages are better free), with the songs that come after: when it
+// has played its own it becomes play -q again. All the names were in one line before, so they are now
+void become(int k, int first, int argc, char **argv)
+{
+    char arg[110];
+    int i;
+    strcpy(arg, g_round ? "-q -r" : "-q");
+    for (i = k; i < argc; i++) {
+        add(arg, argv[i]);
+    }
+    for (i = first; g_round && i < k; i++) {
+        add(arg, argv[i]);
+    }
+    snd_close();
+    exec("/usr/bin/playay", arg);
+}
+
 int load(const char *path)              // 0, or -1 and a line that says why
 {
     int fd = open(path, O_RDONLY, 0), n = fd < 0 ? -1 : read(fd, g_song, ROOM);
@@ -39,7 +96,7 @@ int load(const char *path)              // 0, or -1 and a line that says why
     if (n < 0)
         error(path);
     else if (n < MUS_ORD + 1 + MUS_PAT || mus_open(g_song) < 0 || n < MUS_ORD + mus_npos + g_song[7] * MUS_PAT)
-        printf("play: %s is no song (.mus)\n", path);
+        printf("play: %s is no song (.mus, .ym, .pt3)\n", path);
     else
         return 0;
     return -1;
@@ -56,9 +113,27 @@ int background()                        // the one in the background: its number
     return n > 0 && kill(n, 0) == 0 ? n : 0;
 }
 
+void stop(int k)                        // it, and what it has made in /tmp if it is playay (sdk/play/song.h)
+{
+    char t[24];
+    int n, i;
+    kill(k, SIGTERM);
+    strcpy(t, "/tmp/.ay");
+    itoa(k, t + 8);
+    i = strlen(t);
+    t[i + 1] = 0;
+    for (n = 0; n < 6; n++) {
+        t[i] = "i01234"[n];
+        unlink(t);
+    }
+    unlink("/tmp/.playing");
+}
+
 int song(const char *path)              // 0: it has ended, or a key; 1: the user has had enough; -1: it cannot be played
 {
     char c, n[6];
+    if (other(path))
+        return by_playay(path);
     if (load(path) < 0)
         return -1;
     snd_note(n, 0, 0, 0, 0, 1, 0);
@@ -101,13 +176,13 @@ int main(int argc, char **argv)
                 printf("play: nothing plays in the background\n");
                 return 1;
             }
-            kill(k, SIGTERM);
+            stop(k);
             unlink(g_pid);
             return 0;
         } else
             first = argc;
     if (first >= argc) {
-        printf("usage: play [-r] [-b] file.mus ...\n       play -s\n");
+        printf("usage: play [-r] [-b] FILE...    (.mus, .ym, .pt3)\n       play -s\n");
         return 1;
     }
     g_song = malloc(ROOM);
@@ -119,14 +194,13 @@ int main(int argc, char **argv)
         char arg[100], fds[4];
         strcpy(arg, g_round ? "-q -r" : "-q");
         for (k = first; k < argc; k++) {
-            if (load(argv[k]) < 0)
+            if (!other(argv[k]) && load(argv[k]) < 0)
                 return 1;
-            if (strlen(arg) + strlen(argv[k]) > 97) {
+            if (strlen(arg) + strlen(argv[k]) > 95) {
                 printf("play: too many names\n");
                 return 1;
             }
-            strcat(arg, " ");
-            strcat(arg, argv[k]);
+            add(arg, argv[k]);
         }
         fds[0] = fds[1] = fds[2] = 255;
         fds[3] = 1;                     // (a process group of its own: the console's CTRL+C is not for it)
@@ -140,20 +214,23 @@ int main(int argc, char **argv)
         char num[8];
         k = background();
         if (k && k != getpid()) {
-            kill(k, SIGTERM);
+            stop(k);
             msleep(100);
         }
-        itoa(getpid(), num);
-        k = open(g_pid, O_WRONLY | O_CREAT | O_TRUNC, 0666);
-        if (k >= 0) {
-            write(k, num, strlen(num));
-            close(k);
+        int fd = open(g_pid, O_WRONLY | O_CREAT | O_TRUNC, 0666);
+        if (fd >= 0) {
+            itoa(getpid(), num);
+            write(fd, num, strlen(num));
+            close(fd);
         }
     } else
         ttymode(0, 1 << TL_NDELAY);
     do
-        for (k = first, st = 0; k < argc && st <= 0; k++)
+        for (k = first, st = 0; k < argc && st <= 0; k++) {
+            if (g_quiet && other(argv[k]))
+                become(k, first, argc, argv);
             st = song(argv[k]);
+        }
     while (!st && g_round);
     snd_close();
     if (!g_quiet)

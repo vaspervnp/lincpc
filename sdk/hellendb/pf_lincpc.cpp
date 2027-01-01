@@ -120,6 +120,8 @@ int pf_accept(int l, int wait)          // the client: l itself, the board's way
     socktimeout(l, !wait);              // 1: do not wait at all
     r = accept(l);
     socktimeout(l, 0);
+    if (r >= 0)
+        ioctl(l, SIOCSWTIMEO, 255);     // 80 s in which the client takes nothing: it is gone (else everybody waits for it)
     return r >= 0 ? r : errno == ETIMEDOUT ? -1 : -2;
 }
 

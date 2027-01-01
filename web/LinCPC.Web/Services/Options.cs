@@ -65,7 +65,27 @@ public class ReaderOptions
     public int PerMinute { get; set; } = 60;                        // pages and pictures together, for one person
     public string Agent { get; set; } = "";                         // the whole User-Agent, instead of the one made of Address
     public string Languages { get; set; } = "el,en;q=0.8";          // what the pages are asked for in
+    public string Browser { get; set; } = "";                       // a Chromium's program, for pages that JavaScript makes: "" none
+    public int Tabs { get; set; } = 4;                              // so many people have a page open in it at once
+    public int TabMinutes { get; set; } = 10;                       // and so long after they did something in it last
+    public string[] Also { get; set; } = [];                        // "host:port" of this machine or its network that may be read all the same
     public bool Anywhere { get; set; }                              // the tests': also addresses of this machine and its network
+}
+
+/// <summary>"News" in the settings: the feeds that everybody at an Amstrad finds here (web/README.md).</summary>
+public class NewsOptions
+{
+    public string[] Feeds { get; set; } = [];                       // "Name https://...": a name, a blank, the address
+    public int Minutes { get; set; } = 20;                          // so long what was fetched serves everybody
+}
+
+/// <summary>"Weather" in the settings: the addresses of Open-Meteo, or of one's own; "" for none.</summary>
+public class WeatherOptions
+{
+    public string Forecast { get; set; } = "https://api.open-meteo.com/v1/forecast";
+    public string Search { get; set; } = "https://geocoding-api.open-meteo.com/v1/search";
+    public int PerDay { get; set; } = 9000;                         // requests in a day: the free service wants less than 10,000
+    public string Agent { get; set; } = "";                         // the whole User-Agent, instead of the one made of Site:Address
 }
 
 public static class Limits

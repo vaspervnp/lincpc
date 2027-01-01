@@ -539,11 +539,15 @@ def headless():
         s.cpc.write_ram(s.sym["GFX_MODE"], bytes(was[0]))
         s.cpc.write_ram(s.sym["GFX_PAL"], bytes(was[1]))
         try:
-            ok = picture(png(r[0])) == dots(lines, mode, inks)
+            got, want = picture(png(r[0])), dots(lines, mode, inks)
+            diff = [(x, y) for y in range(len(want)) for x in range(len(want[y])) if got[y][x] != want[y][x]]
+            box = diff and (min(x for x, _ in diff), min(y for _, y in diff), max(x for x, _ in diff), max(y for _, y in diff))
         except Exception as e:
-            ok = False
-            print("      ", e)
-        check("  picture %d, Mode %d, dot by dot (%d bytes, %.1f s)" % (k + 1, mode, len(png(r[0])), n / 50 - 3), ok)
+            box = e
+        # (the desktop's clock may turn to the next minute in between: its six columns at the end of the taskbar)
+        ok = not box or isinstance(box, tuple) and box[0] >= 592 and box[1] >= 378
+        check("  picture %d, Mode %d, dot by dot (%d bytes, %.1f s)%s" % (
+            k + 1, mode, len(png(r[0])), n / 50 - 3, ", but for the clock" if ok and box else ""), ok, box)
     r, im, _ = talk(("press_key", {"key": "ctrl+f8"}), ("screenshot", {"wait_ms": 2000}), ("click", {"x": 9, "y": 9}))
     check("a text desktop, and that it has no pointer without a mouse", same_picture(png(r[1]), im) and text(r[1]) == "Text desktop 2"
           and r[2]["isError"], text(r[1]))

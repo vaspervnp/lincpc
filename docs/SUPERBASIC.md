@@ -131,6 +131,7 @@ Start menu, Development, SuperBASIC; or `desksb file.sb` in a Terminal. It is No
 | `CTRL+W` | Help, This word | How the word at the cursor is written, and what it does. |
 | `CTRL+A` | Help, Help pages | The help's book, in a window of its own, open at the page of the word at the cursor (below). |
 | `CTRL+K` | Run, Check | Saves, and has `sb -c` look for mistakes: the status says what and where, and the cursor goes to that line. |
+| | Run, Compile | Saves, and has `sbc` make a program of it (section 4); a mistake is shown as Check shows one (desksb 1.11). |
 | `CTRL+R` | Run, Run | Saves, and runs the program: in a Terminal window, which stays until a key is pressed; or, if the program draws, on the whole screen (below). |
 | `CTRL+S` | File, Save | |
 | `CTRL+C`, `CTRL+X`, `CTRL+V` | Edit: Copy, Cut, Paste | What is selected goes to the desktop's clipboard, or comes from it: also a program's lines copied in the help (below), and text of Notepad or Markdown. |
@@ -241,10 +242,52 @@ load "land.til", @tiles(0) : tileset @tiles(0), 4, 16
 load "land.map", @land(0) : drawmap @land(0), 20, 11
 ```
 
-## 4. How it is made
+## 4. sbc, the compiler
+
+`sbc FILE.SB` makes a program of a SuperBASIC program: machine code, in a file that needs neither `sb` nor the source (superbasic 1.9, plan item 240). It is run by its name, as any other program:
+
+```
+sbc ball.sb
+ball: 690 bytes of machine code, 32 lines, a file of 47K
+./ball
+```
+
+| | |
+|---|---|
+| `sbc FILE.SB` | makes `FILE`, the name without `.sb`, beside it |
+| `sbc FILE.SB NAME` | makes `NAME` |
+
+In the editor it is Run, Compile: the status says what was made, or where a mistake is, and the cursor goes there.
+
+**The language is the same.** Everything `sb` can do a compiled program can: text, the screen, sprites, tiles, sound, timers, files, windows on the desktop. What it writes and draws is the same, with the same messages (`Subscript out of range in line 40`). Only the speed differs, so a game needs a `frame` in its loop to run at a pace of its own. One thing is stricter: a mistake inside an expression is found when the program is compiled, not when its line runs. The files that the source names with `incbin` and `include` are in the program; those of `load` and `save` are not.
+
+**What becomes machine code**: whole numbers, bytes and fixed point with all their operators, arrays of them with their bounds looked after, `abs`, `sgn`, `int`, `min`, `max`, `rnd`, `peek`, `poke` and the 16-bit ones, and every word that says where the program goes: `if`, `for`, `while`, `repeat`, `goto`, `gosub`, `on`, procedures. For the statements that draw and make sound only the numbers are worked out in machine code; the drawing is what it was. Strings, `print`, files and the desktop's words are done by the interpreter, a copy of which is in every compiled program: that is why the smallest is 46K, and why a program that mostly prints gains little.
+
+**Speed** (seconds for the statement 20,000 times in a `for` loop; the loop itself is in it):
+
+| | `sb` | compiled | |
+|---|---|---|---|
+| nothing | 5.4 | 0.58 | 9 times |
+| `a = i` | 10.1 | 0.78 | 13 times |
+| `a = a + i` | 14.5 | 1.02 | 14 times |
+| `if i > 30000 then ...` (false) | 15.5 | 1.34 | 12 times |
+| `gosub` and `return` | 14.1 | 1.22 | 12 times |
+| `n(j) = i` | 17.1 | 1.80 | 10 times |
+| `a = abs(i)` | 46.3 | 1.14 | 41 times |
+| `a = i * j` | 16.3 | 2.92 | 6 times |
+| `a = i / 7` | 44.1 | 7.02 | 6 times |
+| a procedure with a number | 53.1 | 1.44 | 37 times |
+
+The sieve of 8190 numbers takes 3 s (50 s with `sb`). A compiled program starts in some 3.5 s, all of it read from a RAM disc. A turn of a game with two sprites, two keys and four sums takes 1.6 frames instead of 2.2: there it is the drawing that takes the time.
+
+**Limits**: 14,400 bytes of machine code (`ball.sb`, 32 lines, has 690), 14,464 for the tokens and the data together, 640 places that something jumps to, loops 16 deep, 220 calls deep. `sbc` wants 96 pages, as `sb` does, and so does the program it makes. It takes 14 s for a program of 66 lines (`tests/sb/loops.sb`), all files in `/tmp`.
+
+## 5. How it is made
 
 `sdk/sb/sb.cpp` (the interpreter) and `sdk/sb/sbgfx.h` (the screen, pictures, sprites, tiles, keys and sound, over `gfx.h` and `snd.h`), `sdk/sb/sbsprite.cpp`, `sdk/desk/sbedit.cpp` (over `sdk/desk/edit.h`), `sdk/desk/sbhelp.cpp` (the help's book), `sdk/sb/help.src` (the help's text: `tools/mksbhelp.py` makes `help.txt` and `HELP.HLP` of it). `sb.cpp` builds for the PC too (`g++ -DPC -funsigned-char`), with a screen in memory: `make test-sb` runs every program of `tests/sb` there and in the headless emulator, draws on the real screen, drives the sprite editor through its keys and gives its output to a program; `make test-sbdesk` drives the editor on the desktop.
 
 The core in assembly is `sb_fast` and `sb_expr` in `sdk/lib/libx.asm`. It does the common cases and leaves anything else exactly as it found it, for the C++ to do: what a statement means, and every error, is decided in one place, and the PC build runs the C++ alone.
 
 A line becomes tokens once, when the program is read: a keyword a byte, a name a byte and its number, a number three bytes; `if`, `else`, `while`, `for`, `next` and their kin carry the place they jump to, filled in before the program runs, and a one-line `if` learns where its line ends the first time it is false. `sb` is four parts of 15K, and a call from one part into another goes through the kernel (0.2 ms): everything that runs a program (`run`, the expressions, variables and arrays) is in one part, what reads and ties the program in another, the screen in a third. The data is in the program's private memory, 96 pages with the stack.
+
+**The compiler** is `sdk/sb/sbc.cpp`, with `sbwrite.h`, which puts the program together. It has the interpreter's own reading of a program (`sb.cpp` with `SBC` defined): the tokens, the declarations, the blocks. Then it goes through the tokens once and writes Z80 code, with a note for each word that is an address. `sdk/sb/sbrun.cpp` is what a compiled program runs on: `sb.cpp` again, with `RUN` defined, without what reads a program. `tools/mksbrt.py` makes `/usr/share/sb/sbrt` of it, and `sbc` copies that, with the machine code behind its last part but one and the program's data behind the last, and adds to the two tables that say what to relocate. In front of the code stands `sdk/sb/nrt.asm`, in assembler because it is the machine code's own: multiplication, division, the way out to the C++ and back. The compiler builds for the PC too and makes the same bytes there: `make test-sbc` compiles the test programs, the help's examples and programs of random sums, runs them in LinCPC and compares what they write with what `sb` writes.

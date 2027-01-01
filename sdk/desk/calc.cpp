@@ -1279,15 +1279,13 @@ int ask(int save)                       // the desktop's dialog (filedlg.h): 1 w
     return 1;
 }
 
-void save()
+int cells_to(const char *path)          // the sheet as lines (xlsx.cpp): 0, or -1
 {
-    if (!g_path[0] && !ask(1))          // no name yet: the Save dialog
-        return;
     commit();
-    int fd = open(g_tmp[0], O_WRONLY | O_CREAT | O_TRUNC, 0600);
+    int fd = open(path, O_WRONLY | O_CREAT | O_TRUNC, 0600);
     if (fd < 0) {
-        status("Not saved: /tmp is full");
-        return;
+        status("Not done: /tmp is full");
+        return -1;
     }
     char v[24];
     for (int i = 0; i < g_nc; i++) {    // A1 TAB what [TAB its value]
@@ -1321,6 +1319,15 @@ void save()
         write(fd, g_eb, ch_put(k, g_eb));
     g_eb[0] = 0;
     close(fd);
+    return 0;
+}
+
+void save()
+{
+    if (!g_path[0] && !ask(1))          // no name yet: the Save dialog
+        return;
+    if (cells_to(g_tmp[0]) < 0)
+        return;
     status("Saving ...");
     int r = run_xlsx("-w", g_tmp[0], g_path);
     unlink(g_tmp[0]);
@@ -1329,6 +1336,21 @@ void save()
         return;
     g_changed = 0;
     status("Saved");
+}
+
+// Print (plan item 233): the cells, as save writes them, for lpr, which makes a table of them
+char *u_num(char *s, int v)
+{
+    itoa(v, s + strlen(s));
+    return s;
+}
+#include "toprint.h"
+
+void print()
+{
+    char f[24];
+    if (!cells_to(u_prn(f, ".cel")) && u_print(f, g_path) < 0)
+        status("To print: cpk install print");
 }
 
 #include "chart.h"
@@ -1363,7 +1385,9 @@ void menu(int m, int k)
         else if (k == 3) {              // Save as
             if (ask(1))
                 save();
-        } else if (g_changed && !g_quit) {
+        } else if (k == 4)
+            print();
+        else if (g_changed && !g_quit) {
             g_changed = 0;
             status("Not saved: Quit again to leave it so");
         } else
@@ -1504,7 +1528,7 @@ int main(int argc, char **argv)
     win_adapt(g_win);                  // (it lays its window out for its size: plan item 174)
     win_select(g_win);
     g_mode = pix_mode();
-    win_menu(g_win, "File|New|Open|Save|Save as|Quit");
+    win_menu(g_win, "File|New|Open|Save|Save as|Print|Quit");
     win_menu(g_win, "Cell|Copy (CTRL+C)|Paste (CTRL+V)|Clear (DEL)");
     win_menu(g_win, "Chart|Columns|Bars|Lines|Pie|Take away (DEL)");
     g_grid = ctl_sgrid(g_win, 1, 14, C0, R0);

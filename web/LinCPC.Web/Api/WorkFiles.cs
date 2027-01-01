@@ -4,7 +4,7 @@ using Microsoft.EntityFrameworkCore;
 
 namespace LinCPC.Web.Api;
 
-/// <summary>The bytes of a work for a browser: to save, a picture as PNG, a song for the player.</summary>
+/// <summary>The bytes of a work for a browser: to save, a picture as PNG, a song for the player, a room as a drawing.</summary>
 public static class WorkFiles
 {
     public static void MapWorkFiles(this WebApplication app)
@@ -29,6 +29,15 @@ public static class WorkFiles
         {
             var w = await store.Seen.FirstOrDefaultAsync(x => x.Id == id && x.Kind == Kind.Music);
             return w == null ? Results.NotFound() : Results.Bytes(await store.Bytes(w), "application/octet-stream");
+        });
+        app.MapGet("/works/{id:int}/room/{n:int}.svg", async (int id, int n, WorkStore store, HttpResponse r) =>
+        {
+            var w = await store.Seen.FirstOrDefaultAsync(x => x.Id == id && x.Kind == Kind.Room);
+            var rooms = w == null ? null : Rooms.Read(await store.Bytes(w));
+            if (rooms == null || n < 1 || n > rooms.Count)
+                return Results.NotFound();
+            r.Headers.CacheControl = "public, max-age=600";
+            return Results.Text(Rooms.Svg(rooms[n - 1]), "image/svg+xml");
         });
     }
 }

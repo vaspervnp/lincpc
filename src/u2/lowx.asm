@@ -22,10 +22,11 @@ lowx_init:
 
 ; ld_fixn, the loader's (k1/exec.asm): a relocation table's bytes at IX, B of
 ; them (0: 256), HL = where the table has come to in the window, DE = what it
-; adds, A = the part's bank, fx_lim = where a word may not start. out: HL
-; further, CF=1 if a word lies outside the part. (A word at a time through
-; ld_fix, two bank switches each, was a quarter of the time a program took to
-; load: plan item 135.)
+; adds, A = the part's bank, fx_lim = where a word may not start, its high byte
+; at FIXN_LIM in the code too. out: HL further, CF=1 if a word lies outside the
+; part. (A word at a time through ld_fix, two bank switches each, was a quarter
+; of the time a program took to load: plan item 135. The limit is subtracted
+; only for words in its last page: 40 microseconds a word for 63, item 243.)
 fixn_src:
         ld c,a
         ld a,(cur_bank)
@@ -41,16 +42,10 @@ fixn_src:
         inc h
 .n      inc c
         jr z,.s                         ; 255: further, and no word yet
-        push hl
-        push de
-        ex de,hl
-        ld hl,(fx_lim)
-        scf
-        sbc hl,de
-        pop de
-        pop hl
-        jr c,.out
-        ld a,(hl)
+        ld a,h
+.lim    cp 0
+        jr nc,.near
+.w      ld a,(hl)
         add a,e
         ld (hl),a
         inc hl
@@ -66,8 +61,15 @@ fixn_src:
         call bank_set
         pop af
         ret
+.near   scf
+        jr nz,.out                      ; beyond that page
+        ld a,(fx_lim)
+        sbc a,l
+        jr nc,.w
+        jr .out
 FIXN_LEN        equ $-fixn_src
-        assert FIXN_LEN <= 56, "ld_fixn is larger than its place in LOW"
+FIXN_LIM        equ fixn_src.lim+1-fixn_src
+        assert FIXN_LEN <= 58, "ld_fixn is larger than its place in LOW"
 
 ; lx_status, term_scroll's: the full screen console has scrolled by a text line
 ; (scr_off is the new offset), and the status bar is to be on the new row 0.
@@ -117,4 +119,4 @@ stat_src:
         jp scr_unmap
 .slow   jp status_draw
 STAT_LEN        equ $-stat_src
-        assert STAT_LEN <= 72, "lx_status is larger than its place in LOW"
+        assert STAT_LEN <= 70, "lx_status is larger than its place in LOW"

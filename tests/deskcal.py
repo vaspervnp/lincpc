@@ -55,15 +55,14 @@ def main():
     today, entries = datetime.date(2026, 12, 24), []
 
     def page():                         # the month's days: {day: (marked, today, chosen)}, and the lines below
-        g = rig.grid(T)
+        g, st = rig.page(T)
         out = {}
         for r in range(1, 7):
             for c in range(7):
-                cell = g[r][c * 5:c * 5 + 5]
-                t = bytes(v & 127 for v in cell).decode()
+                t = g[r][c * 5:c * 5 + 5]
                 if t[1:3].strip():
-                    out[int(t[1:3])] = (t[3] == "*", t[0] == "[" and t[4] == "]", bool(cell[1] & 128), (r - 1) * 7 + c)
-        return out, [bytes(v & 127 for v in l).decode().rstrip() if max(l) < 128 or k == 0 else l for k, l in enumerate(g[7:16])]
+                    out[int(t[1:3])] = (t[3] == "*", t[0] == "[" and t[4] == "]", st[r][c * 5 + 1] == 3, (r - 1) * 7 + c)
+        return out, [l.rstrip() for l in g[7:16]]
 
     def right(what, day):               # the month of that day, that day chosen, everything marked as it must be
         p, l = page()
@@ -111,7 +110,7 @@ def main():
         return check(what, got == want, lambda: (got, want))
 
     def lines():
-        return [rig.text(T)[k].rstrip() for k in range(8, 16)]
+        return [l.rstrip() for l in rig.page(T)[0][8:16]]
 
     s.type("18:30 Dentist\n")
     rig.idle("deskcal")
@@ -210,7 +209,7 @@ def main():
     s.fkey(1)
     s.frames(50)
     rig.click(5, 194, 60)
-    left = rig.margin("calwatch", "CALWATCH", 14)
+    left = rig.margin("calwatch", "CALWATCH", 16)
     print("      (calwatch's stack: %d bytes untouched)" % left)
     pid = rig.running("desk")[0][0]
     rig.shell("clear; kill -9 %d" % pid)

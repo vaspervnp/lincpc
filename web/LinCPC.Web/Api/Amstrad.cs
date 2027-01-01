@@ -19,7 +19,7 @@ public static class Amstrad
 
     static Kind? KindOf(string? s) => s switch
     {
-        "program" => Kind.Program, "picture" => Kind.Picture, "music" => Kind.Music, "source" => Kind.Source, _ => null
+        "program" => Kind.Program, "picture" => Kind.Picture, "music" => Kind.Music, "source" => Kind.Source, "room" => Kind.Room, _ => null
     };
 
     static string Flat(string s) => s.Replace('\t', ' ').Replace('\n', ' ');
@@ -47,7 +47,7 @@ public static class Amstrad
         api.MapGet("/works", async (string? kind, string? q, string? user, int? page, WorkStore store) =>
         {
             if (kind is { Length: > 0 } and not "all" && KindOf(kind) == null)
-                return Say("the kinds are program, picture, music, source", 400);
+                return Say("the kinds are program, picture, music, source, room", 400);
             var all = store.Find(KindOf(kind), q);
             if (!string.IsNullOrEmpty(user))
                 all = all.Where(w => w.User.NormalizedUserName == user.ToUpperInvariant());
@@ -139,7 +139,7 @@ public static class Amstrad
                 return Say("that is no work", 400);
             var part = Encoding.UTF8.GetString(body, 0, end).Split('\t');
             if (part.Length != 4 || KindOf(part[0]) is not { } kind)
-                return Say("the kinds are program, picture, music, source", 400);
+                return Say("the kinds are program, picture, music, source, room", 400);
             if (WorkRules.Line(part[2], 60) is not { } title || WorkRules.Line(part[3], 400) is not { } text)
                 return Say("a title has at most 60 characters, a description 400", 400);
             var (work, anew, error) = await store.Put(user, kind, part[1], title, text, body.AsMemory(end + 1));

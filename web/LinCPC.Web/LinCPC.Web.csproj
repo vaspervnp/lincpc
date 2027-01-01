@@ -21,6 +21,10 @@
     <PackageReference Include="Microsoft.EntityFrameworkCore.Design" Version="10.0.16" PrivateAssets="all" />
   </ItemGroup>
 
+  <ItemGroup>
+    <EmbeddedResource Include="Live/page.js" LogicalName="page.js" />
+  </ItemGroup>
+
   <!-- What the running site writes is never part of it -->
   <ItemGroup>
     <Compile Remove="App_Data/**" />

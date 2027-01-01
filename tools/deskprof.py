@@ -118,10 +118,14 @@ class Desk:
         os.makedirs(work, exist_ok=True)
         dsk = os.path.join(work, "a.dsk"); shutil.copy(os.path.join(ROOT, "dist", "lincpc.dsk"), dsk)
         cpctest.disc_remove(dsk, "FM", "NEOFETCH", "SERVICE", "MORE", "HELLO")
-        dsk2 = os.path.join(work, "b.dsk")
-        if os.path.exists(dsk2):
-            os.remove(dsk2)
-        quiet(["iDSK", "b.dsk", "-n"], cwd=work)
+        discs = []                      # (as many as the programs want: 170K on each)
+
+        def disc():
+            f = os.path.join(work, "b%d.dsk" % len(discs))
+            if os.path.exists(f):
+                os.remove(f)
+            quiet(["iDSK", os.path.basename(f), "-n"], cwd=work)
+            discs.append([f, 0])
         files = {"DESKMOD": os.path.join(B, "kmod.bin"), "DESK": os.path.join(B, "DESK"),
                  "STARTX": os.path.join(B, "STARTX")}
         two = os.path.exists(os.path.join(B, "DESK.1"))     # (desk in two files: plan item 175)
@@ -141,13 +145,20 @@ class Desk:
         for name, text in (("T.MD", MD), ("G.TXT", GREEK), ("LONG.TXT", LONG)):
             b = text.encode(); files[name] = os.path.join(work, name)
             open(files[name], "wb").write(b + b"\x1a" * (-len(b) % 128))
+        on_disc, where = {}, {}
         for n, p in files.items():
             if p != os.path.join(work, n):
                 shutil.copy(p, os.path.join(work, n))
-            quiet(["iDSK", dsk2, "-i", os.path.join(work, n), "-t", "2"])
+            size = os.path.getsize(p) // 1024 + 2
+            if not discs or discs[-1][1] + size > 170:
+                disc()
+            discs[-1][1] += size
+            where[n.split(".")[0] if n != "DESK.1" else n] = len(discs) + 1
+            quiet(["iDSK", discs[-1][0], "-i", os.path.join(work, n), "-t", "2"])
         # (iDSK gives some files the type .A, by what their first bytes look like: the names as they are)
-        listing = subprocess.run(["iDSK", dsk2, "-l"], capture_output=True, text=True).stdout
-        on_disc = {}
+        listing = ""
+        for f, _ in discs:
+            listing += subprocess.run(["iDSK", f, "-l"], capture_output=True, text=True).stdout
         for l in listing.splitlines():
             m = re.match(r"^([A-Z0-9]+) *\.([A-Z0-9 ]{0,3}) +\d+ *$", l)
             if m:
@@ -157,25 +168,36 @@ class Desk:
         for n in files:
             if n.split(".")[0] not in on_disc:
                 sys.exit("deskprof: %s did not get onto the disc:\n%s" % (n, listing))
+        on_disc["DESK.1"] = "desk.1"
         self.s = s = cctest.login(dsk)
         self.sym = s.sym
-        cmds = ["mkdir /usr/lib; mkdir /usr/share", "mkdir /usr/share/desk",
-                "mkdir /usr/lib/desk; mkdir /usr/share/desk/apps", 2,
-                "cp /media/fd0/%s /usr/lib/desk/kmod.bin" % on_disc["DESKMOD"],
-                "cp /media/fd0/%s /usr/bin/desk" % on_disc["DESK"]] + (["cp /media/fd0/desk.1 /usr/bin/desk.1; chmod 755 /usr/bin/desk.1"] if two else []) + [
-                "cp /media/fd0/%s /usr/bin/startx" % on_disc["STARTX"], "cp /media/fd0/%s /root/t.md" % on_disc["T"],
-                "cp /media/fd0/%s /root/g.txt" % on_disc["G"], "cp /media/fd0/%s /root/long" % on_disc["LONG"]]
+        cmds = ["mkdir /usr/lib; mkdir /usr/share", "mkdir /usr/share/desk", "mkdir /usr/lib/desk; mkdir /usr/share/desk/apps"]
+
+        def cp(n, to):                  # (with the disc it is on in the drive)
+            now = [c for c in cmds if isinstance(c, int)]
+            if not now or now[-1] != where[n]:
+                cmds.append(where[n])
+            cmds.append("cp /media/fd0/%s %s" % (on_disc[n], to))
+        cp("DESKMOD", "/usr/lib/desk/kmod.bin")
+        cp("DESK", "/usr/bin/desk")
+        if two:
+            cp("DESK.1", "/usr/bin/desk.1; chmod 755 /usr/bin/desk.1")
+        cp("STARTX", "/usr/bin/startx")
+        cp("T", "/root/t.md")
+        cp("G", "/root/g.txt")
+        cp("LONG", "/root/long")
         done = set()
         for a in self.apps:
             f, binname, line = PROGRAMS[a]
             if f not in done:
-                cmds.append("cp /media/fd0/%s /usr/bin/%s" % (on_disc[f], binname)); done.add(f)
+                cp(f, "/usr/bin/%s" % binname); done.add(f)
         if "mail" in self.apps:
-            cmds.append("cp /media/fd0/%s /usr/bin/mail" % on_disc["MAIL"])
+            cp("MAIL", "/usr/bin/mail")
         if "sbhelp" in self.apps:
-            cmds += ["mkdir /usr/share/sb", "cp /media/fd0/%s /usr/share/sb/help.hlp" % on_disc["HELP"]]
+            cmds.append("mkdir /usr/share/sb")
+            cp("HELP", "/usr/share/sb/help.hlp")
         if "notepad" in self.apps:
-            cmds.append("cp /media/fd0/%s /usr/bin/deskopen" % on_disc["DESKOPEN"])
+            cp("DESKOPEN", "/usr/bin/deskopen")
         cmds += [1, "chmod 755 /usr/bin/*"]
         if "mail" in self.apps:
             cmds += ["mail --setup", "echo Meet at one. | mail -s Lunch root"]
@@ -183,8 +205,8 @@ class Desk:
             for k, l in enumerate((a.capitalize(), "'/usr/bin/" + PROGRAMS[a][2] + "'", "notepad", "A")):
                 cmds.append("echo %s %s /usr/share/desk/apps/%s" % (l, ">>" if k else ">", a))
         for i, c in enumerate(cmds):
-            if c in (1, 2):
-                cctest.swap(s, dsk if c == 1 else dsk2); continue
+            if isinstance(c, int):
+                cctest.swap(s, dsk if c == 1 else discs[c - 2][0]); continue
             if not cctest.until(s, c, "i%d" % i, 9000):
                 sys.exit("deskprof: this failed in the machine: %s\n%s" % (c, s.text()[-400:]))
         if rc and not cctest.until(s, "echo %s > /root/.deskrc" % rc, "rc"):
@@ -213,7 +235,8 @@ class Desk:
         for v in self.ksym.values():
             v.sort()
         tmp = tempfile.mkdtemp()                  # pic.asm's routines, by offset
-        quiet(["rasm", os.path.join(ROOT, "sdk", "desk", "pic.asm"), "-DBLORG=0", "-ob",
+        src = os.path.join(B, "pic.asm")        # (a build of another source has it beside it)
+        quiet(["rasm", src if os.path.exists(src) else os.path.join(ROOT, "sdk", "desk", "pic.asm"), "-DBLORG=0", "-ob",
                os.path.join(tmp, "p.bin"), "-s", "-os", os.path.join(tmp, "p.sym")], cwd=ROOT)
         self.pic = sorted((int(l.split()[1][1:], 16), l.split()[0]) for l in open(os.path.join(tmp, "p.sym"))
                           if l.startswith("P_"))

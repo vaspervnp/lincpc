@@ -120,15 +120,17 @@ PACKAGES = {
     "csc": ("1.2", "The C# compiler that runs on the CPC, and its runtime",
             "cc", "ram", lambda: prog(os.path.join(B, "csc", "CSC"), "/usr/bin/csc")
             + [(os.path.join(B, "csc", "csc.rt"), "/usr/lib/csc.rt", 0o644)], []),
-    # (hellendb 1.5: indexes, LEFT JOIN, DISTINCT, AVG, HAVING: plan item 216)
-    "hellendb": ("1.6", "HellenDB, an SQL database that MySQL clients reach over the network, with an example",
+    # (hellendb 1.5: indexes, LEFT JOIN, DISTINCT, AVG, HAVING: plan item 216; 1.7: a client that takes
+    #  nothing for 80 seconds is given up: plan item 240)
+    "hellendb": ("1.7", "HellenDB, an SQL database that MySQL clients reach over the network, with an example",
                  "service", "ram", lambda: prog(os.path.join(B, "hdb", "HELLENDB"), "/usr/bin/hellendb")
                  + [(os.path.join(ROOT, "tests", "hdb", "shop.sql"), "/usr/share/hellendb/shop.sql", 0o644)], []),
     # (sshd --install puts it in /etc/svctab: service sshd start)
     # (1.2: built again; 1.1's file was from before the startup code of a program in parts kept
     # rerun()'s 46 bytes to the programs that call it: plan item 176)
-    # (sshd 1.3: a login in a minute and a half, output faster: plan item 211)
-    "sshd": ("1.3", "An SSH server: log in with ssh or Bitvise over the network (a login takes a minute and a half)",
+    # (sshd 1.3: a login in a minute and a half, output faster: plan item 211; 1.4: a client whose
+    #  connection was reset does not keep it waiting for ever: plan item 240)
+    "sshd": ("1.4", "An SSH server: log in with ssh or Bitvise over the network (a login takes a minute and a half)",
              "service", "ram", lambda: prog(os.path.join(B, "sshd", "SSHD"), "/usr/bin/sshd"),
              ['X "/usr/bin/sshd --install"']),
     # (plan item 218; mcpd --install puts it in /etc/svctab and makes its secret, /etc/mcp.conf)
@@ -159,7 +161,7 @@ PACKAGES = {
     "browse": ("1.3", "A web browser: searches with FrogFind, and reads any page through its reader",
                "", "ram", lambda: prog(os.path.join(B, "BROWSE"), "/usr/bin/browse"), []),
     # (the X line in quotes: cpk runs it as sh -c LINE, and sh -c takes one word)
-    "mail": ("1.5", "Email: between the users of this system, and a real mailbox over IMAP and SMTP (with mailbridge)",
+    "mail": ("1.6", "Email: between the users of this system, and a real mailbox over IMAP and SMTP (with mailbridge)",
              "", "ram", lambda: prog(os.path.join(B, "MAIL"), "/usr/bin/mail"), ['X "/usr/bin/mail --setup"']),
     # (plan item 181; its entry in the start menu runs it in a Terminal window: the desktop is not needed)
     "irc": ("1.1", "IRC: chat on a server's channels, a line at a time; in a console, over telnet or in a Terminal window",
@@ -170,15 +172,31 @@ PACKAGES = {
             "", "ram", lambda: prog(os.path.join(B, "joe", "JOE"), "/usr/bin/joe")
             + [(os.path.join(ROOT, "sdk", "joe", "joe.app"), "/usr/share/desk/apps/joe", 0o644)], []),
     # (plan item 229; webshare --install puts it in /etc/svctab and makes the service's code, /etc/webshare.conf)
-    "webshare": ("1.0", "Files from your PC and to it, with the PC's browser (webshare, service webshare start)",
+    "webshare": ("1.1", "Files from your PC and to it, with the PC's browser (webshare, service webshare start)",
                  "service", "ram", lambda: prog(os.path.join(B, "WEBSHARE"), "/usr/bin/webshare")
                  + [(os.path.join(ROOT, "sdk", "webshare", "page.html"), "/usr/share/webshare/page.html", 0o644),
                     (os.path.join(ROOT, "sdk", "webshare", "webshare.app"), "/usr/share/desk/apps/webshare", 0o644)],
                  ['X "/usr/bin/webshare --install"']),
+    # (plan item 234)
+    "dsk": ("1.0", "Floppies into .dsk files on the SD card and back, empty discs, the files in an image (dsk); and Discs on the desktop",
+            "", "ram", lambda: prog(os.path.join(B, "dsk", "DSK"), "/usr/bin/dsk") + prog(os.path.join(B, "desk", "DESKDSK"), "/usr/bin/deskdisc")
+            + [(os.path.join(ROOT, "sdk", "desk", "discs.app"), "/usr/share/desk/apps/discs", 0o644)], []),
+    # (plan item 235; webscreen --install puts it in /etc/svctab and makes the service's code, /etc/webscreen.conf)
+    "webscreen": ("1.0", "The Amstrad's screen in the PC's browser, with the PC's keyboard and mouse (needs base 0.9.9)",
+                  "service", "ram", lambda: prog(os.path.join(B, "webscreen", "WEBSCREEN"), "/usr/bin/webscreen")
+                  + [(os.path.join(ROOT, "sdk", "webscreen", "page.html"), "/usr/share/webscreen/page.html", 0o644),
+                     (os.path.join(ROOT, "sdk", "webscreen", "webscreen.app"), "/usr/share/desk/apps/webscreen", 0o644)],
+                  ['X "/usr/bin/webscreen --install"']),
+    # (plan item 233; what the desktop's editors have File, Print for)
+    "print": ("1.0", "Printing: on the CPC's printer port, a printer of the network, or into a PDF (lpr); and Print on the desktop",
+              "", "ram", lambda: prog(os.path.join(B, "print", "LPR"), "/usr/bin/lpr") + prog(os.path.join(B, "print", "LPJOB"), "/usr/bin/lpjob")
+              + prog(os.path.join(B, "desk", "DESKLP"), "/usr/bin/desklp")
+              + [(os.path.join(B, "print", "glyphs"), "/usr/share/lp/glyphs", 0o644), (os.path.join(ROOT, "sdk", "print", "lp.conf"), "/usr/share/lp/lp.conf", 0o644),
+                 (os.path.join(ROOT, "sdk", "desk", "print.app"), "/usr/share/desk/apps/print", 0o644)], []),
     # (plan item 230)
     "utils": ("1.0", "find, sort and diff, as Linux has them, for the console",
               "", "ram", lambda: sum((prog(os.path.join(B, "utils", p.upper()), "/usr/bin/" + p) for p in ("find", "sort", "diff")), []), []),
-    "man": ("1.0", "The manual: man NAME shows the page of a command (97 pages)",
+    "man": ("1.1", "The manual: man NAME shows the page of a command (101 pages)",
             "", "ram", lambda: prog(os.path.join(B, "utils", "MAN"), "/usr/bin/man")
             + [(os.path.join(B, "utils", "man.db"), "/usr/share/man/man.db", 0o644)], []),
     "hello": ("1.0", "The smallest program of the SDK",
@@ -204,9 +222,9 @@ PACKAGES = {
     "bricks": ("1.0", "Bricks: a ball, a bat (keys, joystick or mouse) and eight walls; a game in Mode 0",
                "", "", lambda: prog(os.path.join(B, "games", "BRICKS"), "/usr/bin/bricks")
                + [(os.path.join(ROOT, "sdk", "games", "bricks.app"), "/usr/share/desk/apps/bricks", 0o644)], []),
-    "boxes": ("1.0", "Boxes: push every box to its place, 24 rooms; a puzzle in Mode 0",
-              "", "", lambda: prog(os.path.join(B, "games", "BOXES"), "/usr/bin/boxes")
-              + [(os.path.join(ROOT, "sdk", "games", "boxes.app"), "/usr/share/desk/apps/boxes", 0o644)], []),
+    "boxes": ("1.1", "Boxes: push every box to its place, 24 rooms; and boxedit, which makes rooms of your own",
+              "", "", lambda: prog(os.path.join(B, "games", "BOXES"), "/usr/bin/boxes") + prog(os.path.join(B, "games", "BOXEDIT"), "/usr/bin/boxedit")
+              + [(os.path.join(ROOT, "sdk", "games", n + ".app"), "/usr/share/desk/apps/" + n, 0o644) for n in ("boxes", "boxedit")], []),
     "cpcrun": ("1.0", "Out of LinCPC into a CPC game, from a disc or the SD card; a reset comes back (cpcrun)",
                "", "", lambda: prog(os.path.join(B, "cpcrun", "CPCRUN"), "/usr/bin/cpcrun"), []),
     "vrouves": ("1.4", "Let's Go for Vrouves: a tower defence in the village of Zoniana, Crete, in C#",
@@ -216,7 +234,7 @@ PACKAGES = {
                  + [(os.path.join(ROOT, "sdk", "vrouves2", "vrouves2.app"), "/usr/share/desk/apps/vrouves2", 0o644)], []),
     # (1.3: its module built for the LOW of base 0.9.5, whose stamp it carries: plan item 144;
     #  1.4: for that of base 0.9.6, plan items 187 and 188; 1.5: base 0.9.8, item 214)
-    "lang": ("1.5", "Other languages in the console: UTF-8, and the module the language packs need (lang)",
+    "lang": ("1.6", "Other languages in the console: UTF-8, and the module the language packs need (lang)",
              "", "ram", lambda: prog(os.path.join(B, "lang", "LANG"), "/usr/bin/lang")
              + [(os.path.join(B, "lang", "kmod.bin"), "/usr/lib/lang/kmod.bin", 0o644)], []),
     "lang-el": ("1.0", "Greek in the console: its letters, and the Greek keyboard on CTRL+SPACE",
@@ -271,7 +289,7 @@ PACKAGES = {
     #  202 to 205; pictures, titles and scroll bars drawn faster: plan item 208)
     # (2.35: Apps has room for 72 packages; it had 40, and the last eight of 48 were not in its list)
     # (2.36: its module built for the LOW of base 0.9.8, plan item 214)
-    "desk": ("2.37", "A graphical desktop for 1MB of RAM and more: startx, windows, a start menu, Terminal, Files, Notepad, Apps (desk)",
+    "desk": ("2.38", "A graphical desktop for 1MB of RAM and more: startx, windows, a start menu, Terminal, Files, Notepad, Apps (desk)",
              "", "ram 1024", lambda: prog(os.path.join(B, "desk", "DESK"), "/usr/bin/desk")
              + prog(os.path.join(B, "desk", "STARTX"), "/usr/bin/startx")
              + prog(os.path.join(B, "desk", "DESKLOGIN"), "/usr/bin/desklogin")
@@ -289,14 +307,14 @@ PACKAGES = {
              + [(os.path.join(ROOT, "sdk", "desk", "apps", f), "/usr/share/desk/apps/" + f, 0o644)
                 for f in sorted(os.listdir(os.path.join(ROOT, "sdk", "desk", "apps")))],
              ['X "/usr/bin/desk -k"']),
-    "markdown": ("1.17", "Markdown: .md files written on the desktop, and their page shown as it reads (deskmd)",
+    "markdown": ("1.18", "Markdown: .md files written on the desktop, and their page shown as it reads (deskmd)",
                  "desk", "ram",
                  lambda: prog(os.path.join(B, "desk", "DESKMD"), "/usr/bin/deskmd")
                  + [(os.path.join(ROOT, "sdk", "desk", "markdown.app"), "/usr/share/desk/apps/markdown", 0o644)],
                  []),
     # (1.11: charts of its cells, pictures that lie over them; saved in the workbook. It wants desk 2.34:
     #  plan item 207. 1.12: a sheet that scrolls builds only the rows that came in, plan item 212)
-    "spreadsheet": ("1.12", "Spreadsheet: a sheet of cells, formulas and charts on the desktop, opened and saved as "
+    "spreadsheet": ("1.13", "Spreadsheet: a sheet of cells, formulas and charts on the desktop, opened and saved as "
                     ".xlsx (deskcalc); xlsx, the cells of a workbook as lines of text and back",
                     "desk", "ram",
                     lambda: prog(os.path.join(B, "desk", "DESKCALC"), "/usr/bin/deskcalc")
@@ -312,7 +330,7 @@ PACKAGES = {
     # Paint (plan item 199); it wants desk 2.33, whose pictures it draws in
     # (1.1: the picture's own colours on the whole screen, scrview: plan item 200)
     # (1.2: it draws with the faster rectangle of plan item 208)
-    "deskpaint": ("1.3", "Paint: pictures drawn on the desktop in Mode 0, 1 or 2, with colours and dither patterns, "
+    "deskpaint": ("1.4", "Paint: pictures drawn on the desktop in Mode 0, 1 or 2, with colours and dither patterns, "
                   "kept as .scr screens (deskpaint, scrview)",
                   "desk", "ram",
                   lambda: prog(os.path.join(B, "desk", "DESKPNT"), "/usr/bin/deskpaint")
@@ -321,7 +339,7 @@ PACKAGES = {
                   []),
     # (markdown 1.13, document 1.7: the text and the page as wide and as long as the window, plan item 172)
     # (1.11: docx reads its zip with the faster inflate that Zip has: plan item 203)
-    "document": ("1.12", "Document: documents (.docx) on the desktop, written as Markdown, shown as they read "
+    "document": ("1.13", "Document: documents (.docx) on the desktop, written as Markdown, shown as they read "
                  "(deskdoc); docx, a document as Markdown and back",
                  "desk", "ram",
                  lambda: prog(os.path.join(B, "desk", "DESKDOC"), "/usr/bin/deskdoc")
@@ -329,11 +347,13 @@ PACKAGES = {
                  + [(os.path.join(ROOT, "sdk", "desk", "docedit.app"), "/usr/share/desk/apps/document", 0o644)],
                  []),
     # Music, the games, zip, presentations, the calendar (plan items 201 to 206); they want desk 2.34
-    "deskmusic": ("1.1", "Music: tunes for the AY chip written on the desktop, three voices and drums, exported for "
-                  "C++ and SuperBASIC (deskmusic); play plays them at the console",
+    "deskmusic": ("1.2", "Music: tunes for the AY chip written on the desktop, exported for C++ and SuperBASIC; Player, "
+                  "and play at the console, play them, .ym files and .pt3 modules",
                   "desk", "ram",
                   lambda: prog(os.path.join(B, "desk", "DESKMUS"), "/usr/bin/deskmusic")
-                  + prog(os.path.join(B, "PLAY"), "/usr/bin/play")
+                  + prog(os.path.join(B, "PLAY"), "/usr/bin/play") + prog(os.path.join(B, "play", "PLAYAY"), "/usr/bin/playay")
+                  + prog(os.path.join(B, "play", "YMOPEN"), "/usr/bin/ymopen") + prog(os.path.join(B, "desk", "DESKPLR"), "/usr/bin/deskplayer")
+                  + [(os.path.join(ROOT, "sdk", "desk", "player.app"), "/usr/share/desk/apps/player", 0o644)]
                   + [(os.path.join(B, f[:-4] + ".mus"), "/usr/share/music/" + f[:-4] + ".mus", 0o644)
                      for f in sorted(os.listdir(os.path.join(ROOT, "sdk", "music")))]
                   + [(os.path.join(ROOT, "sdk", "desk", "music.app"), "/usr/share/desk/apps/music", 0o644)],
@@ -347,14 +367,14 @@ PACKAGES = {
                   + [(os.path.join(ROOT, "sdk", "desk", f + ".app"), "/usr/share/desk/apps/" + f, 0o644)
                      for f in ("solitaire", "mines", "chess")],
                   []),
-    # (plan item 231; community or deskcommunity: the login)
-    "netchess": ("1.0", "Chess with somebody else, each at an Amstrad, over the site of LinCPC (netchess)",
+    # (plan item 231; community or deskcommunity: the login. 1.1: made of community's net.h of 1.1, the rooms)
+    "netchess": ("1.1", "Chess with somebody else, each at an Amstrad, over the site of LinCPC (netchess)",
                  "desk community", "ram",
                  lambda: prog(os.path.join(B, "desk", "NETCHESS"), "/usr/bin/netchess")
                  + prog(os.path.join(B, "desk", "CHESWIRE"), "/usr/bin/chesswire")
                  + [(os.path.join(ROOT, "sdk", "desk", "netchess.app"), "/usr/share/desk/apps/netchess", 0o644)],
                  []),
-    "zip": ("1.1", "zip and unzip: files and directories in one file, as every PC has them; on the desktop "
+    "zip": ("1.2", "zip and unzip: files and directories in one file, as every PC has them; on the desktop "
             "Zip, and a button of Files (deskzip)",
             "", "ram",
             lambda: prog(os.path.join(B, "ZIP"), "/usr/bin/zip")
@@ -369,7 +389,7 @@ PACKAGES = {
                    + prog(os.path.join(B, "desk", "SLIDES"), "/usr/bin/slides")
                    + [(os.path.join(ROOT, "sdk", "desk", "slides.app"), "/usr/share/desk/apps/slides", 0o644)],
                    []),
-    "deskcal": ("1.1", "Calendar: days, hours and what comes every week, month or year; a window and a sound "
+    "deskcal": ("1.2", "Calendar: days, hours and what comes every week, month or year; a window and a sound "
                 "remind of them (deskcal, calwatch)",
                 "desk", "ram",
                 lambda: prog(os.path.join(B, "desk", "DESKCAL"), "/usr/bin/deskcal")
@@ -377,7 +397,14 @@ PACKAGES = {
                 + [(os.path.join(ROOT, "sdk", "desk", "calendar.app"), "/usr/share/desk/apps/calendar", 0o644),
                    (os.path.join(ROOT, "sdk", "desk", "calendar.auto"), "/usr/share/desk/auto/calendar", 0o644)],
                 []),
-    "deskmail": ("1.15", "Mail: email on the desktop, local and IMAP, over mail (deskmail)",
+    # (plan item 236)
+    "deskcont": ("1.0", "Contacts: people, their addresses, telephones and birthdays, for Mail and Calendar too; "
+                 ".vcf files in and out (deskcont)",
+                 "desk", "ram",
+                 lambda: prog(os.path.join(B, "desk", "DESKCONT"), "/usr/bin/deskcont")
+                 + [(os.path.join(ROOT, "sdk", "desk", "contacts.app"), "/usr/share/desk/apps/contacts", 0o644)],
+                 []),
+    "deskmail": ("1.16", "Mail: email on the desktop, local and IMAP, over mail (deskmail)",
                  "mail desk", "ram",
                  lambda: prog(os.path.join(B, "desk", "DESKMAIL"), "/usr/bin/deskmail")
                  + [(os.path.join(ROOT, "sdk", "desk", "mail.app"), "/usr/share/desk/apps/mail", 0o644)],
@@ -390,7 +417,7 @@ PACKAGES = {
     # screen; it wants desk 2.22: plan items 171 and 177)
     # (2.5: a picture is shown in the page, under its link, and scrolls with it; it wants desk 2.28:
     # plan item 182)
-    "deskweb": ("2.7", "Web: a browser on the desktop; https and PNG or JPEG pictures by the site of LinCPC, or FrogFind (deskweb, gifpic)",
+    "deskweb": ("2.9", "Web: a browser on the desktop; https, JavaScript and pictures by the site of LinCPC, or FrogFind (deskweb, gifpic)",
                 "desk", "ram",
                 lambda: prog(os.path.join(B, "desk", "DESKWEB"), "/usr/bin/deskweb")
                 + prog(os.path.join(B, "desk", "WEBPASS"), "/usr/bin/webpass")
@@ -398,15 +425,20 @@ PACKAGES = {
                 + [(os.path.join(ROOT, "sdk", "desk", "web.app"), "/usr/share/desk/apps/web", 0o644)],
                 []),
     # The site of LinCPC (plan item 209, docs/COMMUNITY.md): works, scores, a login with a code
-    "community": ("1.0", "Community: programs, pictures, music and scores to the site of LinCPC and from it (community)",
+    "community": ("1.1", "Community: programs, pictures, music and scores to the site of LinCPC and from it (community)",
                   "", "m4 ram", lambda: prog(os.path.join(B, "community", "COMMUNIT"), "/usr/bin/community"), []),
-    "deskcommunity": ("1.0", "Community in a window of the desktop (deskcommunity)",
+    "deskcommunity": ("1.1", "Community in a window of the desktop (deskcommunity)",
                       "desk", "m4 ram", lambda: prog(os.path.join(B, "community", "DESKCOMM"), "/usr/bin/deskcommunity")
                       + [(os.path.join(ROOT, "sdk", "community", "community.app"), "/usr/share/desk/apps/community", 0o644)], []),
     # OpenStreetMap, drawn by the site of LinCPC (plan item 225, docs/MAPS.md)
     "deskmaps": ("1.0", "Maps: OpenStreetMap on the desktop, by way of LinCPC's site (deskmaps)",
                  "desk", "m4 ram", lambda: prog(os.path.join(B, "desk", "DESKMAPS"), "/usr/bin/deskmaps")
                  + [(os.path.join(ROOT, "sdk", "desk", "maps.app"), "/usr/share/desk/apps/maps", 0o644)], []),
+    # (plan item 237)
+    "desknews": ("1.0", "News and Weather: what the feeds tell, and a week's forecast, by way of LinCPC's site (desknews, deskwthr)",
+                 "desk", "m4 ram", lambda: prog(os.path.join(B, "desk", "DESKNEWS"), "/usr/bin/desknews") + prog(os.path.join(B, "desk", "DESKWTHR"), "/usr/bin/deskwthr")
+                 + [(os.path.join(ROOT, "sdk", "desk", "news.app"), "/usr/share/desk/apps/news", 0o644),
+                    (os.path.join(ROOT, "sdk", "desk", "weather.app"), "/usr/share/desk/apps/weather", 0o644)], []),
     # SuperBASIC (plan items 155-157, docs/SUPERBASIC.md)
     # (1.1: the map editor in sbsprite; sb's statements of a loop in assembly, three times as fast;
     #  1.2: help.txt made of sdk/sb/help.src, as desksb's book is;
@@ -415,12 +447,16 @@ PACKAGES = {
     #  read three to four times faster: plan item 196; 1.6: sb says that its code may be kept in
     #  memory between its starts, lcc --keep, which base 0.9.7 does: plan item 198. It runs on
     #  an older base as before)
-    # (1.7: gmusic begins its three voices together: plan item 201)
-    "superbasic": ("1.8", "SuperBASIC, a BASIC for games: sb runs a program (text, a screen of its own with pictures, "
-                   "sprites, tiles and sound, or windows on the desktop), sbsprite draws its sprites in Mode 0, 1 or 2",
+    # (1.7: gmusic begins its three voices together: plan item 201; 1.9: sbc, the compiler, and
+    #  sbrt, what it makes programs of; else on one line; CTRL+C ends any program: plan item 240)
+    "superbasic": ("1.9", "SuperBASIC, a BASIC for games: sb runs a program (text, a screen of its own with pictures, "
+                   "sprites, tiles and sound, or windows on the desktop), sbc makes machine code of it, sbsprite draws its "
+                   "sprites in Mode 0, 1 or 2",
                    "", "ram",
                    lambda: prog(os.path.join(B, "sb", "SB"), "/usr/bin/sb")
                    + prog(os.path.join(B, "sb", "SBSPRITE"), "/usr/bin/sbsprite")
+                   + prog(os.path.join(B, "sb", "SBC"), "/usr/bin/sbc")
+                   + [(os.path.join(B, "sb", "sbrt"), "/usr/share/sb/sbrt", 0o644)]
                    + [(os.path.join(B, "sb", "help.txt"), "/usr/share/sb/help.txt", 0o644)]
                    + [(os.path.join(ROOT, "sdk", "sb", "examples", f), "/usr/share/sb/examples/" + f, 0o644)
                       for f in sorted(os.listdir(os.path.join(ROOT, "sdk", "sb", "examples")))],
@@ -432,8 +468,8 @@ PACKAGES = {
     #  program's lines: plan items 190, 191. The sprite editor in the start menu: item 192)
     # (1.7: Run gives a program that draws the whole screen: plan item 195; 1.8: Check looks for
     #  its answer seldom: plan item 196; 1.9: it does not look at all, the check's script wakes it:
-    #  plan item 197)
-    "desksb": ("1.10", "SuperBASIC on the desktop: an editor with words completed with TAB, Run and Check "
+    #  plan item 197; 1.11: Compile: plan item 240)
+    "desksb": ("1.11", "SuperBASIC on the desktop: an editor with words completed with TAB, Run, Check and Compile "
                "(desksb), and its help, a book of pages by subject with links and a search (sbhelp)",
                "superbasic desk", "ram",
                lambda: prog(os.path.join(B, "desk", "DESKSB"), "/usr/bin/desksb")
@@ -465,13 +501,13 @@ PACKAGES = {
 # packages. INDEX has them as a T line each in its first block ("T games Games") and a G line in the
 # block of every package ("G desktop tools"); an older cpk passes over both. A package may be in two.
 GROUPS = [
-    ("desktop", "The desktop and its accessories", "desk calculator deskpaint deskmusic zip"),
-    ("office", "Office: texts, sheets, slides, calendar", "markdown spreadsheet document deskslides deskcal"),
-    ("internet", "Internet: web, mail, IRC, ssh", "browse community curl mail irc sshd mcp webshare deskweb deskmail deskcommunity deskmaps"),
+    ("desktop", "The desktop and its accessories", "desk calculator deskpaint deskmusic zip dsk"),
+    ("office", "Office: texts, sheets, slides, calendar", "markdown spreadsheet document deskslides deskcal deskcont print"),
+    ("internet", "Internet: web, mail, IRC, ssh", "browse community curl mail irc sshd mcp webshare webscreen deskweb deskmail deskcommunity deskmaps desknews"),
     ("games", "Games", "blocks bricks boxes snake snakecs comet cometcs vrouves vrouves2 cpcrun deskgames desksnake netchess"),
     ("devel", "Programming: C, C++, C#, BASIC, SQL",
      "cc code csc superbasic desksb hellendb workbench hello src"),
-    ("tools", "Tools for the console", "fm joe more utils man hwtest neofetch service editmd editmdcs zip"),
+    ("tools", "Tools for the console", "fm joe more utils man print dsk hwtest neofetch service editmd editmdcs zip"),
     ("languages", "Languages of the console", "lang lang-el lang-we lang-ce"),
 ]
 NO_GROUP = {"cpk", "base", "linpk"}     # (the system's own)

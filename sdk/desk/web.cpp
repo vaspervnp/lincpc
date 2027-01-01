@@ -8,9 +8,12 @@
 // browse's way (sdk/examples/browse.cpp): FrogFind (http://frogfind.com/) searches the web and
 // its reader turns any page, https ones too, into plain HTML over HTTP, which the M4 Board can
 // fetch. With an account at the site of LinCPC it is that site which does it, and turns PNG and
-// JPEG pictures into the screen's bytes too (plan item 228: by_site, webpass.cpp). The page is read as it comes and shown as soon as its first rows are there; while it
-// loads the cursor keys, the scroll bar and SPACE move about what has come, and a click on a link
-// (or another key) stops it and does what it asks.
+// JPEG pictures into the screen's bytes too (plan item 228: by_site, webpass.cpp), and which opens
+// the pages that programs make (JavaScript) in a browser of its own, where what is chosen here is
+// pressed and what is typed here filled in (plan item 241: programs). The page is read as it comes
+// and shown as soon as its first rows are there; while it loads the cursor keys, the scroll bar and
+// SPACE move about what has come, and a click on a link (or another key) stops it and does what it
+// asks.
 //
 // Its lines, their places, its links' addresses go to files of /tmp/web as they come, not into
 // memory (29 pages: what the desktop and Files leave). A page that came whole is kept there in
@@ -20,7 +23,7 @@
 //
 // The keys: UP and DOWN go from link to link, SPACE and - a window's height, RETURN or RIGHT
 // follow the link chosen, LEFT or DEL go back, s searches FrogFind, g goes to an address (the
-// field at the top takes it), r loads again, h FrogFind, q quits. A click on a link follows it;
+// field at the top takes it), r loads again, j opens the page with its programs, h FrogFind, q quits. A click on a link follows it;
 // on a text field of a form the field at the top takes its text, RETURN sends the form.
 #include <stdio.h>
 #include <string.h>
@@ -570,6 +573,10 @@ void img_link(unsigned off, const char *text)
     end_link();
 }
 
+int g_top, g_sel = -1;                  // the first line shown, the chosen link
+int g_was, g_swas = -1;                 // a page that is open at the site: which line of the window the link that is
+                                        // followed stands in, and which link stands there in the page as it is then
+
 int is(const char *name, const char *one) { return !strcmp(name, one); }
 
 int heading(const char *n) { return n[0] == 'h' && n[1] >= '1' && n[1] <= '6' && !n[2]; }
@@ -758,6 +765,11 @@ void do_tag()                           // the tag in `tag` is complete
             }
         } else if (has)
             img_link(off, v[0] ? v : "image");
+    } else if (is(name, "stay") || is(name, "here")) {      // (the site: where one goes on)
+        g_swas = nlinks;
+        g_top = (int)g_nlines - (name[0] == 's' ? g_was : 0);
+        if (g_top < 0)
+            g_top = 0;
     } else if (is(name, "form")) {
         brk(1);
         if (!close && nforms < MAXFORMS) {
@@ -1452,7 +1464,6 @@ void r_arr(int fd, void *p, int n) { read(fd, (char *)p, n); }
 // open: a third takes the place of the one opened first. The rows are lines of the page that its
 // file does not have: g_nlines and the links' lines count them, so all that moves about the page
 // goes on as it was, and draw, which reads the lines' text, takes them out again (pic_fline).
-int g_top, g_sel = -1;                  // the first line shown, the chosen link
 int g_dlines = -1, g_dtop = -1;         // what the scroll bar was told
 enum { NPIC = 2 };
 int p_on[NPIC];                         // open: 2 + the link it is of (1: of none: an address typed)
@@ -1461,6 +1472,13 @@ char p_ctl[NPIC];                       // its control (0: not made yet)
 char p_rows[NPIC], p_h[NPIC];           // its rows, its lines
 char p_y[NPIC], p_f[NPIC], p_n[NPIC];   // what the desktop was told last: where, from which line, how many
 char p_old;                             // the one opened first of two
+// One that the site made can be seen nearer (plan item 242): it makes the part that is wanted, and says behind the
+// lines which that was: how near (each step twice as near), its middle, across and down, and how much is seen of the
+// picture, across and down, all in 1024ths of its width. While a picture is held the cursor keys move about in it.
+char p_w[NPIC], p_site[NPIC];           // its columns; the site made it: of which kind
+struct Look { int z, x, y, w, h; };
+Look p_look[NPIC];
+int g_hold = -1, g_due = -1;            // the picture held; the one that is to come anew
 
 void pic_shift(unsigned l, int d)       // the page's lines from l on are d lines further down
 {
@@ -1479,6 +1497,8 @@ void pic_shift(unsigned l, int d)       // the page's lines from l on are d line
 void pic_hide(int k)
 {
     p_on[k] = 0;
+    if (g_hold == k)
+        g_hold = -1;
     if (p_n[k])                         // (not told twice)
         image_view(g_win, p_ctl[k], 1, 14, 0, 0);
     p_n[k] = 0;
@@ -1507,6 +1527,68 @@ void pics_close()                       // both, before the page is left (the hi
 {                                       // line it was at) or laid out again
     for (int k = 0; k < NPIC; k++)
         pic_close(k);
+}
+
+int pic_key(int c)                      // a key for a picture: 1, it was (what it wants comes with pic_due)
+{
+    int k = g_hold, i, plus = c == '+' || c == ';';
+    if (k < 0) {
+        if (!plus && c != '-')
+            return 0;
+        for (i = 0; i < NPIC; i++)      // the one whose link is chosen, or the one opened last
+            if (p_on[i] && (p_on[i] == g_sel + 2 || (k < 0 && (i != p_old || !p_on[!i]))))
+                k = i;
+        if (c == '-' && (k < 0 || !p_look[k].z))
+            return 0;                   // (a window's height back)
+        if (k < 0 || p_on[k] < 2 || !p_site[k]) {
+            copyn(g_msg, k < 0 ? "Open a picture first (RETURN)" : "Only pictures from the site", sizeof g_msg);
+            return 1;
+        }
+        g_hold = k;
+    }
+    Look *p = &p_look[k];
+    if (plus) {
+        p->z++;
+        p->w >>= 1;
+        p->h >>= 1;
+    } else if (c == '-') {
+        if (!p->z)
+            return 1;
+        p->z--;
+        p->w <<= 1;
+        p->h <<= 1;
+    } else if (c == 'A' + 128)
+        p->y -= p->h - (p->h >> 2);
+    else if (c == 'B' + 128)
+        p->y += p->h - (p->h >> 2);
+    else if (c == 'C' + 128)
+        p->x += p->w >> 1;
+    else if (c == 'D' + 128)
+        p->x -= p->w >> 1;
+    else {
+        g_hold = -1;
+        return c == 27;
+    }
+    if (p->x < 0)
+        p->x = 0;
+    if (p->y < 0)
+        p->y = 0;
+    g_due = k;
+    return 1;
+}
+
+int pic_click(int row, int col)         // a click in a picture: nearer, with that place in the middle
+{
+    unsigned l = g_top + row;
+    for (int k = 0; k < NPIC; k++)
+        if (p_on[k] > 1 && p_site[k] && l >= p_at[k] && l < p_at[k] + p_rows[k] && col < p_w[k]) {
+            Look *p = &p_look[k];
+            p->x += (long)p->w * (2 * col + 1 - p_w[k]) / (2 * p_w[k]);
+            p->y += (long)p->h * (2 * ((int)(l - p_at[k]) * 7 + 3) - p_h[k]) / (2 * p_h[k]);
+            g_hold = k;
+            return pic_key('+');
+        }
+    return 0;
 }
 
 void close_page()                       // what is shown is given up
@@ -1822,13 +1904,17 @@ void show_status()                      // the link chosen's address, or the pag
         g_msg[0] = 0;
         return;
     }
+    if (g_hold >= 0) {
+        status("Arrows move, + - zoom, ESC ends");
+        return;
+    }
     if (g_sel >= 0 && (lk_kind[g_sel] == LINK || lk_kind[g_sel] == IMAGE)) {    // (a picture's address too)
         char h[UL];
         lread(lk_off[g_sel], h, sizeof h);
         resolve_url(h, s);
         unsite(s);
     } else if (g_sel >= 0)
-        copyn(s, lk_kind[g_sel] == FIELD ? "A text field: RETURN or a click to fill it in"
+        copyn(s, lk_kind[g_sel] == FIELD ? "A field: RETURN to fill it in"
               : "A button: RETURN sends the form", sizeof s);
     else
         copyn(s, title[0] ? title : url, sizeof s);
@@ -1931,7 +2017,8 @@ int pic_site(const char *u, char *args);
 // u: 0 when a page came (an error page too), -1 when not (g_msg says why)
 int load(const char *u0)
 {
-    char u[UL], loc[UL], fb[64];
+    char u[UL], *loc = tag, fb[64];     // (tag: free until the page's first byte. The stack has 1.5K, and what a
+                                        // press or a field starts comes to here and goes deep: tests/webstack.py)
     int code = 0, n, c, tries;
     long got = 0;
     copyn(u, u0, sizeof u);
@@ -2109,11 +2196,18 @@ int open_page(const char *u, int fresh)
 
 int go(const char *u)                   // a new page, the one shown kept in the history
 {                                       // (u is not url: push and load would change it)
+    int l = find(url, "/api/web/l");
+    char *what = l > 0 ? strchr(url + l, '.') : 0;
+    if (!what || what[1] != 'o')        // (a list to choose from: it is the page before it that counts)
+        g_was = g_sel >= 0 ? (int)lk_line[g_sel] - g_top : 0;
     push();
+    g_swas = -1;
     if (open_page(u, 0) < 0) {
         g_nhist--;
         return -1;
     }
+    if (g_swas >= 0 && g_swas < nlinks)
+        g_sel = g_swas;
     first_link();
     return 0;
 }
@@ -2164,13 +2258,13 @@ void submit(int k, const char *value)   // a form sent: its fields, the button, 
         resolve_url(rec, u);
     } else
         copyn(u, url, sizeof u);
-    int i = find(u, "?");
+    int i = find(u, "?"), live = find(u, "/api/web/l") > 0;     // (open at the site: the one field, it has the others)
     if (i >= 0)
         u[i] = 0;
     addn(u, "?", sizeof u);
     int first = 1;
     for (i = 0; i < nlinks; i++) {
-        if (lk_form[i] != f || (lk_kind[i] == SUBMIT && i != k) || lk_kind[i] == LINK)
+        if (lk_form[i] != f || (live && i != k) || (lk_kind[i] == SUBMIT && i != k) || lk_kind[i] == LINK)
             continue;
         lread(lk_off[i], rec, sizeof rec);
         p = strchr(rec, 1);
@@ -2248,13 +2342,22 @@ void not_gif()                          // (what is said here fits the status li
 void pic_put(int whose);
 
 // The picture at u by the site, which makes any kind the bytes of this screen (webpass fetches it): 0 when
-// nobody has a pass. (Its address goes in a file: a program's arguments are short.)
+// nobody has a pass. (Its address goes in a file: a program's arguments are short. Behind it, which part of
+// the picture is wanted: of the one that is due, or all of a new one.)
 int pic_site(const char *u, char *args)
 {
     if (!pass())
         return 0;
     int fd = open(nm('g'), O_WRONLY | O_CREAT | O_TRUNC, 0600);
     write(fd, u, strlen(u));
+    char *q = args;
+    *q++ = '\n';
+    q = num(q, g_due >= 0 ? p_look[g_due].z : 0);
+    *q++ = ' ';
+    q = num(q, g_due >= 0 ? p_look[g_due].x : 512);
+    *q++ = ' ';
+    q = num(q, g_due >= 0 ? p_look[g_due].y : 0);
+    write(fd, args, q - args);
     close(fd);
     num(args, g_cols);
     addn(args, " ", UL);
@@ -2315,31 +2418,39 @@ void pic_put(int whose)                 // the picture in the file p, made by gi
     int nb = sixteen == 1 ? cols << 1 : cols, rows = (h + 6) / 7;
     // its place: the one that is free, or the one of the picture opened first, which goes; its
     // rows: under the last line of its link (of the first line shown, when it is of no link)
-    int k = !p_on[0] ? 0 : !p_on[1] ? 1 : p_old;
-    pic_close(k);
-    p_old = !k;
-    unsigned l = (g_sel >= 0 ? lk_eline[g_sel] : (unsigned)g_top) + 1;
-    if (l > g_nlines)
-        l = g_nlines;
-    pic_shift(l, rows);
-    p_at[k] = l;
-    p_rows[k] = rows;
-    p_h[k] = h;
-    p_on[k] = g_sel + 2;
-    if (p_ctl[k])                       // (its control is made once: a window holds ten)
-        image_again(g_win, p_ctl[k], sixteen == 1 ? 1 : sixteen == 3 ? 2 : 0, 1, 14, cols, h, b + 4);
-    else
-        p_ctl[k] = sixteen == 1 ? ctl_image16(g_win, 1, 14, cols, h, b + 4)
-                   : sixteen == 3 ? ctl_image2(g_win, 1, 14, cols, h) : ctl_image(g_win, 1, 14, cols, h);
-    p_y[k] = 14;                        // (as the desktop has it now: all its lines, at the top)
-    p_f[k] = 0;
-    p_n[k] = 255;
-    if ((int)l + rows > g_top + g_rows) {       // the page moves up for it, its link still in the window
-        g_top = l + rows - g_rows;
-        if (g_top > (int)l - 1)
-            g_top = l - 1;
-        if (g_top < 0)
-            g_top = 0;
+    int k = !p_on[0] ? 0 : !p_on[1] ? 1 : p_old, z = -1;
+    if (g_due >= 0) {                   // (or it is there already, and another part of it wanted)
+        k = g_due;
+        z = p_look[k].z;
+    } else
+        p_old = !k;
+    if (z < 0 || sixteen == 1 || p_site[k] != sixteen || p_h[k] != h || p_w[k] != cols) {      // (else: over its lines)
+        pic_close(k);
+        unsigned l = (g_sel >= 0 ? lk_eline[g_sel] : (unsigned)g_top) + 1;
+        if (l > g_nlines)
+            l = g_nlines;
+        pic_shift(l, rows);
+        p_at[k] = l;
+        p_rows[k] = rows;
+        p_h[k] = h;
+        p_w[k] = cols;
+        p_on[k] = g_sel + 2;
+        p_site[k] = whose == 2 ? sixteen : 0;
+        if (p_ctl[k])                   // (its control is made once: a window holds ten)
+            image_again(g_win, p_ctl[k], sixteen == 1 ? 1 : sixteen == 3 ? 2 : 0, 1, 14, cols, h, b + 4);
+        else
+            p_ctl[k] = sixteen == 1 ? ctl_image16(g_win, 1, 14, cols, h, b + 4)
+                       : sixteen == 3 ? ctl_image2(g_win, 1, 14, cols, h) : ctl_image(g_win, 1, 14, cols, h);
+        p_y[k] = 14;                    // (as the desktop has it now: all its lines, at the top)
+        p_f[k] = 0;
+        p_n[k] = 255;
+        if ((int)l + rows > g_top + g_rows) {   // the page moves up for it, its link still in the window
+            g_top = l + rows - g_rows;
+            if (g_top > (int)l - 1)
+                g_top = l - 1;
+            if (g_top < 0)
+                g_top = 0;
+        }
     }
     draw();                             // its rows empty and the picture over them: its lines as they come
     int ic = p_ctl[k];
@@ -2349,9 +2460,20 @@ void pic_put(int whose)                 // the picture in the file p, made by gi
         if (nb > 56)
             image_put(g_win, ic, y, 56, b + 56, nb - 56);
     }
+    if (read(fd, b, 9) == 9) {          // which part of it that was
+        p_look[k].z = b[0];
+        p_look[k].x = b[1] | b[2] << 8;
+        p_look[k].y = b[3] | b[4] << 8;
+        p_look[k].w = b[5] | b[6] << 8;
+        p_look[k].h = b[7] | b[8] << 8;
+        if (z > p_look[k].z)
+            copyn(g_msg, "It goes no nearer", sizeof g_msg);
+    } else
+        p_site[k] = 0;
     close(fd);
     unlink(nm('p'));
-    copyn(g_msg, "RETURN again closes the picture", sizeof g_msg);
+    if (z < 0)
+        copyn(g_msg, p_site[k] ? "+ nearer, RETURN closes it" : "RETURN again closes the picture", sizeof g_msg);
 }
 
 int gif_name(const char *u);
@@ -2402,6 +2524,22 @@ int gif_name(const char *u)             // does the address end in .gif (before 
     return n > 4 && starts(u + n - 4, ".gif");
 }
 
+void pic_due()                          // the picture whose part has changed: that part, from the site
+{
+    char u[UL], *h = tag;               // (as in follow)
+    int k = g_due;
+    if (k < 0)
+        return;
+    g_sel = p_on[k] - 2;
+    lread(lk_off[g_sel], h, UL);
+    resolve_url(h, u);
+    status("Loading the picture ...");
+    if (!pic_site(u, h))
+        copyn(g_msg, "Log in to Community first", sizeof g_msg);
+    g_due = -1;
+    g_hold = k;
+}
+
 void follow()
 {
     char *h = tag, u[UL];               // (the tag's 200 bytes are free while no page is read: the
@@ -2428,7 +2566,7 @@ void follow()
             return;
         }
     resolve_url(h, u);
-    if (lk_kind[g_sel] == IMAGE || gif_name(u)) {
+    if (lk_kind[g_sel] == IMAGE || gif_name(u) || find(u, "/api/web/i") > 0) {
         picture(u, h);
         return;
     }
@@ -2575,10 +2713,54 @@ int event_moves(struct DeskEvent *e)
     return e->kind != EV_MENU && e->kind != EV_ENTER && e->kind != EV_CLOSE && e->kind != EV_GRID;
 }
 
+void programs()                         // the page shown, opened with its programs by the site: s/HOST/PATH
+{                                       // is j/HOST/PATH then, h/ is k/ (plan item 241)
+    char u[UL];
+    int i, j;
+    copyn(u, url, sizeof u);
+    if (local(u) || !by_site(u)) {
+        copyn(g_msg, local(u) ? "That is a file" : "Log in to Community first", sizeof g_msg);
+        return;
+    }
+    i = find(u, "/api/web/") + 9;
+    if ((u[i] | 32) != 's' && (u[i] | 32) != 'h') {
+        copyn(g_msg, "It has them already", sizeof g_msg);
+        return;
+    }
+    u[i] = (u[i] | 32) == 's' ? 'j' : 'k';
+    for (j = i + 1; u[j] >= '0' && u[j] <= '9'; j++)    // (which part of it: the first)
+        ;
+    memmove(u + i + 1, u + j, strlen(u + j) + 1);
+    go(u);
+}
+
+void reload()                           // the page again, where it was
+{
+    pics_close();
+    g_nopass = 0;                       // (somebody may have logged in since)
+    int top = g_top, sel = g_sel;
+    char u[UL];
+    copyn(u, url, sizeof u);
+    if (open_page(u, 1) == 0) {
+        g_top = top < (int)g_nlines ? top : 0;
+        g_sel = sel < nlinks ? sel : -1;
+    }
+}
+
+void address(const char *text)          // what was typed after g
+{
+    char u[UL];
+    copyn(u, text, sizeof u);
+    if (local(u) && strchr(u, '.') && u[0] != '/') {
+        copyn(u, "http://", sizeof u);
+        addn(u, text, sizeof u);
+    }
+    go(u);
+}
+
 void key(int c)                         // a key, not while a page loads
 {
-    char t[2];
-    if (key_move(c))
+    if (pic_key(c) || key_move(c))
         return;
     if (c == 13 || c == 10 || c == 'C' + 128)
         follow();
@@ -2590,23 +2772,16 @@ void key(int c)                         // a key, not while a page loads
         ask(F_ADDR, "An address (or a file), then RETURN", "http://");
     else if (c == 'h')
         go(FROG);
-    else if (c == 'r') {
-        pics_close();
-        g_nopass = 0;                   // (somebody may have logged in since)
-        int top = g_top, sel = g_sel;
-        char u[UL];
-        copyn(u, url, sizeof u);
-        if (open_page(u, 1) == 0) {
-            g_top = top < (int)g_nlines ? top : 0;
-            g_sel = sel < nlinks ? sel : -1;
-        }
-    } else if (c == 'q')
+    else if (c == 'r')
+        reload();
+    else if (c == 'j')
+        programs();
+    else if (c == 'q')
         g_quit = 1;
     else if (c == 'H' + 128) {
         g_top = 0;
         first_link();
     }
-    (void)t;
 }
 
 void enter(const char *text)            // RETURN in the field at the top
@@ -2618,15 +2793,8 @@ void enter(const char *text)            // RETURN in the field at the top
         submit(g_fk, text);
     else if (mode == F_SEARCH && text[0])
         search(text);
-    else if (text[0] && strcmp(text, "http://")) {
-        char u[UL];
-        copyn(u, text, sizeof u);
-        if (local(u) && strchr(u, '.') && u[0] != '/') {
-            copyn(u, "http://", sizeof u);
-            addn(u, text, sizeof u);
-        }
-        go(u);
-    }
+    else if (text[0] && strcmp(text, "http://"))
+        address(text);
 }
 
 // The window has another size (EV_SIZE: w columns, h lines under the title and the menus): the
@@ -2682,25 +2850,29 @@ void event(struct DeskEvent *e)
             g_sel = k;
             draw();
             follow();
-        }
+        } else
+            pic_click(e->key, e->col);
     } else if (e->kind == EV_SCROLL)
         event_moves(e);
     else if (e->kind == EV_MENU) {
-        if (e->ctl == 0) {              // Web: Back, Reload, FrogFind, Quit
+        if (e->ctl == 0) {              // Web: Back, Reload, With its programs, FrogFind, Quit
             if (e->key == 0)
                 back();
             else if (e->key == 1)
                 key('r');
             else if (e->key == 2)
+                key('j');
+            else if (e->key == 3)
                 go(FROG);
             else
                 g_quit = 1;
-        } else if (e->key == 0)         // Go: Address, Search
-            key('g');
-        else
-            key('s');
+        } else if (e->ctl == 1)         // Go: Address, Search
+            key(e->key == 0 ? 'g' : 's');
+        else                            // Picture: Nearer, Farther
+            pic_key(e->key == 0 ? '+' : '-');
     } else if (e->kind == EV_CLOSE)
         g_quit = 1;
+    pic_due();
 }
 
 void dump(const char *u)                // -dump: the page's lines on the output, and where it came from
@@ -2758,8 +2930,9 @@ int main(int argc, char **argv)
     setnice(0, 19);
     g_win = win_new("Web", 4, 6, C0 + 5, 14 + R0 * 7 + 11);
     win_adapt(g_win);                  // (it lays its window out for its size: plan item 174)
-    win_menu(g_win, "Web|Back (LEFT)|Reload (r)|FrogFind (h)|Quit");
+    win_menu(g_win, "Web|Back (LEFT)|Reload (r)|With its programs (j)|FrogFind (h)|Quit");
     win_menu(g_win, "Go|Address (g)|Search (s)");
+    win_menu(g_win, "Picture|Nearer (+)|Farther (-)");
     g_grid = ctl_sgrid(g_win, 1, 14, C0, R0);
     g_bar = ctl_scroll(g_win, C0 + 2, 14, R0 * 7);
     ctl_label(g_win, 1, 2, "Go:");
@@ -2767,6 +2940,12 @@ int main(int argc, char **argv)
     g_status = ctl_label(g_win, 1, 14 + R0 * 7 + 2, "");
     win_show(g_win);
     copyn(url, argc > 1 ? argv[1] : FROG, sizeof url);  // (load takes a copy of it first)
+    if (url[0] == '@') {                // @FILE: the address is in it (News: a program's arguments are short)
+        int fd = open(url + 1, O_RDONLY, 0), n = fd < 0 ? 0 : read(fd, url, sizeof url - 1);
+        if (fd >= 0)
+            close(fd);
+        url[n > 0 ? n : 0] = 0;
+    }
     if (open_page(url, 0) < 0) {
         start_page();
         end_page();

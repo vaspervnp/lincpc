@@ -61,6 +61,10 @@ cp /root/.community keep
 ./c -y remove %(hello)s
 cp keep /root/.community
 ./c -y remove 3
+echo == rooms
+cp /mnt/MY.BOX my.box
+./c -y send my.box "My rooms"
+./c list rooms
 echo == scores
 ./c scores
 echo 420 >/root/.snake
@@ -96,7 +100,7 @@ def main():
         dawn = open(os.path.join(ROOT, "build", "dawn.mus"), "rb").read()
         big = os.urandom(30000)
         first = 1                               # (the works of this Amstrad begin with 1: the other's come after)
-        for name, data in (("SUN.SCR", sun), ("HELLO.C", hello), ("DAWN.MUS", dawn)):
+        for name, data in (("SUN.SCR", sun), ("HELLO.C", hello), ("DAWN.MUS", dawn), ("MY.BOX", b"; One\n######\n#@$ .#\n######\n")):
             rig.put(name, data)
         for f in ("COMMUNIT",):
             rig.put(f, open(os.path.join(ROOT, "build", "community", f), "rb").read())
@@ -137,6 +141,8 @@ def main():
         check("a program may be run", got("get", "-rwxr-xr-x"), show("get"))
         check("the picture comes back as it was", open(rig.path("SUN2.BIN"), "rb").read()[:16384] == sun, show("get"))
         check("nothing is written over without a yes; a work that is none", got("get", "sun2.scr is there already.", "there is no such work"), show("get"))
+        check("rooms for boxes", got("rooms", "a file of rooms for boxes", "/works/5\n", "    5 room    my.box") and
+              b.go("/works/5/room/1.svg").status == 200, show("rooms"))
         check("a count that went back is put right by the site", part.get("count", "").count("It is gone from the site.") == 2 and k.ask("/api/works/3")[0] == 404, show("count"))
         check("no scores yet; then the games' best", got("scores", "kept no score", "snake: place 2 of 2, with 420", "mines-9x9: place 1 of 2, with 38",
                                                        "mines-30x16: place 1 of 1, with 512", "boxes: place 1 of 1, with 5"), show("scores"))

@@ -253,6 +253,8 @@ class Source:
                                         # the function it calls (or none)]
         self.first = []                 # #pragma first: functions (name, or start*) that go to the front of part 0
         self.part = []                  # #pragma part: functions that begin a new part (tools/mklx.py)
+        self.behind = {}                # #pragma behind function array: the array's room is behind it, in its bank
+        self.last = {}                  # #pragma last function array: at the very end of its part, not in the file
         self.speed = set()              # #pragma speed, #pragma loops: functions (name, or start*) that stay as they are
                                         # compiled, or whose loops do: ("speed" or "loops", name)
         self.linedirs = {}              # #line: path -> [(the line it is on, the file and line of the next one)]
@@ -338,6 +340,10 @@ class Source:
                         self.first += rest.split()[1:]
                     elif rest.split()[:1] == ["part"]:
                         self.part += rest.split()[1:]
+                    elif rest.split()[:1] == ["behind"] and len(rest.split()) == 3:
+                        self.behind[rest.split()[2]] = rest.split()[1]
+                    elif rest.split()[:1] == ["last"] and len(rest.split()) == 3:
+                        self.last[rest.split()[2]] = rest.split()[1]
                     elif rest.split()[:1] in (["speed"], ["loops"]):
                         self.speed.update((rest.split()[0], x) for x in rest.split()[1:])
                 else:
@@ -475,6 +481,10 @@ class Compiler:
         self.elems = source.elems
         self.speed = source.speed
         self.first = source.first
+        self.behind = source.behind
+        self.last = source.last
+        self.ends = []                  # (label, function, size)
+        self.rooms = {}                 # (function: the arrays behind it)
         self.cleans = set()             # labels of the functions that take their arguments off the stack themselves
         self.share = 1                  # see compile_file
         self.nlabel = self.nstr = self.ntemp = 0
@@ -1184,7 +1194,12 @@ class Compiler:
                 self.err("the array needs a size")
             if self.has_ctor(t):
                 self.global_ctors.append((v, []))
-            self.bss.append("%s: ds %d" % (v.label, t.size()))
+            if name in self.last:
+                self.ends.append((v.label, "_" + self.last[name], t.size()))
+            elif name in self.behind:
+                self.rooms.setdefault(self.behind[name], []).append("%s: ds %d" % (v.label, t.size()))
+            else:
+                self.bss.append("%s: ds %d" % (v.label, t.size()))
             return
         if is_const and t.arith() and not t.ptrlike():
             e = self.const_as(self.assign_expr(), t)
@@ -1195,6 +1210,12 @@ class Compiler:
             else:
                 self.consts[name] = e           # a long or a float: the node itself
             del self.globals[name]
+            return
+        if name in self.behind:
+            data, self.data = self.data, self.rooms.setdefault(self.behind[name], [])
+            self.data.append("%s:" % v.label)
+            self.initializer(t, open_dim)
+            self.data = data
             return
         self.data.append("%s:" % v.label)
         self.initializer(t, open_dim)
@@ -1351,6 +1372,8 @@ class Compiler:
                 self.emit("ld a,%d" % words)
             self.emit("ret" if bare else "jp __leave" + ("" if not words else str(words) if words <= 4 else "n"))
             self.code.extend(self.fnstrs)
+            if not f.cls:
+                self.code.extend(self.rooms.pop(f.name, ()))
         finally:
             self.fn, self.scopes, self.cleanup, self.frame, self.loops, self.ret_label, self.out, self.this_off = saved
             self.fnstrs = saved_strs
@@ -3820,6 +3843,7 @@ def compile_file(path, incdirs, share=1, lines=True, info=None):
     if info is not None:
         info["files"], info["fnames"], info["fvars"] = c.files, c.fnames, c.fvars
         info["part"] = src.part
+        info["last"] = c.ends
         info["globals"] = [(v.name, v.label, v.type) for v in c.globals.values() if v.kind == "global" and v.label]
     return c.assembler()
 
@@ -3944,7 +3968,7 @@ def write_map(path, info, symbols, lines, base, asm, sizes):
     open(path, "w").write("\n".join(out) + "\n")
 
 
-def relax(asm, incs):
+def relax(asm, incs, ends=()):
     """The compiler writes every jump inside a function as a short one (jr).
     Assemble, and turn those that RASM finds too far into jp, until none is left.
     A program of more than 64K cannot be assembled in one piece: its functions
@@ -3979,7 +4003,7 @@ def relax(asm, incs):
                 at = lambda n, h=len(head): first + n - 1 - h
             with tempfile.TemporaryDirectory() as tmp:
                 src = os.path.join(tmp, os.path.basename(asm))
-                open(src, "w").write("\n".join(text))
+                open(src, "w").write("\n".join(list(text) + ["%s equ 0" % e[0] for e in ends]))
                 r = subprocess.run(["rasm", src, "-DLX_ORG=0", "-o", os.path.join(tmp, "x")]
                                    + ["-I" + d + os.sep for d in [os.path.dirname(os.path.abspath(asm))] + incs],
                                    stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
@@ -4028,11 +4052,12 @@ def main():
     if args.file_max:
         mklx.FILE_MAX = args.file_max
     mklx.STARTS = minfo.get("part", [])
+    mklx.LASTS = minfo.get("last", [])
     mklx.LIBDEFS = {name: 1 for name in args.lib_define}
     with tempfile.TemporaryDirectory() as tmp:
         asm = (out + ".s") if args.S else os.path.join(tmp, "prog.s")
         open(asm, "w").write(text)
-        relax(asm, args.incs)
+        relax(asm, args.incs, mklx.LASTS)
         text, lines = marks_to_labels(open(asm).read())
         open(asm, "w").write(text)
         data, info = mklx.build(asm, args.pages, args.incs, args.split, args.far_stack,

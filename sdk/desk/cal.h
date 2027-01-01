@@ -7,6 +7,7 @@
 // the date it begins, the time (--:-- : the whole day), how it comes again (- once, d every day, w week,
 // m month, y year), so many minutes before it is told (- not at all), what it is. A line that begins with #
 // is left as it is. An entry of the whole day is told at 9 o'clock of its day, less those minutes.
+// The birthdays of the user's contacts (people.h) are entries too: rep 'b', in 1980, told on the day.
 #ifndef DESK_CAL_H
 #define DESK_CAL_H
 #include <string.h>
@@ -15,6 +16,7 @@
 #include <fcntl.h>
 #include <lincpc.h>
 #include "util.h"
+#include "people.h"
 
 enum { CA_TEXT = 34, CA_ALL = 1440, CA_NINE = 540, CA_NONE = -1 };
 
@@ -22,8 +24,9 @@ struct CalItem {
     int day;                            // the days since 1-1-1980 (a Tuesday)
     int min;                            // the minute of the day, CA_ALL: all of it
     int warn;                           // minutes before, CA_NONE: it is not told
-    char rep;                           // '-', 'd', 'w', 'm', 'y'
+    char rep;                           // '-', 'd', 'w', 'm', 'y'; 'b' a birthday
     char text[CA_TEXT];
+    int born;                           // the year of a birthday, 0: not known
 };
 
 int ca_y, ca_m, ca_d;                   // a date (ca_date fills them in)
@@ -71,7 +74,7 @@ int ca_on(const struct CalItem *e, int n)       // does it fall on day n (the da
         return 1;
     if (e->rep == 'w')
         return (n - e->day) % 7 == 0;
-    if (e->rep != 'm' && e->rep != 'y')
+    if (e->rep != 'm' && e->rep != 'y' && e->rep != 'b')
         return 0;
     int y = ca_y, m = ca_m, d = ca_d, yes;      // (the 31st, in a month without one: its last day)
     ca_date(e->day);
@@ -137,5 +140,33 @@ void ca_path(char *p)                   // the user's calendar
     if (strcmp(p, "/"))
         strcat(p, "/");
     strcat(p, ".calendar");
+}
+
+void ca_people(char *p)                 // and the contacts
+{
+    ca_path(p);
+    strcpy(p + strlen(p) - 9, ".contacts");
+}
+
+int ca_birth(const char *line, struct CalItem *e)       // the birthday in a contact's line: 1, or 0: there is none
+{
+    char b[12];
+    int m, d = pe_born(pe_part(line, PE_BORN, b, sizeof b), &e->born, &m);
+    if (!d || d > ca_days(1980, m))
+        return 0;
+    e->day = ca_day(1980, m, d);
+    e->min = CA_ALL;
+    e->warn = 0;
+    e->rep = 'b';
+    pe_part(line, PE_NAME, e->text, CA_TEXT - 6);       // (room for the years)
+    return 1;
+}
+
+void ca_years(struct CalItem *e, int y) // how old in year y, behind the name
+{
+    if (!e->born || y <= e->born)
+        return;
+    strcat(e->text, ", ");
+    u_num(e->text, y - e->born);
 }
 #endif

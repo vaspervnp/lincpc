@@ -50,6 +50,12 @@ p_m2:   db 0                            ; +34 1: in Mode 2 (plan item 171): a by
         jp p_skip                       ; +62 skip(utf8, n): n characters on -> bytes + 256 * characters
         jp p_sxor                       ; +65 sxor(at, mask + 256 * off, n, h): n bytes of the screen and h
                                         ;   lines, each XOR mask, from `off` bytes after the column at
+        jp p_rect                       ; +68 rect(x, y, w, h, byte): a rectangle of the desktop in one
+                                        ;   byte, what the band holds of it
+        jp p_box                        ; +71 box(x, y, w, h, byte): that, with a line of ink around it
+                                        ;   (byte + #100: the line alone)
+p_bnd:  dw 0                            ; +74 desk's band: the words bx, by, bw, bh
+p_band: dw 0                            ; +76 and its bytes
 p_old:  db 0
 p_w:    dw 0
 p_src:  dw 0
@@ -256,6 +262,19 @@ p_copy: ld a,c
         jp pe,.l
         ret
 
+; p_ent - for many lines of (p_w) bytes: IY = where in p_copy's LDIs one begins; `call p_go` with BC = (p_w)
+; then copies it (plan item 243: a line of a band took as long again to come to as to copy)
+p_ent:  ld a,(p_w)
+        neg
+        and 15
+        add a,a
+        ld c,a
+        ld b,0
+        ld iy,p_copy.l
+        add iy,bc
+        ret
+p_go:   jp (iy)
+
 ; ---- Mode 2 (plan item 171) ----------------------------------------------------------------------
 ; A byte of the band is a column of the desktop in every mode. In Mode 2 it is eight pixels of two
 ; pens where Mode 1 has four of four: the text is drawn from a font of eight pixels a cell
@@ -348,27 +367,21 @@ p_fnext: ld a,(p_m2)
         ld (ix+2),a
         ret
 
-; p_ibyte - a byte of an icon: (HL) = ((HL) & ~mask (BC)) | data (DE); in Mode 2 each pixel two,
+; p_ibyte - a byte of an icon: (HL) = ((HL) & ~mask (A)) | data (DE); in Mode 2 each pixel two,
 ; ink where the icon has pen 1 or 3. Keeps BC, DE, HL.
-p_ibyte: ld a,(p_m2)
+p_ibyte: push bc
+        ld c,a
+        ld a,(p_m2)
         or a
         jr nz,.m2
-        ld a,(bc)
+        ld a,c
         cpl
         and (hl)
         ex de,hl
         or (hl)
         ex de,hl
-        ld (hl),a
-        ret
-.m2     push bc
-        ld a,(bc)
-        ld c,a
-        rrca
-        rrca
-        rrca
-        rrca
-        or c                            ; (a pixel of the mask: a bit in either half)
+        jr .put
+.m2     ld a,c                          ; (a pixel of the mask is a bit in both halves)
         call p_dbl
         cpl
         and (hl)
@@ -380,11 +393,11 @@ p_ibyte: ld a,(p_m2)
         rrca
         call p_dbl
         or c
-        ld (hl),a
+.put    ld (hl),a
         pop bc
         ret
 
-; ib(at, data, mask): one byte of an icon (desk's, for an icon that the band cuts)
+; ib(at, data, mask): one byte of an icon (desk's, for an icon that the band cuts), its mask as it is
 p_ib:   push ix
         ld ix,6
         add ix,sp
@@ -392,8 +405,7 @@ p_ib:   push ix
         ld h,(ix+1)
         ld e,(ix+2)
         ld d,(ix+3)
-        ld c,(ix+4)
-        ld b,(ix+5)
+        ld a,(ix+4)
         call p_ibyte
         pop ix
         ret
@@ -491,6 +503,9 @@ p_sxor: push ix
 p_rfill: push ix
         ld ix,6
         add ix,sp
+.go     ld a,(p_m2)
+        or a
+        jr z,p_rfast
         ld a,(ix+3)
         call p_fset
         ld l,(ix+0)
@@ -509,6 +524,265 @@ p_rfill: push ix
         pop ix
         ret
 
+; In Modes 1 and 0 every line has the same byte: narrow ones a byte at a time, the others by p_fill, and
+; what is as wide as the band in one go.
+p_rfast: ld l,(ix+0)
+        ld h,(ix+1)
+        ld e,(ix+8)
+        ld d,(ix+9)                     ; DE = a line
+        ld b,(ix+6)
+        ld c,(ix+4)
+        ld a,c
+        cp 20
+        jr nc,.wide
+.line   push hl
+        push bc
+        ld b,c
+        ld a,(ix+2)
+.byte   ld (hl),a
+        inc hl
+        djnz .byte
+        pop bc
+        pop hl
+        add hl,de
+        djnz .line
+        pop ix
+        ret
+.wide   cp e
+        jr z,.all
+.wl     push hl
+        push bc
+        push de
+        ld b,0
+        call p_fill
+        pop de
+        pop bc
+        pop hl
+        add hl,de
+        djnz .wl
+        pop ix
+        ret
+.all    push hl
+        ld hl,0
+.mul    add hl,de
+        djnz .mul
+        ld b,h
+        ld c,l
+        pop hl
+        call p_fill
+        pop ix
+        ret
+
+; p_fill - BC bytes (17 and more) from HL on set to (ix+2), with the stack, 2.8 microseconds a byte for
+; LDI's 5: interrupts are off for 128 bytes at a time, a third of a millisecond (one would write its
+; frame under SP, where the bytes are that come next, but at the last under HL)
+p_fill: ld e,(ix+2)
+        ld d,e
+        add hl,bc                       ; from its end
+        ld a,c
+        and 7
+        jr z,.even
+        push bc
+        ld b,a
+.odd    dec hl
+        ld (hl),e
+        djnz .odd
+        pop bc
+.even   ld a,c
+        rrca
+        rrca
+        rrca
+        and 15                          ; the eights that are no whole 128
+        sla c
+        rl b
+        ld c,b                          ; and how many 128 (2400 bytes at most)
+        ld b,a
+        or a
+        jr z,.next
+.do     ld (p_dst),sp
+        di
+        ld sp,hl
+.eight  push de
+        push de
+        push de
+        push de
+        djnz .eight
+        ld hl,0
+        add hl,sp
+        ld sp,(p_dst)
+        ei
+.next   ld a,c
+        or a
+        ret z
+        dec c
+        ld b,16
+        jr .do
+
+; rect(x, y, w, h, byte): a rectangle of the desktop in one byte, what the band holds of it. box(x, y, w,
+; h, byte): the same with a line of ink around it (byte + #100: the line alone). desk had these in C, a
+; millisecond for every rectangle however small and seven for a button (plan item 243).
+p_rect: push ix
+        ld ix,6
+        add ix,sp
+p_rcgo: push iy
+        call p_clip
+        pop iy
+        jp nc,p_rfill.go
+        pop ix
+        ret
+
+p_box:  push ix
+        ld ix,6
+        add ix,sp
+        push ix                         ; the arguments as they came: p_clip writes over them
+        pop hl
+        ld de,p_arg
+        ld bc,10
+        ldir
+        ld a,(ix+9)
+        or a
+        call z,.fill
+        call .args                      ; its first line
+        ld (ix+8),#F0
+        ld (ix+6),1
+        ld (ix+7),0
+        call .fill
+        call .args                      ; its last
+        ld (ix+8),#F0
+        ld l,(ix+6)
+        ld h,(ix+7)
+        dec hl
+        ld (ix+6),1
+        ld (ix+7),0
+        ld c,(ix+2)
+        ld b,(ix+3)
+        add hl,bc
+        ld (ix+2),l
+        ld (ix+3),h
+        call .fill
+        call .args                      ; its first column
+        ld de,#8077
+        call .col
+        call .args                      ; its last
+        ld l,(ix+4)
+        ld h,(ix+5)
+        dec hl
+        ld c,(ix+0)
+        ld b,(ix+1)
+        add hl,bc
+        ld (ix+0),l
+        ld (ix+1),h
+        ld de,#10EE
+        call .col
+        pop ix
+        ret
+.args   push ix
+        pop de
+        ld hl,p_arg
+        ld bc,10
+        ldir
+        ret
+.fill   push ix                         ; (rect's end takes it)
+        jp p_rcgo
+.col    push de
+        ld (ix+4),1
+        ld (ix+5),0
+        push iy
+        call p_clip
+        pop iy
+        pop de
+        ret c
+        ld l,(ix+0)
+        ld h,(ix+1)
+        ld c,(ix+8)
+        ld b,0
+        push ix                         ; (col's end takes it)
+        ld a,(ix+6)
+        ld (ix+2),a
+        jp p_col.pens
+p_arg:  ds 10
+
+; p_clip - rect's arguments made rfill's: (ix+0) the place in the band, (ix+2) the byte, (ix+3) the line's
+; number (Mode 2), (ix+4) the width, (ix+6) the lines, (ix+8) a line of the band. CF=1: none of it is there
+p_clip: ld iy,(p_bnd)
+        ld l,(ix+2)
+        ld h,(ix+3)
+        ld e,(ix+6)
+        ld d,(ix+7)
+        ld c,(iy+2)
+        ld b,(iy+3)
+        ld a,(iy+6)
+        call .one
+        ret c
+        push hl                         ; L = the first line of it in the band
+        ld a,(ix+8)
+        ld (ix+2),a
+        ld a,l
+        add a,(iy+2)
+        ld (ix+3),a
+        ld (ix+6),e
+        ld l,(ix+0)
+        ld h,(ix+1)
+        ld e,(ix+4)
+        ld d,(ix+5)
+        ld c,(iy+0)
+        ld b,(iy+1)
+        ld a,(iy+4)
+        ld (ix+8),a
+        ld (ix+9),0
+        call .one
+        pop bc
+        ret c
+        ld (ix+4),e
+        ld h,0
+        ld de,(p_band)
+        add hl,de                       ; + the column
+        ld e,(iy+4)
+        ld d,0
+        ld a,c                          ; + the line * the band's width
+.mul    srl a
+        jr nc,.no
+        add hl,de
+.no     sla e
+        rl d
+        or a
+        jr nz,.mul
+        ld (ix+0),l
+        ld (ix+1),h
+        ret
+; HL = where, DE = how much of it, BC = where the band begins, A = how much that is (1-200) -> L = where in
+; the band, E = how much is in it; CF=1: nothing
+.one    or a
+        sbc hl,bc
+        bit 7,h
+        jr z,.in
+        add hl,de                       ; (it begins before the band)
+        ex de,hl
+        ld hl,0
+        bit 7,d
+        jr nz,.none
+.in     ld b,a
+        ld a,h
+        or a
+        jr nz,.none
+        ld a,b
+        sub l
+        jr c,.none
+        jr z,.none                      ; A = the room behind it
+        inc d
+        dec d
+        jr nz,.cut
+        inc e
+        dec e
+        jr z,.none
+        cp e
+        jr nc,.fit
+.cut    ld e,a
+.fit    or a
+        ret
+.none   scf
+        ret
+
 ; p_fline - (ix+4) bytes from HL set to (ix+2)
 p_fline: ld a,(ix+2)
         ld (hl),a
@@ -525,24 +799,28 @@ p_put:  push ix
         ld ix,6
         add ix,sp
         call p_args
+        push iy
+        call p_ent
         ld a,(ix+0)
         call p_bank
         ld e,(ix+2)
         ld d,(ix+3)
         ld l,(ix+4)
         ld h,(ix+5)
-        ld b,(ix+8)
-.line   push bc
-        push de
-        ld bc,(p_w)
-        call p_copy
-        pop de
+        ld a,(p_strd)                   ; from a line's end to the next (a line is 160 bytes at most)
+        sub (ix+6)
+        ld (.skip+1),a
+        ld a,(ix+8)
+        ld ixl,a
+.line   ld bc,(p_w)
+        call p_go
         ex de,hl
-        ld bc,(p_strd)
+.skip   ld bc,0
         add hl,bc
         ex de,hl
-        pop bc
-        djnz .line
+        dec ixl
+        jr nz,.line
+        pop iy
         jp p_done
 
 ; move(at, from, w, h, back): back = 0 top line first, each line forwards (what moves up or
@@ -653,22 +931,27 @@ p_get:  push ix
         ld bc,(p_w)
         call p_copy
         jp p_done
-.rect   ld b,a                          ; a rectangle: a window's picture into a band
-.line   push bc
-        push hl
-        push de
-        ld bc,(p_w)
-        call p_copy
-        pop hl
-        ld c,(ix+7)
-        ld b,0
+.rect   push iy                         ; a rectangle: a window's picture into a band
+        call p_ent
+        ld a,(p_strd)
+        sub (ix+6)
+        ld (.sk+1),a
+        ld a,(ix+7)
+        sub (ix+6)
+        ld (.dk+1),a
+        ld a,(ix+8)
+        ld ixl,a
+.line   ld bc,(p_w)
+        call p_go
+.sk     ld bc,0
         add hl,bc
         ex de,hl
-        pop hl
-        ld bc,(p_strd)
+.dk     ld bc,0
         add hl,bc
-        pop bc
-        djnz .line
+        ex de,hl
+        dec ixl
+        jr nz,.line
+        pop iy
         jp p_done
 
 ; ---- the cells of grids (plan item 168) ---------------------------------------------------------
@@ -1364,7 +1647,7 @@ p_col:  push ix
         ld b,(ix+7)                     ; BC = a line
         ld e,(ix+4)                     ; keep
         ld d,(ix+5)                     ; set
-        ld a,(p_m2)
+.pens   ld a,(p_m2)
         or a
         jr z,.go
         ld a,e                          ; Mode 2: a pixel is kept that is in both halves, and one
@@ -1386,14 +1669,13 @@ p_col:  push ix
 .go     ld a,(ix+2)
         or a
         jr z,.end
-.line   push af
-        ld a,(hl)
+        ld ixl,a
+.line   ld a,(hl)
         and e
         or d
         ld (hl),a
         add hl,bc
-        pop af
-        dec a
+        dec ixl
         jr nz,.line
 .end    pop ix
         ret
@@ -1408,26 +1690,54 @@ p_icon: push ix
         ld e,(ix+2)
         ld d,(ix+3)                     ; DE = the data
         ld c,(ix+4)
-        ld b,(ix+5)                     ; BC = the mask
+        ld b,(ix+5)                     ; BC = the masks
+        ld a,(ix+6)
+        call p_ic
+        pop ix
+        ret
+
+; p_ic - icon BC (its masks: a byte a row, the first column's four pixels in the high half), DE (its data)
+; over what is at HL, A = a line; p_i1: 1, its first column only (the band ends after it)
+p_i1:   db 0
+p_ic:   dec a
+        ld (.step+1),a
         ld a,7
 .row    push af
+        ld a,(bc)
+        call .half
         call p_ibyte
         inc hl
-        inc bc
         inc de
+        ld a,(p_i1)
+        or a
+        jr nz,.one
+        ld a,(bc)
+        rlca
+        rlca
+        rlca
+        rlca
+        call .half
         call p_ibyte
+.one    inc de
         inc bc
-        inc de
-        push de
-        ld e,(ix+6)
-        ld d,(ix+7)
-        dec de
-        add hl,de                       ; (the next line, back the cell's second byte)
-        pop de
+        push bc
+.step   ld bc,0                         ; (the next line, back the cell's second byte)
+        add hl,bc
+        pop bc
         pop af
         dec a
         jr nz,.row
-        pop ix
+        ret
+.half   push bc                         ; A = its high half, in both
+        ld c,a
+        rrca
+        rrca
+        rrca
+        rrca
+        xor c
+        and 15
+        xor c
+        pop bc
         ret
 
 ; p_bshow - bshow(at, from, w, h, line): h lines of w bytes from memory (the band, in HIGH: seen
@@ -1448,6 +1758,9 @@ p_bshow: push ix
         ld l,(ix+0)
         ld h,(ix+1)
         call p_sat
+        ld a,(p_m0)
+        or a
+        jr z,.fast
         ld b,(ix+6)
 .line   push bc
         push hl
@@ -1464,6 +1777,34 @@ p_bshow: push ix
         call p_next
         pop bc
         djnz .line
+        jp p_done
+.fast   push iy                         ; Modes 1 and 2: a byte is a byte
+        call p_ent
+        ex de,hl
+        ld hl,(p_src)
+        ld a,(ix+8)
+        sub (ix+4)
+        ld (.skip+1),a
+        ld a,(ix+6)
+        ld ixl,a
+.fl     push de
+        ld bc,(p_w)
+        call p_go
+.skip   ld bc,0
+        add hl,bc
+        pop de
+        ld a,d
+        add a,8
+        ld d,a
+        cp #80
+        jr c,.fn
+        ex de,hl
+        ld bc,#C050
+        add hl,bc
+        ex de,hl
+.fn     dec ixl
+        jr nz,.fl
+        pop iy
         jp p_done
 
 ; p_grows - grows(params): rows of a grid into the band, from the text bank, which stays in the
@@ -1653,111 +1994,69 @@ p_grows: push ix
         ldir
         ret
 
-; p_gicons - the icons of the row whose text is at params +2 (+20 icons, +22 their masks, +24 how many):
-; icon k + 1 two cells wide over the glyphs (the last cell of the band: its first byte alone)
-p_gn:   db 0                            ; the cells
-p_gcell: db 0                           ; this one
+; p_gicons - the icons of the row whose text is at params +2 (+20 icons, +22 their masks): icon k + 1 two
+; cells wide over the glyphs (the last cell of the band: its first byte alone). (Its loop looked every cell
+; up through the params, 60 microseconds each, 2.4 ms a row of a list that has icons: plan item 243.)
 p_gicons:
         ld a,4
         call p_gw
-        ld a,l
-        ld (p_gn),a
-        xor a
-        ld (p_gcell),a
-.cell   ld a,2
+        ld b,l                          ; the cells
+        ld c,l
+        ld a,2
         call p_gw                       ; the row's text
-        ld a,(p_gcell)
-        ld e,a
-        ld d,0
-        add hl,de
-        ld a,(hl)
-        or a
-        jr z,.next
-        cp 32
-        jr nc,.next
+.cell   ld a,(hl)
         dec a
-        ld e,a                          ; k
-        ld a,24
-        call p_gw
-        ld a,e
-        cp l
-        jr nc,.next
-        ld l,e                          ; DE = k * 14
-        ld h,0
-        add hl,hl
+        cp 31
+        jr c,.icon
+.next   inc hl
+        djnz .cell
+        ret
+.icon   push hl
+        push bc
+        ld l,a                          ; k
+        ld a,b
+        cp 2
+        ld a,0
+        rla                             ; 1: the last cell
+        ld (p_i1),a
+        ld a,c
+        sub b
+        ld c,a
+        ld b,0                          ; BC = which cell
+        ld h,b
         ld d,h
         ld e,l
         add hl,hl
         add hl,hl
         add hl,hl
-        or a
-        sbc hl,de
+        sbc hl,de                       ; k * 7
         ex de,hl
-        ld a,12                         ; icon(at, data, mask, line)
+        ld a,12
         call p_gw
-        push hl
+        ld a,l                          ; a line
+        push af
+        xor a
+        call p_gw
+        add hl,bc
+        push hl                         ; where
         ld a,22
         call p_gw
         add hl,de
-        push hl
+        ld b,h
+        ld c,l                          ; its masks
         ld a,20
         call p_gw
         add hl,de
-        push hl
-        ld a,0
-        call p_gw
-        ld a,(p_gcell)
-        ld e,a
-        ld d,0
         add hl,de
-        push hl
-        push hl                         ; (where desk_call's address would be)
-        ld a,(p_gcell)
-        inc a
-        ld hl,p_gn
-        cp (hl)
-        jr nc,.one
-        call p_icon
-        jr .done
-.one    call p_icon1
-.done   ld hl,10
-        add hl,sp
-        ld sp,hl
-.next   ld hl,p_gcell
-        inc (hl)
-        ld a,(hl)
-        ld hl,p_gn
-        cp (hl)
-        jr c,.cell
-        ret
-
-; p_icon1 - icon1(at, data, mask, line): an icon's first column only (the band ends after it)
-p_icon1: push ix
-        ld ix,6
-        add ix,sp
-        ld l,(ix+0)
-        ld h,(ix+1)
-        ld e,(ix+2)
-        ld d,(ix+3)
-        ld c,(ix+4)
-        ld b,(ix+5)
-        ld a,7
-.row    push af
-        call p_ibyte
-        inc bc
-        inc bc
-        inc de
-        inc de
-        push de
-        ld e,(ix+6)
-        ld d,(ix+7)
-        add hl,de
-        pop de
+        ex de,hl                        ; its data
+        pop hl
         pop af
-        dec a
-        jr nz,.row
-        pop ix
-        ret
+        call p_ic
+        xor a
+        ld (p_i1),a
+        pop bc
+        pop hl
+        jr .next
 
 ; p_gw - A = an offset into grows' params -> HL = the word there
 p_gw:   ld hl,(p_gpar)

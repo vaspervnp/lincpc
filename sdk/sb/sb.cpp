@@ -7,6 +7,9 @@
 //      on the PC:   tools/lcc.py sdk/sb/sb.cpp -o SB --pages 96
 //                   g++ -DPC -fpermissive -w -o sb sdk/sb/sb.cpp      (the same, for the tests)
 //
+// The compiler (sbc.cpp, plan item 240) and what its programs run on (sbrun.cpp) are made of this file too: SBC is
+// defined for the one, which reads and does not run, and RUN for the other, which has no source to read.
+//
 // The program is read a line at a time and kept as tokens (a byte a keyword, a number as its two
 // bytes, a name as the number of its symbol), with the places a block's words lead to written
 // behind them once it is all there (link). The interpreter then walks the tokens.
@@ -39,7 +42,11 @@ int memrun(const char *s, int n, int lo, int hi)        // (the SDK's: how many 
         i++;
     return i;
 }
+#ifdef SBC                              // (the compiler on the PC makes what it makes on the CPC)
+enum { POOL = 12840, NSYM = 160, NLAB = 100, NAMES = 1500 };
+#else
 enum { POOL = 60000, NSYM = 400, NLAB = 300, NAMES = 6000 };
+#endif
 #else
 #include <unistd.h>
 #include <fcntl.h>
@@ -50,13 +57,19 @@ enum { POOL = 60000, NSYM = 400, NLAB = 300, NAMES = 6000 };
 // turns took minutes: `make test-sb` looks at SB.map); what ties the blocks together, reads the
 // file and draws is behind them in the source, and so in the parts after. The small routines all
 // of them use are in each part.
+#ifndef RUN
 #pragma first tokenise declare konst sym_new sym_find label_get name_add
 #pragma first load_file stmt_end cnum data_here
 #pragma first cstr emit is_alpha lower hexval
+#endif
 #pragma everypart tnext tmp rdw peekw pokew need num inum inum_of str getw putw at_end is_digit fail alloc
 #define W16
 #define w16 int
+#ifdef RUN
+enum { POOL = 12840, NSYM = 160, NLAB = 100, NAMES = 2 };
+#else
 enum { POOL = 12840, NSYM = 160, NLAB = 100, NAMES = 1500 };  // (13300 before the desktop's words, item 186)
+#endif
 #endif
 
 // ---------------------------------------------------------------- tokens
@@ -78,6 +91,7 @@ enum { K_FIRST = 128,
     F_POINT,
     F_WINDOW, F_LABEL, F_BUTTON, F_FIELD, F_LIST, F_GRID, F_EVENT, F_EVWIN, F_EVCTL, F_EVKEY, F_EVCOL, F_EVTEXT,
     O_MOD, O_AND, O_OR, O_XOR, O_NOT, K_LAST };
+#ifndef RUN
 const char *g_kw[K_LAST - K_FIRST] = {
     "let", "goto", "gosub", "return", "end", "on", "if", "then", "else", "elseif", "endif",
     "while", "wend", "repeat", "until", "for", "to", "step", "next", "exit", "data", "read",
@@ -95,6 +109,7 @@ const char *g_kw[K_LAST - K_FIRST] = {
     "mod", "and", "or", "xor", "not" };
 
 const char *g_evn[7] = { "click", "close", "key", "enter", "select", "menu", "grid" };
+#endif
 
 // ---------------------------------------------------------------- errors
 enum { E_SYNTAX = 1, E_CHAR, E_LONG, E_NAME, E_LABEL, E_LABEL2, E_TYPE, E_BIG, E_CONST, E_TWICE,
@@ -271,6 +286,7 @@ int hexval(int c)
     return is_digit(c) ? c - '0' : c >= 'a' && c <= 'f' ? c - 'a' + 10 : -1;
 }
 
+#ifndef RUN
 // one line of source -> g_tok. What kind of name a word is depends on where it stands: after goto,
 // gosub and restore and behind @ it is a label; in a proc's brackets and after local a name of
 // the procedure's own.
@@ -557,6 +573,7 @@ void tokenise(const char *s)
     }
     emit(T_EOL);
 }
+#endif
 
 // the token after the one at p
 char *tnext(char *p)                    // (in the order of how often: a word of the language went
@@ -868,9 +885,9 @@ void primary()
         args2(&a, &ta);
         if (ta != vt) {                 // fixed if either is
             if (ta == TY_FIX)
-                vi <<= 4;
+                vi = W16(vi << 4);
             else
-                a <<= 4;
+                a = W16(a << 4);
             vt = TY_FIX;
         }
         if (c == F_MIN ? a < vi : a > vi)
@@ -1056,7 +1073,7 @@ void store(int i)                       // the value into g_at
     if (vt == TY_STR)
         fail(E_TYPE);
     if (t == TY_FIX)
-        pokew(g_at, vt == TY_FIX ? vi : vi << 4);
+        pokew(g_at, vt == TY_FIX ? vi : W16(vi << 4));
     else {
         if (vt == TY_FIX)
             vi >>= 4;
@@ -1179,9 +1196,9 @@ void bin(int min)                       // (min: the lowest level taken, from 1)
             if (p == 7 || p == 5) {     // + - and the comparisons: an integer with a fixed is made fixed
                 if (ta != vt) {
                     if (ta == TY_FIX)
-                        vi <<= 4;
+                        vi = W16(vi << 4);
                     else
-                        a <<= 4;
+                        a = W16(a << 4);
                     vt = TY_FIX;
                 }
                 if (p == 7) {
@@ -1256,9 +1273,11 @@ extern int g_fast;
 
 void expr()
 {
+#ifndef SBC
 #ifndef PC
     if (g_fast && sb_expr())            // whole numbers and plain variables: done
         return;
+#endif
 #endif
     if (++g_depth > 10)                 // (brackets and functions inside each other: the stack is small)
         fail(E_EXPR);
@@ -1485,7 +1504,11 @@ char *declare(char *line)               // -> the line's end
 }
 
 // ---------------------------------------------------------------- the screen and the keys
+#ifdef SBC
+char g_out[2];
+#else
 char g_out[160];
+#endif
 int g_on;
 int g_raw;                              // the keys come as they are pressed (after the first inkey$)
 char g_keys[16];                        // keys read while looking for CTRL+C
@@ -1538,14 +1561,13 @@ void outn(int v)
 int inkey() { return 0; }
 void keys_end() {}
 #else
-enum { NDELAY = 16 };                   // (ttymode: keys as they are pressed, and reading does not wait)
+enum { NDELAY = 20 };                   // (ttymode: keys as they are pressed, reading does not wait, CTRL+C ends the
+                                        // program: until plan item 240 only where it waited for a frame or a key)
 
-void keys_poll()                        // what was typed, into g_keys; CTRL+C stops the program
+void keys_poll()                        // what was typed, into g_keys
 {
     char c;
     while (g_kn < 16 && read(0, &c, 1) > 0) {
-        if (c == 3)
-            fail(R_STOP);
         g_keys[g_kn++] = c;
     }
 }
@@ -1661,15 +1683,25 @@ int g_fast;                             // the tokens are what sb_fast() thinks 
 int hc, ha, hb, hi;                     // run()'s own, for the statements of a loop: not on the stack,
 char *hf, *hq, *hr;                     // where every use costs twice the time
 
+#ifdef RUN
+int g_one;
+void native_timer(unsigned pos);        // (sbrun.cpp)
+#endif
+
 void run(int until)                     // to the program's end, or until the stack is back at `until`
 {
     char name[64];
     g_until = until;
     for (;;) {
         int c, a, b, i;
+#ifdef RUN
+        if (g_one-- <= 0)               // (a compiled program has single statements done here)
+            return;
+#else
 #ifndef PC
         if (g_fast)
             sb_fast();
+#endif
 #endif
         hc = *ip;
         if (hc == T_VAR) {
@@ -1688,6 +1720,7 @@ void run(int until)                     // to the program's end, or until the st
                 assign();
             continue;
         }
+#ifndef RUN                             // (where a compiled program goes is its machine code's: all of these words)
         if (hc == K_NEXT) {
             hf = g_prog + *(unsigned w16 *)(ip + 1);
             ip += 4;
@@ -1713,6 +1746,7 @@ void run(int until)                     // to the program's end, or until the st
                 ip = g_prog + *(unsigned w16 *)(hr + 4);
             continue;
         }
+#endif
         c = hc;
         if (c == T_EOL) {
             if (++ip >= g_prog + g_ptop)
@@ -1732,6 +1766,7 @@ void run(int until)                     // to the program's end, or until the st
             continue;
         }
         ip++;
+#ifndef RUN
         // (the words a loop is made of first: the switch below looks at its cases one by one)
         if (c == K_IF) {
             hq = ip;
@@ -1789,6 +1824,7 @@ void run(int until)                     // to the program's end, or until the st
                 return;
             continue;
         }
+#endif
         if (c >= K_INK && c <= K_MUSIC) {     // the screen and sound, and frame: a game's loop has them,
             a = c - K_INK;                    // and the switch below looks at its cases one by one
             a = args(g_amin[a], g_amax[a]);
@@ -1827,6 +1863,7 @@ void run(int until)                     // to the program's end, or until the st
                 flush();
             }
             break;
+#ifndef RUN
         case K_END:
             ip = g_prog + g_ptop;
             return;
@@ -1835,7 +1872,8 @@ void run(int until)                     // to the program's end, or until the st
             if (a)
                 jump(a);
             else {                      // (a one-line if's: the line's end, looked for once)
-                hq = ip;
+                hq = ip;                // (behind the three bytes that are the place's: until plan item 240
+                ip += 3;                // it began with them, and what was behind else was done as well)
                 while (*ip)
                     ip = tnext(ip);
                 putw(hq, ip - g_prog);
@@ -1863,12 +1901,12 @@ void run(int until)                     // to the program's end, or until the st
             assign();
             need(K_TO);
             num();
-            a = fx ? (vt == TY_FIX ? vi : vi << 4) : (vt == TY_FIX ? vi >> 4 : vi);
+            a = fx ? (vt == TY_FIX ? vi : W16(vi << 4)) : (vt == TY_FIX ? vi >> 4 : vi);
             b = fx ? 16 : 1;
             if ((*ip & 255) == K_STEP) {
                 ip++;
                 num();
-                b = fx ? (vt == TY_FIX ? vi : vi << 4) : vi;
+                b = fx ? (vt == TY_FIX ? vi : W16(vi << 4)) : vi;
                 if (!fx && vt == TY_FIX)
                     fail(E_TYPE);
                 if (!b)
@@ -1883,6 +1921,7 @@ void run(int until)                     // to the program's end, or until the st
                 jump(after);
             break;
         }
+#endif
         case K_LOCATE: case K_CLS: case K_MODE: case K_PEN: case K_PAPER:
         case K_FRAME: case K_PAUSE: case K_EVERY: case K_AFTER: case K_POKE: case K_DPOKE:
         case K_RANDOMIZE: case K_LOAD: case K_SAVE: case K_READ: case K_RESTORE: case K_ON:
@@ -1922,6 +1961,9 @@ void run(int until)                     // to the program's end, or until the st
 }
 
 // ---------------------------------------------------------------- what runs now and then
+#ifdef SBC                              // (the compiler has no use for it)
+int sine(int a) { return 0; }
+#else
 int g_stab[64] = { 0, 6, 13, 19, 25, 31, 38, 44, 50, 56, 62, 68, 74, 80, 86, 92, 98, 104, 109, 115, 121,
     126, 132, 137, 142, 147, 152, 157, 162, 167, 172, 177, 181, 185, 190, 194, 198, 202, 206, 209, 213,
     216, 220, 223, 226, 229, 231, 234, 237, 239, 241, 243, 245, 247, 248, 250, 251, 252, 253, 254, 255,
@@ -1935,6 +1977,7 @@ int sine(int a)                         // times 256; a full turn is 256
     v = q == 64 ? 256 : g_stab[q];
     return a & 128 ? -v : v;
 }
+#endif
 
 unsigned g_seed = 1;
 int rnd16()
@@ -2141,11 +2184,15 @@ void frames(int n)                      // n frames go by: the wait, then the ti
                     } else
                         g_tlab[t] = 0;
                     g_intimer = 1;
+#ifdef RUN
+                    native_timer(pos);
+#else
                     int depth = g_sp;
                     gosub(pos);
                     int keep = g_until;
                     run(depth);
                     g_until = keep;
+#endif
                     g_intimer = 0;
                 }
         flush();
@@ -2173,6 +2220,7 @@ void data_item()                        // the next item of the data, worked out
     ip = save;
 }
 
+#ifndef RUN
 // ---------------------------------------------------------------- the blocks' words tied together
 enum { B_IF, B_WHILE, B_REPEAT, B_FOR, B_PROC };
 char g_bkind[16];
@@ -2378,9 +2426,27 @@ void link()
         }
 }
 
+#endif
+
+#ifdef SBC                              // (nothing runs in the compiler: what names these is left out)
+int g_gm, g_cx, g_cy, g_snd;
+void gtext(const char *s, int n) {}
+void gmode(int m) {}
+void gcls() {}
+void gclose() {}
+void gstmt(int c, int n) {}
+void snd_poll() {}
+int gfunc(int c, int a, int b) { return 0; }
+int dfunc(int c) { return 0; }
+int dtext(char *t) { return 0; }
+void dstmt(int c) {}
+void dclose() {}
+#else
 #include "sbgfx.h"
 #include "sbdesk.h"
+#endif
 
+#ifndef RUN
 // ---------------------------------------------------------------- the pictures' rows
 // pixels mode, "row", ...: screen bytes (masked: a mask before each). A byte's pixels come one
 // after the other, each with the bits of the byte's last pixel in its pen (pat), the byte so far
@@ -2445,6 +2511,7 @@ void rows(int masked)
 // and these are called once a line, a call into another part each: 0.2 ms.)
 int g_rn, g_rp, g_rfd, g_reof;
 long g_rgot;                            // bytes of the file read so far
+#endif
 
 int line_of(char *at)                   // the line that place is in
 {
@@ -2474,6 +2541,7 @@ int srcline(int l)                      // its number in its file
     return n;
 }
 
+#ifndef RUN
 int getline(char *to);                  // (behind load(): the two in one part)
 
 void load(const char *file, int depth)
@@ -2558,8 +2626,10 @@ int getline(char *to)                   // a line of the file (255 characters), 
     return any ? n : -1;
 }
 
+#endif
 int g_wait;                             // sb -w: the window it runs in closes with it, so it waits
 
+#ifndef RUN
 void kw_index()                         // before anything is read: no name yet, and the language's
 {                                       // words by the sum of their first two letters and their last
     int k;                              // (g_kh, g_kx: 32 + 124 bytes of the 168 between g_tok and g_rb)
@@ -2575,6 +2645,8 @@ void kw_index()                         // before anything is read: no name yet,
         g_kh[c] = k;
     }
 }
+
+#endif
 
 void ended()
 {
@@ -2593,6 +2665,21 @@ void ended()
 #endif
 }
 
+#ifndef RUN
+void konsts()                           // the names that the language brings with it
+{
+    konst("true", -1);
+    konst("false", 0);
+    konst("key_up", 0); konst("key_right", 1); konst("key_down", 2); konst("key_left", 8);
+    konst("key_copy", 9); konst("key_return", 18); konst("key_shift", 21); konst("key_ctrl", 23);
+    konst("key_p", 27); konst("key_o", 34); konst("key_space", 47); konst("key_x", 63);
+    konst("key_esc", 66); konst("key_q", 67); konst("key_a", 69); konst("key_z", 71);
+    konst("joy_up", 1); konst("joy_down", 2); konst("joy_left", 4); konst("joy_right", 8);
+    konst("joy_fire2", 16); konst("joy_fire", 32);
+}
+#endif
+
+#ifndef NOMAIN
 int main(int argc, char **argv)
 {
     int check = argc > 2 && !strcmp(argv[1], "-c");
@@ -2609,14 +2696,7 @@ int main(int argc, char **argv)
     g_tty = isatty(1);
     stackguard();                       // (a stack that runs out ends the program, and says so)
 #endif
-    konst("true", -1);
-    konst("false", 0);
-    konst("key_up", 0); konst("key_right", 1); konst("key_down", 2); konst("key_left", 8);
-    konst("key_copy", 9); konst("key_return", 18); konst("key_shift", 21); konst("key_ctrl", 23);
-    konst("key_p", 27); konst("key_o", 34); konst("key_space", 47); konst("key_x", 63);
-    konst("key_esc", 66); konst("key_q", 67); konst("key_a", 69); konst("key_z", 71);
-    konst("joy_up", 1); konst("joy_down", 2); konst("joy_left", 4); konst("joy_right", 8);
-    konst("joy_fire2", 16); konst("joy_fire", 32);
+    konsts();
     if (setjmp(g_jmp)) {
         flush();
         gclose();
@@ -2670,3 +2750,4 @@ int main(int argc, char **argv)
     ended();
     return 0;
 }
+#endif

@@ -2,7 +2,7 @@
 //
 //      community login [CODE]              once, with a code from the site
 //      community send FILE [TITLE [DESCRIPTION]]
-//      community list [KIND] [WORDS]       KIND: programs, pictures, music, source
+//      community list [KIND] [WORDS]       KIND: programs, pictures, music, source, rooms
 //      community show N                    a work's description
 //      community get N [FILE]
 //      community remove N                  one of one's own
@@ -107,7 +107,7 @@ int send(int argc, char **argv)
         if (ask("Title: ", title, 61) < 0 || ask("Description (one line, or nothing): ", text, 251) < 0)
             return 1;
     }
-    printf("%s, a %s, goes to the site under the name %s.\n", cm_base(path), kind == 3 ? "source text" : kind == 2 ? "song" : cm_kinds[kind], cm_user);
+    printf("%s, a %s, goes to the site under the name %s.\n", cm_base(path), kind == 4 ? "file of rooms for boxes" : kind == 3 ? "source text" : kind == 2 ? "song" : cm_kinds[kind], cm_user);
     printf("What you send is PUBLIC: everybody can see it, download it and\npass it on. Nothing personal, nothing that is not yours.\n");
     if (!sure("Send it (y/n)? "))
         return 1;
@@ -151,7 +151,7 @@ int list(int argc, char **argv)
     char p[96];
     int page = 1, kind = -1;
     if (argc)
-        for (int k = 0; k < 4 && kind < 0; k++)
+        for (int k = 0; k < 5 && kind < 0; k++)
             if (!memcmp(argv[0], cm_kinds[k], strlen(cm_kinds[k])))
                 kind = k;
     if (kind >= 0) {

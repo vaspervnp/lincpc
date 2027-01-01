@@ -26,15 +26,15 @@ struct Work {
     char title[TITLE];
 };
 Work g_w[ROWS];
-int g_n, g_more, g_page = 1, g_show;    // g_show: 0 all, 1-4 a kind, 5 the games, 6 a game's table
+int g_n, g_more, g_page = 1, g_show;    // g_show: 0 all, 1-5 a kind, 6 the games, 7 a game's table
 int g_sel = -1, g_game;
 int g_win, g_list, g_status, g_bshow, g_bget, g_blog, g_quit;
 char g_find[36];
 char g_path[80];
 char g_l[256];
 int g_step;
-const char *g_name[6] = {"Show: All", "Show: Programs", "Show: Pictures", "Show: Music", "Show: Source", "Show: Scores"};
-const char *g_kind[4] = {"prog", "pict", "song", "text"};
+const char *g_name[7] = {"Show: All", "Show: Programs", "Show: Pictures", "Show: Music", "Show: Source", "Show: Rooms", "Show: Scores"};
+const char *g_kind[5] = {"prog", "pict", "song", "text", "room"};
 
 void status(const char *s)
 {
@@ -190,14 +190,14 @@ void show_list()
     grid_mark(g_win, g_list, -1);
     for (int r = 0; r < g_n; r++) {
         Work *w = &g_w[r];
-        if (g_show < 5) {
+        if (g_show < 6) {
             put(g_list, r, 0, g_kind[w->kind], 4);
             put(g_list, r, 6, w->title, 34);
         } else
             put(g_list, r, 2, w->title, 24);
-        put(g_list, r, g_show < 5 ? X_BY : 28, w->by, 16);
-        put(g_list, r, g_show < 5 ? X_SIZE : 46, w->size, 6);
-        if (g_show == 5 && w->size[0])
+        put(g_list, r, g_show < 6 ? X_BY : 28, w->by, 16);
+        put(g_list, r, g_show < 6 ? X_SIZE : 46, w->size, 6);
+        if (g_show == 6 && w->size[0])
             put(g_list, r, 53, w->file, 8);
     }
 }
@@ -214,7 +214,7 @@ void load()                             // the page from the site, into the wind
     status("Asking the site...");
     g_n = g_more = 0;
     g_sel = -1;
-    if (g_show < 5) {
+    if (g_show < 6) {
         strcpy(p, "/api/works?page=");
         cm_num(p + 16, g_page);
         if (g_show) {
@@ -236,7 +236,7 @@ void load()                             // the page from the site, into the wind
         }
     } else {
         strcpy(p, "/api/scores");
-        if (g_show == 6) {
+        if (g_show == 7) {
             strcat(p, "/");
             strcat(p, cm_game[g_game]);
         }
@@ -257,11 +257,11 @@ void load()                             // the page from the site, into the wind
         for (int k = 0; k < 6; k++) {
             strcpy(f, g_l);
             char *s = cm_field(f, k);
-            if (g_show < 5) {
+            if (g_show < 6) {
                 if (k == 0)
                     w->id = atoi(s);
                 else if (k == 1)
-                    w->kind = *s == 's' ? 3 : *s == 'm' ? 2 : s[1] == 'i' ? 1 : 0;
+                    w->kind = *s == 'r' ? 4 : *s == 's' ? 3 : *s == 'm' ? 2 : s[1] == 'i' ? 1 : 0;
                 else if (k == 2)
                     figure(w->size, atol(s));
                 else if (k == 3)
@@ -270,7 +270,7 @@ void load()                             // the page from the site, into the wind
                     memcpy(w->file, s, strlen(s) > 14 ? 14 : strlen(s));
                 else
                     memcpy(w->title, s, cut(s, 60, TITLE - 1));
-            } else if (g_show == 5) {   // id, name, unit, best, who
+            } else if (g_show == 6) {   // id, name, unit, best, who
                 if (k == 1)
                     memcpy(w->title, s, cut(s, 24, 24));
                 else if (k == 3)
@@ -300,9 +300,9 @@ void load()                             // the page from the site, into the wind
     desk_busy(0);
     if (r != 200)
         status(cm_say);
-    else if (g_show == 5)
-        status("Click a game: its table");
     else if (g_show == 6)
+        status("Click a game: its table");
+    else if (g_show == 7)
         status(g_n ? cm_game[g_game] : "Nobody has sent a score yet");
     else if (!g_n)
         status("Nothing was found");
@@ -319,13 +319,13 @@ void choose(int r)                      // a line of the list
 {
     if (r < 0 || r >= g_n)
         return;
-    if (g_show == 5) {
+    if (g_show == 6) {
         g_game = r;
-        g_show = 6;
+        g_show = 7;
         load();
         return;
     }
-    if (g_show == 6)
+    if (g_show == 7)
         return;
     g_sel = r;
     grid_mark(g_win, g_list, r);
@@ -483,7 +483,7 @@ void send()
     }
     g_page = 1;
     g_find[0] = 0;
-    if (g_show >= 5) {
+    if (g_show >= 6) {
         g_show = 0;
         ctl_text(g_win, g_bshow, g_name[0]);
         ctl_text(g_win, g_bget, "Get");
@@ -523,7 +523,7 @@ void mine()                             // the games' best of this home
         return;
     }
     http_close(&cm_h);
-    g_show = 5;
+    g_show = 6;
     load();
     status("They are on the site");
 }
@@ -557,22 +557,22 @@ int main()
         else if (e.kind == EV_KEY && e.text[0] == 27 && e.text[1] == '[') {
             if (e.text[2] == 'A' && g_sel > 0)
                 choose(g_sel - 1);
-            else if (e.text[2] == 'B' && g_show < 5)
+            else if (e.text[2] == 'B' && g_show < 6)
                 choose(g_sel + 1);
-        } else if (e.kind == EV_KEY && e.text[0] == '\n' && g_show < 5)
+        } else if (e.kind == EV_KEY && e.text[0] == '\n' && g_show < 6)
             get();
         else if (e.kind != EV_CLICK)
             continue;
         else if (e.ctl == g_bshow) {
-            g_show = g_show >= 5 ? 0 : g_show + 1;
+            g_show = g_show >= 6 ? 0 : g_show + 1;
             g_page = 1;
             ctl_text(g_win, g_bshow, g_name[g_show]);
-            ctl_text(g_win, g_bget, g_show == 5 ? "Send mine" : "Get");
+            ctl_text(g_win, g_bget, g_show == 6 ? "Send mine" : "Get");
             load();
         } else if (e.ctl == find) {
             if (prompt("Find", "Words of a title, a file,", "or somebody's name (none: all):", g_find)) {
                 g_page = 1;
-                if (g_show >= 5) {
+                if (g_show >= 6) {
                     g_show = 0;
                     ctl_text(g_win, g_bshow, g_name[0]);
                     ctl_text(g_win, g_bget, "Get");
@@ -580,7 +580,7 @@ int main()
                 load();
             }
         } else if (e.ctl == g_bget) {
-            if (g_show >= 5)
+            if (g_show >= 6)
                 mine();
             else
                 get();
@@ -588,13 +588,13 @@ int main()
             send();
         else if (e.ctl == g_blog)
             login();
-        else if (e.ctl == left && (g_page > 1 || g_show == 6)) {
-            if (g_show == 6)
-                g_show = 5;
+        else if (e.ctl == left && (g_page > 1 || g_show == 7)) {
+            if (g_show == 7)
+                g_show = 6;
             else
                 g_page--;
             load();
-        } else if (e.ctl == right && g_more && g_show < 5) {
+        } else if (e.ctl == right && g_more && g_show < 6) {
             g_page++;
             load();
         }

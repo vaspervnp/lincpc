@@ -110,6 +110,9 @@ code, .mono, pre { font-family: var(--mono); font-size: .92em; }
 .kind.program { background-image: url("../img/program.svg"); }
 .kind.music { background-image: url("../img/music.svg"); }
 .kind.source { background-image: url("../img/source.svg"); }
+.rooms { list-style: none; margin: 1rem 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 15rem), 1fr)); gap: 1.2rem; }
+.rooms img { display: block; width: 100%; height: auto; border: 2px solid var(--black); }
+.rooms strong { margin-right: .5rem; overflow-wrap: anywhere; }
 .picture { width: min(100%, 48rem); height: auto; display: block; border: 2px solid var(--black); image-rendering: pixelated; }
 pre { background: #fff; border: 2px solid var(--black); padding: .8rem 1rem; overflow: auto; max-height: 40rem; margin: 1rem 0; line-height: 1.4; tab-size: 4; }
 pre.term { background: var(--black); color: var(--yellow); max-height: none; }

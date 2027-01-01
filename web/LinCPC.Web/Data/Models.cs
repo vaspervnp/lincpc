@@ -12,7 +12,7 @@ public class AppUser : IdentityUser
     public bool Greek { get; set; }                 // the language of the mails to them
 }
 
-public enum Kind { Program, Picture, Music, Source }
+public enum Kind { Program, Picture, Music, Source, Room }
 
 /// <summary>Something that was left here from an Amstrad. The bytes are a file of their own (WorkFiles).</summary>
 public class Work

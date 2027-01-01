@@ -5,13 +5,14 @@ using System.Text.RegularExpressions;
 
 namespace LinCPC.Web.Reader;
 
-/// <summary>What an Amstrad asks for: an address, whole or only its text, which part of it, a page or a picture.</summary>
-public sealed record Wanted(Uri At, bool Whole, int Part, bool Picture);
+/// <summary>What an Amstrad asks for: an address, whole or only its text, which part of it, a page or a picture, or with its programs.</summary>
+public sealed record Wanted(Uri At, bool Whole, int Part, bool Picture, bool Live = false);
 
 /// <summary>
 /// The addresses under /api/web/ (docs/DESKTOP.md, "Through the site"): s/HOST/PATH?QUERY stands for
 /// https://HOST/PATH?QUERY and h/... for http. S and H: the whole page, not only its text; a number behind the letter:
-/// that part of it; i in front: a picture. Web keeps 200 letters of an address, and each takes it time, so a long one is s-ID/HOST/..., the ID
+/// that part of it; i in front: a picture. j is https as s is, and k http, opened in the site's browser (LiveAddress has
+/// what comes then). Web keeps 200 letters of an address, and each takes it time, so a long one is s-ID/HOST/..., the ID
 /// known here for a day (in memory: nothing is written down about who reads what), the rest of it only to be seen.
 /// </summary>
 public sealed partial class PageAddress
@@ -21,7 +22,7 @@ public sealed partial class PageAddress
 
     readonly ConcurrentDictionary<string, (string Tail, DateTime Until)> _long = new();
 
-    [GeneratedRegex(@"^(i?)([shSH])(\d{0,3})(?:-([a-z0-9]{12}))?/(.+)$", RegexOptions.Singleline)]
+    [GeneratedRegex(@"^(i?)([shSHjk])(\d{0,3})(?:-([a-z0-9]{12}))?/(.+)$", RegexOptions.Singleline)]
     private static partial Regex Form();
 
     /// <summary>raw: the request's target as it came. null: that is no address, or one that is not known any more.</summary>
@@ -43,15 +44,15 @@ public sealed partial class PageAddress
             rest = q < 0 ? o.Tail : o.Tail.Split('?')[0] + rest[q..];
         }
         string kind = m.Groups[2].Value;
-        if (!Uri.TryCreate((kind is "s" or "S" ? "https://" : "http://") + rest, UriKind.Absolute, out var u) || u.Host.Length == 0 || u.UserInfo.Length > 0)
+        if (!Uri.TryCreate((kind is "s" or "S" or "j" ? "https://" : "http://") + rest, UriKind.Absolute, out var u) || u.Host.Length == 0 || u.UserInfo.Length > 0)
             return null;
-        return new Wanted(u, kind is "S" or "H", m.Groups[3].Length > 0 ? Math.Max(1, int.Parse(m.Groups[3].ValueSpan)) : 1, m.Groups[1].Length > 0);
+        return new Wanted(u, kind is "S" or "H", m.Groups[3].Length > 0 ? Math.Max(1, int.Parse(m.Groups[3].ValueSpan)) : 1, m.Groups[1].Length > 0, kind is "j" or "k");
     }
 
     /// <summary>The address here for that one: a path, of at most some 110 letters.</summary>
-    public string Make(Uri to, bool whole = false, int part = 1, bool picture = false)
+    public string Make(Uri to, bool whole = false, int part = 1, bool picture = false, bool live = false)
     {
-        string kind = (picture ? "i" : "") + (to.Scheme == Uri.UriSchemeHttps ? whole ? "S" : "s" : whole ? "H" : "h") + (part > 1 ? part.ToString() : "");
+        string kind = (picture ? "i" : "") + (to.Scheme == Uri.UriSchemeHttps ? live ? "j" : whole ? "S" : "s" : live ? "k" : whole ? "H" : "h") + (part > 1 ? part.ToString() : "");
         string rest = to.Authority + to.PathAndQuery;
         if (rest.Length <= Longest)
             return Root + kind + "/" + rest;

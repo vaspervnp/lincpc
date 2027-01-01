@@ -113,9 +113,17 @@ tty_gone:
 ; disp_switch - A = 0-5 show console tty1-6, 6-9 show desktop 1-4
 ; A console that was never used gets its buffer now; if nothing runs on it
 ; init is told (vt_wanted) and starts a getty there.
+; The one that is shown, with a program's picture: nothing is done (its screen was cleared, and
+; the desktop, which had not been told, left it so until something changed: plan item 236)
 ;-----------------------------------------------------------------------------
 disp_switch:
-        cp NVT
+        ld hl,disp_cur
+        cp (hl)
+        jr nz,.go
+        ld de,(gfx_owner)               ; D: gfx_shown
+        dec d
+        ret z
+.go     cp NVT
         jr nc,.desk
         ld (ds_new),a
         call vt_create
@@ -128,23 +136,20 @@ disp_switch:
         ld (disp_cur),a
         ld (cur_vt),a
         ld (kbd_focus),a
-        ld a,(gfx_owner)                ; the console of a program that holds
-        or a                            ; the screen: its picture again
-        jr z,.text
-        ld a,(gfx_term)
-        ld b,a
-        ld a,(ds_new)
-        cp b
+        ld hl,(gfx_lost)                ; H: gfx_term, the console of a program that holds
+        cp h                            ; the screen: its picture again
         jr nz,.text
+        ld a,(gfx_owner)
+        or a
+        ld a,h
+        jr z,.text
         FARCALL gx_back
         ret
-.text   ld a,(ds_new)
-        call term_ix
+.text   call term_ix                    ; (keeps A)
         set TF_VISIBLE,(ix+T_FLAGS)
-        ld a,(ds_new)
-        call tty_in_use
+        call tty_in_use                 ; (its number stays in C)
         jr nz,.used
-        ld a,(ds_new)
+        ld a,c
         call bitmask
         ld hl,vt_wanted
         or (hl)

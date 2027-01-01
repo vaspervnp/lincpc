@@ -1299,6 +1299,19 @@ int save(int as)                        // 1: it is saved
     return 1;
 }
 
+#include "toprint.h"
+void print()                            // to lpr's window (plan item 233)
+{
+    char p[24];
+    desk_busy(1);
+    int r = put_file(u_prn(p, ".scr"));
+    desk_busy(0);
+    if (r < 0)
+        say("No room for it in /tmp");
+    else if (u_print(p, g_path) < 0)
+        say("To print: cpk install print");
+}
+
 int lose()                              // the picture may go: saved, or the user says so
 {
     if (!g_changed || blank())
@@ -1667,6 +1680,8 @@ void menu(int m, int k)
                 load(p);
         } else if (k == 2 || k == 3)
             save(k == 3);
+        else if (k == 4)
+            print();
         else
             g_close = 1;
         if (!g_quit) {                  // (the selection's frame, if it is still there)
@@ -1756,7 +1771,7 @@ int main(int argc, char **argv)
         return 1;
     win_adapt(g_win);
     win_select(g_win);
-    win_menu(g_win, "File|New|Open|Save|Save as|Quit");
+    win_menu(g_win, "File|New|Open|Save|Save as|Print|Quit");
     win_menu(g_win, "Edit|Undo|Cut|Copy|Paste|All|Flip across|Flip down|Invert");
     win_menu(g_win, "Image|Whole screen|Colours|Colour of the pen|Clear");
     g_noask = 1;

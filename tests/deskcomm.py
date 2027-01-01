@@ -226,7 +226,7 @@ def steps(d, site, b, k, rig):
     d.still()
     w = works()
     check("the picture that was fetched, sent on: byte for byte", len(w) == 2 and k.ask("/api/works/%s/file" % w[0][0])[1][:16384] == k.ask("/api/works/1/file")[1], w)
-    for _ in range(5):
+    for _ in range(6):                      # (All, four kinds, the rooms, the scores)
         d.other(click(SHOW), 5)
     d.other(click(GET))                     # (it says Send mine now)
     at(*yes(3))

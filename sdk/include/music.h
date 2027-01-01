@@ -223,7 +223,9 @@ int mus_poll(void)                      /* sends what is due soon: 1 while somet
                 more &= ~(1 << ch);
                 continue;
             }
-            int len = mus_piece(v, n), skip = t + 1 - v->due;   /* (what is queued now begins at t + 1) */
+            int len = mus_piece(v, n);  /* (the time is read after that, which takes milliseconds: a tick in */
+            t = (int)jiffies();         /* them, and the note began a frame late, unnoticed, to the song's end) */
+            int skip = t + 1 - v->due;  /* (what is queued now begins at t + 1) */
             if (v->late || skip > 0)
                 skip += 4;
             if (v->over - v->due > skip)

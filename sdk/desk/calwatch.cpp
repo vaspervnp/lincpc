@@ -2,7 +2,7 @@
 //
 //      calwatch                    started with the desktop: /usr/share/desk/auto/calendar
 //
-//      on the PC:   tools/lcc.py sdk/desk/calwatch.cpp -o CALWATCH --pages 14
+//      on the PC:   tools/lcc.py sdk/desk/calwatch.cpp -o CALWATCH --pages 16
 //
 // It sleeps from minute to minute. The file (cal.h) is read only when it has changed, or when something is
 // due: what is kept of it is the minute of the next thing to tell. Then a window comes to the front with
@@ -20,10 +20,10 @@
 #include "jingle.h"
 
 enum { LINES = 5, WIDE = 40 };
-char g_path[80], g_told[84];
+char g_path[80], g_told[84], g_people[80];
 long g_last, g_next;                    // all is told up to this minute (since 1980); the next one
 long g_seen;                            // the minute at the last look
-unsigned g_key[3];                      // the file's size, time and date when it was read
+unsigned g_key[6];                      // the file's size, time and date when it was read, and the contacts'
 char g_line[LINES][WIDE + 14];          // what is to be told now
 char g_put[LINES][WIDE + 14];           // what was put off
 int g_nput;
@@ -47,65 +47,80 @@ int parent()                            // 0: it has ended
     return 0;
 }
 
-// The entries that are to be told after `from`, and up to `to`: into g_line. Those after `to`: the first
-// of them is g_next.
-void look(long from, long to)
+// What is to be told of an entry after `from`, and up to `to`: into g_line. After `to`: the first of all is g_next.
+void due(struct CalItem *e, long from, long to)
 {
-    char line[80];
+    if (e->warn == CA_NONE)
+        return;
+    int min = e->min == CA_ALL ? CA_NINE : e->min;
+    int day = (int)((from + e->warn) / 1440), end = (int)((to + 1440 + e->warn) / 1440);
+    for (; day <= end; day++) {
+        ca_date(day);
+        if (!ca_on(e, day))
+            continue;
+        long at = (long)day * 1440 + min - e->warn;
+        if (at <= from)
+            continue;
+        if (at > to) {
+            if (at < g_next)
+                g_next = at;
+            break;
+        }
+        if (at <= g_seen && at + e->warn < to)      // (written down for a time that was over already)
+            continue;
+        if (g_n == LINES)
+            break;
+        char *t = g_line[g_n++];
+        t[0] = 0;
+        if (day != (int)(to / 1440)) {              // (another day than today: its date)
+            u_num(t, ca_d);
+            strcat(t, "/");
+            u_num(t, ca_m);
+            strcat(t, " ");
+        }
+        if (e->min != CA_ALL) {
+            int l = strlen(t);
+            ca_two(t + l, min / 60);
+            t[l + 2] = ':';
+            ca_two(t + l + 3, min % 60);
+            t[l + 5] = ' ';
+            t[l + 6] = 0;
+        }
+        if (e->rep == 'b') {
+            strcat(t, "Birthday: ");
+            ca_years(e, ca_y);
+        }
+        strcat(t, e->text);
+    }
+}
+
+void look(long from, long to)           // all the entries, and the birthdays
+{
+    char line[PE_LINE];
     CalItem e;
-    int fd = open(g_path, O_RDONLY, 0), n, k = 0;
     g_n = 0;
     g_next = to + 1440;                 // (looked at again in a day, in any case)
-    while (fd >= 0 && (n = read(fd, u_buf, U_BUF)) > 0)
-        for (int i = 0; i < n; i++) {
-            if (u_buf[i] != '\n') {
-                if (k < 79 && u_buf[i] != '\r')
-                    line[k++] = u_buf[i];
-                continue;
-            }
-            line[k] = 0;
-            k = 0;
-            if (line[0] == '#' || !ca_line(line, &e) || e.warn == CA_NONE)
-                continue;
-            int min = e.min == CA_ALL ? CA_NINE : e.min;
-            int day = (int)((from + e.warn) / 1440), end = (int)((to + 1440 + e.warn) / 1440);
-            for (; day <= end; day++) {
-                ca_date(day);
-                if (!ca_on(&e, day))
-                    continue;
-                long at = (long)day * 1440 + min - e.warn;
-                if (at <= from)
-                    continue;
-                if (at > to) {
-                    if (at < g_next)
-                        g_next = at;
-                    break;
-                }
-                if (at <= g_seen && at + e.warn < to)   // (written down for a time that was over already)
-                    continue;
-                if (g_n == LINES)
-                    break;
-                char *t = g_line[g_n++];
-                t[0] = 0;
-                if (day != (int)(to / 1440)) {      // (another day than today: its date)
-                    u_num(t, ca_d);
-                    strcat(t, "/");
-                    u_num(t, ca_m);
-                    strcat(t, " ");
-                }
-                if (e.min != CA_ALL) {
-                    int l = strlen(t);
-                    ca_two(t + l, min / 60);
-                    t[l + 2] = ':';
-                    ca_two(t + l + 3, min % 60);
-                    t[l + 5] = ' ';
-                    t[l + 6] = 0;
-                }
-                strcat(t, e.text);
-            }
-        }
-    if (fd >= 0)
-        close(fd);
+    if (pe_open(g_path) >= 0)
+        while (pe_line(line))
+            if (ca_line(line, &e))
+                due(&e, from, to);
+    if (pe_open(g_people) >= 0)
+        while (pe_line(line))
+            if (ca_birth(line, &e))
+                due(&e, from, to);
+}
+
+int changed(const char *path, unsigned *key)
+{
+    struct stat st;
+    if (stat(path, &st) < 0)
+        memset(&st, 0, sizeof st);
+    if (st.st_size == key[0] && st.st_time == key[1] && st.st_date == key[2])
+        return 0;
+    key[0] = st.st_size;
+    key[1] = st.st_time;
+    key[2] = st.st_date;
+    return 1;
 }
 
 void told(long at)                      // all up to there is told
@@ -193,9 +208,9 @@ int tell()                              // the window: 1 it is done with, 0 agai
 
 int main()
 {
-    struct stat st;
     struct lc_time t;
     long again = 0;                     // the minute at which what was put off comes again
+    ca_people(g_people);
     ca_path(g_path);
     strcpy(g_told, g_path);
     strcat(g_told, ".told");
@@ -210,14 +225,8 @@ int main()
     g_next = 0;                         // (the file is read at once)
     for (;;) {
         m = now();
-        if (stat(g_path, &st) < 0)
-            memset(&st, 0, sizeof st);
-        if (st.st_size != g_key[0] || st.st_time != g_key[1] || st.st_date != g_key[2]) {
-            g_key[0] = st.st_size;
-            g_key[1] = st.st_time;
-            g_key[2] = st.st_date;
+        if (changed(g_path, g_key) | changed(g_people, g_key + 3))
             g_next = 0;
-        }
         if (m < g_last - 1440)          // (the clock was set back)
             g_last = m;
         g_n = 0;

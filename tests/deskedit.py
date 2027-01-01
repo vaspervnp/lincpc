@@ -396,8 +396,8 @@ def main():
     times.append(("a letter typed over everything", took(lambda: s.type("q"), lambda: row(0)[:1] in ("q", "?") and row(1) == "")))
     for what, n in times:
         print("      (%s: %s frames)" % (what, n))
-    menu(6, 8, 0, 4)                    # File, Quit: twice, the text is not saved
-    menu(6, 8, 0, 4)                    # File, Quit (the desktop has six grids' room: the editor's and the
+    menu(6, 8, 0, 5)                    # File, Quit: twice, the text is not saved
+    menu(6, 8, 0, 5)                    # File, Quit (the desktop has six grids' room: the editor's and the
     check("Notepad leaves", wait(lambda: "desknote" not in procs(), 40), procs)     # help's take five)
 
     # ---- the SuperBASIC editor at (4, 4), and the help at (16, 40) at a word's page

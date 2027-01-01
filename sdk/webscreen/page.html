@@ -1,0 +1,115 @@
+<!DOCTYPE html>
+<html lang=en><meta charset=utf-8><meta name=viewport content="width=device-width"><title>LinCPC</title>
+<link rel=icon href="data:,">
+<style>
+body{font:15px/1.4 system-ui,sans-serif;margin:0;background:#111;color:#ccc;display:flex;flex-direction:column;align-items:center;gap:.5em;min-height:100vh}
+#s{image-rendering:pixelated;width:min(100vw,calc((100vh - 5em)*4/3));aspect-ratio:4/3;border:1.2vw solid #000;box-sizing:border-box;outline:0;touch-action:none}
+#s.own{cursor:none}
+#b{display:flex;flex-wrap:wrap;gap:.3em;justify-content:center;padding:0 .5em}
+button{font:inherit;padding:.15em .6em;border:1px solid #555;border-radius:.3em;background:#222;color:#ccc}button.on{background:#a50;color:#fff}
+#t{position:absolute;opacity:0;height:1px;width:1px;border:0;padding:0}
+#m{color:#fa0}
+</style>
+<canvas id=s width=640 height=400 tabindex=0></canvas>
+<div id=b></div><input id=t autocomplete=off autocapitalize=off spellcheck=false><div id=m></div>
+<script>
+// webscreen (sdk/webscreen, LinCPC): this browser has a copy of the CPC's 16K of screen memory, draws it, and sends the
+// keys as the CPC's keyboard has them: a number (line x 8 + bit) and the ten lines of its matrix
+var $=i=>document.getElementById(i),cv=$('s'),cx=cv.getContext('2d'),img=cx.createImageData(640,400),px=new Uint32Array(img.data.buffer)
+var ram=new Uint8Array(16384),mode=2,drawn=0,ptr=0,scroll=0,pal=new Uint32Array(17),ws,down=new Uint8Array(10),sticky={},wants=0
+// the gate array's colours #40 to #5F as 9 x green + 3 x red + blue, each 0, 1 or 2
+var GA=[13,13,19,25,1,7,10,16,7,25,24,26,6,8,15,17,1,19,18,20,0,2,9,11,4,22,21,23,3,5,12,14]
+function draw(){
+ wants=0
+ for(var y=0;y<200;y++){
+  var row=(y>>3)*80+scroll,line=(y&7)<<11,o=y*1280
+  for(var x=0;x<80;x++){
+   var b=ram[line|(row+x&2047)],k=o+x*8,i,c
+   if(mode==2)for(i=0;i<8;i++)px[k+i]=pal[b>>7-i&1]
+   else if(mode==1)for(i=0;i<4;i++)px[k+i*2]=px[k+i*2+1]=pal[b>>7-i&1|(b>>3-i&1)<<1]
+   else for(i=0;i<2;i++){c=pal[b>>7-i&1|(b>>3-i&1)<<1|(b>>5-i&1)<<2|(b>>1-i&1)<<3];px[k+i*4]=px[k+i*4+1]=px[k+i*4+2]=px[k+i*4+3]=c}
+  }
+  px.copyWithin(o+640,o,o+640)
+ }
+ cx.putImageData(img,0,0)}
+function got(d){
+ if(d[0]==0){
+  mode=d[1];drawn=d[2];ptr=d[3];scroll=d[4]|d[5]<<8
+  for(var i=0;i<17;i++){var c=GA[d[6+i]&31],l=v=>v*255/2|0;pal[i]=0xFF000000|l(c%3)<<16|l(c/9|0)<<8|l((c/3|0)%3)}
+  var e=pal[16];cv.style.borderColor='rgb('+(e&255)+','+(e>>8&255)+','+(e>>16&255)+')'
+  cv.className=ptr==1?'own':''
+ }else if(d[0]==1)for(var p=1;p<d.length;){
+  var at=d[p]*64,bits=p+1,last=0;p+=9
+  for(var i=0;i<64;i++){if(d[bits+(i>>3)]&128>>(i&7))last=d[p++];ram[at+i]=last}}
+ if(!wants)wants=requestAnimationFrame(draw)}
+function open_(){
+ ws=new WebSocket((location.protocol=='https:'?'wss://':'ws://')+location.host+'/ws');ws.binaryType='arraybuffer'
+ ws.onopen=()=>say('')
+ ws.onmessage=e=>got(new Uint8Array(e.data))
+ ws.onclose=()=>{say('The connection is closed. ');var b=document.createElement('button');b.textContent='Again';b.onclick=open_;$('m').append(b)}}
+function say(t){$('m').textContent=t}
+function send(a){if(ws&&ws.readyState==1)ws.send(new Uint8Array(a))}
+
+// ---- keys. What each key of the matrix's lines 2 to 8 types, alone and with SHIFT (~ stands for none)
+var A="~[~]~~\\~^-@p;:/.09oilkm,87uyhjn 65rtgfbv43ewsdcx12~q~a~z",S="~{~}~~`~~=|P+*?>_)OILKM<('UYHJN~&%RTGFBV$#EWSDCX!\"~Q~A~Z"
+var N={ArrowUp:0,ArrowRight:1,ArrowDown:2,ArrowLeft:8,Enter:18,Escape:66,Tab:68,Backspace:79,Delete:16,CapsLock:70,NumpadEnter:6,NumpadDecimal:7,
+ Numpad0:15,Numpad1:13,Numpad2:14,Numpad3:5,Numpad4:20,Numpad5:12,Numpad6:4,Numpad7:10,Numpad8:11,Numpad9:3,Insert:9,AltRight:9,
+ F1:13,F2:14,F3:5,F4:20,F5:12,F6:4,F7:10,F8:11,F9:3,F10:15}
+var held={},last=0
+function set(k,on){if(on)down[k>>3]|=1<<(k&7);else down[k>>3]&=~(1<<(k&7))}
+function key(k,mods){                                    // the key k goes down (255: none), with the matrix as it is
+ var m=down.slice()
+ if(mods&1)m[2]|=32
+ if(mods&2)m[2]|=128
+ if(mods&4)m[1]|=2
+ send([1,k,mods,...m])}
+function find(c){var i=c=='~'?-1:A.indexOf(c);if(i>=0)return[i+16,0];i=c=='~'?-1:S.indexOf(c);return i<0?null:[i+16,1]}
+function text(t){for(var b=[...new TextEncoder().encode(t)];b.length;)send([2,...b.splice(0,100)])}
+function mods(e){return(e.ctrlKey||sticky.CTRL?2:0)|(sticky.COPY?4:0)}
+function let_go(){sticky={};document.querySelectorAll('#b .on').forEach(b=>b.className='')}
+function kd(e){
+ if(e.metaKey||e.isComposing||e.key=='Process')return
+ if(['Shift','Control','Alt','AltGraph'].includes(e.key)&&!(e.code in N)){set(e.key=='Shift'?21:23,e.key!='Alt');return}
+ if(e.repeat&&performance.now()-last<80)return e.preventDefault()
+ last=performance.now()
+ var m=mods(e),k=N[e.code]
+ if(k==null||/^Numpad/.test(e.code)&&e.key.length>1&&N[e.key]!=null)k=N[e.key]??k
+ if(k==null){
+  var f=e.key.length==1&&find(e.ctrlKey?e.key.toLowerCase():e.key)
+  if(!f){if([...e.key].length==1){e.preventDefault();text(e.key)}return}
+  k=f[0];if(f[1])m|=1
+  if(!f[1])set(21,0)                                    // (a character the CPC types without SHIFT)
+ }else if(e.shiftKey)m|=1
+ e.preventDefault()
+ held[e.code]=k;set(k,1);key(k,m)
+ if(!e.repeat)let_go()}
+function ku(e){
+ if(e.key=='Shift')set(21,0);if(e.key=='Control')set(23,0)
+ var k=held[e.code];if(k!=null){set(k,0);delete held[e.code]}
+ key(255,0)}
+cv.onkeydown=kd;cv.onkeyup=ku
+cv.onblur=()=>{down.fill(0);held={};key(255,0)}
+addEventListener('paste',e=>{e.preventDefault();text(e.clipboardData.getData('text').replace(/\r?\n/g,'\r'))})
+$('t').onkeydown=e=>{if(e.key.length>1&&e.key!='Unidentified')kd(e)};$('t').onkeyup=ku
+$('t').oninput=()=>{text($('t').value);$('t').value=''}
+
+// ---- the mouse, in the CPC's 320 x 200
+var mx=0,my=0,mb=0,timer=0
+function place(){timer=0;send([3,mx&255,mx>>8,my,mb])}
+function at(e){var r=cv.getBoundingClientRect(),w=cv.clientLeft,x=(e.clientX-r.left-w)/(r.width-2*w)*320,y=(e.clientY-r.top-w)/(r.height-2*w)*200
+ mx=Math.max(0,Math.min(319,x|0));my=Math.max(0,Math.min(199,y|0))}
+cv.onpointermove=e=>{at(e);if(!timer&&ptr)timer=setTimeout(place,40)}
+function press(e){cv.focus();at(e);clearTimeout(timer);mb=(e.buttons&1)|(e.buttons&2);place();e.preventDefault()}
+cv.onpointerdown=e=>{cv.setPointerCapture(e.pointerId);if(ptr)place();press(e)};cv.onpointerup=press
+cv.oncontextmenu=e=>e.preventDefault()
+
+// ---- what a PC's keyboard has not, or a browser keeps for itself
+function tap(k,m){set(k,1);key(k,m||0);setTimeout(()=>{set(k,0);key(255,0)},80)}
+var B=[['ESC',()=>tap(66)],['CTRL',0],['COPY',0],['TAB',()=>tap(68)]]
+for(let i=1;i<7;i++)B.push(['tty'+i,()=>tap([13,14,5,20,12,4][i-1],2)])
+B.push(['Desktop',()=>text('startx\r')],['Keyboard',()=>$('t').focus()],['Full screen',()=>cv.requestFullscreen()])
+B.forEach(([n,f])=>{var b=document.createElement('button');b.textContent=n;$('b').append(b)
+ b.onmousedown=e=>e.preventDefault()
+ b.onclick=()=>{if(f)f();else{sticky[n]=!sticky[n];b.className=sticky[n]?'on':''}if(n!='Keyboard')cv.focus()}})
+open_();cv.focus()
+</script>

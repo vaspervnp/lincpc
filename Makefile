@@ -160,10 +160,41 @@ $(BUILD)/utils/MAN: sdk/man/man.cpp sdk/utils/out.h sdk/include/lincpc.inc $(SDK
 	$(PYTHON) tools/lcc.py $< -o $@ --pages 16
 $(BUILD)/utils/man.db: sdk/man/pages.txt tools/mkman.py
 	$(PYTHON) tools/mkman.py $@
+# print (plan item 233): lpr, its queue, and Print on the desktop
+PRINT := $(BUILD)/print/LPR $(BUILD)/print/LPJOB $(BUILD)/print/glyphs $(BUILD)/desk/DESKLP
+$(BUILD)/print/glyphs: tools/mklpfont.py $(BUILD)/lang/greek.lp $(BUILD)/lang/latin1.lp $(BUILD)/lang/latin2.lp
+	@mkdir -p $(BUILD)/print
+	$(PYTHON) tools/mklpfont.py $@ $(BUILD)/lang/greek.lp $(BUILD)/lang/latin1.lp $(BUILD)/lang/latin2.lp
+$(BUILD)/print/portb.h: sdk/print/port.asm tools/mkblob.py
+	@mkdir -p $(BUILD)/print
+	$(PYTHON) tools/mkblob.py sdk/print/port.asm $@ port gaps
+$(BUILD)/print/LPR: sdk/include/lincpc.inc $(SDKSRC) sdk/print/lpr.cpp $(wildcard sdk/print/*.h) sdk/desk/util.h
+	@mkdir -p $(BUILD)/print
+	$(PYTHON) tools/lcc.py sdk/print/lpr.cpp -o $@ --pages 44
+$(BUILD)/print/LPJOB: sdk/include/lincpc.inc $(SDKSRC) sdk/print/lpjob.cpp sdk/print/job.h $(BUILD)/print/portb.h
+	$(PYTHON) tools/lcc.py sdk/print/lpjob.cpp -o $@ -I $(BUILD)/print --pages 10
+$(BUILD)/desk/DESKLP: sdk/include/lincpc.inc $(SDKSRC) sdk/desk/printwin.cpp sdk/print/conf.h sdk/desk/util.h sdk/desk/filedlg.h sdk/include/desk.h
+	@mkdir -p $(BUILD)/print
+	$(PYTHON) tools/lcc.py sdk/desk/printwin.cpp -o $@ --pages 18
+# dsk (plan item 234): floppies into disc images and back
+$(BUILD)/dsk/fdcb.h: sdk/dsk/fdc.asm tools/mkblob.py
+	@mkdir -p $(BUILD)/dsk
+	$(PYTHON) tools/mkblob.py sdk/dsk/fdc.asm $@ fdc gaps
+$(BUILD)/dsk/DSK: sdk/include/lincpc.inc $(SDKSRC) sdk/dsk/dsk.cpp $(BUILD)/dsk/fdcb.h
+	$(PYTHON) tools/lcc.py sdk/dsk/dsk.cpp -o $@ -I $(BUILD)/dsk --pages 52
+$(BUILD)/desk/DESKDSK: sdk/include/lincpc.inc $(SDKSRC) sdk/desk/discs.cpp sdk/desk/util.h sdk/desk/filedlg.h sdk/include/desk.h
+	@mkdir -p $(BUILD)/desk
+	$(PYTHON) tools/lcc.py sdk/desk/discs.cpp -o $@ --pages 16
 # webshare (plan item 229): files from the PC and to it, with the PC's browser
-$(BUILD)/WEBSHARE: sdk/include/lincpc.inc $(SDKSRC) sdk/webshare/webshare.cpp
+$(BUILD)/WEBSHARE: sdk/include/lincpc.inc $(SDKSRC) sdk/webshare/webshare.cpp sdk/webshare/serve.h
 	@mkdir -p $(BUILD)
 	$(PYTHON) tools/lcc.py sdk/webshare/webshare.cpp -o $(BUILD)/WEBSHARE --pages 24
+# webscreen (plan item 235): the screen in the PC's browser
+$(BUILD)/webscreen/scanb.h: sdk/webscreen/scan.asm tools/mkblob.py
+	@mkdir -p $(BUILD)/webscreen
+	$(PYTHON) tools/mkblob.py sdk/webscreen/scan.asm $@ scan
+$(BUILD)/webscreen/WEBSCREEN: sdk/include/lincpc.inc $(SDKSRC) sdk/webscreen/webscreen.cpp sdk/webshare/serve.h sdk/mcp/screen.h sdk/mcp/look.h sdk/mcp/look.cpp $(BUILD)/webscreen/scanb.h
+	$(PYTHON) tools/lcc.py sdk/webscreen/webscreen.cpp -o $@ -I $(BUILD)/webscreen --pages 24
 $(BUILD)/EDITMD: sdk/include/lincpc.inc $(SDKSRC) sdk/examples/editmd.cpp
 	@mkdir -p $(BUILD)
 	$(PYTHON) tools/lcc.py sdk/examples/editmd.cpp -o $(BUILD)/EDITMD --pages 52
@@ -182,7 +213,7 @@ $(BUILD)/joe/JOE: sdk/include/lincpc.inc $(SDKSRC) sdk/joe/joe.cpp $(wildcard sd
 $(BUILD)/IRC: sdk/include/lincpc.inc $(SDKSRC) sdk/examples/irc.cpp
 	@mkdir -p $(BUILD)
 	$(PYTHON) tools/lcc.py sdk/examples/irc.cpp -o $(BUILD)/IRC --pages 8
-$(BUILD)/MAIL: sdk/include/lincpc.inc $(SDKSRC) sdk/examples/mail.cpp
+$(BUILD)/MAIL: sdk/include/lincpc.inc $(SDKSRC) sdk/examples/mail.cpp sdk/desk/people.h
 	@mkdir -p $(BUILD)
 	$(PYTHON) tools/lcc.py sdk/examples/mail.cpp -o $(BUILD)/MAIL --pages 80
 $(BUILD)/BROWSE: sdk/include/lincpc.inc $(SDKSRC) sdk/examples/browse.cpp
@@ -349,7 +380,7 @@ $(GAMEDSK): $(GAMES) tools/mkrepo.py
 # Three games more, and cpcrun, which leaves LinCPC for the CPC's own software (plan item 224): sdk/games,
 # sdk/cpcrun. A second games disc has them. (The rooms of boxes: sdk/games/boxes/make.py, five minutes; in git.)
 GAME2DSK := $(DIST)/lincpc-games2.dsk
-GAMES2   := $(BUILD)/games/BLOCKS $(BUILD)/games/BRICKS $(BUILD)/games/BOXES $(BUILD)/cpcrun/CPCRUN
+GAMES2   := $(BUILD)/games/BLOCKS $(BUILD)/games/BRICKS $(BUILD)/games/BOXES $(BUILD)/games/BOXEDIT $(BUILD)/cpcrun/CPCRUN
 sprites: sdk/games/boxes/tiles.h
 sdk/games/boxes/tiles.h: sdk/games/boxes/tiles.png tools/mksprite.py
 	$(PYTHON) tools/mksprite.py $< --mode 0 --pens 0,2,14,15,24,6,26,16,18,3 --no-mask --frame 8x16 -o $@
@@ -359,9 +390,13 @@ $(BUILD)/games/BLOCKS: sdk/include/lincpc.inc $(SDKSRC) sdk/games/blocks.cpp sdk
 $(BUILD)/games/BRICKS: sdk/include/lincpc.inc $(SDKSRC) sdk/games/bricks.cpp sdk/games/play.h
 	@mkdir -p $(BUILD)/games
 	$(PYTHON) tools/lcc.py sdk/games/bricks.cpp -o $@ --pages 9
-$(BUILD)/games/BOXES: sdk/include/lincpc.inc $(SDKSRC) sdk/games/boxes.cpp sdk/games/play.h sdk/games/boxes/tiles.h sdk/games/boxes/rooms.h
+$(BUILD)/games/BOXES: sdk/include/lincpc.inc $(SDKSRC) sdk/games/boxes.cpp sdk/games/play.h sdk/games/boxes/board.h sdk/games/boxes/tiles.h sdk/games/boxes/rooms.h
 	@mkdir -p $(BUILD)/games
-	$(PYTHON) tools/lcc.py sdk/games/boxes.cpp -o $@ --pages 11
+	$(PYTHON) tools/lcc.py sdk/games/boxes.cpp -o $@ --pages 11 --small
+# its rooms made on the Amstrad (plan item 239)
+$(BUILD)/games/BOXEDIT: sdk/include/lincpc.inc $(SDKSRC) sdk/games/boxedit.cpp sdk/games/play.h sdk/games/boxes/board.h sdk/games/boxes/tiles.h
+	@mkdir -p $(BUILD)/games
+	$(PYTHON) tools/lcc.py sdk/games/boxedit.cpp -o $@ --pages 17
 $(BUILD)/cpcrun/go.h: sdk/cpcrun/go.asm tools/mkblob.py
 	@mkdir -p $(BUILD)/cpcrun
 	$(PYTHON) tools/mkblob.py sdk/cpcrun/go.asm $@ go
@@ -594,9 +629,9 @@ $(BUILD)/desk/DOCX: sdk/include/lincpc.inc $(SDKSRC) sdk/desk/docx.cpp sdk/desk/
 	@mkdir -p $(BUILD)/desk
 	$(PYTHON) tools/lcc.py sdk/desk/docx.cpp -o $@ --pages 40
 # Mail (plan item 98): the package deskmail, a window over mail
-$(BUILD)/desk/DESKMAIL: sdk/include/lincpc.inc $(SDKSRC) sdk/desk/mailwin.cpp sdk/desk/edit.h sdk/desk/filedlg.h sdk/desk/util.h sdk/include/desk.h
+$(BUILD)/desk/DESKMAIL: sdk/include/lincpc.inc $(SDKSRC) sdk/desk/mailwin.cpp sdk/desk/people.h sdk/desk/edit.h sdk/desk/filedlg.h sdk/desk/util.h sdk/include/desk.h
 	@mkdir -p $(BUILD)/desk
-	$(PYTHON) tools/lcc.py sdk/desk/mailwin.cpp -o $@ --pages 33
+	$(PYTHON) tools/lcc.py sdk/desk/mailwin.cpp -o $@ --pages 35
 # Web (plan item 99): the package deskweb, a browser for FrogFind
 $(BUILD)/desk/DESKWEB: sdk/include/lincpc.inc $(SDKSRC) sdk/desk/web.cpp sdk/include/desk.h
 	@mkdir -p $(BUILD)/desk
@@ -607,7 +642,7 @@ $(BUILD)/desk/WEBPASS: sdk/include/lincpc.inc $(SDKSRC) sdk/desk/webpass.cpp sdk
 	$(PYTHON) tools/lcc.py sdk/desk/webpass.cpp -o $@ -I $(BUILD)/desk --pages 26
 # gifpic (plan item 169): a GIF's picture in the desktop's four pens; Web runs it for a page's images
 # (76 pages: the 16K of LZW's tables. A program's area may lie over any but that of the one that starts it,
-# and Web's 29 pages lie where the free pages were: started from a shell with the desktop running, 80 pages
+# and Web's 32 pages lie where the free pages were: started from a shell with the desktop running, 80 pages
 # were left beside it; so the tables a picture in colour wants more are in gifpic's image, not on its heap)
 $(BUILD)/desk/GIFPIC: sdk/include/lincpc.inc $(SDKSRC) sdk/desk/gifpic.cpp sdk/include/gif.h
 	@mkdir -p $(BUILD)/desk
@@ -639,6 +674,20 @@ $(BUILD)/desk/DESKMUS: sdk/include/lincpc.inc $(SDKSRC) sdk/desk/music.cpp sdk/i
                        sdk/desk/filedlg.h sdk/include/desk.h
 	@mkdir -p $(BUILD)/desk
 	$(PYTHON) tools/lcc.py sdk/desk/music.cpp -o $@ --pages 41
+# .ym files and .pt3 modules (plan item 238): play gives them to playay; the desktop's Player has play play them
+$(BUILD)/desk/DESKPLR: sdk/include/lincpc.inc $(SDKSRC) sdk/desk/player.cpp sdk/desk/util.h sdk/desk/filedlg.h sdk/include/desk.h
+	@mkdir -p $(BUILD)/desk
+	$(PYTHON) tools/lcc.py sdk/desk/player.cpp -o $@ --pages 16
+$(BUILD)/play/chipb.h: sdk/play/chip.asm sdk/play/lzhcore.asm sdk/play/pt3tick.asm sdk/play/spread.asm tools/mkblob.py
+	@mkdir -p $(BUILD)/play
+	$(PYTHON) tools/mkblob.py sdk/play/lzhcore.asm $(BUILD)/play/lzhcb.h lzhc
+	$(PYTHON) tools/mkblob.py sdk/play/pt3tick.asm $(BUILD)/play/p3tb.h p3t
+	$(PYTHON) tools/mkblob.py sdk/play/spread.asm $(BUILD)/play/sprb.h spr
+	$(PYTHON) tools/mkblob.py sdk/play/chip.asm $@ chip
+$(BUILD)/play/PLAYAY: sdk/include/lincpc.inc $(SDKSRC) $(wildcard sdk/play/*) $(BUILD)/play/chipb.h
+	$(PYTHON) tools/lcc.py sdk/play/playay.cpp -o $@ -I $(BUILD)/play --pages 13
+$(BUILD)/play/YMOPEN: sdk/include/lincpc.inc $(SDKSRC) $(wildcard sdk/play/*) $(BUILD)/play/chipb.h
+	$(PYTHON) tools/lcc.py sdk/play/ymopen.cpp -o $@ -I $(BUILD)/play --pages 54
 $(BUILD)/PLAY: sdk/include/lincpc.inc $(SDKSRC) sdk/examples/play.cpp sdk/include/music.h sdk/include/snd.h
 	$(PYTHON) tools/lcc.py sdk/examples/play.cpp -o $@ --pages 32
 $(BUILD)/%.mus: sdk/music/%.txt tools/mkmus.py
@@ -681,11 +730,20 @@ $(BUILD)/desk/DESKZIP: sdk/include/lincpc.inc $(SDKSRC) sdk/desk/zipwin.cpp sdk/
                        sdk/desk/filedlg.h sdk/include/desk.h
 	$(PYTHON) tools/lcc.py sdk/desk/zipwin.cpp -o $@ --pages 28
 # Calendar and its reminders (plan item 205): the package deskcal
-$(BUILD)/desk/DESKCAL: sdk/include/lincpc.inc $(SDKSRC) sdk/desk/calendar.cpp sdk/desk/cal.h sdk/desk/util.h sdk/include/desk.h
-	$(PYTHON) tools/lcc.py sdk/desk/calendar.cpp -o $@ --pages 36
-$(BUILD)/desk/CALWATCH: sdk/include/lincpc.inc $(SDKSRC) sdk/desk/calwatch.cpp sdk/desk/cal.h sdk/desk/jingle.h sdk/desk/util.h \
+$(BUILD)/desk/DESKCAL: sdk/include/lincpc.inc $(SDKSRC) sdk/desk/calendar.cpp sdk/desk/keys.h sdk/desk/cal.h sdk/desk/people.h sdk/desk/util.h sdk/include/desk.h
+	$(PYTHON) tools/lcc.py sdk/desk/calendar.cpp -o $@ --pages 41
+$(BUILD)/desk/CALWATCH: sdk/include/lincpc.inc $(SDKSRC) sdk/desk/calwatch.cpp sdk/desk/cal.h sdk/desk/people.h sdk/desk/jingle.h sdk/desk/util.h \
                         sdk/include/desk.h sdk/include/snd.h
-	$(PYTHON) tools/lcc.py sdk/desk/calwatch.cpp -o $@ --pages 14
+	$(PYTHON) tools/lcc.py sdk/desk/calwatch.cpp -o $@ --pages 16
+# Contacts (plan item 236): the package deskcont
+$(BUILD)/desk/DESKCONT: sdk/include/lincpc.inc $(SDKSRC) sdk/desk/contacts.cpp sdk/desk/keys.h sdk/desk/people.h sdk/desk/vcf.h sdk/desk/util.h \
+                        sdk/desk/filedlg.h sdk/include/desk.h
+	$(PYTHON) tools/lcc.py sdk/desk/contacts.cpp -o $@ --pages 41
+# News and Weather (plan item 237): the package desknews
+$(BUILD)/desk/DESKNEWS: sdk/include/lincpc.inc $(SDKSRC) sdk/desk/news.cpp sdk/desk/sitefile.h sdk/desk/keys.h sdk/desk/util.h sdk/include/desk.h
+	$(PYTHON) tools/lcc.py sdk/desk/news.cpp -o $@ --pages 34
+$(BUILD)/desk/DESKWTHR: sdk/include/lincpc.inc $(SDKSRC) sdk/desk/weather.cpp sdk/desk/sitefile.h sdk/desk/keys.h sdk/desk/util.h sdk/include/desk.h
+	$(PYTHON) tools/lcc.py sdk/desk/weather.cpp -o $@ --pages 26
 # Chess (plan item 206): in the package deskgames; its engine is chess.h with chess.asm
 $(BUILD)/desk/DESKCHES: sdk/include/lincpc.inc $(SDKSRC) sdk/desk/chess.cpp sdk/desk/chess.h sdk/desk/pix.h sdk/desk/util.h \
                         $(BUILD)/desk/pixm.h $(BUILD)/desk/chessb.h $(BUILD)/desk/men.h sdk/include/desk.h sdk/include/deskdraw.h
@@ -749,7 +807,7 @@ $(BUILD)/kexec/KEXEC: sdk/include/lincpc.inc $(SDKSRC) sdk/kexec/kexec.cpp $(BUI
 REPO := $(DIST)/repo/0.9.0
 repo: $(REPO)/INDEX
 $(REPO)/INDEX: $(BUILD)/LCLOW.BIN $(BUILD)/kexec/KEXEC $(BUILD)/cpk/CPK $(BUILD)/cpk/RAM $(BUILD)/cpk/NORAM $(CCDISC)/CC $(CODEPRG) $(BUILD)/csc/CSC $(BUILD)/csc/csc.rt $(HDBPROG) $(HWPROGS) \
-               $(BUILD)/SERVICE $(BUILD)/MORE $(BUILD)/FM $(BUILD)/NEOFETCH $(BUILD)/HELLO $(GAMES) $(GAMES2) $(wildcard sdk/games/*.app) $(APPS) $(NETAPPS) $(BUILD)/WEBSHARE $(wildcard sdk/webshare/*) $(UTILS) $(SRCFILES) $(HDBSQL) tools/mkrepo.py \
+               $(BUILD)/SERVICE $(BUILD)/MORE $(BUILD)/FM $(BUILD)/NEOFETCH $(BUILD)/HELLO $(GAMES) $(GAMES2) $(wildcard sdk/games/*.app) $(APPS) $(NETAPPS) $(BUILD)/WEBSHARE $(wildcard sdk/webshare/*) $(PRINT) sdk/print/lp.conf $(BUILD)/dsk/DSK $(BUILD)/desk/DESKDSK $(BUILD)/webscreen/WEBSCREEN $(wildcard sdk/webscreen/*) $(UTILS) $(SRCFILES) $(HDBSQL) tools/mkrepo.py \
                $(BUILD)/games/VROUVES $(wildcard sdk/vrouves/data/*.DAT) \
                $(BUILD)/lang/LANG $(BUILD)/lang/kmod.bin $(LANGPK) $(DESKPRG) $(wildcard sdk/desk/apps/*) \
                $(COMMUNITY) $(BUILD)/WORKBNCH sdk/hellendb/workbench.app $(BUILD)/sshd/SSHD $(BUILD)/desk/DESKMD sdk/desk/markdown.app \
@@ -757,12 +815,12 @@ $(REPO)/INDEX: $(BUILD)/LCLOW.BIN $(BUILD)/kexec/KEXEC $(BUILD)/cpk/CPK $(BUILD)
                $(BUILD)/desk/DESKDOC $(BUILD)/desk/DOCX sdk/desk/docedit.app $(BUILD)/desk/DESKMAIL sdk/desk/mail.app \
                $(BUILD)/desk/DESKWEB $(BUILD)/desk/WEBPASS $(BUILD)/desk/GIFPIC sdk/desk/web.app $(BUILD)/desk/DESKSNAKE sdk/desk/snake.app \
                $(BUILD)/desk/DESKPNT $(BUILD)/desk/SCRVIEW sdk/desk/paint.app \
-               $(BUILD)/desk/DESKMUS $(BUILD)/PLAY $(SONGS) $(BUILD)/desk/DESKSOL $(BUILD)/desk/DESKMINE $(BUILD)/desk/DESKCHES $(BUILD)/desk/NETCHESS $(BUILD)/desk/CHESWIRE sdk/desk/netchess.app \
+               $(BUILD)/desk/DESKMUS $(BUILD)/desk/DESKPLR $(BUILD)/play/PLAYAY $(BUILD)/play/YMOPEN sdk/desk/player.app $(BUILD)/PLAY $(SONGS) $(BUILD)/desk/DESKSOL $(BUILD)/desk/DESKMINE $(BUILD)/desk/DESKCHES $(BUILD)/desk/NETCHESS $(BUILD)/desk/CHESWIRE sdk/desk/netchess.app \
                $(BUILD)/ZIP $(BUILD)/UNZIP $(BUILD)/desk/DESKZIP $(BUILD)/desk/DESKSLID $(BUILD)/desk/SLIDES \
-               $(BUILD)/desk/DESKCAL $(BUILD)/desk/CALWATCH sdk/desk/calendar.auto $(BUILD)/desk/DESKMAPS \
+               $(BUILD)/desk/DESKCAL $(BUILD)/desk/CALWATCH sdk/desk/calendar.auto $(BUILD)/desk/DESKCONT sdk/desk/contacts.app $(BUILD)/desk/DESKNEWS $(BUILD)/desk/DESKWTHR sdk/desk/news.app sdk/desk/weather.app $(BUILD)/desk/DESKMAPS \
                $(foreach a,music solitaire mines chess zip slides calendar maps,sdk/desk/$(a).app) \
                $(BUILD)/MAIL $(BUILD)/mcp/MCPD $(BUILD)/mcp/tools.json \
-               $(BUILD)/sb/SB $(BUILD)/sb/SBSPRITE $(BUILD)/desk/DESKSB $(BUILD)/desk/CALCULAT sdk/desk/calculator.app sdk/desk/sbedit.app $(BUILD)/sb/help.txt $(BUILD)/sb/HELP.HLP $(BUILD)/desk/SBHELP sdk/desk/sbhelp.app $(wildcard sdk/sb/examples/*)
+               $(BUILD)/sb/SB $(BUILD)/sb/SBC $(BUILD)/sb/sbrt $(BUILD)/sb/SBSPRITE $(BUILD)/desk/DESKSB $(BUILD)/desk/CALCULAT sdk/desk/calculator.app sdk/desk/sbedit.app $(BUILD)/sb/help.txt $(BUILD)/sb/HELP.HLP $(BUILD)/desk/SBHELP sdk/desk/sbhelp.app $(wildcard sdk/sb/examples/*)
 	$(PYTHON) tools/mkrepo.py --repo $(REPO)
 
 # ---- 3. ROM images ---------------------------------------------------------------
@@ -962,6 +1020,20 @@ test-zip: $(DSK) $(DESKPRG) $(BUILD)/ZIP $(BUILD)/UNZIP $(BUILD)/desk/DESKZIP $(
 	CPCEMU_DIR=$(BUILD)/cpcemu1m $(PYTHON) tests/zip.py
 
 # Calendar, and what it tells (plan item 205)
+# .ym files and .pt3 modules (plan item 238)
+test-playay: $(DSK) $(BUILD)/PLAY $(BUILD)/play/PLAYAY $(BUILD)/play/YMOPEN $(BUILD)/cpcemu576/libcpcheadless.so
+	CPCEMU_DIR=$(BUILD)/cpcemu576 $(PYTHON) tests/playay.py
+test-deskplayer: $(DSK) $(BUILD)/desk/DESKPLR $(BUILD)/desk/DESKOPEN $(BUILD)/desk/DESK $(BUILD)/desk/STARTX $(BUILD)/PLAY $(BUILD)/dawn.mus \
+                 $(BUILD)/play/PLAYAY $(BUILD)/play/YMOPEN $(BUILD)/cpcemu1m/libcpcheadless.so
+	CPCEMU_DIR=$(BUILD)/cpcemu1m $(PYTHON) tests/deskplayer.py
+# News and Weather (plan item 237): the site's part on this PC; the windows, and with EMU1984= in 1984 too
+test-news:
+	$(PYTHON) tests/news.py
+test-desknews: $(DSK) $(DESKPRG) $(REPO)/INDEX $(BUILD)/cpk/CPK $(BUILD)/cpcemu1m/libcpcheadless.so
+	CPCEMU_DIR=$(BUILD)/cpcemu1m $(PYTHON) tests/desknews.py
+# Contacts, the birthdays in Calendar, the addresses in Mail (plan item 236)
+test-deskcont: $(DSK) $(DESKPRG) $(BUILD)/desk/DESKCONT $(BUILD)/desk/DESKCAL $(BUILD)/desk/CALWATCH $(BUILD)/desk/DESKMAIL $(BUILD)/desk/DESKOPEN $(BUILD)/MAIL $(BUILD)/cpcemu1m/libcpcheadless.so
+	CPCEMU_DIR=$(BUILD)/cpcemu1m $(PYTHON) tests/deskcont.py
 test-deskcal: $(DSK) $(DESKPRG) $(BUILD)/desk/DESKCAL $(BUILD)/desk/CALWATCH $(BUILD)/cpcemu1m/libcpcheadless.so
 	CPCEMU_DIR=$(BUILD)/cpcemu1m $(PYTHON) tests/deskcal.py
 
@@ -970,6 +1042,10 @@ test-slides: $(DSK) $(DESKPRG) $(BUILD)/desk/SLIDES $(BUILD)/desk/DESKSLID $(BUI
 	CPCEMU_DIR=$(BUILD)/cpcemu1m $(PYTHON) tests/slides.py
 
 # Paint (plan item 199): its routines alone, then the program on desktops of the three modes
+# how deep the stacks of the desktop and of Web go: what is left between them and the data (plan item 243)
+test-stacks: $(DSK) $(DESKPRG) $(BUILD)/desk/DESKWEB $(BUILD)/desk/kmod.bin $(BUILD)/cpcemu1m/libcpcheadless.so
+	CPCEMU_DIR=$(BUILD)/cpcemu1m $(PYTHON) tests/stacks.py
+
 test-paint: $(DSK) $(DESKPRG) $(BUILD)/desk/DESKPNT $(BUILD)/desk/SCRVIEW $(BUILD)/desk/kmod.bin $(BUILD)/cpcemu1m/libcpcheadless.so
 	CPCEMU_DIR=$(BUILD)/cpcemu1m $(PYTHON) tests/paint.py
 
@@ -1098,10 +1174,26 @@ test-chessnet: $(DSK) $(DESKPRG) $(BUILD)/desk/NETCHESS $(BUILD)/desk/CHESWIRE $
 	CPCEMU_DIR=$(BUILD)/cpcemu1m $(PYTHON) tests/chessnet.py
 test-reader:
 	$(PYTHON) tests/reader.py
+# pages that JavaScript makes, in the site's browser (plan item 241): BROWSER=/path/to/chrome-headless-shell, or one that is installed
+test-live:
+	$(PYTHON) tests/live.py
 test-deskweb: $(DSK) $(REPO)/INDEX $(BUILD)/cpk/CPK
 	$(PYTHON) tests/deskweb.py $(EMU1984)
 test-utils: $(DSK) $(UTILS) $(BUILD)/cpcemu576/libcpcheadless.so
 	CPCEMU_DIR=$(BUILD)/cpcemu576 $(PYTHON) tests/utils.py
+# lpr, its printers and its queue (plan item 233), and Print on the desktop
+test-print: $(DSK) $(PRINT) $(BUILD)/cpcemu576/libcpcheadless.so
+	CPCEMU_DIR=$(BUILD)/cpcemu576 $(PYTHON) tests/print.py
+test-deskprint: $(DSK) $(PRINT) $(BUILD)/desk/DESKCALC $(BUILD)/desk/DESKNOTE $(BUILD)/desk/DESKMD $(BUILD)/desk/DESKPNT $(BUILD)/desk/DESK $(BUILD)/desk/DESKOPEN $(BUILD)/desk/kmod.bin $(BUILD)/cpcemu1m/libcpcheadless.so
+	CPCEMU_DIR=$(BUILD)/cpcemu1m $(PYTHON) tests/deskprint.py
+# floppies into images and back (plan item 234); with EMU1984= in 1984 too, both drives and the SD card
+test-dsk: $(DSK) $(BUILD)/dsk/DSK $(BUILD)/cpcemu576/libcpcheadless.so
+	CPCEMU_DIR=$(BUILD)/cpcemu576 $(PYTHON) tests/dsk.py
+test-deskdisc: $(DSK) $(BUILD)/desk/DESKDSK $(BUILD)/desk/DESK $(BUILD)/desk/DESKOPEN $(BUILD)/desk/kmod.bin $(BUILD)/cpcemu1m/libcpcheadless.so
+	CPCEMU_DIR=$(BUILD)/cpcemu1m $(PYTHON) tests/deskdisc.py
+# the screen in a browser (plan item 235); with EMU1984= in 1984 too, over its M4 Board
+test-webscreen: $(DSK) $(BUILD)/webscreen/WEBSCREEN $(REPO)/INDEX $(BUILD)/cpk/CPK $(BUILD)/cpcemu576/libcpcheadless.so
+	CPCEMU_DIR=$(BUILD)/cpcemu576 $(PYTHON) tests/webscreen.py
 test-webshare: $(DSK) $(BUILD)/WEBSHARE $(REPO)/INDEX $(BUILD)/cpk/CPK
 	$(PYTHON) tests/webshare.py
 test-maps:
@@ -1109,6 +1201,9 @@ test-maps:
 test-deskmaps: $(DSK) $(REPO)/INDEX $(BUILD)/cpk/CPK
 	$(PYTHON) tests/deskmaps.py $(EMU1984)
 
+# the editor of boxes' rooms, and boxes with a file (plan item 239)
+test-boxedit: $(DSK) $(BUILD)/games/BOXES $(BUILD)/games/BOXEDIT $(BUILD)/cpcemu576/libcpcheadless.so
+	CPCEMU_DIR=$(BUILD)/cpcemu576 $(PYTHON) tests/boxedit.py
 # blocks, bricks and boxes, played by a program that looks at the screen (plan item 224)
 test-games: $(DSK) $(GAMES2) $(BUILD)/cpcemu576/libcpcheadless.so
 	CPCEMU_DIR=$(BUILD)/cpcemu576 $(PYTHON) tests/games.py
@@ -1139,6 +1234,20 @@ test-snd: $(DSK) $(BUILD)/cpcemu576/libcpcheadless.so
 $(BUILD)/sb/SB: sdk/include/lincpc.inc $(SDKSRC) sdk/sb/sb.cpp sdk/sb/sbgfx.h sdk/sb/sbdesk.h
 	@mkdir -p $(BUILD)/sb
 	$(PYTHON) tools/lcc.py sdk/sb/sb.cpp -o $@ --pages 96 --keep
+# its compiler (plan item 240): sbc, and sbrt, what it makes programs of (the interpreter without what reads a program)
+$(BUILD)/sb/nrtb.h: sdk/sb/nrt.asm tools/mkblob.py
+	@mkdir -p $(BUILD)/sb
+	$(PYTHON) tools/mkblob.py sdk/sb/nrt.asm $@ nrt
+$(BUILD)/sb/sbrt: sdk/include/lincpc.inc $(SDKSRC) sdk/sb/sbrun.cpp sdk/sb/sbimage.h sdk/sb/sb.cpp sdk/sb/sbgfx.h sdk/sb/sbdesk.h tools/mksbrt.py
+	@mkdir -p $(BUILD)/sb
+	$(PYTHON) tools/lcc.py sdk/sb/sbrun.cpp -o $(BUILD)/sb/SBRUN --pages 96
+	$(PYTHON) tools/mksbrt.py $(BUILD)/sb/SBRUN $@
+$(BUILD)/sb/SBC: sdk/include/lincpc.inc $(SDKSRC) sdk/sb/sbc.cpp sdk/sb/sbwrite.h sdk/sb/sbimage.h sdk/sb/sb.cpp $(BUILD)/sb/nrtb.h
+	$(PYTHON) tools/lcc.py sdk/sb/sbc.cpp -o $@ -I $(BUILD)/sb --pages 96
+test-sbc: $(DSK) $(BUILD)/sb/SB $(BUILD)/sb/SBC $(BUILD)/sb/sbrt $(BUILD)/desk/DESK $(BUILD)/desk/STARTX $(BUILD)/desk/kmod.bin \
+          $(BUILD)/cpcemu576/libcpcheadless.so $(BUILD)/cpcemu1m/libcpcheadless.so
+	CPCEMU_DIR=$(BUILD)/cpcemu576 $(PYTHON) tests/sbc.py
+	COMPILED=1 CPCEMU_DIR=$(BUILD)/cpcemu1m $(PYTHON) tests/sbwin.py
 # its sprite editor (plan item 157: sdk/sb/sbsprite.cpp), on a screen of its own in Mode 0, 1 or 2
 $(BUILD)/sb/SBSPRITE: sdk/include/lincpc.inc $(SDKSRC) sdk/sb/sbsprite.cpp
 	@mkdir -p $(BUILD)/sb
@@ -1204,7 +1313,7 @@ test-deskplay: $(DSK) $(BUILD)/desk/DESKNOTE $(BUILD)/desk/DESK $(BUILD)/desk/ST
 # The windows of C# programs (plan item 215): sdk/desk/plotcs.cs, its picture dot by dot, its dialogs.
 test-deskcs: $(DSK) $(BUILD)/desk/DESK $(BUILD)/desk/STARTX $(BUILD)/desk/kmod.bin $(BUILD)/cpcemu1m/libcpcheadless.so
 	CPCEMU_DIR=$(BUILD)/cpcemu1m $(PYTHON) tests/deskcs.py
-test-sbdesk: $(DSK) $(BUILD)/sb/SB $(BUILD)/desk/DESKSB $(BUILD)/desk/DESK $(BUILD)/desk/STARTX $(BUILD)/desk/DESKTERM \
+test-sbdesk: $(DSK) $(BUILD)/sb/SB $(BUILD)/sb/SBC $(BUILD)/sb/sbrt $(BUILD)/desk/DESKSB $(BUILD)/desk/DESK $(BUILD)/desk/STARTX $(BUILD)/desk/DESKTERM \
              $(BUILD)/desk/SBHELP $(BUILD)/sb/HELP.HLP \
              $(BUILD)/desk/kmod.bin $(BUILD)/cpcemu1m/libcpcheadless.so
 	CPCEMU_DIR=$(BUILD)/cpcemu1m $(PYTHON) tests/sbdesk.py
@@ -1244,5 +1353,5 @@ clean:
 	rm -f $(BUILD)/*.BIN $(BUILD)/*.sym $(BUILD)/*.cpr $(BUILD)/*.rom $(BUILD)/*.bin
 	rm -rf $(DIST)
 
-.PHONY: hwtest test-hwtest test-bin test-chessnet test-utils test-webshare test-reader test-deskweb test-maps test-deskmaps community site test-web test-community test-deskcomm mcp test-mcp test-deskcs test-charts test-chess all dsk rom src hdb games apps sprites hellendb check test test-gif test-keep test-paint test-music test-deskgames test-slides test-zip test-deskcal test-webpic test-deskmode test-winsize test-sb test-sbdesk test-sh test-savepace test-savenet test-webcs test-games test-cpcrun test-cpcrun1984 test-ramusr test-cpkcache test-ldcard test-svboot test-csspeed test-sdk test-parts test-cc test-cc-native test-fm \ test-irc test-joe test-desklogin test-sbwin test-deskedit test-deskplay test-termkeys
+.PHONY: test-stacks test-live test-sbc test-boxedit test-deskplayer test-playay test-news test-desknews test-deskcont test-webscreen test-deskdisc test-dsk test-print test-deskprint hwtest test-hwtest test-bin test-chessnet test-utils test-webshare test-reader test-deskweb test-maps test-deskmaps community site test-web test-community test-deskcomm mcp test-mcp test-deskcs test-charts test-chess all dsk rom src hdb games apps sprites hellendb check test test-gif test-keep test-paint test-music test-deskgames test-slides test-zip test-deskcal test-webpic test-deskmode test-winsize test-sb test-sbdesk test-sh test-savepace test-savenet test-webcs test-games test-cpcrun test-cpcrun1984 test-ramusr test-cpkcache test-ldcard test-svboot test-csspeed test-sdk test-parts test-cc test-cc-native test-fm \ test-irc test-joe test-desklogin test-sbwin test-deskedit test-deskplay test-termkeys
 	test-hdb test-hdb-cpc test-neofetch test-service test-cs test-snake test-code test-csc test-where test-areas test-trace test-cdb test-gfx test-snd test-romboot test-crypto test-sshd test-autosave test-kexec sshd sshd-pc test-vrouves test-editmd test-curl test-browse test-mail test-desk test-xlsx test-docx test-lang test-pccs pc-vrouves pc-comet lang desk code csc net sdk clean rvm win1984 mailbridge-setup

@@ -796,36 +796,46 @@ kyield:
         pop ix
         ret
 
-; wakeup - make every process blocked on channel HL runnable
+; wakeup - make every process blocked on channel HL runnable. Keeps BC, DE, HL, IX.
+; (Both loops through the process table step HL, 14 microseconds a slot: with IX it was 28, and a message
+; or a character for another process took 0.7 ms here, a tick 0.6 in timer_run: plan item 243.)
 wakeup:
         push ix
         push bc
         push de
-        ex de,hl
-        ld ix,proctab
-        ld b,NPROC
-.loop   ld a,(ix+P_STATE)
-        cp ST_BLOCKED
-        jr nz,.next
-        ld a,(ix+P_WCHAN)
-        cp e
-        jr nz,.next
-        ld a,(ix+P_WCHAN+1)
-        cp d
-        jr nz,.next
-        ld (ix+P_STATE),ST_READY
-        ld a,1
-        ld (need_resched),a
-.next   push de
+        push hl
+        ld b,h
+        ld c,l
+        ld hl,proctab
         ld de,P_SIZE
-        add ix,de
-        pop de
-        djnz .loop
-        ex de,hl
+        ld ixl,NPROC
+.loop   ld a,(hl)                       ; P_STATE
+        cp ST_BLOCKED
+        jr z,.at
+.next   add hl,de
+        dec ixl
+        jr nz,.loop
+        pop hl
         pop de
         pop bc
         pop ix
         ret
+.at     push hl
+        ld a,l                          ; (no slot has a page's end before its first 18 bytes: data.asm)
+        add a,P_WCHAN
+        ld l,a
+        ld a,(hl)
+        inc l
+        cp c
+        jr nz,.no
+        ld a,(hl)
+        cp b
+.no     pop hl
+        jr nz,.next
+        ld (hl),ST_READY
+        ld a,1
+        ld (need_resched),a
+        jr .next
 
 ;-----------------------------------------------------------------------------
 ; softirq - bottom halves: wall clock, timers, keyboard, mouse, console
@@ -881,38 +891,40 @@ softirq:
 ; timer_run - C = jiffies elapsed. Counts down P_TIMER of sleeping/blocked
 ; processes; expiry makes them READY with PF_TIMEOUT.
 timer_run:
-        ld ix,proctab
+        ld hl,proctab
+        ld de,P_SIZE
         ld b,NPROC
-.loop   ld a,(ix+P_STATE)
-        cp ST_SLEEPING
-        jr z,.t
-        cp ST_BLOCKED
-        jr nz,.next
-.t      ld l,(ix+P_TIMER)
-        ld h,(ix+P_TIMER+1)
-        ld a,h
-        or l
-        jr z,.next
-        ld e,c
-        ld d,0
-        or a
-        sbc hl,de
-        jr z,.fire
-        jr c,.fire
-        ld (ix+P_TIMER),l
-        ld (ix+P_TIMER+1),h
-        jr .next
-.fire   xor a
-        ld (ix+P_TIMER),a
-        ld (ix+P_TIMER+1),a
-        set PF_TIMEOUT,(ix+P_FLAGS)
-        ld (ix+P_STATE),ST_READY
-        inc a
-        ld (need_resched),a
-.next   ld de,P_SIZE
-        add ix,de
+.loop   ld a,(hl)                       ; P_STATE
+        sub ST_SLEEPING
+        cp ST_BLOCKED-ST_SLEEPING+1
+        jr c,.t
+.next   add hl,de
         djnz .loop
         ret
+.t      push hl
+        pop ix
+        ld a,(ix+P_TIMER)
+        ld d,(ix+P_TIMER+1)
+        or d
+        jr z,.no
+        ld a,(ix+P_TIMER)
+        sub c
+        ld e,a
+        ld a,d
+        sbc a,0
+        ld d,a
+        jr c,.fire
+        or e
+        jr nz,.put
+.fire   ld de,0
+        set PF_TIMEOUT,(ix+P_FLAGS)
+        ld (hl),ST_READY
+        ld a,1
+        ld (need_resched),a
+.put    ld (ix+P_TIMER),e
+        ld (ix+P_TIMER+1),d
+.no     ld de,P_SIZE
+        jr .next
 
 ;-----------------------------------------------------------------------------
 ; System call gate: RST #08 / db number.

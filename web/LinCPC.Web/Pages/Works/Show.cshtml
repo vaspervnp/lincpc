@@ -48,6 +48,21 @@
         {
             <p><a href="/mine/work/@w.Id">@T["Change the texts, or remove it"]</a></p>
         }
+        @if (Model.Rooms.Count > 0 && !w.Hidden)
+        {
+            <ol class="rooms">
+                @for (int k = 0; k < Model.Rooms.Count; k++)
+                {
+                    var r = Model.Rooms[k];
+                    <li>
+                        <img src="/works/@w.Id/room/@(k + 1).svg?v=@w.Changed.Ticks" width="320" height="192" alt="@T["Room {0}", k + 1]" loading="lazy">
+                        <strong>@(r.Name ?? T["Room {0}", k + 1])</strong>
+                        <span class="by">@T["{0} boxes", r.Boxes]@(r.Pushes > 0 ? ", " + T["done in {0} pushes", r.Pushes] : "")</span>
+                    </li>
+                }
+            </ol>
+            <p class="hint">@T["To play them on an Amstrad:"] <code>cpk install boxes</code>, <code>boxes @w.FileName</code></p>
+        }
         @if (Model.Text != null)
         {
             <pre><code>@Model.Text</code></pre>

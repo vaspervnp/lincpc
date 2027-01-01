@@ -38,6 +38,7 @@ enum { TMAX = 2600, COLS = 75, ROWS = 20 };
 #define ED_SIZE
 #define ED_C0 56
 #define ED_R0 17
+#define ED_PRINT ".md"
 #include "edit.h"
 #ifdef __LINCPC__
 #pragma everypart status ctl_text ctl_label win_menu win_new printf puts_a desk_text desk_ctl
@@ -478,7 +479,7 @@ int main(int argc, char **argv)
     g_win = win_new(ED_TITLE, 6, 8, ED_C0 + 5, 14 + ED_R0 * 7 + 11);
     win_adapt(g_win);                  // (it lays its window out for its size: plan item 174)
     win_select(g_win);                  // (the mouse held over the text selects: edit.h)
-    win_menu(g_win, "File|New|Open|Save|Save as|Quit");
+    win_menu(g_win, "File|New|Open|Save|Save as|Print|Quit");
     win_menu(g_win, ED_MENU);
     win_menu(g_win, "View|Text|Page (CTRL+P)");
     g_grid = ctl_sgrid(g_win, 1, 14, ED_C0, ED_R0);

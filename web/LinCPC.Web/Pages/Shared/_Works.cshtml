@@ -8,6 +8,10 @@
                 {
                     <img src="/works/@w.Id/picture.png?v=@w.Changed.Ticks" width="640" height="400" alt="" loading="lazy">
                 }
+                else if (w.Kind == Kind.Room)
+                {
+                    <img src="/works/@w.Id/room/1.svg?v=@w.Changed.Ticks" width="320" height="192" alt="" loading="lazy">
+                }
                 else
                 {
                     <span class="kind @w.Kind.ToString().ToLowerInvariant()" aria-hidden="true"></span>

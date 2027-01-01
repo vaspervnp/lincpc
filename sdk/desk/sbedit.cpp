@@ -12,7 +12,7 @@
 //   CTRL+R    saves, and runs the program (sb -w: it waits for a key at the end): in a Terminal
 //             window, or on the whole screen if it draws (mode, plot, ...: draws(), plan item 195)
 //   CTRL+K    saves, and has sb look for mistakes (sb -c); the cursor goes to the line of one
-// and the menus: File, Edit, Run (Run, Check), Help (This word, Help pages, Keys). Text is
+// and the menus: File, Edit, Run (Run, Check, Compile), Help (This word, Help pages, Keys). Text is
 // selected with SHIFT and the cursor keys or the mouse, and from Edit (all, the word, the line);
 // CTRL+C copies it, CTRL+X cuts it, CTRL+V pastes: also what the help's Copy buttons took (plan
 // items 190, 191). (CTRL+A is the help here: Select all is in the menu.)
@@ -289,13 +289,13 @@ int saved()                             // the program is in its file: 1
 // (A check's shell is started with no console, "!": desk.h, desk_run.)
 char g_scr[20];                         // /tmp/sbsN, N this process; a check's answer /tmp/sboN
 
-// "/usr/bin/sb <how> <the file>" [> the answer, and behind it "kill <out>": check_prog]: 0, or -1
+// "/usr/bin/sb<how><the file>" [> the answer, and behind it "kill <out>": check_prog]: 0, or -1
 int sb_script(const char *how, int out)
 {
     char cmd[144];                      // (a path of 63, the answer's file twice, the three commands)
     strcpy(g_scr, "/tmp/sbs");
     u_num(g_scr, getpid());
-    strcpy(cmd, "/usr/bin/sb ");
+    strcpy(cmd, "/usr/bin/sb");
     strcat(cmd, how);
     strcat(cmd, g_path);
     if (out) {                          // (a line after it: a sb that did not start leaves that one)
@@ -408,7 +408,7 @@ void run_prog()
         return;
     int whole = draws();
     strcpy(cmd, "/usr/bin/deskterm");   // (the name written once: there is no memory for twice)
-    if ((!whole && stat(cmd, &st) < 0) || sb_script("-w ", 0) < 0) {
+    if ((!whole && stat(cmd, &st) < 0) || sb_script(" -w ", 0) < 0) {
         status("The Terminal does not start (/usr/bin/deskterm)");
         return;
     }
@@ -422,20 +422,21 @@ void run_prog()
     desk_run(cmd);
 }
 
-// sb -c, through a shell (above), its answer in a file: the first line of it.
+// sb -c, through a shell (above), its answer in a file: the first line of it. Or sbc, the compiler (plan item 240), which
+// says the same of a mistake, and else what it made.
 // The wait for it (plan item 197): sb's memory lies over this program's, and each time this one
 // ran to look for the answer the two changed places, a third of a second there and back in which
 // sb stood still (looked for ten times a second, a check of 20 s took 34; seldom, 10.8 where sb
 // alone takes 7.9). So this program does not look: it starts a `sleep` of its own, three minutes
 // long, which the script ends when sb has answered (its last line: kill), and sleeps in wait()
 // until that child is gone.
-void check_prog()
+void check_prog(const char *how)        // " -c " or "c "
 {
     char cmd[32];
     if (!saved())
         return;
     int n = 0, fd, st, pid = spawn("/bin/sleep", "180");
-    if (pid > 0 && sb_script("-c ", pid)) {     // (nothing to run: the child goes at once)
+    if (pid > 0 && sb_script(how, pid)) {     // (nothing to run: the child goes at once)
         kill(pid, 9);
         wait(&st);
         pid = 0;
@@ -466,7 +467,7 @@ void check_prog()
     if (n > 0 && u_buf[0] == '\n')      // (the shell's line alone: sb did not start)
         n = 0;
     if (n <= 0) {
-        status("sb does not start (/usr/bin/sb)");
+        status("/usr/bin/sb or sbc does not start");
         return;
     }
     u_buf[n] = 0;
@@ -480,7 +481,7 @@ void check_prog()
         if (!l && *q == '/')            // (in order: said without the file's directories)
             b = q + 1;
     }
-    status(l ? "A mistake" : "Checked");
+    status(l ? "A mistake" : *how == 'c' ? "Compiled" : "Checked");
     hints(l ? u_buf : b, "");
     if (l) {                            // the cursor to the mistake's line
         int line = atoi(l + 9);
@@ -529,7 +530,7 @@ int main(int argc, char **argv)
     win_select(g_win);                  // (the mouse held over the text selects: edit.h)
     win_menu(g_win, "File|New|Open|Save|Save as|Quit");
     win_menu(g_win, ED_MENU);
-    win_menu(g_win, "Run|Run|Check");
+    win_menu(g_win, "Run|Run|Check|Compile");
     win_menu(g_win, "Help|This word|Help pages|Keys");
     g_grid = ctl_sgrid(g_win, 1, 14, COLS, ROWS);
     g_bar = ctl_scroll(g_win, COLS + 2, 14, ROWS * 7);
@@ -564,7 +565,7 @@ int main(int argc, char **argv)
                 else if (c == 18)
                     run_prog();
                 else if (c == 11)
-                    check_prog();
+                    check_prog(" -c ");
                 else
                     ed_key(c);
             }
@@ -587,7 +588,7 @@ int main(int argc, char **argv)
                 if (e.key == 0)
                     run_prog();
                 else
-                    check_prog();
+                    check_prog(e.key == 1 ? " -c " : "c ");
             } else if (e.key == 0)
                 help_word();
             else if (e.key == 1)

@@ -23,6 +23,46 @@ def check(what, ok, show=None):
             print("      " + str(show)[:1500])
 
 
+# ---- rooms for the game Boxes (plan item 239)
+ROOMS = b"""; The <first>\r
+; pushes 2\r
+#######\r
+#  @$ .#\r
+########\r
+\r
+  ####
+###  #
+#* $@#
+#   .#
+######
+"""
+
+
+def rooms(a, b):
+    status, answer = a.send("room", "my.box", "Two rooms", "", ROOMS)
+    n = answer.split()[-1]
+    page = b.go("/works/" + n)
+    check("rooms: a drawing of each on the page, its name, its pushes", status == 200 and page.text.count("/room/") == 2 and "The <first>" in page.plain()
+          and "Room 2" in page.plain() and "done in 2 pushes" in page.plain() and "2 boxes" in page.plain() and "boxes my.box" in page.plain(), (status, answer, page.plain()))
+    one, two = [b.go("/works/%s/room/%d.svg" % (n, k)).bytes.decode() for k in (1, 2)]
+    import xml.etree.ElementTree as xml
+    try:
+        x = xml.fromstring(two)
+        walls = sum(e.get("fill") == "#00f" and e.get("width") == "15" for e in x)
+    except xml.ParseError as e:
+        walls = str(e)
+    check("  the drawing: as many walls as the room has, a box that is home green", walls == 18 and two.count('"#0f0"') == 1 and two.count('"#ff0"') == 1
+          and "&lt;first&gt;" in one and "svg" in b.headers["Content-Type"], (walls, two[:300]))
+    check("  there is no third", b.go("/works/%s/room/3.svg" % n).status == 404)
+    check("  the list for the Amstrad has them", "\troom\t%d\tmaria\tmy.box\tTwo rooms" % len(ROOMS) in a.ask("/api/works?kind=room")[1].decode(), a.ask("/api/works?kind=room"))
+    check("  and that of the site", "/room/1.svg" in b.go("/works?kind=room").text and "Two rooms" in b.plain())
+    for what, data, why in (("no room", b"; only words\n", "there is no room"), ("no player", b"####\n#$.#\n####\n", "room 1: no player"),
+                            ("a goal too few", ROOMS + b"\n#####\n#@$ #\n#####\n", "room 3: 1 boxes, 0 goals"), ("a hole", b"####\n#@$.\n####\n", "a wall is open"),
+                            ("all too large", b"#" * 30 + b"\n#@$." + b" " * 25 + b"#\n" + b"#" * 30 + b"\n", "there is no room")):
+        status, answer = a.send("room", "bad.box", "t", "", data)
+        check("  refused: " + what, status == 400 and why in answer, (status, answer))
+
+
 # ---- the languages: every sentence of the pages has its Greek
 STR = r'"((?:[^"\\]|\\.)*)"'
 WHERE = [r'\b[Tt]\[' + STR, r'\b(?:Wrong|Failed|Done)\(' + STR, r'words\.In\(to\.Greek, ' + STR, r'const string no = ' + STR,
@@ -30,7 +70,7 @@ WHERE = [r'\b[Tt]\[' + STR, r'\b(?:Wrong|Failed|Done)\(' + STR, r'words\.In\(to\
 
 
 def sentences():
-    out = {"Program", "Picture", "Music", "Source code", "Programs", "Pictures"}
+    out = {"Program", "Picture", "Music", "Source code", "Rooms for Boxes", "Programs", "Pictures"}
     for d, _, names in os.walk(WEB):
         if re.search(r"/(obj|bin|Migrations|App_Data)\b", d):
             continue
@@ -204,6 +244,7 @@ def main():
             status, answer = a.send("music", "dawn.mus", "Dawn", "", song)
             check("a song, with a player on its page", status == 200 and 'id="player"' in b.go("/works/" + answer.split()[1]).text
                   and b.go("/works/%s/song" % answer.split()[1]).bytes == song)
+        rooms(a, b)
         for i in range(12):
             a.send("source", "f%d.c" % i, "File %d" % i, "", b"x\n")
         lines = a.ask("/api/works")[1].decode().split("\n")

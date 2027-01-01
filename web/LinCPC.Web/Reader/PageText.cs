@@ -4,6 +4,7 @@ using System.Text.RegularExpressions;
 using AngleSharp;
 using AngleSharp.Dom;
 using AngleSharp.Html.Dom;
+using LinCPC.Web.Live;
 
 namespace LinCPC.Web.Reader;
 
@@ -16,6 +17,11 @@ public sealed class SimplePage
     public required bool LeftOut { get; init; }             // menus and margins are not in it
     public required IReadOnlyList<string> Parts { get; init; }
     public int Status { get; init; } = 200;                 // (a page may come with a 404)
+    public bool Scripts { get; init; }                      // there are programs in it
+    public bool Empty { get; init; }                        // hardly any text: they make it, perhaps
+    public int First { get; init; } = 1;                    // of a live page: the part with the place where one goes on, 0: there is nothing new
+    public IReadOnlyList<string> Said { get; init; } = [];                              // of a live page: its blocks, to know the new ones by
+    public IReadOnlyDictionary<int, string> Fields { get; init; } = new Dictionary<int, string>();      // and what stands in its fields
 }
 
 /// <summary>
@@ -26,6 +32,7 @@ public sealed class SimplePage
 public sealed partial class PageText(PageAddress addresses)
 {
     const int PartText = 14_000, PartLinks = 90;            // Web holds 120 links and fields; a K takes it a second
+    const int Little = 40;                                  // letters that are new: too few to go there for them (a count, a clock)
 
     static readonly IBrowsingContext Html = BrowsingContext.New(Configuration.Default);
 
@@ -49,6 +56,9 @@ public sealed partial class PageText(PageAddress addresses)
     private static partial Regex Space();
 
     sealed record Block(string Text, int Links, string Open);
+
+    /// <summary>What the addresses in a page are read against, and the tab it is open in, if it is (its fields: Fields).</summary>
+    sealed record Place(Uri At, LiveTab? Tab, Dictionary<int, string> Fields);
 
     sealed class Writer
     {
@@ -84,6 +94,7 @@ public sealed partial class PageText(PageAddress addresses)
             return Plain(f, whole);
         var doc = await Html.OpenAsync(q => q.Address(f.At.AbsoluteUri).Status(200).Header("Content-Type", f.Type.Length > 0 ? f.Type : "text/html")
             .Content(new MemoryStream(f.Body)));
+        bool scripts = doc.QuerySelector("script[src], script:not([type]), script[type=module], script[type='text/javascript']") != null;
         foreach (var e in doc.All.Where(e => Never.Contains(e.LocalName) && e.LocalName != "head" || IsHidden(e)).ToList())
             e.Remove();
         IElement body = doc.Body ?? doc.DocumentElement;
@@ -102,12 +113,12 @@ public sealed partial class PageText(PageAddress addresses)
                 foreach (var e in body.QuerySelectorAll("header").Where(e => e.QuerySelector("h1") == null && Length(e) < all * 0.3).ToList())
                     e.Remove();
             if (Length(root) < Math.Min(200, all))          // it was more than margins: all of it, then
-                return await Make(f, true) is var p ? new SimplePage { At = p.At, Title = p.Title, Whole = true, LeftOut = false, Parts = p.Parts, Status = p.Status } : p;
+                return await Make(f, true) is var p ? new SimplePage { At = p.At, Title = p.Title, Whole = true, LeftOut = false, Parts = p.Parts, Status = p.Status, Scripts = p.Scripts, Empty = p.Empty } : p;
             less = Length(root) < all;
             body = root;
         }
         var w = new Writer();
-        var at = BaseOf(doc, f.At);
+        var at = new Place(BaseOf(doc, f.At), null, []);
         if (!whole && body.QuerySelector("h1") == null && title.Length > 0)
         {
             w.Now.Append(Safe(title));
@@ -116,12 +127,156 @@ public sealed partial class PageText(PageAddress addresses)
         }
         Children(body, w, at);
         w.End();
-        if (w.Done.Sum(b => b.Text.Length) < 80)
+        int much = w.Done.Sum(b => b.Text.Length);
+        if (much < 80)
         {
             string about = doc.QuerySelector("meta[name=description]")?.GetAttribute("content") ?? "";
-            w.Done.Add(new Block($"<p>{Safe(Letters(about))}\n<p>There is hardly any text in this page. Perhaps a program in it (JavaScript) makes the rest, which neither the site nor the Amstrad runs.\n", 0, ""));
+            w.Done.Add(new Block($"<p>{Safe(Letters(about))}\n<p>There is hardly any text in this page. Perhaps a program in it (JavaScript) makes the rest.\n", 0, ""));
         }
-        return new SimplePage { At = f.At, Title = title, Whole = whole, LeftOut = less, Parts = Cut(w.Done), Status = f.Status };
+        return new SimplePage { At = f.At, Title = title, Whole = whole, LeftOut = less, Parts = Cut(w.Done), Status = f.Status, Scripts = scripts, Empty = much < 80 || much < 250 && scripts };
+    }
+
+    // ---- a page that is open in the site's browser (LiveTab): the tags of page.js
+    static readonly Regex Addresses = new(@"(href|src|name)=""[^""]*""|<stay>", RegexOptions.Compiled);       // (what is new in a page is what is to be read there)
+
+    [GeneratedRegex("<[^>]*>")]
+    private static partial Regex Tags();
+
+    /// <summary>
+    /// before: the page as it was. The place where its owner goes on is marked for Web: &lt;stay&gt; is before the thing
+    /// that was pressed or filled in, which is to stand in the line of the window where it stood; &lt;here&gt; begins what is new,
+    /// where that is another page, or above the thing (as the next ten of a list are), or the thing is gone. What is far
+    /// above the place is a part of its own: it need not be loaded first. again: nothing was done but to look.
+    /// </summary>
+    public async Task<SimplePage> Make(Sight s, LiveTab tab, bool whole, SimplePage? before, bool again)
+    {
+        var at = new Place(s.At, tab, []);
+        var over = new Writer();
+        foreach (string one in s.Over)
+        {
+            Children((await Html.OpenAsync(q => q.Address(s.At.AbsoluteUri).Content(one))).Body!, over, at);
+            over.Tag("<hr>");
+        }
+        var doc = await Html.OpenAsync(q => q.Address(s.At.AbsoluteUri).Content(s.Html));
+        IElement body = doc.Body!;
+        int all = Length(body);
+        bool less = false;
+        if (!whole && all > 2500)                           // (a small page is one that is worked with: nothing of it is a margin)
+        {
+            var root = Middle(body, all);
+            foreach (var e in root.QuerySelectorAll("nav, aside, footer, [role=navigation], [role=banner], [role=contentinfo], [role=complementary]")
+                         .Concat(root.QuerySelectorAll("*").Where(e => e.LocalName is not ("body" or "main" or "article" or "html" or "a" or "p" or "h1" or "h2") && IsMargin(e)))
+                         .Where(e => e.QuerySelector("input[field]") == null && Length(e) < all * 0.6).ToList())
+                e.Remove();
+            if (Length(root) >= 200)
+                (less, body) = (Length(root) < all, root);
+            else
+                body = (doc = await Html.OpenAsync(q => q.Address(s.At.AbsoluteUri).Content(s.Html))).Body!;
+        }
+        var w = new Writer();
+        string title = Letters(Space().Replace(s.Title, " ").Trim());
+        if (body.QuerySelector("h1") == null && title.Length > 0)
+        {
+            w.Now.Append(Safe(title));
+            w.Start = "<h1>";
+            w.End();
+        }
+        Children(body, w, at);
+        w.End();
+        if (s.Cut)
+            w.Done.Add(new Block("<p>(The page goes on: it is too long for the site.)\n", 0, ""));
+        List<Block> done = [.. over.Done, .. w.Done];
+        if (done.Sum(b => b.Text.Length) < 60)
+            done.Add(new Block($"<p>{Safe(Letters(s.About))}\n<p>There is hardly any text in this page, even with its programs.\n", 0, ""));
+        string[] key = [.. done.Select(b => Addresses.Replace(b.Text, ""))];
+        int place = done.FindIndex(b => b.Text.Contains("<stay>")), from = 0, first = 1;
+        if (before != null)
+        {
+            var was = before.Said.ToHashSet();
+            var (fresh, much) = New(key, was);
+            int same = key.Zip(before.Said).TakeWhile(x => x.First == x.Second).Count();
+            bool other = s.At.GetLeftPart(UriPartial.Query) != before.At.GetLeftPart(UriPartial.Query);
+            if (key.Take(over.Done.Count).Any(k => !was.Contains(k)))
+                place = -1;                                 // (something lies over the page now: that first)
+            else if (much >= Little ? place < 0 || other || fresh < place : place < 0 && !again && same < Math.Max(key.Length, before.Said.Count))
+            {
+                place = much >= Little ? fresh : Math.Max(0, same - 2);     // (gone, and nothing for it, or not yet: where it was)
+                for (int i = 0; i < done.Count; i++)
+                    done[i] = done[i] with { Text = (i == place ? "<here>" : "") + done[i].Text.Replace("<stay>", "") };
+            }
+            else if (place < 0)
+                first = 0;
+        }
+        if (place > 0 && done.Take(place).Sum(b => b.Text.Length) > 4000)
+            for (int near = 0, i = place; i > 0 && (near += done[i - 1].Text.Length) < 1500; i--)
+                from = i - 1;
+        var above = from > 0 ? Cut(done[..from]) : [];
+        string form = $"<form action=\"{Safe(LiveAddress.Make(tab, "f" + tab.Serial))}\">\n";
+        List<string> parts = [.. above, .. Cut(done[from..])];
+        for (int i = 0; i < parts.Count; i++)
+            if (parts[i].Contains("<input "))               // (Web has room for two forms: its fields are one)
+                parts[i] = form + parts[i];
+        return new SimplePage
+        {
+            At = s.At, Title = title, Whole = whole, LeftOut = less, Parts = parts, Status = s.Status, Scripts = true, First = first == 0 ? 0 : above.Count + 1,
+            Said = key, Fields = at.Fields
+        };
+    }
+
+    // where most is new: the run of blocks with the most letters that were not there before, less those in it that were
+    // (the same button stands under everything in a list). Where it begins, and how much it is
+    static (int From, int Much) New(string[] key, HashSet<string> was)
+    {
+        int from = 0, most = 0, run = 0, first = 0;
+        for (int i = 0; i < key.Length; i++)
+        {
+            int n = Tags().Replace(key[i], "").Trim().Length + (key[i].Contains("<img") || key[i].Contains("<input") ? 10 : 0);
+            if (run <= 0)
+                (run, first) = (0, i);
+            run += was.Contains(key[i]) ? -n : n;
+            if (run > most)
+                (most, from) = (run, first);
+        }
+        return (from, most);
+    }
+
+    /// <summary>A list to choose from, in parts: its name, and an address and words for each.</summary>
+    public static List<string> Choices(string name, IEnumerable<(string Address, string Text, bool On)> all)
+        => Cut([new Block($"<h1>{Safe(Letters(name.Length > 0 ? name : "Choose"))}\n", 0, ""),
+            .. all.Select(o => new Block($"<p>{(o.On ? "(o)" : "( )")} <a href=\"{Safe(o.Address)}\">{Safe(Letters(o.Text.Length > 0 ? o.Text : "(empty)"))}</a>\n", 1, ""))]);
+
+    static bool Act(IElement e, Writer w, Place at)         // what page.js says can be done: true, it was that
+    {
+        if (at.Tab == null)
+            return false;
+        if (e.GetAttribute("act") is { } act)
+        {
+            string text = Space().Replace(Letters(e.TextContent), " ").Trim(), kind = e.GetAttribute("kind") ?? "";
+            if (w.Now.Length > 0 && w.Now[^1] == '>' && w.Now.ToString().EndsWith("</a>"))
+                w.Now.Append(' ');
+            w.Now.Append(e.HasAttribute("here") ? "<stay>" : "").Append($"<a href=\"{Safe(LiveAddress.Make(at.Tab, kind == "choose" ? "o" + act : act))}\">")
+                .Append(Safe(kind == "button" ? $"[{text}]" : kind == "choose" ? $"<{text}>" : text)).Append("</a>");
+            w.Links++;
+            return true;
+        }
+        if (e.GetAttribute("field") is { } field)
+        {
+            string value = Space().Replace(Letters(e.GetAttribute("value") ?? ""), " ").Trim();
+            if (value.Length > 55)
+                value = value[..52] + "...";
+            at.Fields[int.Parse(field)] = value;
+            w.Now.Append(e.HasAttribute("here") ? "<stay>" : "").Append($"<input type=\"text\" name=\"{field}\" value=\"{Safe(value)}\"> ");
+            w.Links++;
+            return true;
+        }
+        if (e.GetAttribute("see") is { } see)
+        {
+            string alt = Space().Replace(Letters(e.GetAttribute("alt") ?? ""), " ").Trim();
+            w.Now.Append($"<img src=\"{Safe(LiveAddress.Make(at.Tab, "c" + see, picture: true))}\" alt=\"{Safe(alt.Length > 40 ? alt[..40] : alt)}\">");
+            w.Links++;
+            return true;
+        }
+        return false;
     }
 
     SimplePage Plain(Fetched f, bool whole)
@@ -179,7 +334,7 @@ public sealed partial class PageText(PageAddress addresses)
         => doc.QuerySelector("base[href]")?.GetAttribute("href") is { } b && Uri.TryCreate(at, b, out var u) && u.Scheme.StartsWith("http") ? u : at;
 
     // ---- the page's nodes, one after the other
-    void Children(INode of, Writer w, Uri at)
+    void Children(INode of, Writer w, Place at)
     {
         foreach (var n in of.ChildNodes)
             switch (n)
@@ -201,9 +356,41 @@ public sealed partial class PageText(PageAddress addresses)
         w.Now.Append(Safe(s));
     }
 
-    void Element(IElement e, Writer w, Uri at)
+    // a program's text with its lines: ends of lines, <br> or blocks, and in some pages two of these
+    static string Code(IElement e)
+    {
+        var s = new StringBuilder();
+        void Line()
+        {
+            if (s.Length > 0 && s[^1] != '\n')
+                s.Append('\n');
+        }
+        void Walk(INode of)
+        {
+            foreach (var n in of.ChildNodes)
+                if (n is IText t)
+                    s.Append(t.Data.Replace("\r", ""));
+                else if (n is IElement x)
+                {
+                    bool block = Blocks.Contains(x.LocalName) && x.LocalName is not ("td" or "th");
+                    if (x.LocalName == "br")
+                        s.Append('\n');
+                    if (block)
+                        Line();
+                    Walk(x);
+                    if (block)
+                        Line();
+                }
+        }
+        Walk(e);
+        return s.ToString().TrimEnd();
+    }
+
+    void Element(IElement e, Writer w, Place at)
     {
         string name = e.LocalName;
+        if (Act(e, w, at))
+            return;
         switch (name)
         {
             case "br":
@@ -225,20 +412,24 @@ public sealed partial class PageText(PageAddress addresses)
                 return;
             case "pre":
                 w.End();
-                foreach (var some in e.TextContent.Replace("\r", "").Split('\n').Chunk(40))
+                foreach (var some in Code(e).Split('\n').Chunk(40))
                     w.Done.Add(new Block("<pre>" + Safe(Letters(string.Join('\n', some), true)) + "</pre>\n", 0, w.Open));
                 return;
             case "ul" or "ol":
             {
                 w.End();
                 string open = w.Open;
+                int at0 = w.Done.Count;
                 w.Done.Add(new Block($"<{name}>\n", 0, open));
                 w.Open = open + $"<{name}>";
                 Children(e, w, at);
                 w.End();
                 w.Start = "";
                 w.Open = open;
-                w.Done.Add(new Block($"</{name}>\n", 0, open));
+                if (w.Done.Count == at0 + 1)                // (nothing in it: a menu that is folded)
+                    w.Done.RemoveAt(at0);
+                else
+                    w.Done.Add(new Block($"</{name}>\n", 0, open));
                 return;
             }
             case "table":
@@ -274,20 +465,20 @@ public sealed partial class PageText(PageAddress addresses)
             w.Start = start;
         Children(e, w, at);
         w.End();
-        w.Start = "";
+        w.Start = name == "li" ? "" : "<p>";                // (words that stand behind it by themselves are a line of their own)
         if (name == "blockquote")
             w.Tag("</blockquote>");
     }
 
-    void Link(IElement e, Writer w, Uri at)
+    void Link(IElement e, Writer w, Place at)
     {
         string? href = e.GetAttribute("href")?.Trim();
         var img = e.QuerySelectorAll("img").Select(i => Picture(i, at)).FirstOrDefault(i => i != null);
         string text = Space().Replace(Letters(string.Join(" ", Pieces(e))), " ").Trim();
         if (text.Length > 240)
             text = text[..240] + "...";
-        bool good = href is { Length: > 0 } && href[0] != '#' && Uri.TryCreate(at, href, out _);
-        Uri? to = good ? new Uri(at, href) : null;
+        bool good = href is { Length: > 0 } && href[0] != '#' && Uri.TryCreate(at.At, href, out _);
+        Uri? to = good ? new Uri(at.At, href!) : null;
         if (to != null && to.Scheme != Uri.UriSchemeHttp && to.Scheme != Uri.UriSchemeHttps)
             to = null;
         bool block = e.QuerySelectorAll("*").Any(x => Blocks.Contains(x.LocalName));
@@ -303,7 +494,7 @@ public sealed partial class PageText(PageAddress addresses)
         {
             if (w.Now.Length > 0 && w.Now[^1] == '>' && w.Now.ToString().EndsWith("</a>"))
                 w.Now.Append(' ');
-            w.Now.Append("<a href=\"").Append(Safe(addresses.Make(to))).Append("\">").Append(Safe(text)).Append(img).Append("</a>");
+            w.Now.Append("<a href=\"").Append(Safe(addresses.Make(to, live: at.Tab != null && to.Host == at.At.Host))).Append("\">").Append(Safe(text)).Append(img).Append("</a>");
             w.Links += img != null ? 2 : 1;
             img = null;
         }
@@ -326,13 +517,13 @@ public sealed partial class PageText(PageAddress addresses)
                     yield return s;
     }
 
-    string? Picture(IElement e, Uri at)
+    string? Picture(IElement e, Place at)
     {
         string? src = Largest(e.GetAttribute("srcset") ?? e.GetAttribute("data-srcset"));
         foreach (string a in new[] { "data-src", "data-original", "data-lazy-src", "src" })
             if (src == null && e.GetAttribute(a) is { Length: > 0 } s && !s.StartsWith("data:", StringComparison.OrdinalIgnoreCase))
                 src = s;
-        if (src == null || !Uri.TryCreate(at, src.Trim(), out var u) || !u.Scheme.StartsWith("http") || u.AbsolutePath.EndsWith(".svg", StringComparison.OrdinalIgnoreCase))
+        if (src == null || !Uri.TryCreate(at.At, src.Trim(), out var u) || !u.Scheme.StartsWith("http") || u.AbsolutePath.EndsWith(".svg", StringComparison.OrdinalIgnoreCase))
             return null;
         if (Small(e.GetAttribute("width")) || Small(e.GetAttribute("height")))
             return null;
@@ -359,7 +550,7 @@ public sealed partial class PageText(PageAddress addresses)
         return best?.At;
     }
 
-    void Table(IElement e, Writer w, Uri at)
+    void Table(IElement e, Writer w, Place at)
     {
         var rows = e.QuerySelectorAll("tr").ToList();
         bool data = e.QuerySelector("table") == null && rows.Count > 0 && e.GetAttribute("role") != "presentation"
@@ -396,13 +587,13 @@ public sealed partial class PageText(PageAddress addresses)
             }
             w.End();
         }
-        w.Start = "";
+        w.Start = "<p>";
     }
 
-    void Form(IElement e, Writer w, Uri at)
+    void Form(IElement e, Writer w, Place at)
     {
         string method = e.GetAttribute("method") ?? "get";
-        if (!method.Equals("get", StringComparison.OrdinalIgnoreCase) || !Uri.TryCreate(at, e.GetAttribute("action") ?? at.AbsoluteUri, out var to) || !to.Scheme.StartsWith("http"))
+        if (!method.Equals("get", StringComparison.OrdinalIgnoreCase) || !Uri.TryCreate(at.At, e.GetAttribute("action") ?? at.At.AbsoluteUri, out var to) || !to.Scheme.StartsWith("http"))
         {
             foreach (var i in e.QuerySelectorAll("input, select, textarea").ToList())
                 i.Remove();                                 // (what is sent another way cannot be sent from here)

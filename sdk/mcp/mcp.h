@@ -8,8 +8,6 @@
 #include <string.h>
 #include <stdlib.h>
 #include <stdio.h>
-typedef unsigned long u32;
-typedef unsigned u16;
 // (their texts stay in the program's banks: private memory is what the desktop has little of)
 // (what every line of a screenshot goes through, in one part: a call into another takes 0.2 ms)
 #pragma first pf_line bank shot data piece b_put z_get z_set z_at z_ptr z_to o_room o_more o_flush pf_send peek
@@ -18,9 +16,9 @@ typedef unsigned u16;
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
-typedef unsigned int u32;
-typedef unsigned short u16;
 #endif
+
+#include "screen.h"
 
 // of the library (sdk/lib/libx.asm), for shot.cpp; on the PC in png.cpp
 int png_line(char *z);
@@ -57,12 +55,6 @@ u16 pf_noise();                         // a number that is hard to foresee
 int pf_save(const char *path, const char *text);        // a file that only its owner reads
 
 // the screen
-struct Screen {
-    char shown;                         // 0-5 the consoles, 6-9 the desktops
-    char drawn;                         // 1: a program draws on it (the desktop, a game)
-    char mode;                          // 0, 1, 2
-    char ink[17];                       // the colours of its pens and of the border, as the gate array has them
-};
 void pf_screen(Screen *s);
 void pf_line(int y, char *to);          // the 80 bytes of its pixel line y
 int pf_text(int tty, int *x, int *y);   // begins to read a console's text: 0, or -1: there is none; the cursor

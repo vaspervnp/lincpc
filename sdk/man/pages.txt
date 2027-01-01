@@ -720,6 +720,67 @@ Without -O the name is the end of the path, or index.html. Plain http only. It n
 Example:
  wget http://192.168.1.10:8080/hello.txt
 
+@dsk	files	Floppies into .dsk files, and back
+ dsk read [-b] [-2] [-t TRACKS] FILE.dsk
+ dsk write [-b] [-n] [-y] FILE.dsk
+ dsk format [-b] [-s] [-y]
+ dsk list FILE.dsk
+ dsk get FILE.dsk NAME [TO]
+
+read makes a disc image of the disc in the drive, write puts an image on a disc, format makes an empty DATA disc. list and get show and take out the files of an image. An image is 191K: name a file on the SD card.
+
+-b	drive B
+-2	both sides
+-t TRACKS	so many tracks
+-s	format: a SYSTEM disc
+-y	do not ask first
+-n	do not read back what was written
+-q	only the last line
+
+The disc must not be mounted (umount /media/fd0). It is in the package dsk.
+
+Examples:
+ dsk read /mnt/games/elite.dsk
+ dsk write -b /mnt/games/elite.dsk
+
+@webscreen	network	Show the screen in the PC's browser
+ webscreen [-p PORT]
+ webscreen -k
+
+Shows an address and a code. A browser on the PC that opens the address shows this screen, and its keyboard and mouse work here. For root. service webscreen start runs it in the background; -k writes the code of that.
+
+Everything goes over plain http: use it in a network you trust.
+
+It is in the package webscreen.
+
+@lpr	text	Print files, or make a PDF of them
+ lpr [OPTIONS] [FILE...]
+ lpr -q
+ lpr -k JOB
+ lpr -g JOB
+
+Prints text, Markdown (.md) and screens (.scr); without a FILE what it reads. Which printer it is says /etc/lp.conf, or your own ~/.lprc.
+
+-m	the text is Markdown
+-c	small letters, 132 on a line
+-p	the title and the page's number under each page
+-n COPIES	so many copies
+-T TITLE	its name, for -p and the queue
+-o FILE	into a file: .pdf, or what the printer would get
+-P WHERE	another printer: port, or an address
+-t TYPE	epson, pcl, pdf or text
+-r	as it is, already in the printer's language
+-w	at once, without the queue
+-q	what waits to be printed
+-k JOB	take a job away
+-g JOB	a job that stopped: again
+
+It is in the package print.
+
+Examples:
+ lpr -p -n 2 letter.md
+ lpr -o letter.pdf letter.md
+
 @curl	network	Transfer data with a web server
  curl [OPTIONS] URL...
 
@@ -827,7 +888,7 @@ It is in the package irc: cpk install irc.
  community show N | get N [FILE] | remove N
  community scores | table [GAME] | logout
 
-KIND is programs, pictures, music or source. The login code comes from the site, in a browser on another machine. -y in front asks no questions.
+KIND is programs, pictures, music, source or rooms (those of the game Boxes). The login code comes from the site, in a browser on another machine. -y in front asks no questions.
 
 What you send is public, with your name. Send only what is yours to give. A program from others may do anything: be careful.
 
@@ -1067,12 +1128,14 @@ Example:
 It is in the package cpcrun: cpk install cpcrun.
 
 @play	programs	Play songs on the sound chip
- play [-r] [-b] FILE.mus...
+ play [-r] [-b] FILE...
  play -s
 
 -r	again and again
 -b	in the background
 -s	stop the one in the background
+
+A FILE is a song of the desktop's Music (.mus), a .ym file of the Atari ST, the Amstrad or the Spectrum (packed or not), or a .pt3 module of the Spectrum. A .ym file is read first, 7 seconds for a minute of music.
 
 A key goes to the next song, q or ESC ends.
 
@@ -1185,6 +1248,20 @@ CTRL+C stops a program. mode 0, 1 or 2 in it takes the whole screen. Write it wi
 Example:
  cp /usr/share/sb/examples/ball.sb .
  sb ball.sb
+
+It is in the package superbasic: cpk install superbasic. sbc makes a program of one, which runs many times faster: man sbc.
+
+@sbc	languages	makes a program of a SuperBASIC program
+ sbc FILE.SB
+ sbc FILE.SB NAME
+
+It makes machine code of FILE.SB: the program FILE, or NAME, which runs without sb and without the source. What it does is the same; loops and sums are 6 to 40 times faster. It is 46K or more, since what is not made machine code (strings, print, the desktop) is done by the interpreter's own code in it.
+
+A mistake is said with its line. sbc and the programs it makes need a RAM expansion.
+
+Example:
+ sbc ball.sb
+ ./ball
 
 It is in the package superbasic: cpk install superbasic.
 

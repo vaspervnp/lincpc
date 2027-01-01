@@ -41,6 +41,7 @@
 #include <stdlib.h>
 #include <unistd.h>
 #include <fcntl.h>
+#include "../desk/people.h"
 
 enum { K_UP = 256, K_DOWN, K_LEFT, K_RIGHT, K_DEL, K_HOME, K_END, K_PGUP, K_PGDN, K_ESC, K_NONE };
 enum { RAW = 0, NDELAY = 16 };
@@ -272,6 +273,7 @@ int key()
     return k;
 }
 
+char *people();
 int ask(const char *q, char *to, int size)      // a line on the status row: 1 RETURN, 0 ESC
 {
     int n = strlen(to), k, room;
@@ -296,6 +298,9 @@ int ask(const char *q, char *to, int size)      // a line on the status row: 1 R
         } else if (k >= 32 && k < 256 && k != 127 && n < size - 1) {
             to[n++] = k;
             to[n] = 0;
+        } else if (k == 9 && q[0] == 'T') {     // TAB after To: the address of a contact whose name was begun
+            int cur = n;
+            pe_tab(people(), to, &n, &cur, 0, size - 1);
         }
     }
 }
@@ -309,6 +314,16 @@ int yes(const char *q)
 
 // ---- who and where ----
 char me[24], home[64], host[24];
+
+char p_path[80];
+
+char *people()                          // where the user's contacts are
+{
+    p_path[0] = 0;
+    addn(p_path, strcmp(home, "/") ? home : "", sizeof p_path);
+    addn(p_path, "/.contacts", sizeof p_path);
+    return p_path;
+}
 char rcname[80], mbox[80];
 
 int passwd_line(const char *name, unsigned uid, char *user, char *dir)  // by name, or by uid (name 0)
@@ -2239,6 +2254,18 @@ int send_mail()                         // e_to, e_subj, ebody: to everyone. 1 i
         addr_of(one, one, sizeof one);
         if (!one[0])
             continue;
+        if (!strchr(one, '@') && !passwd_line(one, 0, 0, 0)) {  // (no user here: a contact, if it is one alone)
+            char a[60];
+            if (pe_mail(people(), one, 0, a, sizeof a)) {
+                if (pe_mail(people(), one, 1, msg, sizeof msg)) {
+                    copyn(msg, "More than one contact: ", sizeof msg);
+                    addn(msg, one, sizeof msg);
+                    ok = 0;
+                    continue;
+                }
+                copyn(one, a, sizeof one);
+            }
+        }
         if (is_local(one, user)) {
             headers(hdr, sizeof hdr, localfrom, rfc, msgid);
             if (deliver_local(user, hdr, unixd, localfrom))
@@ -3038,6 +3065,7 @@ void usage()
         "  mail -T [-i]             the list with TABs: flags, from, subject, date (for programs)\n"
         "  mail --setup             (root) /var/mail and a mailbox for every user\n"
         "  mail -c FILE  -f MBOX    another account file, another local mailbox\n"
+        "TO may be the beginning of a contact's name (~/.contacts); TAB after it in To: writes the address.\n"
         "The account is in ~/.mailrc (the key a writes it): from, bridge on|off, via HOST IMAPPORT\n"
         "SMTPPORT (the bridge), imap HOST PORT, smtp HOST PORT (bridge off), user, pass, tz. The M4\n"
         "has no TLS: for a service that wants it, tools/mailbridge.py on a PC (docs/MAIL.md).\n");

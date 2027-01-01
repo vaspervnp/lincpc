@@ -115,6 +115,8 @@ class Web:
             "/greek1": ("text/html; charset=windows-1253", GREEK.encode("cp1253")), "/greek2": ("text/html", GREEK.replace("<head>", '<head><meta charset="iso-8859-7">').encode("iso-8859-7")),
             "/links": (html, ("<p>%s</p>" % ("words " * 60) + "<a href='/deep?%s'>deep</a>" % ("a=%CE%B1&" * 60)).encode()),
             "/notes.txt": ("text/plain; charset=utf-8", "one < two\n\tthree & four\n".encode() + b"line\n" * 9000), "/a.zip": ("application/zip", b"PK" + bytes(5000)),
+            "/code": (html, b"<title>Code</title><h1>Code</h1><p>" + b"Words of the page. " * 30 + b"<pre><code><div>one<br></div><div>  two<br></div><div><br></div><div>three<br></div></code></pre>"
+                      b"<pre><span>one\n</span><span>  two\n</span>\nthree\n</pre><pre>one<br>  two<br><br>three</pre><ul><li></li></ul><p>The end"),
             "/data.json": ("application/json", b'{"a": 1}'), "/app": (html, b"<title>App</title><meta name=description content='What it is'><body><div id=root></div><script src=x.js></script>"),
             "/steps.png": ("image/png", file(steps, "PNG")), "/steps.webp": ("image/webp", file(steps.convert("RGB"), "WEBP", lossless=True)), "/steps.gif": ("image/gif", file(steps, "GIF")),
             "/glass.png": ("image/png", file(glass, "PNG")), "/turned.jpg": ("image/jpeg", file(turned, "JPEG", quality=95, exif=exif)),
@@ -233,6 +235,8 @@ def main():
         # ---- what is no page
         s, t = r.page(S + "/notes.txt")
         check("text as it stands", s == 200 and "<pre>one &lt; two\n    three &amp; four\n" in t and "Next part" in t, t[:400])
+        s, t = r.page(S + "/code")
+        check("the text of a program in lines, however the page makes them; an empty list is none", t.count("<pre>one\n  two\n\nthree</pre>") == 3 and "<ul>" not in t, t)
         check("what programs read, as text", "{&quot;a&quot;: 1}" in r.page(S + "/data.json")[1])
         for what, path, words in (("a file", "/a.zip", "no page but a file"), ("a page that is a program", "/app", "What it is"), ("a page that is not there: its words", "/none", "We do not have that page"),
                                   ("round and round", "/round", "without an end"), ("a redirect to a file here", "/tofile", "Only http and https"), ("one of 7 MB", "/huge", "too large"), ("one that does not come", "/slow", "too long")):
@@ -267,6 +271,20 @@ def main():
         n = len(web.asked)
         want("/steps.png", 1)
         check("the same one again is not fetched again", len(web.asked) == n)
+        # nearer (plan item 242): 80 pixels of four greys, four dots a pixel; which part it was stands behind the lines
+        def near(n, z, x, y, mode=1, cols=56):
+            s, d = r.get("i" + S + n, " %d %d %s %d %d %d" % (mode, cols, " ".join(map(str, INKS)), z, x, y))
+            m, p, _ = pens(d[:-9])
+            return p, struct.unpack("<B4h", d[-9:])
+        n = len(web.asked)
+        p, v = near("/steps.png", 0, 512, 0)
+        q, w = near("/steps.png", 2, 0, 0)
+        z, u = near("/steps.png", 9, 1024, 9999)
+        check("a picture as it is, and which part of it that is", v == (0, 512, 128, 1024, 256) and p == pens(want("/steps.png", 1)[1])[1], lambda: (v, p[:2]))
+        check("nearer at its left end: the greys as bands of 80 dots", w == (2, 358, 128, 717, 256) and len(q) == 80 and all([l[x] for x in (5, 75, 85, 155, 165, 220)] == [1, 1, 3, 3, 2, 2] for l in q[4:76]), lambda: (w, len(q), q[10]))
+        check("at its right end, no nearer than that and no further", u == (2, 666, 128, 717, 256) and all([l[x] for x in (5, 60, 70, 135, 150, 220)] == [3, 3, 2, 2, 0, 0] for l in z[4:76]), lambda: (u, z[10]))
+        check("in the other modes too", len(near("/steps.png", 2, 0, 0, 2)[0][0]) == 448 and len(near("/steps.png", 2, 0, 0, 0, 35)[0][0]) == 140, lambda: (len(near("/steps.png", 2, 0, 0, 2)[0][0]), len(near("/steps.png", 2, 0, 0, 0, 35)[0][0])))
+        check("the server is not asked for it again each time", len(web.asked) == n, len(web.asked) - n)
         import urllib.request
         q = urllib.request.Request(site.url + "/api/web/" + S + "/steps.png", headers={"Pass": r.pass_ + " 1 56 25 0 15 2"})
         check("a page that turns out to be a picture says what it is", urllib.request.urlopen(q).headers["Content-Type"].startswith("image/"))

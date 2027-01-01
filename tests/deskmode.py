@@ -35,6 +35,7 @@ def check(what, ok, show=None):
 def main():
     import cpctest
     import cc as cctest
+    import deskrig
     shots = sys.argv[1] if len(sys.argv) > 1 else None
     os.makedirs(BUILD, exist_ok=True)
     src = {"DESKMOD": "desk/kmod.bin", "DESK": "desk/DESK", "STARTX": "desk/STARTX", "DESKSET": "desk/DESKSET",
@@ -115,6 +116,8 @@ def main():
 
     startx(1)
     check("startx: Mode 1", s.cpc.mode == 1, s.text)
+    rig = deskrig.around(s)
+    filled = any(rig.brim("desk", "DESK") or s.frames(3) for _ in range(100))
     check("no sound as it starts: ~/.deskrc names none", heard == {0}, lambda: sorted(heard))
 
     nums = [int(v) for v in re.findall(r"\d+", open(os.path.join(ROOT, "build", "desk", "font4.h")).read().split("{", 1)[1])]
@@ -697,13 +700,10 @@ def main():
     click(66, 194)
     wait(lambda: s.cpc.mode == 0)
     s.frames(200)
-    # desk's stack: between its data and the deepest the stack came, memory nothing has written to
-    for k in range(24):
-        e = s.cpc.read_ram(sym["PROCTAB"] + 64 * k, 64)
-        if e[0] and e[52:57] == b"desk\0":
-            mem = s.cpc.read_ram(0x8000 + e[12] * 256, e[13] * 256)[-1600:]
-            room = max([len(z) for z in re.findall(b"\0+", bytes(mem))] or [0])
-            check("desk's stack has room: %d bytes of its memory were never written" % room, room >= 300, room)
+    # desk's stack: between its data and the deepest the stack came, memory nothing has written to (it was filled
+    # after startx: looked for as zeroes, what `desk -k` had left there counted as stack until plan item 243)
+    room = rig.margin("desk", "DESK", 86)
+    check("desk's stack has room: %d bytes of its memory were never written" % room, filled and room >= 300, (filled, room))
 
     # ---- a desktop that starts in Mode 0 ----
     from_tty2("grep mode /root/.deskrc")

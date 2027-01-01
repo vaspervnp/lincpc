@@ -102,8 +102,7 @@ def main():
           lambda: [[(f, where.get(f)) for f in g] for g in sets])
     # the lists of names live in memory that is free while a program is read: do they fit?
     src = open(os.path.join(ROOT, "sdk", "sb", "sb.cpp"), encoding="utf-8").read()
-    cpc = src.split("#else", 1)[1]
-    nsym, nlab = [int(re.search(r"%s = (\d+)" % n, cpc).group(1)) for n in ("NSYM", "NLAB")]
+    nsym, nlab = [min(int(v) for v in re.findall(r"%s = (\d+)" % n, src)) for n in ("NSYM", "NLAB")]   # (the CPC's: the PC has more)
     words = len(re.findall(r'"[^"]+"', src.split("const char *g_kw[", 1)[1].split("};", 1)[0]))
     check("the names' lists fit where they are kept: %d words of the language, %d symbols, %d labels"
           % (words, nsym, nlab), 32 + words <= 768 - 600 and 32 + nsym + 16 + nlab <= 2 * nsym

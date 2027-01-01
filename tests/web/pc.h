@@ -3,7 +3,7 @@
    writes down what it is sent and hands out the keys of a script.
 
    WEB_LOG     the file that gets a line for every message Web sends: its letter, its bytes in hex
-   WEB_KEYS    the keys, a word each: RET, UP, DOWN, LEFT, or the characters themselves. A key is
+   WEB_KEYS    the keys, a word each: RET, UP, DOWN, LEFT, RIGHT, ESC, or the characters themselves. A key is
                given only when Web waits for one (not while a page loads), to the window opened
                last that is still open; after the last, the desktop ends (EV_QUIT)
    WEB_GIFPIC  gifpic, built for the PC
@@ -105,7 +105,7 @@ static int desk_sys(int op, const void *p, int ticks, int bc)
         w[n++] = *dk_keys++;
     w[n] = 0;
     const char *t = !strcmp(w, "RET") ? "\r" : !strcmp(w, "UP") ? "\033[A" : !strcmp(w, "DOWN") ? "\033[B"
-                    : !strcmp(w, "LEFT") ? "\033[D" : w;
+                    : !strcmp(w, "LEFT") ? "\033[D" : !strcmp(w, "RIGHT") ? "\033[C" : !strcmp(w, "ESC") ? "\033" : w;
     out[1] = 'k';
     out[4] = t[0];
     strcpy(out + 5, t);

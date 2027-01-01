@@ -54,6 +54,8 @@ mail -c FILE, mail -f MBOX                  another account file, another mailbo
 
 ## On the desktop
 
+**Contacts.** The people of `~/.contacts` ([DESKTOP.md](DESKTOP.md), Contacts) can be written to by name: the beginning of a name and TAB at `To:` put the address there, TAB again the next one's; `mail -s Hello maria < letter` finds it too, if there is no user `maria` and one contact alone begins so.
+
 **Mail** (`deskmail`, the package `deskmail`, in the start menu under Internet) is a window over these commands: the list, a message, a new one or a reply written in Notepad's editor (`To:` and `Subject:` lines, an empty line, the text; CTRL+X sends), `d` twice deletes, TAB switches between local mail and the IMAP INBOX. `mail` runs while the window waits, so its 80 pages do not stay beside the desktop. The account is the one `a` writes; the password must be in `~/.mailrc`, as the window has nobody to ask. [DESKTOP.md](DESKTOP.md) has its keys.
 
 ## A real mailbox

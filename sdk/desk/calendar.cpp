@@ -2,12 +2,13 @@
 //
 //      deskcal [file]              the user's own is ~/.calendar
 //
-//      on the PC:   tools/lcc.py sdk/desk/calendar.cpp -o DESKCAL --pages 36
+//      on the PC:   tools/lcc.py sdk/desk/calendar.cpp -o DESKCAL --pages 41
 //
 // The month above, the day that is chosen below it. A line typed is an entry for that day: "18:30
 // Dentist", or without a time for the whole day. A click on an entry has it in the field, to be written
 // anew; the buttons say how it comes again and how long before it is told. The telling is
-// calwatch's, which starts with the desktop and reads the same file (cal.h).
+// calwatch's, which starts with the desktop and reads the same file (cal.h). The birthdays of the user's
+// contacts show too; they are written in Contacts (plan item 236).
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -16,11 +17,14 @@
 #include <desk.h>
 #define U_BUF 512
 #include "cal.h"
+#include "keys.h"
 
-enum { NMAX = 120, COLS = 36, DAYS = 8, ROWS = 8 + DAYS, CUT = 26 };
-CalItem g_e[NMAX];
+enum { NMAX = 120, COLS = 36, DAYS = 8, ROWS = 8 + DAYS, CUT = 26, BMAX = 8, BROOM = 1100 };
+CalItem g_e[NMAX + BMAX];              // (the last: the birthdays of the day that is chosen)
+char *g_birth;                          // all of them: month, day, year (2), the name with its 0
+int g_nbirth;                           // so many bytes
 int g_n;                                // so many entries
-int g_seen[NMAX], g_nseen;              // those of the day that is chosen, in the order of their times
+int g_seen[NMAX + BMAX], g_nseen;              // those of the day that is chosen, in the order of their times
 int g_top;                              // the first of them that shows
 int g_day, g_today;                     // the day that is chosen; today
 int g_y, g_m;                           // the month that shows
@@ -67,6 +71,26 @@ void load()
             }
     if (fd >= 0)
         close(fd);
+}
+
+void births()                           // the birthdays out of the contacts
+{
+    char line[PE_LINE], *p;
+    CalItem e;
+    g_nbirth = 0;
+    ca_people(line);
+    if (pe_open(line) < 0)
+        return;
+    while (pe_line(line))
+        if (ca_birth(line, &e) && g_nbirth + (int)strlen(e.text) + 5 <= BROOM) {
+            p = g_birth + g_nbirth;
+            ca_date(e.day);
+            p[0] = ca_m;
+            p[1] = ca_d;
+            *(int *)(p + 2) = e.born;
+            strcpy(p + 4, e.text);
+            g_nbirth += strlen(e.text) + 5;
+        }
 }
 
 void w_line(int fd, const CalItem *e)
@@ -145,7 +169,7 @@ int cells(const char *s)                // so many columns: a letter of UTF-8 is
 
 void draw_month()
 {
-    char t[COLS + 2];
+    char t[COLS + 2], st[COLS];
     strcpy(t, g_mon[g_m - 1]);
     strcat(t, " ");
     u_num(t, g_y);
@@ -156,6 +180,7 @@ void draw_month()
     for (int r = 1; r < 7; r++) {
         memset(t, ' ', COLS);
         t[COLS] = 0;
+        memset(st, GA_PLAIN, COLS);
         for (int c = 0; c < 7; c++, d++)
             if (d >= 1 && d <= last) {
                 char *p = t + c * 5;
@@ -169,16 +194,16 @@ void draw_month()
                     p[4] = ']';
                 }
                 if (first + d - 1 == g_day)
-                    for (int k = 0; k < 5; k++)
-                        p[k] |= 128;
+                    memset(st + c * 5, GA_CODE, 5);
             }
         grid_put(g_win, g_grid, r, 0, t);
+        grid_style(g_win, g_grid, r, 0, st, COLS);
     }
 }
 
 void draw_day()                         // its name, and its entries
 {
-    char t[80];
+    char t[80], st[COLS];
     ca_date(g_day);
     strcpy(t, " ");
     strcat(t, g_dow[ca_week(g_day)]);
@@ -194,9 +219,9 @@ void draw_day()                         // its name, and its entries
         t[COLS - 5] = '^';              // (more above, more below)
     if (g_top + DAYS < g_nseen)
         t[COLS - 3] = 'v';
-    for (k = 0; k < COLS; k++)
-        t[k] |= 128;
     grid_put(g_win, g_grid, 7, 0, t);
+    memset(st, GA_HEAD, COLS);
+    grid_style(g_win, g_grid, 7, 0, st, COLS);
     for (int r = 0; r < DAYS; r++) {
         int inv = 0;
         t[0] = 0;
@@ -209,6 +234,8 @@ void draw_day()                         // its name, and its entries
                 t[2] = ':';
                 ca_two(t + 3, e->min % 60);
             }
+            if (e->rep == 'b')
+                memcpy(t, "B-day", 5);
             char *p = t + 6;
             int n = 0;
             for (const char *q = e->text; *q && (n < CUT || (*q & 0xC0) == 0x80); q++) {
@@ -218,7 +245,7 @@ void draw_day()                         // its name, and its entries
             while (n++ < CUT)
                 *p++ = ' ';
             *p++ = ' ';
-            *p++ = e->rep == '-' ? ' ' : e->rep;
+            *p++ = e->rep == '-' ? ' ' : e->rep == 'b' ? 'y' : e->rep;
             *p++ = e->warn == CA_NONE ? ' ' : '!';
             *p = 0;
         } else if (!r && !g_nseen)
@@ -237,6 +264,8 @@ void draw_day()                         // its name, and its entries
             t[at] = 0;
         }
         grid_put(g_win, g_grid, 8 + r, 0, t);
+        memset(st, *t == 'B' ? GA_EM : GA_STRONG, 5);
+        grid_style(g_win, g_grid, 8 + r, 0, st, 5);
         if (inv)
             k = r;
         else
@@ -257,7 +286,7 @@ void draw_buttons()
     CalItem *e = g_cho < 0 ? 0 : &g_e[g_cho];
     int k = 0;
     if (e)
-        while (k < 4 && g_reps[k] != e->rep)
+        while (k < 4 && g_reps[k] != e->rep)    // (a birthday: the last, every year)
             k++;
     strcpy(t, "Again: ");
     ctl_text(g_win, g_b[3], strcat(t, e ? g_repn[k] : "no"));
@@ -305,6 +334,23 @@ void look()                             // which entries the day has, which days
     }
     ca_date(g_day);
     g_nseen = 0;
+    for (char *p = g_birth; p < g_birth + g_nbirth; p += strlen(p + 4) + 5) {
+        d = p[1] > last ? last : p[1];          // (the 29th of February: the 28th)
+        if (p[0] != g_m || *(int *)(p + 2) > g_y)
+            continue;
+        g_mark[d] = 1;
+        if (d == ca_d && g_nseen < BMAX) {
+            CalItem *e = &g_e[NMAX + g_nseen];
+            g_seen[g_nseen] = NMAX + g_nseen;
+            g_nseen++;
+            e->min = CA_ALL;
+            e->rep = 'b';
+            e->warn = 0;
+            e->born = *(int *)(p + 2);
+            strcpy(e->text, p + 4);
+            ca_years(e, g_y);
+        }
+    }
     for (k = 0; k < g_n; k++)
         if (ca_on(&g_e[k], g_day)) {    // (the whole day's first)
             int at = g_nseen++, m = g_e[k].min == CA_ALL ? -1 : g_e[k].min;
@@ -323,7 +369,7 @@ void choose(int k, int edit)            // entry k (-1: none); edit: it goes int
     char t[48];
     int was = g_edit;
     g_cho = k;
-    g_edit = edit && k >= 0;
+    g_edit = edit && k >= 0 && k < NMAX;
     t[0] = 0;
     if (g_edit) {
         if (g_e[k].min != CA_ALL) {
@@ -450,6 +496,10 @@ void act(int k)                         // 3 Again, 4 Tell, 5 Delete
             choose(g_seen[0], 1);
         return;
     }
+    if (g_cho >= NMAX) {
+        win_title(g_win, "Birthdays: in Contacts");
+        return;
+    }
     CalItem *e = &g_e[g_cho];
     int i = 0;
     if (k == 3) {
@@ -492,6 +542,21 @@ void watch()                            // calwatch, if it does not run (it star
     desk_run("!/usr/bin/calwatch");
 }
 
+void key(int c)
+{
+    if (c >= 256)
+        to_day(g_day + (c == K_UP ? -7 : c == K_DOWN ? 7 : c == K_RIGHT ? 1 : c == K_LEFT ? -1 : 0));
+    else if (c == 13) {
+        strcpy(u_buf, g_line);
+        typed(u_buf);
+    } else if (c == 27)
+        choose(-1, 0);
+    else {
+        typing(c);
+        ctl_text(g_win, g_field, g_line);
+    }
+}
+
 int main(int argc, char **argv)
 {
     if (desk_open() < 0) {
@@ -502,7 +567,9 @@ int main(int argc, char **argv)
         strcpy(g_path, argv[1]);
     else
         ca_path(g_path);
+    g_birth = (char *)malloc(BROOM);
     load();
+    births();
     g_win = win_new("Calendar", 20, 6, COLS + 2, 14 + ROWS * 7 + 31);
     if (g_win < 0)
         return 1;
@@ -510,7 +577,7 @@ int main(int argc, char **argv)
     g_b[1] = ctl_button(g_win, 5, 1, 3, ">");
     g_head = ctl_label(g_win, 10, 3, "");
     g_b[2] = ctl_button(g_win, COLS - 6, 1, 7, "Today");
-    g_grid = ctl_grid(g_win, 1, 14, COLS, ROWS);
+    g_grid = ctl_sgrid(g_win, 1, 14, COLS, ROWS);         // (its text is UTF-8: Greek)
     g_field = ctl_field(g_win, 1, 15 + ROWS * 7, COLS, "");
     g_b[3] = ctl_button(g_win, 1, 29 + ROWS * 7, 14, "Again: no");
     g_b[4] = ctl_button(g_win, 16, 29 + ROWS * 7, 12, "Tell: no");
@@ -521,9 +588,14 @@ int main(int argc, char **argv)
     win_show(g_win);
     watch();
     struct DeskEvent e;
-    while (desk_event(&e, -1) > 0) {
-        if (e.kind == EV_CLOSE)
+    for (;;) {
+        int got = desk_event(&e, k_wait());
+        if (got < 0 || (got && e.kind == EV_CLOSE))
             break;
+        if (!got) {
+            k_alone();
+            continue;
+        }
         if (e.kind == EV_CLICK) {
             if (e.ctl == g_b[0])
                 month(-1);
@@ -531,6 +603,7 @@ int main(int argc, char **argv)
                 month(1);
             else if (e.ctl == g_b[2]) {
                 g_today = now_day();
+                births();               // (Contacts may have written some meanwhile)
                 to_day(g_today);
             } else
                 for (int k = 3; k < 6; k++)
@@ -552,26 +625,8 @@ int main(int argc, char **argv)
                 choose(g_seen[g_top + r - 8], 1);
             } else
                 choose(-1, 0);
-        } else if (e.kind == EV_KEY) {
-            int put = 0;
-            for (char *p = e.text; *p; p++)
-                if (p[0] == 27 && p[1] == '[' && p[2]) {
-                    p += 2;
-                    to_day(g_day + (*p == 'A' ? -7 : *p == 'B' ? 7 : *p == 'C' ? 1 : *p == 'D' ? -1 : 0));
-                    put = 0;
-                } else if (*p == 13) {
-                    strcpy(u_buf, g_line);
-                    typed(u_buf);
-                    put = 0;
-                } else if (*p == 27)
-                    choose(-1, 0);
-                else {
-                    typing(*p);
-                    put = 1;
-                }
-            if (put)
-                ctl_text(g_win, g_field, g_line);
-        }
+        } else if (e.kind == EV_KEY)
+            k_text(e.text);
     }
     win_close(g_win);
     desk_close();

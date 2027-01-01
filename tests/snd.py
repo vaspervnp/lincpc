@@ -89,6 +89,35 @@ int main(int argc, char **argv)
 }
 """
 
+# notes of a frame each, every one a little lower, queued at any moment
+RISE = r"""#include <stdlib.h>
+#include <snd.h>
+
+char notes[6];
+
+int main()
+{
+    int n, b, c;
+    n = 100;
+    for (b = 0; b < 3000; b++) {
+        if (b % 64 == 0) {                  /* (a rest beside them: when nothing goes on, the tick makes silence) */
+            snd_note(notes, 0, 0, 0, 0, 200, 0);
+            snd_play(2, notes, 1);
+        }
+        for (c = 0; c < 2; c++, n++) {
+            snd_note(notes, n & 4095, 0, 9, 0, 1, 0);
+            snd_play(0, notes, 1);
+            snd_play(1, notes, 1);
+        }
+        while (snd_busy(0) > 4)
+            ;
+        for (c = rand() % 700; c; c--)
+            ;
+    }
+    return 0;
+}
+"""
+
 # the same in C#, through LinCPC.Audio (sdk/cs/lib): every member of it
 PROGCS = r"""using LinCPC.Audio;
 
@@ -128,14 +157,15 @@ def run(label):
     import cc as cctest
     work = tempfile.mkdtemp(prefix="sndtest")
     try:
-        open(os.path.join(work, "sndt.cpp"), "w").write(PROG)
-        subprocess.run([sys.executable, os.path.join(ROOT, "tools", "lcc.py"), "sndt.cpp", "-o", "SNDT",
-                        "--pages", "6", "--no-map"], cwd=work, check=True, stdout=subprocess.DEVNULL)
+        for name, text in (("sndt", PROG), ("sndr", RISE)):
+            open(os.path.join(work, name + ".cpp"), "w").write(text)
+            subprocess.run([sys.executable, os.path.join(ROOT, "tools", "lcc.py"), name + ".cpp", "-o", name.upper(),
+                            "--pages", "6", "--no-map"], cwd=work, check=True, stdout=subprocess.DEVNULL)
         dsk = os.path.join(BUILD, "snd.dsk")
         shutil.copy(os.path.join(ROOT, "dist", "lincpc.dsk"), dsk)
         cpctest.disc_remove(dsk, "FM", "NEOFETCH", "SERVICE", "CPK")
         cs = label != "128K"            # (C# wants a RAM expansion)
-        files = ["SNDT"]
+        files = ["SNDT", "SNDR"]
         if cs:
             open(os.path.join(work, "sndcs.cs"), "w").write(PROGCS)
             subprocess.run([sys.executable, os.path.join(ROOT, "tools", "lcs.py"), "sndcs.cs", "-o", "SNDCS"],
@@ -210,6 +240,27 @@ def run(label):
         check("its end without snd_close: silence, and the sound is nobody's",
               ok and r[8] == r[9] == r[10] == 0 and s.byte(sym["SND_OWNER"]) == 0, lambda: (s.text(), r))
 
+        # each note goes where it belongs, whenever it is queued: until plan item 240 the tick could come between the two
+        # numbers its place is worked out of, and an old note was played (one in some 1300: a wrong note a minute)
+        until(s, "rm /usr/bin/sndt; cp /media/fd0/sndr /usr/bin/sndr; chmod 755 /usr/bin/sndr", "cr")
+        s.line("clear; sndr; echo mark_r=$?", settle=0)
+        last, back, heard = [0] * 2, [], 0
+        for k in range(7000):
+            s.frames(1)
+            r = regs()
+            if not r[8]:
+                if "mark_r=0" in s.text():
+                    break
+                continue
+            heard += 1
+            for ch in range(2):
+                p = period(r, ch)
+                if r[8 + ch] and 0 < (last[ch] - p) % 4096 < 100:       # (12 bits: it begins again at 0)
+                    back.append((k, ch, last[ch], p))
+                last[ch] = p
+        check("six thousand notes on two channels, queued at any moment: none is played out of its turn", heard > 5000 and not back, lambda: (heard, len(back), back[:6]))
+
+        until(s, "rm /usr/bin/sndr; cp /media/fd0/sndt /usr/bin/sndt; chmod 755 /usr/bin/sndt", "cs")
         s.line("clear; sndt bel; echo mark_b=$?", settle=0)
         s.wait_for("rang", frames=1500, step=1)
         s.frames(2)

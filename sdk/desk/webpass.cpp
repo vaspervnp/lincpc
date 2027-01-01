@@ -1,7 +1,8 @@
 // webpass.cpp - Web's way to the site of LinCPC (plan item 228): a pass, and pictures
 //
 //      webpass                         a pass of the site into /tmp/web/pass
-//      webpass COLUMNS ADDRESS PICTURE the picture whose address the file ADDRESS holds, into PICTURE
+//      webpass COLUMNS ADDRESS PICTURE the picture whose address the file ADDRESS holds, into PICTURE;
+//                                      the file's second line says which part of it, "Z X Y" (plan item 242)
 //
 //      on the PC:   tools/lcc.py sdk/desk/webpass.cpp -o WEBPASS --pages 26
 //
@@ -20,6 +21,7 @@
 #define PASS "/tmp/web/pass"
 char g_pass[128];                       // the file's two lines
 char g_at[256];                         // the picture's address
+char *g_part;                           // and which part of it is wanted
 
 void cm_step(long, long) {}
 
@@ -99,6 +101,10 @@ void wishes(char *to, const char *columns)
         strcat(p, " ");
         u_num(p, ink[i]);
     }
+    if (g_part) {
+        strcat(p, " ");
+        strcat(p, g_part);
+    }
 }
 
 int get(const char *path, const char *wish)     // GET at the site, with the pass: the answer's status
@@ -147,7 +153,7 @@ int picture(const char *columns, const char *out)
 {
     // its address at the site: SITE/api/web/ is/HOST/PATH for https://HOST/PATH, ih/ for http; one that is
     // the site's already gets the i, if it is a page's
-    char path[256], wish[64], *u = g_at, *line;
+    char path[256], wish[96], *u = g_at, *line;
     int again, r = 0, n;
     long got = 0;
     for (again = 0; again < 2; again++) {
@@ -201,7 +207,14 @@ int main(int argc, char **argv)
     cm_init();
     if (argc < 4)
         return ask_pass() < 0;
-    int n = take(argv[2], g_at, 220);
+    int n = take(argv[2], g_at, 240);
+    g_part = strchr(g_at, '\n');
+    if (g_part) {
+        *g_part++ = 0;
+        if (strlen(g_part) > 24)
+            g_part = 0;
+        n = strlen(g_at);
+    }
     while (n && g_at[n - 1] <= ' ')
         g_at[--n] = 0;
     if (memcmp(g_at, "http", 4))

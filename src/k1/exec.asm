@@ -458,6 +458,8 @@ ld_go:  call ld_abort
         add hl,de
         dec hl
         ld (fx_lim),hl                  ; a word starts below this
+        ld a,h
+        ld (ld_fixn+FIXN_LIM),a
 .t1     ld hl,(ld_nrel)
         ld a,h
         or l
@@ -495,6 +497,8 @@ ld_go:  call ld_abort
         ld hl,#FF00                     ; (through ld_fixn, as a table of one byte, 0: LOW has no
         ld (fx_lim),hl                  ; room for a routine of version 1's own; that byte is
         ld ix,fx_lim                    ; fx_lim's first, and no word starts as high as #FF00)
+        ld a,h
+        ld (ld_fixn+FIXN_LIM),a
         ld hl,(ld_base)
         add hl,de
         ld de,(ld_add)

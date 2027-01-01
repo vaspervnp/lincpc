@@ -200,18 +200,23 @@ def runs(exe, work, name, keys, port, page, gp, helper):
     return r.returncode, r.stderr.decode("utf-8", "replace"), said, rows, pics
 
 
-HELPER = r'''import sys, os
+HELPER = r'''import sys, os, struct
 os.makedirs("web", exist_ok=True)
 a = sys.argv[1:]
-open("asked", "a").write(repr([a[0], open(a[1]).read()] if a else "pass") + "\n")
+at, part = open(a[1]).read().split("\n") if a else ("", "")
+open("asked", "a").write(repr([a[0], at, part] if a else "pass") + "\n")
 n = len([l for l in open("asked") if "pass" in l])
 if not a:
     if not os.path.exists("nobody"):
         open("web/pass", "w").write("http://127.0.0.1:PORT/api/web/\nticket-%d-abcdefghijk\n" % n)
-elif "bad" in open(a[1]).read():
+elif "bad" in at:
     open(a[2], "w").write("There is no such host.\nmore")
 else:
-    open(a[2], "wb").write(open("site.pic", "rb").read())
+    z, x, y = map(int, part.split())
+    z = min(z, 2)                       # (as the site says it: no nearer, and not beyond the picture's ends)
+    w, h = 1024 >> z, 512 >> z
+    x, y = min(max(x, w // 2), 1024 - w // 2), min(max(y, h // 2), 2000 - h // 2)
+    open(a[2], "wb").write(open("site.pic", "rb").read() + struct.pack("<B4h", z, x, y, w, h))
 '''
 
 
@@ -233,14 +238,23 @@ def site_way(work, exe, gp, srv, pics):
           lambda: (srv.passes, rows[:10]))
     check("a link is seen as the address it stands for", "near.example/pic.gif" in said and not any("/api/web/" in t for t in said), said)
     check("its pictures come by webpass, a GIF's too, as wide as the page: every byte as it was made there",
-          [a for a in asked() if a != "pass"][:1] == [["56", base + "/api/web/is/near.example/pic.gif"]] and len(seen) >= 1
+          [a for a in asked() if a != "pass"][:1] == [["56", base + "/api/web/is/near.example/pic.gif", "0 512 0"]] and len(seen) >= 1
           and seen[0][:2] == [pics["pic"][1][2], pics["pic"][1][3]]
           and [seen[0][2].get(y) for y in range(seen[0][1])] == [pics["pic"][1][4 + y * seen[0][0]:4 + (y + 1) * seen[0][0]] for y in range(seen[0][1])],
           lambda: (asked(), [(s[0], s[1], len(s[2])) for s in seen]))
     check("why there is no picture is said in the site's words", "There is no such host." in said, said)
-    check("a link that turns out to be a picture: by webpass too, and shown", ["56", base + "/api/web/s/near.example/looks-like-a-page"] in asked()
+    check("a link that turns out to be a picture: by webpass too, and shown", ["56", base + "/api/web/s/near.example/looks-like-a-page", "0 512 0"] in asked()
           and len(seen) == 2, lambda: (asked(), len(seen)))
     check("a link that leaves the site for another server: no pass goes there", srv.elsewhere == [None], srv.elsewhere)
+
+    # nearer, and about in it (plan item 242); the end of it is the site's to say
+    open(os.path.join(work, "asked"), "w").close()
+    code, err, said, rows, seen = runs(exe, work, "s4", "DOWN + RET x + RIGHT DOWN DOWN + + - - - UP ESC RET x", srv.port, "https://far.example/page", gp, helper)
+    check("a picture nearer and farther, and moved with the cursor keys: the part that the site is asked for",
+          code == 0 and not err and [a[2] for a in asked() if a != "pass"] == ["0 512 0", "1 512 256", "1 768 256", "1 768 448", "1 768 640", "2 768 640", "3 768 640", "1 768 640", "0 768 640", "0 512 256"],
+          lambda: (code, err[:3000], asked(), said))
+    check("the same picture each time, in its place: it is made once, its lines come again", len(seen) == 1, lambda: len(seen))
+    check("what is said of it", all(t in said for t in ("Open a picture first (RETURN)", "+ nearer, RETURN closes it", "Arrows move, + - zoom, ESC ends", "It goes no nearer", "The picture is put away")), said)
 
     srv.asked.clear()
     code, err, said, rows, seen = runs(exe, work, "s2", "x", srv.port, "%s/read?a=https%%3A%%2F%%2Ffar.example%%2Fpage%%3Fx%%3D1&k=abc" % base, gp, helper)

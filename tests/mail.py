@@ -231,6 +231,8 @@ def on_pc():
     src = open(os.path.join(ROOT, "sdk", "examples", "mail.cpp")).read()
     src = re.sub(r"#include <(stdio|string|stdlib|unistd|fcntl)\.h>", "", src)
     src = src.replace('const char *MAILDIR = "/var/mail/";', 'const char *MAILDIR = "%s";' % maildir)
+    src = src.replace('strcmp(home, "/") ? home : ""', '"%s/home"' % work)       # (whose contacts: the test's own)
+    src = src.replace('"../desk/people.h"', '"%s/sdk/desk/people.h"' % ROOT)
     open(os.path.join(work, "m.cpp"), "w").write(src)
     exe = os.path.join(work, "m")
     r = subprocess.run(["g++", "-std=c++11", "-funsigned-char", "-Wall", "-Wno-unused-function", "-g",
@@ -260,6 +262,19 @@ def on_pc():
           (r.stderr, box))
     r = run(["-s", "x", "nobody-here-at-all"], b"x\n", "unknown user")
     check("to a user who is not there: it says so", r.returncode == 1 and b"No such user" in r.stderr, r.stderr)
+
+    # contacts (plan item 236): the beginning of a name for an address
+    home = os.path.join(work, "home")
+    os.makedirs(home)
+    with open(os.path.join(home, ".contacts"), "w") as f:
+        f.write("# mine\nMaria Papa\t%s@localhost\t\t05-17\nMario Rossi\tmario@example.org\nNikos\t\t210\n" % me)
+    n0 = open(mine).read().count("\nTo: ")
+    r = run(["-s", "x", "maria"], b"x\n", "a contact")
+    check("a contact's name: to the address", r.returncode == 0 and open(mine).read().count("\nTo: ") == n0 + 1, r.stderr)
+    r = run(["-s", "x", "mari"], b"x\n", "two contacts")
+    check("two of that name: it says so", r.returncode == 1 and b"More than one contact: mari" in r.stderr, r.stderr)
+    r = run(["-s", "x", "nikos"], b"x\n", "a contact without an address")
+    check("a contact without an address", r.returncode == 1 and b"No such user" in r.stderr, r.stderr)
 
     # local mail: reading MIME
     open(mine, "wb").write(mbox(MESSAGES))

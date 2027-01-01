@@ -69,14 +69,17 @@ def main():
     dsk3 = os.path.join(BUILD, "sbdesk3.dsk")       # (the help and its book: the second disc is full)
     shutil.copy(os.path.join(ROOT, "dist", "lincpc.dsk"), dsk)
     cpctest.disc_remove(dsk, "FM", "NEOFETCH", "SERVICE", "CPK", "MORE")
-    for d in (dsk2, dsk3):
+    dsk4 = os.path.join(BUILD, "sbdesk4.dsk")       # (the compiler: plan item 240)
+    shutil.copy(os.path.join(ROOT, "build", "sb", "SBC"), os.path.join(BUILD, "SBC"))
+    shutil.copy(os.path.join(ROOT, "build", "sb", "sbrt"), os.path.join(BUILD, "SBRT"))
+    for d in (dsk2, dsk3, dsk4):
         if os.path.exists(d):
             os.remove(d)
         subprocess.run(["iDSK", os.path.basename(d), "-n"], cwd=BUILD, check=True, stdout=subprocess.DEVNULL,
                        stderr=subprocess.DEVNULL)
     for disc, files in ((dsk, ("DESKMOD", "DESK", "STARTX", "DESKTERM")),
                         (dsk2, ("DESKSB", "SB", "HELP.TXT", "T.SB", "SB.APP") + desk1),
-                        (dsk3, ("SBHELP", "HELP.HLP"))):
+                        (dsk3, ("SBHELP", "HELP.HLP")), (dsk4, ("SBC", "SBRT"))):
         for f in files:
             subprocess.run(["iDSK", os.path.basename(disc), "-i", f, "-t", "0" if f in ("HELP.TXT", "T.SB", "SB.APP", "HELP.HLP") else "2"],
                            cwd=BUILD, check=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
@@ -98,9 +101,10 @@ def main():
                            "cp /media/fd0/sb.app /usr/share/desk/apps/superbasic",
                            "disc3",
                            "cp /media/fd0/sbhelp /usr/bin/sbhelp; chmod 755 /usr/bin/sbhelp",
-                           "cp /media/fd0/help.hlp /usr/share/sb/help.hlp"]):
-        if c in ("disc2", "disc3"):
-            cctest.swap(s, dsk2 if c == "disc2" else dsk3)
+                           "cp /media/fd0/help.hlp /usr/share/sb/help.hlp", "disc4",
+                           "cp /media/fd0/sbc /usr/bin/sbc; chmod 755 /usr/bin/sbc", "cp /media/fd0/sbrt /usr/share/sb/sbrt"]):
+        if c in ("disc2", "disc3", "disc4"):
+            cctest.swap(s, dsk2 if c == "disc2" else dsk3 if c == "disc3" else dsk4)
             continue
         r = until(s, c, "i%d" % i, 6000)        # (the book is 57K from a disc: a minute)
         if not r and i >= 3:
@@ -420,6 +424,12 @@ def main():
     s.ctrl("k")
     check("CTRL+K: in order now (saved first)", wait(lambda: status() == "Checked"
           and hint(1).startswith("t.sb: in order, 5 lines")), lambda: (status(), hint(1)))
+    click(80, 18)                       # Run, Compile (plan item 240)
+    click(80, 48)
+    point(300, 30)
+    check("Run, Compile: sbc makes the program t of it, and the status says so",
+          wait(lambda: status() == "Compiled" and re.match(r"t: \d+ bytes of machine code, 5 lines, a file of 4\dK", hint(1)), 200)
+          and left("sbc", "sleep", "sh2"), lambda: (status(), hint(1), procs()))
     s.ctrl("r")
     # Terminal's window is at (0, 0): its rows from line 10
     trow = lambda r: grid_text(0, 10 + 7 * r, 60).rstrip()

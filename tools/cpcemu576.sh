@@ -16,7 +16,9 @@
 #                                 gate array's byte hold the segment, so four at most)
 #
 # Both have a ROM board too, as a SYMBiFACE II's: cpcemu_set_rom(h, slot, data) puts 16K in an upper
-# ROM slot 0-31 (tests/romboot.py boots LinCPC from its ROMs that way).
+# ROM slot 0-31 (tests/romboot.py boots LinCPC from its ROMs that way). And a printer: what a program
+# sends to #EFxx with the strobe is kept (cpcemu_printed), its busy line is the test's (cpcemu_busy: 0
+# ready, 1 busy, n > 1: busy after each n bytes until it is asked for again; tests/print.py).
 set -e
 cd "$(dirname "$0")/.."
 src=${CPCEMU_SRC:-$HOME/cpcemu}
@@ -77,6 +79,24 @@ patch(dst + "/chips/systems/cpc.h", [
      "rom1_ptr = sys->rom_board[rom_select & 31] ? sys->rom_board[rom_select & 31]\n"
      "                 : (rom_select == 7) ? sys->rom_amsdos : sys->rom_basic;"),
 ])
+patch(dst + "/chips/systems/cpc.h", [
+    ("    uint8_t* rom_board[32];", "    uint8_t* prn_buf;           /* a printer: what it got, how many, the strobe as it was, busy */\n"
+     "    int prn_n, prn_strobe, prn_busy;\n    uint8_t* rom_board[32];"),
+    ("            if (sys->crtc.vs) {\n                ppi_pins |= I8255_PB0;   // VSYNC\n            }\n",
+     "            if (sys->crtc.vs) {\n                ppi_pins |= I8255_PB0;   // VSYNC\n            }\n"
+     "            if (sys->prn_busy == 1 || (sys->prn_busy > 1 && sys->prn_n >= sys->prn_busy)) {\n"
+     "                ppi_pins |= I8255_PB6;\n            }\n"),
+    ("        am40010_iorq(&sys->ga, cpu_pins);\n",
+     "        am40010_iorq(&sys->ga, cpu_pins);\n"
+     "        if ((cpu_pins & (Z80_A12|Z80_WR)) == Z80_WR) {\n"
+     "            const uint8_t d = Z80_GET_DATA(cpu_pins);\n"
+     "            if ((d & 0x80) && !sys->prn_strobe) {\n"
+     "                if (!sys->prn_buf) { sys->prn_buf = malloc(1 << 20); }\n"
+     "                if (sys->prn_n < (1 << 20)) { sys->prn_buf[sys->prn_n++] = d & 0x7F; }\n"
+     "            }\n"
+     "            sys->prn_strobe = d & 0x80;\n"
+     "        }\n"),
+])
 patch(dst + "/cpcheadless.c", [
     ("if (bank < 0 || bank > 7) return NULL;", "if (bank < 0 || bank > %d) return NULL;" % (nbanks - 1)),
 ])
@@ -96,8 +116,32 @@ void cpcemu_set_rom(void* h, int slot, const uint8_t* data) {
     if (!sys->rom_board[slot]) sys->rom_board[slot] = malloc(0x4000);
     memcpy(sys->rom_board[slot], data, 0x4000);
 }
+// the printer: what it got (and nothing is kept of it any more), its busy line
+int cpcemu_printed(void* h, uint8_t* out, int max) {
+    cpc_t* sys = &((emu_t*)h)->cpc;
+    int n = sys->prn_n < max ? sys->prn_n : max;
+    if (n) memcpy(out, sys->prn_buf, n);
+    sys->prn_n = 0;
+    return n;
+}
+void cpcemu_busy(void* h, int how) { ((emu_t*)h)->cpc.prn_busy = how; }
 // the Z80's stack pointer: tools/deskprof.py finds who called a routine of the library by it
 uint16_t cpcemu_get_sp(void* h) { return ((emu_t*)h)->cpc.cpu.sp; }
+// runs for so long: the lowest stack pointer between lo and hi while the word at cur is proc (tests/stacks.py: how
+// deep the stack of one process goes)
+uint32_t cpcemu_minsp(void* h, uint32_t us, uint32_t cur, uint32_t proc, uint32_t lo, uint32_t hi) {
+    cpc_t* sys = &((emu_t*)h)->cpc;
+    uint32_t n = us * 4, low = 65535;
+    uint64_t pins = sys->pins;
+    for (uint32_t t = 0; t < n; t++) {
+        pins = _cpc_tick(sys, pins);
+        uint16_t sp = sys->cpu.sp;
+        if (sp < low && sp >= lo && sp < hi && z80_opdone(&sys->cpu)
+            && (uint16_t)(mem_rd(&sys->mem, (uint16_t)cur) | mem_rd(&sys->mem, (uint16_t)(cur + 1)) << 8) == proc) low = sp;
+    }
+    sys->pins = pins;
+    return low;
+}
 """
 open(dst + "/cpcheadless.c", "w").write(s)
 PY
