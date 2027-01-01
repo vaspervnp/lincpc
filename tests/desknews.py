@@ -3,7 +3,7 @@
 
     python3 tests/desknews.py [SHOTS]       (make test-desknews) their windows in the 1MB emulator, with files in the place
                                             of the site (SF_TEST in sitefile.h)
-    EMU1984=/path/to/1984 ... desknews.py   and over the network: 1984 with its M4 Board, the site on this PC and, for the
+    EMU1984=/path/to/1984 ... desknews.py   and over the network: 1984 with its M4 Board, the site and the bridge on this PC and, for the
                                             feeds and the weather service, the server of tests/news.py
 """
 import base64, os, re, shutil, subprocess, sys, tempfile, time
@@ -126,7 +126,7 @@ def on_desk():
     check("a: a feed of one's own, chosen", text()[:4] == ["     BBC News, world", "     Ειδήσεις", "     example.org/my.xml", ""] and chosen() == [2], text)
     s.type("\n")
     rig.idle("desknews")
-    check("it wants a pass, which is Web's to get", "need Web" in say(), say)
+    check("it is for the bridge to fetch", "need a bridge" in say(), say)
     rig.menu(T, 0, 3)
     rig.idle("desknews")
     f = rig.shell("clear; wc /root/.news")
@@ -181,10 +181,10 @@ def on_desk():
 
 
 SCRIPT = """cp /mnt/mcp.cnf /etc/mcp.conf
-cpk -y -s /mnt/repo/0.9.0 install mcp desk community deskweb desknews
+cpk -y -s /mnt/repo/0.9.0 install mcp desk bridge desknews
 cp /mnt/mcp.cnf /etc/mcp.conf
 echo http://%s:%d >/etc/community
-community login %s
+bridge %s:%d
 service mcp start
 """
 
@@ -193,17 +193,15 @@ def in_1984():
     import maps, mcp, news
     from deskcomm import Desk
     from rig1984 import Rig, address
-    from webrig import Browser, Site
+    from webrig import Bridge, Site
     folder = os.path.join(ROOT, "build", "webdesknews")
     w = news.World()
-    with Site(folder, host="0.0.0.0", env=w.settings()) as site, \
+    with Site(folder, host="0.0.0.0", env=w.settings()) as site, Bridge(folder + "-bridge", "--lan", env=dict(Reader__Anywhere="true")) as pc, \
             Rig(os.environ["EMU1984"], "dnws", "mount /mnt\nmount /usr\nchmod 755 /usr/bin/cpk\nHOME=/root\nsh /mnt/T.SH >/tmp/out\ncp /tmp/out /mnt/OUT.TXT\n") as rig:
-        b = Browser(site)
-        b.join("maria", "a long password")
         shutil.copytree(os.path.join(ROOT, "dist", "repo", "0.9.0"), rig.path("repo/0.9.0"))
         rig.put("usr/bin/cpk", open(os.path.join(ROOT, "build", "cpk", "CPK"), "rb").read())
         rig.put("mcp.cnf", "# the test's\ntoken %s\nport 8000\n" % mcp.TOKEN)
-        rig.put("T.SH", SCRIPT % (address(), site.port, b.code()))
+        rig.put("T.SH", SCRIPT % (address(), site.port, address(), pc.port))
         rig.boot(more="symbiface_mouse=true\n", frames=200000)
         tun = mcp.Tunnel(rig.work, 8000)
         try:
@@ -265,10 +263,10 @@ def in_1984():
             d.type("a%s/home\n" % w.url[7:].replace("127.0.0.1", "http://127.0.0.1"))
             there("127.0.0.1")
             d.type("\n")
-            ok = there("The site does not know", 5) or any(p == "/home" for p, _ in w.asked)
+            ok = there("Νέα", 20) and any(p == "/home" for p, _ in w.asked)
             d.still()
             d.shot("own")
-            check("1984: a feed of one's own, with the login's pass: the feed that a page names", ok and [p for p, _ in w.asked][-2:] == ["/home", "/rdf"], [p for p, _ in w.asked])
+            check("1984: a feed of one's own, by the bridge: the feed that a page names", ok and [p for p, _ in w.asked][-2:] == ["/home", "/rdf"], [p for p, _ in w.asked])
             d.type("q")
             d.still()
             tty(c, d, "deskwthr &")
@@ -284,7 +282,7 @@ def in_1984():
         finally:
             tun.close()
         log = open(os.path.join(folder, "site.log")).read()
-        check("1984: nothing went wrong on the site", "fail:" not in log and "Exception" not in log, log[-1500:])
+        check("1984: nothing went wrong on the site, nor in the bridge", "fail:" not in log + pc.said() and "Exception" not in log + pc.said(), (log + pc.said())[-1500:])
 
 
 def tty(c, d, line):                    # a command on the second console, and back to the desktop

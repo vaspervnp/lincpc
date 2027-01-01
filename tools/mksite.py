@@ -10,11 +10,11 @@
 Copy the directory to the server, to where Site:Files points (web/README.md). The texts here are
 English; the site has their Greek in web/LinCPC.Web/Lang/el.json, and tests/web.py looks for it.
 """
-import hashlib, json, os, re, shutil, sys, time, zipfile
+import glob, hashlib, json, os, re, shutil, sys, time, zipfile
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 DIST = os.path.join(ROOT, "dist")
-MORE, ROMS = "More discs", "For ROM boards"
+MORE, ROMS, PC = "More discs", "For ROM boards", "For your PC: LinCPC Bridge"
 FILES = [
     ("lincpc.dsk", "The system", "The boot disc: LinCPC itself"),
     ("lincpc-test.dsk", MORE, "The test disc: does LinCPC work on your CPC, with its boards?"),
@@ -30,6 +30,15 @@ FILES = [
     ("lincpc-src.dsk", MORE, "Sources of sample programs, for cc"),
     ("lincpc-rom.dsk", ROMS, "The disc that goes with the ROMs"),
     ("lincpc-roms.zip", ROMS, "The ROM images, for an M4 Board or another ROM board"),
+]
+# the program on a PC that fetches web pages, maps and mail for the CPC (bridge/): those of them that "make bridge" and
+# "make bridge-setup" have made
+BRIDGE = [
+    ("lincpc-bridge-setup.exe", PC, "Web pages, maps and mail for your CPC, by your own PC: Windows, with an installer"),
+    ("lincpc-bridge-*-win-x64.zip", PC, "The same for Windows, without an installer"),
+    ("lincpc-bridge-*-linux-x64.tar.gz", PC, "The same for Linux"),
+    ("lincpc-bridge-*-osx-arm64.tar.gz", PC, "The same for a Mac with Apple's processor"),
+    ("lincpc-bridge-*-osx-x64.tar.gz", PC, "The same for a Mac with Intel's processor"),
 ]
 
 
@@ -67,7 +76,8 @@ def main():
         for name in sorted(os.listdir(roms)):
             z.write(os.path.join(roms, name), name)
     out = []
-    for name, group, text in FILES:
+    bridge = [(os.path.basename(f), group, text) for name, group, text in BRIDGE for f in sorted(glob.glob(os.path.join(DIST, name)))[-1:]]
+    for name, group, text in FILES + bridge:
         path = os.path.join(files, name)
         if not os.path.exists(path):
             shutil.copy(os.path.join(DIST, name), path)

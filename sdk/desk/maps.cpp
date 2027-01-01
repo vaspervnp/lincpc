@@ -4,9 +4,9 @@
 //
 //      on the PC:   tools/lcc.py sdk/desk/maps.cpp -o DESKMAPS -I build/desk --pages 41
 //
-// OpenStreetMap answers over https alone, and the M4 Board has no TLS. The site of LinCPC asks it, draws the
-// map in the bytes of this screen's mode and hands out any rectangle of it (docs/MAPS.md, web/LinCPC.Web/Map).
-// So what is left here is what a map is under the hand: it is dragged, moved with the cursor keys, made larger
+// OpenStreetMap answers over https alone, and the M4 Board has no TLS. LinCPC Bridge, a program on a PC of the
+// network, asks it, draws the map in the bytes of this screen's mode and hands out any rectangle of it
+// (docs/MAPS.md, bridge/LinCPC.Bridge/Map; where the PC is: ../bridge/bridge.h). So what is left here is what a map is under the hand: it is dragged, moved with the cursor keys, made larger
 // and smaller, and places are found by their names.
 //
 // The picture is one of <deskdraw.h>'s, as large as the screen (80 bytes by 200 lines); the window shows a part
@@ -31,6 +31,7 @@
 #include <http.h>
 #define U_BUF 512
 #include "util.h"
+#include "../bridge/bridge.h"
 #define PX_BITS
 #define PX_MAP
 #define PX_TILES 3
@@ -57,7 +58,7 @@ int g_has;
 struct http g_h;
 char g_site[64], g_url[164], g_row[PIECE * WIDE];
 
-// pens 4 to 15 of Mode 0, as web/LinCPC.Web/Map/MapSheet.cs has them (Inks)
+// pens 4 to 15 of Mode 0, as bridge/LinCPC.Bridge/Map/MapSheet.cs has them (Inks)
 const char g_inks[12] = {GFX_BRIGHT_WHITE, GFX_PASTEL_BLUE, GFX_PASTEL_GREEN, GFX_SEA_GREEN, GFX_WHITE, GFX_BRIGHT_RED,
                          GFX_BRIGHT_YELLOW, GFX_BRIGHT_BLUE, GFX_RED, GFX_BLACK, GFX_BLACK, GFX_BLACK};
 const char g_edge[10] = {0x3C, 0x7E, 0xFF, 0xFF, 0xFF, 0x7E, 0x7E, 0x3C, 0x18, 0x18};       // the mark, and what is in it
@@ -198,8 +199,15 @@ int pending()                           // has something happened meanwhile?
     return g_has || px_quit;
 }
 
-// The site asks OpenStreetMap one thing in a second, as they came, and tells who is not next (503) how long it may
+// The bridge asks OpenStreetMap one thing in a second, as they came, and tells who is not next (503) how long it may
 // be. That is shown, and asked again after three seconds or when something else happened: the place is kept.
+int nobody()                            // no bridge is set: 1, and it is said
+{
+    if (!g_site[0])
+        say("No bridge is set: man bridge");
+    return !g_site[0];
+}
+
 void queued()
 {
     if (http_line(&g_h, g_row, 33) > 0)
@@ -216,6 +224,8 @@ int fetch(int l, int t, int r, int b, int first)
 {
     int w = r - l, n, got = 0, y = first, end = b, whole = !c_r;
     char *q;
+    if (nobody())
+        return -1;
     strcpy(g_url, g_site);
     q = g_url + strlen(g_url);
     strcpy(q, "/api/map/");
@@ -241,7 +251,7 @@ int fetch(int l, int t, int r, int b, int first)
     }
     if (n != 200) {
         if (n == 404)
-            say("The site has no maps yet (404)");
+            say("The bridge gives no maps (404)");
         else if (n > 0 && http_line(&g_h, g_row, 33) > 0)
             say(g_row);
         else
@@ -482,10 +492,12 @@ char *field(char **s)                   // the next of a line's fields, parted b
     return f;
 }
 
-int ask(const char *words)              // the site for places of that name: how many, -1 (said, or left)
+int ask(const char *words)              // the bridge for places of that name: how many, -1 (said, or left)
 {
     char *q;
     int n;
+    if (nobody())
+        return -1;
     strcpy(g_url, g_site);
     strcat(g_url, "/api/map/find?z=");
     q = number(g_url + strlen(g_url), g_z);
@@ -515,7 +527,7 @@ int ask(const char *words)              // the site for places of that name: how
         if (n > 0 && n != 404 && http_line(&g_h, g_row, 33) > 0)
             say(g_row);
         else
-            say(n == 404 ? "The site has no maps yet (404)" : http_error(n));
+            say(n == 404 ? "The bridge gives no maps (404)" : http_error(n));
         http_close(&g_h);
         return -1;
     }
@@ -718,20 +730,11 @@ char *home(const char *name)
     return strcpy(u_buf, p);
 }
 
-void load()                             // the site's address; where the map was the last time
+void load()                             // the bridge's address; where the map was the last time
 {
     char t[64];
-    int fd = open("/etc/community", O_RDONLY, 0), n = fd < 0 ? 0 : read(fd, t, 62);
-    if (fd >= 0)
-        close(fd);
-    for (int k = 0; k < n; k++)
-        if (t[k] <= ' ')
-            n = k;
-    if (n > 7) {
-        t[n - (t[n - 1] == '/')] = 0;
-        strcpy(g_site, t);
-    } else
-        strcpy(g_site, "http://lincpc.revive8bit.com");
+    int fd, n;
+    br_site(g_site);
     fd = open(home(".maps"), O_RDONLY, 0);
     n = fd < 0 ? 0 : read(fd, t, 63);
     if (fd >= 0)

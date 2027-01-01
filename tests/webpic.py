@@ -117,7 +117,7 @@ class Server:
                 port = self.server.server_address[1]
                 if self.path == "/away.html":
                     outer.elsewhere.append(self.headers.get("Pass"))
-                if self.path.startswith("/api/web/"):   # the site of LinCPC: the first pass is too old
+                if self.path.startswith("/api/web/"):   # the bridge: the first pass is too old
                     outer.passes.append(self.headers.get("Pass"))
                     if self.headers.get("Pass") in (None, "ticket-1-abcdefghijk"):
                         self.send(401, b"pass\n", "text/plain")
@@ -213,15 +213,15 @@ elif "bad" in at:
     open(a[2], "w").write("There is no such host.\nmore")
 else:
     z, x, y = map(int, part.split())
-    z = min(z, 2)                       # (as the site says it: no nearer, and not beyond the picture's ends)
+    z = min(z, 2)                       # (as the bridge says it: no nearer, and not beyond the picture's ends)
     w, h = 1024 >> z, 512 >> z
     x, y = min(max(x, w // 2), 1024 - w // 2), min(max(y, h // 2), 2000 - h // 2)
     open(a[2], "wb").write(open("site.pic", "rb").read() + struct.pack("<B4h", z, x, y, w, h))
 '''
 
 
-def site_way(work, exe, gp, srv, pics):
-    """by the site of LinCPC (plan item 228): webpass is a few lines here, the site this test's server"""
+def pc_way(work, exe, gp, srv, pics):
+    """by the bridge (plan items 228, 253): webpass is a few lines here, the bridge this test's server"""
     base = "http://127.0.0.1:%d" % srv.port
     open(os.path.join(work, "helper.py"), "w").write(HELPER.replace("PORT", str(srv.port)))
     helper = "python3 helper.py"
@@ -230,10 +230,10 @@ def site_way(work, exe, gp, srv, pics):
 
     srv.asked.clear(), srv.passes.clear()
     code, err, said, rows, seen = runs(exe, work, "s1", "DOWN RET x DOWN RET x DOWN RET x DOWN RET x", srv.port, "https://far.example/page?x=1#top", gp, helper)
-    check("an https address with somebody logged in: one pass is asked for, and the site for s/HOST/PATH?QUERY, without its #",
+    check("an https address with a bridge: one pass is asked for, and the bridge for s/HOST/PATH?QUERY, without its #",
           code == 0 and not err and asked()[0] == "pass" and asked().count("pass") == 2 and srv.asked[0][0] == "/api/web/s/far.example/page?x=1",
           lambda: (code, err[:3000], asked(), srv.asked))
-    check("the site says 401, the pass is too old: another is asked for, once, and the page again with it",
+    check("the bridge says 401, the pass is too old: another is asked for, once, and the page again with it",
           [p for p in srv.passes[:2]] == ["ticket-1-abcdefghijk", "ticket-2-abcdefghijk"] and any(t.startswith("A far page") for t in rows),
           lambda: (srv.passes, rows[:10]))
     check("a link is seen as the address it stands for", "near.example/pic.gif" in said and not any("/api/web/" in t for t in said), said)
@@ -242,15 +242,15 @@ def site_way(work, exe, gp, srv, pics):
           and seen[0][:2] == [pics["pic"][1][2], pics["pic"][1][3]]
           and [seen[0][2].get(y) for y in range(seen[0][1])] == [pics["pic"][1][4 + y * seen[0][0]:4 + (y + 1) * seen[0][0]] for y in range(seen[0][1])],
           lambda: (asked(), [(s[0], s[1], len(s[2])) for s in seen]))
-    check("why there is no picture is said in the site's words", "There is no such host." in said, said)
+    check("why there is no picture is said in the bridge's words", "There is no such host." in said, said)
     check("a link that turns out to be a picture: by webpass too, and shown", ["56", base + "/api/web/s/near.example/looks-like-a-page", "0 512 0"] in asked()
           and len(seen) == 2, lambda: (asked(), len(seen)))
-    check("a link that leaves the site for another server: no pass goes there", srv.elsewhere == [None], srv.elsewhere)
+    check("a link that leaves the bridge for another server: no pass goes there", srv.elsewhere == [None], srv.elsewhere)
 
-    # nearer, and about in it (plan item 242); the end of it is the site's to say
+    # nearer, and about in it (plan item 242); the end of it is the bridge's to say
     open(os.path.join(work, "asked"), "w").close()
     code, err, said, rows, seen = runs(exe, work, "s4", "DOWN + RET x + RIGHT DOWN DOWN + + - - - UP ESC RET x", srv.port, "https://far.example/page", gp, helper)
-    check("a picture nearer and farther, and moved with the cursor keys: the part that the site is asked for",
+    check("a picture nearer and farther, and moved with the cursor keys: the part that the bridge is asked for",
           code == 0 and not err and [a[2] for a in asked() if a != "pass"] == ["0 512 0", "1 512 256", "1 768 256", "1 768 448", "1 768 640", "2 768 640", "3 768 640", "1 768 640", "0 768 640", "0 512 256"],
           lambda: (code, err[:3000], asked(), said))
     check("the same picture each time, in its place: it is made once, its lines come again", len(seen) == 1, lambda: len(seen))
@@ -258,7 +258,7 @@ def site_way(work, exe, gp, srv, pics):
 
     srv.asked.clear()
     code, err, said, rows, seen = runs(exe, work, "s2", "x", srv.port, "%s/read?a=https%%3A%%2F%%2Ffar.example%%2Fpage%%3Fx%%3D1&k=abc" % base, gp, helper)
-    check("a result of FrogFind's, its reader's address: the page itself by the site",
+    check("a result of FrogFind's, its reader's address: the page itself by the bridge",
           code == 0 and not err and [a for a, _ in srv.asked] == ["/api/web/s/far.example/page?x=1"], lambda: (code, err[:2000], srv.asked))
 
     srv.asked.clear()
@@ -268,7 +268,7 @@ def site_way(work, exe, gp, srv, pics):
         os.unlink(os.path.join(work, "web", f))
     open(os.path.join(work, "nobody"), "w").close()
     code, err, said, rows, seen = runs(exe, work, "s3", "g h t t p s : / / f a r . e x a m p l e / RET x", srv.port, "https://far.example/page", gp, helper)
-    check("nobody logged in: asked for a pass once, and FrogFind for the page, as before",
+    check("no bridge: asked for a pass once, and FrogFind for the page, as before",
           code == 0 and not err and asked() == ["pass"] and srv.asked and srv.asked[0][0] == "/?q=" + urllib.parse.quote("https://far.example/page", safe=""),
           lambda: (code, err[:2000], asked(), srv.asked))
 
@@ -439,7 +439,7 @@ def main():
           r.returncode == 0 and not err and made is not None and made[4:7] == bytes([wb, h, 2]) and len(made) == 7
           and (wb, h) == (30, 60) and [lines.get(y) for y in range(h)] == [want[4 + y * wb:4 + (y + 1) * wb] for y in range(h)],
           lambda: (r.returncode, err[:2000], made.hex() if made else None, len(lines)))
-    site_way(work, exe, gp, srv, pics)
+    pc_way(work, exe, gp, srv, pics)
     print("webpic: %s" % ("all ok" if not bad else "%d FAILED" % bad))
     return 1 if bad else 0
 

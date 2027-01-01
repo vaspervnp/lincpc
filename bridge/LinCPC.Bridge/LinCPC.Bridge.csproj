@@ -1,0 +1,52 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!-- LinCPC Bridge (plan item 253; bridge/README.md): what the M4 Board of an Amstrad cannot do for want of TLS, on a PC beside it:
+       mail, the pages of the web and maps. Windows, Linux and macOS.  make bridge: packed for the three, in dist -->
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net10.0</TargetFramework>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
+    <AssemblyName>lincpc-bridge</AssemblyName>
+    <RootNamespace>LinCPC.Bridge</RootNamespace>
+    <Version>2.1.0</Version>
+    <IncludeSourceRevisionInInformationalVersion>false</IncludeSourceRevisionInInformationalVersion>
+    <Product>LinCPC Bridge</Product>
+    <Description>Mail, web pages and maps for LinCPC on an Amstrad CPC</Description>
+    <!-- (not InvariantGlobalization: letters lose their accents by Normalize, which wants ICU: on Linux the library libicu) -->
+    <SatelliteResourceLanguages>en</SatelliteResourceLanguages>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <FrameworkReference Include="Microsoft.AspNetCore.App" />
+    <ProjectReference Include="../../web/LinCPC.Fetch/LinCPC.Fetch.csproj" />
+    <PackageReference Include="SkiaSharp" Version="4.159.0" />
+    <PackageReference Include="SkiaSharp.NativeAssets.Linux.NoDependencies" Version="4.159.0" />
+    <PackageReference Include="Microsoft.Extensions.Hosting.WindowsServices" Version="10.0.0" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <Using Include="Microsoft.AspNetCore.Builder" />
+    <Using Include="Microsoft.AspNetCore.Hosting" />
+    <Using Include="Microsoft.AspNetCore.Http" />
+    <Using Include="Microsoft.AspNetCore.Routing" />
+    <Using Include="Microsoft.Extensions.Configuration" />
+    <Using Include="Microsoft.Extensions.DependencyInjection" />
+    <Using Include="Microsoft.Extensions.Hosting" />
+    <Using Include="Microsoft.Extensions.Logging" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <EmbeddedResource Include="Live/page.js" LogicalName="page.js" />
+    <EmbeddedResource Include="Assistant/superbasic.txt" LogicalName="superbasic.txt" />
+  </ItemGroup>
+
+  <!-- (what nobody needs: 100 MB of symbols, and a part of IIS) -->
+  <Target Name="Lighter" AfterTargets="ComputeResolvedFilesToPublishList">
+    <ItemGroup>
+      <ResolvedFileToPublish Remove="@(ResolvedFileToPublish)" Condition="'%(Extension)' == '.pdb' or '%(Filename)' == 'aspnetcorev2_inprocess'" />
+    </ItemGroup>
+  </Target>
+
+</Project>

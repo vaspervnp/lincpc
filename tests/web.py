@@ -82,7 +82,7 @@ def sentences():
                         out.update(json.loads('"%s"' % g) for g in m.groups())
     sys.path.insert(0, os.path.join(ROOT, "tools"))
     import mksite
-    for name, group, text in mksite.FILES:
+    for name, group, text in mksite.FILES + mksite.BRIDGE:
         out.update((group, text))
     text = open(os.path.join(ROOT, "tools", "mkrepo.py"), encoding="utf-8").read()
     return out

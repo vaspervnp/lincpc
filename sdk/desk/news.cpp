@@ -6,7 +6,7 @@
 //
 // The site fetches the feeds and gives them as lines of text (docs/NEWS.md), since they are at https addresses and
 // larger than the memory here. Three views in one grid: the feeds, those of the site and one's own (~/.news, an address
-// in each line; for those the site wants to know who asks, so Web's webpass gets a pass); what a feed has, the newest
+// in each line, which the bridge on a PC reads, plan item 253); what a feed has, the newest
 // first; one of its things. What comes goes into a file in /tmp, and only where its rows begin is kept in memory.
 #include <stdio.h>
 #include <stdlib.h>
@@ -16,6 +16,7 @@
 #include <desk.h>
 #define U_BUF 512
 #include "util.h"
+#define SF_BRIDGE
 #include "sitefile.h"
 #include "keys.h"
 
@@ -344,80 +345,37 @@ int feed_number(int k, char *to)        // feed k: its number at the site, or 0 
     return 0;
 }
 
-// The pass for a feed of one's own: into the address, 0 if there is none
-int pass(int again)
-{
-    char b[128], *p;
-    int fd, n;
-    struct stat st;
-    if (again)
-        unlink("/tmp/web/pass");
-    if (stat("/tmp/web/pass", &st) < 0) {
-        if (stat("/usr/bin/webpass", &st) < 0) {
-            say("One's own feeds need Web (cpk install deskweb)");
-            return 0;
-        }
-        say("Asking the site for a pass");
-        n = spawn("/usr/bin/webpass", "");
-        if (n > 0)
-            waitpid(n, 0);
-    }
-    fd = open("/tmp/web/pass", O_RDONLY, 0);
-    n = fd < 0 ? 0 : read(fd, b, 127);
-    if (fd >= 0)
-        close(fd);
-    b[n > 0 ? n : 0] = 0;
-    p = strchr(b, '\n');
-    if (!p) {
-        say("One's own feeds need an account: log in in Community");
-        return 0;
-    }
-    p++;
-    for (n = 0; p[n] > ' '; n++)
-        ;
-    p[n] = 0;
-    strcat(sf_url, "?p=");
-    strcat(sf_url, p);
-    return 1;
-}
-
 char g_addr[COLS + 2];                  // one's own feed that shows, "" one of the site's
 
 int ask(const char *key, int file)      // the feed that is chosen, or a thing of it: 200 it is in the file
 {
-    int r = 0, tries;
     char n[8];
-    for (tries = 0; tries < 2; tries++) {
-        if (g_addr[0]) {
-            sf_path("/api/news/at");
-            if (key) {
-                strcat(sf_url, "/");
-                strcat(sf_url, key);
-            }
-            if (!pass(tries))
-                return 0;
-            if (!key) {
-                strcat(sf_url, "&u=");
-                sf_put(memcmp(g_addr, "https://", 8) ? g_addr : g_addr + 8);
-            }
-        } else {
-            sf_path("/api/news/");
-            itoa(g_feed + 1, n);
-            strcat(sf_url, n);
-            if (key) {
-                strcat(sf_url, "/");
-                strcat(sf_url, key);
-            }
+    int r;
+    if (g_addr[0]) {
+        if (!sf_bridge()) {
+            sf_begin();
+            say("One's own feeds need a bridge: man bridge");
+            return 0;
         }
-        if (!tries)
-            say("Asking the site...");
-        r = sf_get(tmp(file));
-        if (r != 401 || !g_addr[0])     // (a pass that is too old: another)
-            break;
+        sf_path("/api/news/at");
+        if (!key) {
+            strcat(sf_url, "?u=");
+            sf_put(memcmp(g_addr, "https://", 8) ? g_addr : g_addr + 8);
+        }
+    } else {
+        sf_path("/api/news/");
+        itoa(g_feed + 1, n);
+        strcat(sf_url, n);
     }
+    if (key) {
+        strcat(sf_url, "/");
+        strcat(sf_url, key);
+    }
+    say(g_addr[0] ? "Asking the bridge..." : "Asking the site...");
+    r = sf_get(tmp(file));
+    if (g_addr[0])
+        sf_begin();                     // (the next one may be the site's again)
     g_have = 0;                         // (u_buf was used for it)
-    if (r == 401)
-        say("The site does not know you: log in in Community");
     return r;
 }
 

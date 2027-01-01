@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
-"""Maps on the desktop (plan item 225): LinCPC in 1984 with its M4 Board, the web site on this PC, and in the place of
+"""Maps on the desktop (plan item 225): LinCPC in 1984 with its M4 Board, the bridge on this PC, and in the place of
 OpenStreetMap a server of the test (tests/maps.py) with tiles made for it. LinCPC's own MCP server (sdk/mcp) moves
-the mouse, types and takes the pictures; what the window shows is laid beside what the site gives for that place.
+the mouse, types and takes the pictures; what the window shows is laid beside what the bridge gives for that place.
 
     python3 tests/deskmaps.py /path/to/1984      (the 1985 fork's Windows build; EMU1984=...)
     LIVE=1 python3 tests/deskmaps.py ...         with the real map, for looking at it (AGENT="who asks")
@@ -14,12 +14,12 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import maps, mcp
 from deskcomm import Desk, by_hand
 from rig1984 import ROOT, Rig, address, check, done, emulator
-from webrig import Site
+from webrig import Bridge
 
 SCRIPT = """cp /mnt/mcp.cnf /etc/mcp.conf
 cpk -y -s /mnt/repo/0.9.0 install mcp desk deskmaps
 cp /mnt/mcp.cnf /etc/mcp.conf
-echo http://%s:%d >/etc/community
+bridge %s:%d
 service mcp start
 """
 
@@ -29,7 +29,7 @@ def main():
     folder = os.path.join(ROOT, "build", "webmaps")
     osm = maps.Osm()
     env = dict(Map__Agent=os.environ["AGENT"], Map__Search=osm.url + "/search") if os.environ.get("LIVE") else osm.settings()
-    with osm, Site(folder, host="0.0.0.0", env=env) as site, \
+    with osm, Bridge(folder, "--lan", env=env) as site, \
             Rig(emu, "maps", "mount /mnt\nmount /usr\nchmod 755 /usr/bin/cpk\nsh /mnt/T.SH >/tmp/out\ncp /tmp/out /mnt/OUT.TXT\n") as rig:
         shutil.copytree(os.path.join(ROOT, "dist", "repo", "0.9.0"), rig.path("repo/0.9.0"))
         rig.put("usr/bin/cpk", open(os.path.join(ROOT, "build", "cpk", "CPK"), "rb").read())
@@ -60,8 +60,8 @@ def main():
                 steps(d, site, osm, rig)
         finally:
             tun.close()
-        log = open(os.path.join(folder, "site.log")).read()
-        check("nothing went wrong on the site", "fail:" not in log and "Exception" not in log, log[-1500:])
+        log = site.said()
+        check("nothing went wrong in the bridge", "fail:" not in log and "Exception" not in log, log[-1500:])
     return done("deskmaps")
 
 
@@ -85,7 +85,7 @@ class Window:
         return [l[::n] for l in p[::2]]
 
     def shows(self, secs=90):
-        """until the window shows the site's map of this place, but for the mark: "" or what is wrong"""
+        """until the window shows the bridge's map of this place, but for the mark: "" or what is wrong"""
         self.d.c.tool("move_mouse", x=430, y=2)     # (the pointer out of the way)
         fx, fy = (self.x >> 19 - self.z) - (self.vw >> 1), (self.y >> 19 - self.z) - (self.vh >> 1)
         if self.mode == 0:

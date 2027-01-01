@@ -132,12 +132,15 @@ void stop(int k)                        // it, and what it has made in /tmp if i
 int song(const char *path)              // 0: it has ended, or a key; 1: the user has had enough; -1: it cannot be played
 {
     char c, n[6];
+    int k, r;
     if (other(path))
         return by_playay(path);
     if (load(path) < 0)
         return -1;
     snd_note(n, 0, 0, 0, 0, 1, 0);
-    if (snd_play(0, n, 1) < 0) {        // (nothing, for a 50th: is the sound free?)
+    for (k = g_quiet ? 40 : 0; (r = snd_play(0, n, 1)) < 0 && k; k--)   // (nothing, for a 50th: is the sound free? The song
+        msleep(50);                     // that was told to end may still be waiting for its turn to do so)
+    if (r < 0) {
         printf("play: another program has the sound%s\n", background() ? " (play -s stops it)" : "");
         return 1;
     }

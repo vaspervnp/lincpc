@@ -35,7 +35,7 @@ char g_lng[6][3];                       // their names, "el"
 int g_nlang = 1;
 const char *LANGS = "/usr/share/desk/lang";
 const char *BOOT = "/etc/deskboot";
-char g_rc[64];
+char g_rc[64], g_rest[80];              // lines of ~/.deskrc that are another program's (Screen): they stay
 
 int num(const char *p)
 {
@@ -56,7 +56,12 @@ void load(const char *file)
         char *e = strchr(l, '\n');
         if (e)
             *e = 0;
-        if (!memcmp(l, "background ", 11))
+        if (!memcmp(l, "saver ", 6) || !memcmp(l, "saving ", 7) || !memcmp(l, "reopen ", 7) || !memcmp(l, "wall ", 5)) {
+            if (strlen(g_rest) + strlen(l) < 78) {
+                strcat(g_rest, l);
+                strcat(g_rest, "\n");
+            }
+        } else if (!memcmp(l, "background ", 11))
             g_bg = num(l + 11) & 3;
         else if (!memcmp(l, "sound ", 6)) {
             g_sound = num(l + 6);
@@ -125,6 +130,7 @@ int save()
     }
     strcat(t, "\n");
     write(fd, t, strlen(t));
+    write(fd, g_rest, strlen(g_rest));
     close(fd);
     return 0;
 }

@@ -112,6 +112,7 @@ def main():
         s.type(word + "\n", 4)
         s.frames(50)
         rig.wait(lambda: say() != was or not begun, 40)     # (it has begun: what stood there is the last search's)
+    rig.until("umount /media/fd0", "um")    # (the files of this test are on the last disc too, and would be found there)
     rig.startx("1 0 2 1")
     rig.start("Files")
     check("Files, with a menu", rig.wait(lambda: rig.shown("Files"), 80), rig.windows)

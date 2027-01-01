@@ -18,6 +18,7 @@
 #define U_BUF 512
 #include "cal.h"
 #include "keys.h"
+#include "syncer.h"
 
 enum { NMAX = 120, COLS = 36, DAYS = 8, ROWS = 8 + DAYS, CUT = 26, BMAX = 8, BROOM = 1100 };
 CalItem g_e[NMAX + BMAX];              // (the last: the birthdays of the day that is chosen)
@@ -56,6 +57,7 @@ int now_day()
 void load()
 {
     char line[80];
+    sy_other(g_path);
     int fd = open(g_path, O_RDONLY, 0), n, k = 0;
     g_n = 0;
     while (fd >= 0 && (n = read(fd, u_buf, U_BUF)) > 0)
@@ -156,6 +158,7 @@ void store()                            // the lines with a # first, then the en
         unlink(g_path);
         rename(tmp, g_path);
     }
+    sy_other(g_path);
 }
 
 // ---- what shows ----------------------------------------------------------------------------------
@@ -444,12 +447,26 @@ void removed(int k)
         memcpy((char *)&g_e[k], (char *)&g_e[k + 1], sizeof(CalItem));
 }
 
+int another()                           // the file was written by somebody else (davsync): it is read again, and shown
+{
+    if (!sy_other(g_path))
+        return 0;
+    load();
+    births();
+    to_day(g_day);
+    return 1;
+}
+
 void typed(const char *s)               // RETURN in the field: an entry more, or the chosen one anew
 {
     CalItem e;
-    int k = g_cho;
+    int k = g_cho, edit = g_edit;
     while (*s == ' ')
         s++;
+    if (*s && another() && edit) {
+        field("Changed meanwhile: once more");
+        return;
+    }
     if (g_edit)
         memcpy((char *)&e, (char *)&g_e[k], sizeof(CalItem));
     else {
@@ -498,6 +515,10 @@ void act(int k)                         // 3 Again, 4 Tell, 5 Delete
     }
     if (g_cho >= NMAX) {
         win_title(g_win, "Birthdays: in Contacts");
+        return;
+    }
+    if (another()) {
+        field("Changed meanwhile: once more");
         return;
     }
     CalItem *e = &g_e[g_cho];
@@ -557,6 +578,22 @@ void key(int c)
     }
 }
 
+void synchronize()                      // with a server's, by the bridge (davsync): what it says stands in the field
+{
+    char t[82];
+    choose(-1, 0);
+    ctl_text(g_win, g_field, "The server is asked ...");
+    if (sy_run("calendar", t, 80)) {
+        load();
+        births();
+        to_day(g_day);
+        watch();
+    }
+    t[COLS - 1] = 0;
+    ctl_text(g_win, g_field, t);
+    strcpy(g_line, "");
+}
+
 int main(int argc, char **argv)
 {
     if (desk_open() < 0) {
@@ -570,9 +607,10 @@ int main(int argc, char **argv)
     g_birth = (char *)malloc(BROOM);
     load();
     births();
-    g_win = win_new("Calendar", 20, 6, COLS + 2, 14 + ROWS * 7 + 31);
+    g_win = win_new("Calendar", 20, 2, COLS + 2, 14 + ROWS * 7 + 31);
     if (g_win < 0)
         return 1;
+    win_menu(g_win, "Calendar|Synchronize|Quit");
     g_b[0] = ctl_button(g_win, 1, 1, 3, "<");
     g_b[1] = ctl_button(g_win, 5, 1, 3, ">");
     g_head = ctl_label(g_win, 10, 3, "");
@@ -590,13 +628,15 @@ int main(int argc, char **argv)
     struct DeskEvent e;
     for (;;) {
         int got = desk_event(&e, k_wait());
-        if (got < 0 || (got && e.kind == EV_CLOSE))
+        if (got < 0 || (got && (e.kind == EV_CLOSE || (e.kind == EV_MENU && e.key))))
             break;
         if (!got) {
             k_alone();
             continue;
         }
-        if (e.kind == EV_CLICK) {
+        if (e.kind == EV_MENU)
+            synchronize();
+        else if (e.kind == EV_CLICK) {
             if (e.ctl == g_b[0])
                 month(-1);
             else if (e.ctl == g_b[1])

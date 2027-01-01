@@ -11,7 +11,7 @@ from email.utils import format_datetime
 from datetime import datetime, timedelta, timezone
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from webrig import ROOT, Amstrad, Browser, Site
+from webrig import ROOT, Bridge, Site
 
 bad = 0
 
@@ -98,7 +98,7 @@ class World(http.server.ThreadingHTTPServer):
     def settings(self, **more):
         feeds = ["The Test's %s/rss", "Atom %s/atom", "Greek %s/rdf", "Broken %s/broken", "A page %s/page", "Nothing %s/none"]
         e = {"News__Feeds__%d" % i: f % self.url for i, f in enumerate(feeds)}
-        return dict(e, Reader__Anywhere="true", Weather__Forecast=self.url + "/forecast", Weather__Search=self.url + "/search", **more)
+        return dict(e, Fetch__Anywhere="true", Weather__Forecast=self.url + "/forecast", Weather__Search=self.url + "/search", **more)
 
 
 def get(site, path):
@@ -135,19 +135,7 @@ def main():
         st, t = get(s, "/api/news/1")
         check("one that does not answer: as it was", st == 200 and t.count("\n") == 5, (st, t))
 
-        st, t = get(s, "/api/news/at?u=%s/atom" % w.url)
-        check("a feed of one's own: not without an account", (st, t) == (401, "pass\n"), t)
-        b = Browser(s)
-        b.join("maria", "a long password")
-        a = Amstrad(s)
-        a.login(b.code())
-        p = a.signed("/api/web/pass")[1].strip()
-        st, t = get(s, "/api/news/at?p=%s&u=%s/atom" % (p, w.url))
-        k = t.split("\n")[1].split("\t")[0]
-        check("with a pass: its things, and one of them", st == 200 and t.startswith("Atom") and get(s, "/api/news/at/%s?p=%s" % (k, p))[1].startswith("An entry\n") and get(s, "/api/news/at/%s?p=%s" % ("0" * 8 + k[8:], p))[0] == 404, t)
-
-        st, t = get(s, "/api/news/at?p=%s&u=%s/home" % (p, w.url))
-        check("a page that names its feed: that one", st == 200 and t.startswith("Νέα\n"), t)
+        check("a feed of one's own is not the site's to fetch", get(s, "/api/news/at?u=%s/atom" % w.url)[0] == 404)
 
         st, t = get(s, "/api/weather/find?q=Athens")
         check("places by a name", (st, t) == (200, "37.98\t23.73\tAthens, Attica, Greece\n-33.96\t-83.38\tΑθήνα\nend\n"), t)
@@ -172,6 +160,14 @@ def main():
         check("who asks says whose it is", all("LinCPC" in h.get("User-Agent", "") for _, h in w.asked), lambda: w.asked[-1])
         log = open(os.path.join(ROOT, "build", "webnews", "site.log")).read()
         check("nothing went wrong on the site", "fail:" not in log and "Exception" not in log, log[-1500:])
+    with Bridge(os.path.join(ROOT, "build", "webnews"), env=dict(Reader__Anywhere="true", News__Minutes="0")) as s:
+        st, t = get(s, "/api/news/at?u=%s/atom" % w.url)
+        k = t.split("\n")[1].split("\t")[0]
+        check("a feed of one's own, by the bridge: its things, and one of them", st == 200 and t.startswith("Atom") and get(s, "/api/news/at/" + k)[1].startswith("An entry\n") and get(s, "/api/news/at/" + "0" * 8 + k[8:])[0] == 404, t)
+        st, t = get(s, "/api/news/at?u=%s/home" % w.url)
+        check("a page that names its feed: that one", st == 200 and t.startswith("Νέα\n"), t)
+        check("no address; a server that is not there", get(s, "/api/news/at?u=ftp://a.example/x")[0] == 400 and get(s, "/api/news/at?u=http://127.0.0.1:1/")[0] == 502)
+        check("nothing went wrong in it", "fail:" not in s.said() and "Exception" not in s.said(), s.said()[-1500:])
     print("news: %s" % ("all ok" if not bad else "%d FAILED" % bad))
     return bad != 0
 

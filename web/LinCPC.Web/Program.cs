@@ -1,12 +1,10 @@
 using System.Globalization;
 using System.Threading.RateLimiting;
+using LinCPC.Fetch;
 using LinCPC.Web.Api;
 using LinCPC.Web.Chess;
 using LinCPC.Web.Data;
-using LinCPC.Web.Map;
 using LinCPC.Web.News;
-using LinCPC.Web.Live;
-using LinCPC.Web.Reader;
 using LinCPC.Web.Services;
 using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.DataProtection;
@@ -29,22 +27,16 @@ bool production = builder.Environment.IsProduction();
 
 services.Configure<SiteOptions>(builder.Configuration.GetSection("Site"));
 services.Configure<MailOptions>(builder.Configuration.GetSection("Mail"));
-services.Configure<MapOptions>(builder.Configuration.GetSection("Map"));
-services.Configure<ReaderOptions>(builder.Configuration.GetSection("Reader"));
+services.Configure<FetchOptions>(builder.Configuration.GetSection("Fetch"));
+services.PostConfigure<FetchOptions>(o =>
+{
+    if (o.Agent.Length == 0)
+        o.Agent = $"Mozilla/5.0 (compatible; LinCPC-web/1.0; +{site.Address})";
+});
 services.Configure<NewsOptions>(builder.Configuration.GetSection("News"));
 services.Configure<WeatherOptions>(builder.Configuration.GetSection("Weather"));
 services.AddSingleton(folders);
-services.AddSingleton<MapQueue>();
-services.AddSingleton<MapTiles>();
-services.AddSingleton<Maps>();
-services.AddSingleton<MapFinder>();
-services.AddMemoryCache(o => o.SizeLimit = 96L * 1024 * 1024);         // (the reader's pages and pictures)
-services.AddSingleton<PageAddress>();
 services.AddSingleton<PageFetch>();
-services.AddSingleton<PageText>();
-services.AddSingleton<ReaderPass>();
-services.AddSingleton<LiveTabs>();
-services.AddHostedService(s => s.GetRequiredService<LiveTabs>());
 services.AddSingleton<Feeds>();
 services.AddSingleton<Weather>();
 services.AddSingleton<ChessBell>();
@@ -161,11 +153,6 @@ app.Use(async (c, next) =>
 {
     var h = c.Response.Headers;
     h.XContentTypeOptions = "nosniff";
-    if (c.Request.Path.StartsWithSegments("/api/map") || c.Request.Path.StartsWithSegments("/api/web"))      // (no page, and every line of the head costs an Amstrad time)
-    {
-        await next();
-        return;
-    }
     h.XFrameOptions = "DENY";
     h["Referrer-Policy"] = "same-origin";
     h.ContentSecurityPolicy = "default-src 'self'; img-src 'self' data:; object-src 'none'; base-uri 'self'; frame-ancestors 'none'; "
@@ -209,8 +196,6 @@ app.MapGet("/language/{to}", (string to, string? back, HttpContext c) =>
 app.MapRazorPages();
 app.MapWorkFiles();
 app.MapAmstrad();
-app.MapMaps();
-app.MapReader();
 app.MapNews();
 app.MapChess();
 

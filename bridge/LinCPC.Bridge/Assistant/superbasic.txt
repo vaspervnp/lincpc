@@ -1,0 +1,151 @@
+How it is written, a TAB, what it does:
+abs(x)	x without its sign.
+after n gosub name	Calls the subroutine once, n frames from now (0: not).
+a and b	Both: on all 16 bits.
+asc(s$)	The code of the first character; 0 if empty.
+blit picture, x, y	Draws a picture, covering what is there.
+blitm picture, x, y	Draws a masked picture (pixelsm) or a preshift set.
+blitx picture, x, y	Draws a picture with XOR: twice, and it is gone.
+border colour	The colour (0-26) round the screen.
+byte a, b, ...	Declares byte variables (0-255): fast counters.
+bytes b, ...	Those bytes, in the program; reached by a label.
+chr$(n)	The character with code n.
+cls	Clears the screen to the paper colour.
+collide(a, b)	True if sprites a and b are on and overlap.
+const NAME = expression	A name for a number known before the program runs.
+cos(a) | cos(a, r)	Cosine, a full turn being 256; r times it.
+data item, ...	Numbers and strings for read.
+dim a(n), b(n, m), a$ * n	Arrays from 0 to n; dim byte a(n); a$ * n: n characters.
+dpeek(address)	The 16 bits stored there.
+dpoke address, value	Stores 16 bits at an address of the program's memory.
+drawmap map, columns, rows	Draws a map of tiles, a byte a cell, and keeps it.
+if condition then ... [else ...]	One line; or a block: elseif, else, endif.
+end	Stops the program.
+proc name[(parameters)]	Begins a procedure; called by its name: name a, b.
+env n, attack, decay, sustain, release	Envelope n (1-7) for the notes of a tune.
+evcol	What the user did, waiting up to t fiftieths (-1: ever).
+evctl	What the user did, waiting up to t fiftieths (-1: ever).
+e = event(t)	What the user did, waiting up to t fiftieths (-1: ever).
+every n gosub name	Calls the subroutine every n frames (0: stops it).
+evkey	What the user did, waiting up to t fiftieths (-1: ever).
+evtext$	What the user did, waiting up to t fiftieths (-1: ever).
+evwin	What the user did, waiting up to t fiftieths (-1: ever).
+exit for | exit while | exit repeat	Leaves the innermost loop of that kind.
+false	0.
+fill x, y, w, h, pen	A filled rectangle, w pixels across, h lines down.
+flip	Nothing here: what is drawn shows at once.
+for v = first to last [step c]	A loop that counts; ends with next.
+frame	Waits for the next frame, a 50th of a second.
+gosub name	Goes on from the label; return comes back.
+goto name	Goes on from the label.
+hex$(n [, digits])	n in hexadecimal.
+incbin "FILE"	The bytes of a file, in the program at this line.
+include "FILE.SB"	The lines of that file, as if they were here.
+ink pen, colour	The colour (0-26) of a pen.
+inkey$	The character of a key pressed, or "".
+int(x!)	The whole part of a fixed-point number.
+joy(n)	Joystick 0 or 1 as bits: JOY_UP, JOY_FIRE ...
+JOY_UP JOY_DOWN JOY_LEFT JOY_RIGHT JOY_FIRE JOY_FIRE2	The bits of joy(n): 1, 2, 4, 8, and 32, 16 for fire.
+key(n)	True while key n is down: KEY_SPACE ...
+KEY_Q KEY_A KEY_O KEY_P KEY_Z KEY_X	Keys for key(n): 67, 69, 34, 27, 71, 63.
+KEY_SPACE KEY_RETURN KEY_ESC KEY_COPY	Keys for key(n): 47, 18, 66, 9.
+KEY_SHIFT KEY_CTRL	Keys for key(n): 21, 23.
+KEY_UP KEY_DOWN KEY_LEFT KEY_RIGHT	The cursor keys, for key(n): 0, 2, 8, 1.
+left$(s$, n)	The first n characters.
+len(s$)	How many characters.
+[let] v = expression	Puts a value in a variable or an element.
+line x1, y1, x2, y2, pen	A line, both ends drawn.
+load name$, address	Reads a file into memory from the address on.
+local a, b$, ...	In a procedure: variables of its own.
+locate column, row	Moves the text cursor; both count from 1.
+mapget(column, row)	The tile in a cell of the map.
+max(a, b)	The larger.
+mid$(s$, p [, n])	From character p on (1 the first), n or all.
+min(a, b)	The smaller.
+a mod b	The remainder, with the sign of a.
+mode n	The screen: 0 160x200 16 pens, 1 320x200 4, 2 640x200 2.
+music tune	Plays a tune round and round; music 0 stops it.
+next [v]	Ends a for loop.
+not a	The other way round: on all 16 bits.
+on e goto a, b, ... | on e gosub ...	To the e-th label (1 the first).
+a or b	Either: on all 16 bits.
+paper n	The pen behind the text that follows.
+pause n	Waits n frames.
+peek(address)	The byte stored there.
+pen n	The pen of the text that follows.
+pixels mode, "row", ...	Rows of a picture: a digit 0-F a pen, . pen 0.
+pixelsm mode, "row", ...	Rows of a masked picture: . is a hole.
+plot x, y, pen	One pixel.
+point(x, y)	The pen of a pixel; -1 off the screen.
+poke address, value	Stores a byte at an address of the program's memory.
+preshift picture, room	A set of a masked picture, for any pixel x.
+print [item] [; item] ... [;]	Prints numbers and strings; ; keeps the line.
+randomize [seed]	Starts the random numbers from seed, or the clock.
+read v, ...	Takes the next items of the data lines.
+rem text	A comment; so is everything after '.
+repeat	A loop that ends with until condition.
+restore [name]	read starts again: after the label, or at the first.
+return	Back from a gosub.
+right$(s$, n)	The last n characters.
+rnd(n)	A random whole number from 0 to n - 1.
+save name$, address, length	Writes memory to a file.
+scroll across, down	Moves the picture left and up, by 2 bytes and 8 lines.
+sfx channel, stream	A sound effect on channel 1-3, over the music.
+sgn(x)	-1, 0 or 1.
+sin(a) | sin(a, r)	Sine, a full turn being 256; r times it.
+sound channel, period, volume [, frames]	A tone of 62500/period Hz, volume 0-15.
+sprite n, picture, x, y	Sprite n (0-15) is this masked picture, here.
+spriteoff n	Sprite n is no longer drawn.
+sprites	Puts back what the sprites covered, draws them anew.
+str$(x)	The number as print writes it.
+tile column, row, n	Draws tile n in a cell of the screen.
+tileset pictures, w, h	The tile pictures: w bytes across, h lines.
+time	Frames since the program started.
+true	-1.
+until condition	A loop that ends with until condition.
+val(s$)	The whole number a string begins with.
+wadd w, n, text$	Lines to choose from: its number. A line more; none.
+n = wbutton(w, x, y, width, text$)	A text, a button, a line to type in: its number.
+wclear w, n	Lines to choose from: its number. A line more; none.
+wclose w	Opens a window: its number. Closes one. A menu for it.
+while condition	A loop that ends with wend.
+n = wfield(w, x, y, width, text$)	A text, a button, a line to type in: its number.
+n = wgrid(w, x, y, columns, rows)	Cells of text, a letter each: its number. Writes in it.
+w = window(title$, x, y, width, height)	Opens a window: its number. Closes one. A menu for it.
+n = wlabel(w, x, y, text$)	A text, a button, a line to type in: its number.
+n = wlist(w, x, y, width, rows)	Lines to choose from: its number. A line more; none.
+wmenu w, text$	Opens a window: its number. Closes one. A menu for it.
+words w, ...	16-bit numbers in the program; one may be @label.
+wput w, n, row, column, text$	Cells of text, a letter each: its number. Writes in it.
+wtext w, n, text$	A text, a button, a line to type in: its number.
+a xor b	One of the two: on all 16 bits.
+
+A program:
+rem guess.sb - a program for the desktop (startx): guess the number.
+rem Run it from the SuperBASIC editor, or: sb guess.sb   in a Terminal window.
+randomize time
+secret = rnd(100) + 1
+tries = 0
+w = window("Guess the number", 20, 40, 32, 62)
+wlabel(w, 2, 4, "A number from 1 to 100:")
+f = wfield(w, 2, 16, 8, "")
+again = wbutton(w, 14, 16, 12, "New game")
+msg = wlabel(w, 2, 34, "Type it and press RETURN")
+count = wlabel(w, 2, 48, "")
+repeat
+  e = event(-1)
+  if e = EV_ENTER and evctl = f then
+    n = val(evtext$)
+    tries = tries + 1
+    if n < secret then wtext w, msg, str$(n) + " is too small"
+    if n > secret then wtext w, msg, str$(n) + " is too large"
+    if n = secret then wtext w, msg, "Yes, it is " + str$(n) + "!"
+    wtext w, count, "Tries: " + str$(tries)
+  endif
+  if e = EV_CLICK and evctl = again then
+    secret = rnd(100) + 1
+    tries = 0
+    wtext w, msg, "A new number: try"
+    wtext w, count, ""
+  endif
+until e = EV_CLOSE

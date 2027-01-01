@@ -229,6 +229,14 @@ int g_pic;                              // the routines (pic.asm) in memory
 enum { x0 = 0, y0 = 0 };                // where the screen is on the desktop: the same place
 int g_bg = P1;                          // the desktop's byte: one pen (~/.deskrc: background)
 int g_shown = 1;                        // the picture is on the screen (not another console)
+// What lies behind the windows may be a picture (plan item 261): ~/.wallpaper, 80 bytes a line in the
+// desktop's pens as gifpic and desklook write it. It has one of the banks of g_wb for itself.
+int g_wall;                             // which (from 1), 0: there is no picture, the desktop is one colour
+// The screen saver (plan item 261): after g_save minutes without a key or the mouse (~/.deskrc: saver N)
+// desksaver has the screen. The desktop goes on taking messages meanwhile, as on another console: what
+// works in a window goes on working.
+int g_save, g_rest;                     // the minutes, 0 never; those that have passed
+int g_spid;                             // its process
 
 void pput(int bank, int at, const char *from, int w, int h)
 {
@@ -1100,7 +1108,9 @@ void set_stride(int s)                  // the line of the picture pic.asm copie
 // how much room is left, never adding past it)
 int pic_fit(int b, int size)            // a place in bank b for size bytes, 0 none
 {
-    int at = 0x4000, moved = 1;
+    int at = 0x4000, moved = b + 1 != g_wall;
+    if (!moved)
+        return 0;
     while (moved) {
         if (size > PB_END - at)
             return 0;
@@ -1247,6 +1257,18 @@ int bg_pen()
     return g_m2 && g_bg ? P3 : g_bg;
 }
 
+// What is behind the windows, in columns x to x + w - 1 of the band: the picture or the colour (Mode 2
+// has no picture in four pens; Mode 0 shows the middle of it, half the columns)
+void behind(int x, int w)
+{
+    if (w <= 0)
+        return;
+    if (g_wall && !g_m2)
+        bcopy(g_wb[g_wall - 1], 0x4000 + (by << 6) + (by << 4) + x + (g_m0 ? 20 : 0), 80, x, by, w, bh);
+    else
+        bfill(x, by, w, bh, bg_pen());
+}
+
 // The desktop has no picture of its own (it had one, a bank that every band was copied to as well
 // as to the screen: a tenth of all drawing, plan item 147): what the screen shows is made of the
 // windows' pictures and descriptions each time, and on another console nothing is drawn.
@@ -1282,7 +1304,10 @@ void redraw(int x, int y, int w, int h)
                 k0 = k;
         }
         if (!any) {                     // no window in it: the desktop's colour, on the screen itself
-            band_show(yy + lines < y + h, 1);
+            int one = !g_wall || g_m2;
+            if (!one)
+                behind(bx, bw);
+            band_show(yy + lines < y + h, one);
             continue;
         }
         if (k0 < 0) {                   // the desktop: one colour (the pen's byte is the mode's:
@@ -1300,10 +1325,8 @@ void redraw(int x, int y, int w, int h)
                     c1 = e;
                 }
             }
-            if (c0 > bx)
-                bfill(bx, by, c0 - bx, bh, bg_pen());
-            if (c1 < bx + bw)
-                bfill(c1, by, bx + bw - c1, bh, bg_pen());
+            behind(bx, c0 - bx);
+            behind(c1, bx + bw - c1);
             k0 = 0;
         }
         for (int k = k0; k < g_nz; k++) {
@@ -1711,6 +1734,7 @@ void ptr_move(int dx, int dy)
     if (nx > 319) nx = 319;
     if (ny < 0) ny = 0;
     if (ny > 199) ny = 199;
+    g_rest = 0;
     if (nx != px || ny != py) {
         ptr_hide();
         px = nx;
@@ -1754,6 +1778,8 @@ int number_after(const char *b, const char *w, int *at)     // the numbers after
     return -1;
 }
 
+void wall_load();
+
 void read_rc()
 {
     char path[64], b[160];
@@ -1786,6 +1812,8 @@ void read_rc()
             mode = v;
         g_wm[k] = mode;
     }
+    at = 0;
+    g_save = number_after(b, "saver ", &at);
 }
 
 void menu_close();
@@ -2097,6 +2125,8 @@ void reap()
     while ((zp = waitpid(0, WNOHANG)) > 0) {
         if (zp == g_lpid)
             g_lpid = 0;
+        if (zp == g_spid)
+            g_spid = 0;
         busy_set(zp, 0);                // (and wait_set)
     }
 }
@@ -2137,10 +2167,11 @@ void message(char *m, int n)
         return;
     }
     if (k == 'P') {                     // Settings saved ~/.deskrc: what can change now does
-        int bg = g_bg;
+        int bg = g_bg + g_wall;
         char old[4];
         memcpy(old, g_wm, 4);
         read_rc();
+        wall_load();
         for (int j = 0; j < NW; j++) {  // a desktop with a window whose drawing would be lost: its
             Win *d = &g_win[j];         // program is asked, and the mode stays until it agrees (then
             int s = d->ws;              // it lets go, win_draws, and has ~/.deskrc read again: item 199)
@@ -2170,7 +2201,7 @@ void message(char *m, int n)
         if (here)
             return;
         gfx_inks(g_inks);
-        if (bg != g_bg)                 // another background: the desktop's picture again (the
+        if (bg != g_bg || g_wall)       // another background: the desktop's picture again (the
                                         // windows' own hold none of it)
             redraw(0, 0, DW, DH);
         return;
@@ -2560,6 +2591,42 @@ int app_cmp(const char *a, const char *b)       // two names of AN bytes at most
             break;
     }
     return 0;
+}
+
+// The picture behind the windows, from its file (the band is free while nothing is drawn). It takes the
+// last bank in which no program has a picture; the windows that had theirs there are drawn without.
+void wall_load()
+{
+    char path[64];
+    int y = 0, n, k, b;
+    home(path);
+    strcat(path, "/.wallpaper");
+    int fd = open(path, O_RDONLY, 0);
+    if (fd < 0 || read(fd, path, 4) != 4 || path[0] != 'L' || path[2] != VW)
+        g_wall = 0;
+    else {
+        for (b = g_nwb; b > 1 && !g_wall; b--) {        // (one bank is the windows' at least)
+            for (k = 0; k < NI && g_ib[k] != b; k++)
+                ;
+            if (k == NI)
+                g_wall = b;
+        }
+        for (k = 0; k < NW; k++)
+            if (g_wall && g_win[k].pb == g_wall)
+                g_win[k].pb = 0;
+        while (g_wall && y < VH) {
+            n = 0;
+            while (n < BUFSZ && (k = read(fd, g_band + n, BUFSZ - n)) > 0)
+                n += k;
+            if (!n)
+                break;
+            k = n / VW;
+            pput(g_wb[g_wall - 1], 0x4000 + y * VW, g_band, VW, k < VH - y ? k : VH - y);
+            y += BUFSZ / VW;
+        }
+    }
+    if (fd >= 0)
+        close(fd);
 }
 
 // the icons' names, for the third line of a program's file in /usr/share/desk/apps
@@ -3690,7 +3757,7 @@ int win_banks(int nb)                   // banks for the windows' pictures that 
     char mem[64];                       // (here, not in main: main's frame stays all the time)
     if (sysinfo(SI_MEM, 0, mem) < 0)
         return 0;
-    int n = ((((mem[4] & 255) | (mem[5] & 255) << 8) >> 2) - 256 - nb * 16) / 16;
+    int n = ((((mem[4] & 255) | (mem[5] & 255) << 8) >> 2) - 248 - nb * 16) / 16;      // (248: desk itself grew by some K: with 1MB there are four as before)
     return n > NWB ? NWB : n < 0 ? 0 : n;
 }
 
@@ -3895,6 +3962,19 @@ void play(char *cmd)
     g_shown = g_ptr_on = 0;
 }
 
+// The screen saver comes. Not by play: that waits for the program's end, and everybody who has something
+// to say to the desktop would wait with it.
+void saver()
+{
+    g_rest = 0;
+    gfx_close();
+    g_spid = spawn("/usr/bin/desksaver", "");
+    if (g_spid < 0)                     // (it is not installed)
+        g_spid = g_save = 0;
+    g_remode = 1;
+    g_shown = g_ptr_on = 0;
+}
+
 void run(char *cmd)
 {
     int quiet = *cmd == '!';
@@ -3979,6 +4059,7 @@ int main(int argc, char **argv)
     }
     if (g_dict)
         dict_load();
+    wall_load();
     mode_now();
     mode_tell();
     if (gfx_open(g_wm[0]) < 0) {
@@ -4100,6 +4181,14 @@ int main(int argc, char **argv)
                 }
             g_drawn = jiffies();
         }
+        if (g_spid) {                   // the screen is the saver's
+            reap();
+            quiet = 10;
+            if (g_spid)
+                continue;
+            while (read(0, m, 64) > 0)  // (the key that ended it is nobody's)
+                ;
+        }
         int st = gfx_state();
         if (st == 1) {
             g_shown = 0;
@@ -4122,7 +4211,10 @@ int main(int argc, char **argv)
         }
         char kb[8];
         int nk = read(0, kb, 8);
-        some |= nk > 0;
+        if (nk > 0) {
+            some = 1;
+            g_rest = 0;
+        }
         gfx_keys(keys);
         g_shift = gfx_key(keys, KEY_SHIFT) ? 2 : 0;     // (before the keys: they are sent with it)
         for (int k = 0; k < nk; k++)
@@ -4175,8 +4267,11 @@ int main(int argc, char **argv)
             reap();                     // (what ended; in turns that nothing came in, too: nap)
             int mm = g_clock[4];
             clock_text();
-            if (mm != g_clock[4])
+            if (mm != g_clock[4]) {
                 taskbar(0);
+                if (g_save > 0 && ++g_rest > g_save)     // (the first of them was not a whole one)
+                    saver();
+            }
         }
         if (g_drag >= 0 || g_size >= 0) {       // a window held by its title or an edge: its corners
             int r[4];                           // where it would be now (plan item 173). None while

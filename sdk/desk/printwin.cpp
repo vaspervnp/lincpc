@@ -16,6 +16,7 @@
 #include <desk.h>
 #define U_BUF 512
 #include "util.h"
+#define FD_NOFILE
 #include "filedlg.h"
 #include "../print/conf.h"
 #include "../print/job.h"

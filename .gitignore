@@ -8,3 +8,5 @@ web/**/App_Data/
 web/**/.vs/
 web/**/*.user
 web/**/PublishProfiles/
+bridge/**/bin/
+bridge/**/obj/

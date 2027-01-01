@@ -112,6 +112,34 @@ It is a C# program (`sdk/hellendb/workbench.cs`, `LinCPC.Desktop`). It runs `hel
 
 `make test-workbench` installs it as a user would (hellendb with `cpk` from its disc) and goes through it on the desktop in the 1MB emulator.
 
+## 3b. Forms and reports
+
+**Forms** on the desktop (`cpk install deskforms`; plan item 260) is for who has something to note down rather than statements to write.
+
+- **A row as a form**, a line for each column. Cursor keys up and down go from line to line, left and right from row to row; RETURN takes a line and goes on, and what was written is in the table when one leaves the row. *New*, *Save*, *Delete*, *Find* in the line with the cursor; ESC: as it was. *View, Table* shows the rows below each other.
+- **New tables** without `CREATE TABLE`: a line for each column, such as `title text 40`, `price number`, `customer number of customers`. The column `id`, which counts by itself, comes along.
+- **Columns from another table**: where an order has the customer 7 the form shows `7  Maria Papa`, and who writes `mar` there gets the 7. `customer number of customers` sets that up; in *View, Design* it is `customers.id.name`: the table, its key, what is to be seen.
+- **The design of the form**: names for people, which columns show, in which order.
+- **Reports**: a title, which rows (`price > 10`), sorted and grouped by which columns, the widths, and sums of numbers, for each group and for all. *Show* opens it in Markdown, *Print* sends it to the printer ([USAGE.md](USAGE.md#24-printing)), *Save* writes a `.md` file.
+
+The designs are kept in `~/.forms/BASE/TABLE`. To change or delete a row its table needs a `PRIMARY KEY`, or a column that is `UNIQUE` and `NOT NULL`; any other can be looked at. Sixteen columns, rows of 300 bytes. As with the Workbench, stop the service first, or work with it: `deskforms -h 127.0.0.1 -u root`, or a MariaDB elsewhere.
+
+```
+# What we sold
+
+## Who: Maria Papa
+
+|       Id |     Euro | What                 |
+|---------:|---------:|----------------------|
+|        1 |       12 | Bread                |
+|        3 |     1050 | Oil                  |
+| Sum      |     1062 |                      |
+
+2 rows
+```
+
+`sdk/desk/forms.cpp`, and `sdk/hellendb/asksql.h`, with which any C++ program can have hellendb beside it: `db_start("")`, `db_ask("select ...")`, `db_line(line, size)`. `make test-forms` goes through all of this but the printer and a server elsewhere, which have not been tried.
+
 ## 4. Where the data is
 
 A database is a directory and a table a file in it, in `/var/lib/hellendb` on the RAM file system. That is part of what LinCPC writes to `LINCPC.SAV`: with an M4 a few seconds after a change, otherwise at `sync`, `shutdown` or `reboot`. Reset before that and the changes are gone.

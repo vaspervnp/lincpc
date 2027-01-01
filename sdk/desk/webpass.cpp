@@ -1,29 +1,36 @@
-// webpass.cpp - Web's way to the site of LinCPC (plan item 228): a pass, and pictures
+// webpass.cpp - Web's way to the bridge, the program on a PC (plan items 228 and 253): a pass, and pictures
 //
-//      webpass                         a pass of the site into /tmp/web/pass
+//      webpass                         a pass of the bridge into /tmp/web/pass
 //      webpass COLUMNS ADDRESS PICTURE the picture whose address the file ADDRESS holds, into PICTURE;
 //                                      the file's second line says which part of it, "Z X Y" (plan item 242)
 //
-//      on the PC:   tools/lcc.py sdk/desk/webpass.cpp -o WEBPASS --pages 26
+//      on the PC:   tools/lcc.py sdk/desk/webpass.cpp -o WEBPASS --pages 16
 //
-// The M4 Board has no TLS, and Web's pages leave no room for more than its GIFs. Who has an
-// account at the site (Community's login, ~/.community) gets both from there: https pages made
-// simple, and PNG, JPEG and WebP pictures in the bytes of the desktop's screen, over plain http
-// (docs/DESKTOP.md). The site wants to know who asks: a request signed with the login's key
-// brings a pass, good for half a day and for this alone, which goes along with each address.
+// The M4 Board has no TLS, and Web's pages leave no room for more than its GIFs. LinCPC Bridge on a PC of the network
+// (bridge/, its address in /etc/bridge: bridge.h) has both: https pages made simple, and PNG, JPEG and WebP pictures in
+// the bytes of the desktop's screen, over plain http (docs/DESKTOP.md). It gives a pass to whoever asks from there, which
+// goes along with each address: what a page in a browser of the PC asks for has none.
 //
-// /tmp/web/pass is two lines, the start of all such addresses ("http://SITE/api/web/") and the
-// pass. A program of its own, because the signing (SHA-256) is more than Web has room for.
-// PICTURE is as gifpic makes it: 'L', then 'P', '0' or '2'. If there is none it holds why, in words.
-// The answer is 0, or 1: nobody is logged in here, or the site does not answer.
-#include "../community/net.h"
+// /tmp/web/pass is two lines, the start of all such addresses ("http://PC:6128/api/web/") and the pass. A program of its
+// own, because Web has no room for it. PICTURE is as gifpic makes it: 'L', then 'P', '0' or '2'. If there is none it holds
+// why, in words. The answer is 0, or 1: there is no bridge, or it does not answer.
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <unistd.h>
+#include <fcntl.h>
+#define U_BUF 512
+#include "util.h"
+#include <http.h>
+#include "../bridge/bridge.h"
 
 #define PASS "/tmp/web/pass"
+char g_site[64];                        // http://PC:6128
 char g_pass[128];                       // the file's two lines
 char g_at[256];                         // the picture's address
+char g_t[130], g_why[80], g_part_b[512];
 char *g_part;                           // and which part of it is wanted
-
-void cm_step(long, long) {}
+struct http g_h;
 
 int put(const char *file, const char *b, int n)
 {
@@ -45,18 +52,71 @@ int take(const char *file, char *b, int size)   // a small file: its bytes, 0 no
     return n > 0 ? n : 0;
 }
 
+void puts_(const char *s) { write(g_h.fd, s, strlen(s)); }
+
+// A request at the bridge, pass: what goes with it, 0 one for a pass (a POST): the answer's status
+int ask(const char *path, const char *pass)
+{
+    char host[64], p[100], a[4], *q;
+    int port, n;
+    if (http_url(g_site, host, &port, p) < 0)
+        return HTTP_EURL;
+    for (q = host; (*q >= '0' && *q <= '9') || *q == '.'; q++)
+        ;
+    if (!*q)
+        for (q = host, n = 0; n < 4; n++) {
+            a[n] = atoi(q);
+            while (*q && *q++ != '.')
+                ;
+        }
+    else if (resolve(host, a) < 0)
+        return HTTP_EHOST;
+    g_h.fd = socket(SOCK_STREAM);
+    if (g_h.fd < 0)
+        return HTTP_ENET;
+    socktimeout(g_h.fd, 1500);
+    if (connect(g_h.fd, a, port) < 0)
+        return HTTP_ECONN;
+    puts_(pass ? "GET " : "POST ");
+    puts_(path);
+    puts_(" HTTP/1.0\r\nHost: ");
+    puts_(host);
+    puts_("\r\nConnection: close\r\n");
+    puts_(pass ? "Pass: " : "Content-Length: 0");
+    if (pass)
+        puts_(pass);
+    puts_("\r\n\r\n");
+    g_h.n = g_h.at = 0;
+    g_h.length = -1;
+    if (http_line(&g_h, g_t, 128) < 12 || memcmp(g_t, "HTTP/1.", 7))
+        return HTTP_EPROTO;
+    g_h.status = atoi(g_t + 9);
+    while (http_line(&g_h, g_t, 128) > 0)
+        if (http_is(g_t, "content-length:"))
+            g_h.length = atol(g_t + 15);
+    g_h.left = g_h.length;
+    return g_h.status;
+}
+
 int ask_pass()                          // a new pass: 0, or -1
 {
     unlink(PASS);
-    if (!cm_me() || cm_post("/api/web/pass", "", 0, -1, 0, 1) != 200)
+    if (!br_site(g_site)) {
+        strcpy(g_why, "No bridge is set: see man bridge");
         return -1;
-    cm_line(cm_t, 40);
-    http_close(&cm_h);
-    if (strlen(cm_t) < 16)
-        return cm_fail("the answer is not the site's");
-    strcpy(g_pass, cm_site);
+    }
+    int r = ask("/api/web/pass", 0);
+    g_t[0] = 0;
+    if (r == 200)
+        http_line(&g_h, g_t, 40);
+    http_close(&g_h);
+    if (strlen(g_t) < 16) {
+        strcpy(g_why, r == 404 ? "The bridge fetches no pages" : r > 0 ? "What answers is no bridge" : "The bridge does not answer");
+        return -1;
+    }
+    strcpy(g_pass, g_site);
     strcat(g_pass, "/api/web/\n");
-    strcat(g_pass, cm_t);
+    strcat(g_pass, g_t);
     strcat(g_pass, "\n");
     mkdir("/tmp/web", 0700);
     return put(PASS, g_pass, strlen(g_pass));
@@ -77,19 +137,19 @@ void wishes(char *to, const char *columns)
 {
     int ink[4] = {25, 0, 15, 2}, i, at;
     char mode = '1';
-    if (take("/tmp/.deskmode", u_buf, 40) && !memcmp(u_buf, "mode ", 5))
-        mode = u_buf[5];
-    u_home(cm_t);
-    strcat(cm_t, "/.deskrc");
-    take(cm_t, u_buf, 200);
-    at = after(u_buf, "pens ");
+    if (take("/tmp/.deskmode", g_part_b, 40) && !memcmp(g_part_b, "mode ", 5))
+        mode = g_part_b[5];
+    u_home(g_t);
+    strcat(g_t, "/.deskrc");
+    take(g_t, g_part_b, 200);
+    at = after(g_part_b, "pens ");
     for (i = 0; i < 4 && at >= 0; i++) {
-        while (u_buf[at] == ' ')
+        while (g_part_b[at] == ' ')
             at++;
-        if (u_buf[at] < '0' || u_buf[at] > '9')
+        if (g_part_b[at] < '0' || g_part_b[at] > '9')
             break;
-        ink[i] = atoi(u_buf + at) % 27;
-        while (u_buf[at] >= '0' && u_buf[at] <= '9')
+        ink[i] = atoi(g_part_b + at) % 27;
+        while (g_part_b[at] >= '0' && g_part_b[at] <= '9')
             at++;
     }
     char *p = to + strlen(to);
@@ -107,52 +167,10 @@ void wishes(char *to, const char *columns)
     }
 }
 
-int get(const char *path, const char *wish)     // GET at the site, with the pass: the answer's status
-{
-    char host[64], p[100], a[4], *q;
-    int port, n;
-    if (http_url(cm_site, host, &port, p) < 0)
-        return HTTP_EURL;
-    for (q = host; (*q >= '0' && *q <= '9') || *q == '.'; q++)
-        ;
-    if (!*q)
-        for (q = host, n = 0; n < 4; n++) {
-            a[n] = atoi(q);
-            while (*q && *q++ != '.')
-                ;
-        }
-    else if (resolve(host, a) < 0)
-        return HTTP_EHOST;
-    cm_h.fd = socket(SOCK_STREAM);
-    if (cm_h.fd < 0)
-        return HTTP_ENET;
-    socktimeout(cm_h.fd, 1500);
-    if (connect(cm_h.fd, a, port) < 0)
-        return HTTP_ECONN;
-    cm_broken = 0;
-    cm_puts("GET ");
-    cm_puts(path);
-    cm_puts(" HTTP/1.0\r\nHost: ");
-    cm_puts(host);
-    cm_puts("\r\nConnection: close\r\nPass: ");
-    cm_puts(wish);
-    cm_puts("\r\n\r\n");
-    cm_h.n = cm_h.at = 0;
-    cm_h.length = -1;
-    if (http_line(&cm_h, cm_t, 128) < 12 || memcmp(cm_t, "HTTP/1.", 7))
-        return HTTP_EPROTO;
-    cm_h.status = atoi(cm_t + 9);
-    while (http_line(&cm_h, cm_t, 128) > 0)
-        if (http_is(cm_t, "content-length:"))
-            cm_h.length = atol(cm_t + 15);
-    cm_h.left = cm_h.length;
-    return cm_h.status;
-}
-
 int picture(const char *columns, const char *out)
 {
-    // its address at the site: SITE/api/web/ is/HOST/PATH for https://HOST/PATH, ih/ for http; one that is
-    // the site's already gets the i, if it is a page's
+    // its address at the bridge: PC/api/web/ is/HOST/PATH for https://HOST/PATH, ih/ for http; one that is
+    // the bridge's already gets the i, if it is a page's
     char path[256], wish[96], *u = g_at, *line;
     int again, r = 0, n;
     long got = 0;
@@ -179,32 +197,36 @@ int picture(const char *columns, const char *out)
             strcat(path, u[4] == 's' ? "is/" : "ih/");
             strcat(path, u + (u[4] == 's' ? 8 : 7));
         }
-        r = get(path, wish);
+        br_site(g_site);
+        r = ask(path, wish);
         if (r != 401)
             break;
-        http_close(&cm_h);              // too old, or the site has started again: another one
+        http_close(&g_h);               // too old, or the bridge has started again: another one
         unlink(PASS);
     }
     if (r != 200) {
-        if (r)
-            cm_bad(r);
-        put(out, cm_say, strlen(cm_say));
+        if (r > 0) {                    // (it says why, in a line)
+            if (http_line(&g_h, g_why, 78) <= 0)
+                strcpy(g_why, "The bridge could not do it");
+        } else if (r < 0)
+            strcpy(g_why, r == HTTP_ECONN ? "The bridge does not answer" : http_error(r));
+        http_close(&g_h);
+        put(out, g_why, strlen(g_why));
         return 1;
     }
     int fd = open(out, O_WRONLY | O_CREAT | O_TRUNC, 0600);
-    while (fd >= 0 && (n = http_read(&cm_h, cm_part, CM_PIECE)) > 0) {
-        if (write(fd, cm_part, n) != n)
+    while (fd >= 0 && (n = http_read(&g_h, g_part_b, 512)) > 0) {
+        if (write(fd, g_part_b, n) != n)
             break;
         got += n;
     }
     close(fd);
-    http_close(&cm_h);
+    http_close(&g_h);
     return got < 5;
 }
 
 int main(int argc, char **argv)
 {
-    cm_init();
     if (argc < 4)
         return ask_pass() < 0;
     int n = take(argv[2], g_at, 240);

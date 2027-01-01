@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""The maps of the web site (web/LinCPC.Web/Map, plan item 225), on this PC. In the place of OpenStreetMap stands Osm, a
+"""The maps of the bridge (bridge/LinCPC.Bridge/Map, plan items 225 and 253), on this PC. In the place of OpenStreetMap stands Osm, a
 server of the test's: vector tiles of a small world made up for it, and a search that knows a few places. So nothing
 is asked of the real servers, and what is drawn can be said beforehand.
 
@@ -320,8 +320,8 @@ def found(p, text, glyph, ink):
 
 def names(m):
     print("--- names")
-    have = open(os.path.join(webrig.WEB, "Map", "MapFonts.cs"), encoding="utf-8").read()
-    check("the site's fonts are the desktop's (tools/mkmapfont.py)", have == mkmapfont.text())
+    have = open(os.path.join(webrig.BRIDGE, "Map", "MapFonts.cs"), encoding="utf-8").read()
+    check("the bridge's fonts are the desktop's (tools/mkmapfont.py)", have == mkmapfont.text())
     there = lambda rows, mode, text, glyph, ink: found([pens(r, mode) for r in rows], text, glyph, ink)
 
     rows, x, y = m.around(1, 14, dy=900)
@@ -362,7 +362,7 @@ def parts(m):
 def store(m, osm, site):
     print("--- how OpenStreetMap is asked")
     head = osm.asked[0][1]
-    check("who asks is said, with the site's address and a mail address", head.get("User-Agent") == "LinCPC-maps/1.0 (+%s; maps@example.com)" % site.url and "Referer" not in head
+    check("who asks is said, with an address to read of it and a mail address, and no more", head.get("User-Agent") == "LinCPC-bridge/2.1 (+https://github.com/vaspervnp/lincpc; maps@example.com)" and "Referer" not in head and "traceparent" not in head
           and "no-cache" not in str(head), head)
     deep = max(int(p.split("/")[2]) for p, _, _ in osm.asked if p.startswith("/tiles/"))
     paths = [p for p, _, _ in osm.asked]
@@ -404,7 +404,7 @@ def search(m, osm):
     check("a place: where, how near, what, its name", s == 200 and got[1:] == [["end"], [""]] and abs(int(got[0][0]) - want[0]) < 3 and abs(int(got[0][1]) - want[1]) < 3
           and got[0][2:] == ["13", "city", "Πόλη, Χώρα"], (s, b.decode(), want))
     q = urllib.parse.parse_qs(urllib.parse.urlparse(osm.asked[0][0]).query)
-    check("asked as Nominatim wants it", q["format"] == ["jsonv2"] and "LinCPC-maps" in osm.asked[0][1]["User-Agent"] and "viewbox" not in q, osm.asked[0])
+    check("asked as Nominatim wants it", q["format"] == ["jsonv2"] and "LinCPC-bridge" in osm.asked[0][1]["User-Agent"] and "viewbox" not in q, osm.asked[0])
     m.get("find?q=" + urllib.parse.quote("  ΠΌΛΗ "))
     check("the same again comes from the store", len(osm.asked) == 1, osm.asked)
     s, b = m.get("find?q=all&z=15&x=%d&y=%d" % (TOWN[0] // 4, TOWN[1]))
@@ -502,26 +502,26 @@ def queue(site, osm):
 
 
 def main():
-    folder = os.path.join(ROOT, "build", "web-maps")
+    folder = os.path.join(ROOT, "build", "bridge-maps")
     with Osm() as osm:
-        with webrig.Site(folder, env=dict(osm.settings(), Map__Contact="maps@example.com", Map__Pause="0")) as site:
+        with webrig.Bridge(folder, "--contact", "maps@example.com", env=dict(osm.settings(), Map__Pause="0")) as site:
             m = Map(site)
             drawing(m)
             names(m)
             parts(m)
             store(m, osm, site)
             search(m, osm)
-            log = open(os.path.join(folder, "site.log")).read()
-            check("the site's log has the damaged tile and no other fault", log.count("fail:") == 1 and "cannot be read" in log, log[-1500:])
-        with webrig.Site(folder + "3", env=osm.settings()) as site:
+            log = site.said()
+            check("the bridge's log has the damaged tile and no other fault", log.count("fail:") == 1 and "cannot be read" in log, log[-1500:])
+        with webrig.Bridge(folder + "3", env=osm.settings()) as site:
             queue(site, osm)
-            log = open(os.path.join(folder + "3", "site.log")).read()
-            check("nothing went wrong on the site", "fail:" not in log and "Exception" not in log, log[-1500:])
+            log = site.said()
+            check("nothing went wrong in it", "fail:" not in log and "Exception" not in log, log[-1500:])
         n = len(osm.asked)
-        with webrig.Site(folder + "2", env=dict(Map__Tiles=osm.url + "/tiles/{z}/{x}/{y}.mvt")) as site:
+        with webrig.Bridge(folder + "2", env=dict(Map__Tiles=osm.url + "/tiles/{z}/{x}/{y}.mvt")) as site:
             m = Map(site)
             s, b = m.get("find?q=town")
-            check("without the setting there is no search, and nobody is asked", s == 501 and b == b"This site has no search set up\n" and len(osm.asked) == n, (s, b))
+            check("without the setting there is no search, and nobody is asked", s == 501 and b == b"The PC has no search set up\n" and len(osm.asked) == n, (s, b))
     print("maps: all ok" if not bad else "maps: %d FAILED" % bad)
     return bad != 0
 

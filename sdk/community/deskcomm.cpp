@@ -15,6 +15,7 @@
 #include "net.h"
 #include <lincpc.h>
 #include <desk.h>
+#define FD_NOFILE
 #include "../desk/filedlg.h"
 #include "../desk/opener.h"
 

@@ -51,6 +51,7 @@ char g_fb[FB];                          // the file, 512 bytes at a time
 int g_fd, g_fn, g_fat;
 char g_in[256];                         // a block of the picture's data
 char g_row[MAXW];                       // a row of pixels
+enum { HALF = 160 };                    // the cells that the library's routines take at a time (they count to 255)
 enum { M0CELLS = MAXCELLS / 2 };        // Mode 0 has 160 pixels across
 unsigned short g_sums[MAXCELLS + M0CELLS];      // the cells of a line of the smaller picture (Mode 0:
                                         // three of M0CELLS, the red, the green, the blue)
@@ -297,9 +298,11 @@ void line(int y)                        // the cells are a line of the smaller p
         return;
     }
     if (g_m2)
-        gif_mono(g_sums, g_wo, g_out, y, g_inv);
+        for (int k = 0; k < g_wo; k += HALF)
+            gif_mono(g_sums + k, g_wo - k > HALF ? (int)HALF : g_wo - k, g_out + k / 4, y, g_inv);
     else
-        gif_pack(g_sums, g_wo, g_out, y, g_pat);
+        for (int k = 0; k < g_wo; k += HALF)
+            gif_pack(g_sums + k, g_wo - k > HALF ? (int)HALF : g_wo - k, g_out + k / 4, y, g_pat);
     if (g_lace)
         seek(g_fdo, 4 + y * g_wb);
     write(g_fdo, g_out, g_wb);
@@ -307,7 +310,8 @@ void line(int y)                        // the cells are a line of the smaller p
 
 void acc()                              // a row's pixels into the cells
 {
-    gif_acc(g_row, g_wo, g_sums, g_sh[0], g_sx);
+    for (int k = 0; k < g_wo; k += HALF)
+        gif_acc(g_row + k * g_sx, g_wo - k > HALF ? (int)HALF : g_wo - k, g_sums + k, g_sh[0], g_sx);
     if (g_m0) {
         gif_acc(g_row, g_wo, g_sums + M0CELLS, g_sh[1], g_sx);
         gif_acc(g_row, g_wo, g_sums + 2 * M0CELLS, g_sh[2], g_sx);

@@ -107,7 +107,11 @@ int pw_check(const char *field, const char *pass)       /* "$S$salt$hash" agains
     return memcmp(h, want, 8) == 0;
 }
 
+#ifndef PW_FILE                          /* (a program with a buffer of that size to lend says where it is) */
 char pw_file[1024];                     /* a file of /etc (what is past 1023 bytes of it is not seen) */
+#else
+#define pw_file PW_FILE
+#endif
 
 /* The line of `path` whose field `key` (0, 1 ...) is `value`, into `line` (the fields ended by
    0s, `at` where each of the first seven starts): 1, or 0 when there is none. */

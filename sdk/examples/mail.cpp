@@ -19,7 +19,7 @@
 // is a user of this system.
 //
 // A real mailbox: the M4 Board has no TLS, and mail services want it, so the program speaks plain
-// IMAP and SMTP to tools/mailbridge.py on a PC, which speaks TLS to the service (see docs/MAIL.md);
+// IMAP and SMTP to LinCPC Bridge (or tools/mailbridge.py) on a PC, which speaks TLS to the service (docs/MAIL.md);
 // a server that takes plain IMAP and SMTP (one at home, say) it reaches directly. Which of the two:
 // "bridge on" or "bridge off" (b in the program switches). The account is in ~/.mailrc (key, a
 // space, the value; "a" in the program writes it):
@@ -604,7 +604,7 @@ int nopen(const char *h, int port)      // 1, or 0 with msg saying why
         copyn(msg, "No connection to ", sizeof msg);
         addn(msg, h, sizeof msg);
         if (c_bridge)
-            addn(msg, " (is mailbridge running?)", sizeof msg);
+            addn(msg, " (does the bridge run there?)", sizeof msg);
         return 0;
     }
     return 1;
@@ -2781,13 +2781,37 @@ void reader(int k)                      // a message on the screen
     }
 }
 
+void known_bridge()                     // the PC that the command "bridge" has set: "http://HOST:PORT", "mail 1143 1025"
+{
+    char b[128], *p, *q = c_via;
+    int fd = open("/etc/bridge", O_RDONLY, 0), n = fd < 0 ? 0 : read(fd, b, 127);
+    if (fd >= 0)
+        close(fd);
+    b[n > 0 ? n : 0] = 0;
+    if (n < 8)
+        return;
+    for (p = b + 7; *p > ' ' && *p != ':' && *p != '/' && q < c_via + 39; p++)
+        *q++ = *p;
+    *q = 0;
+    while (*p && *p != '\n')
+        p++;
+    if (*p && p[1] == 'm') {
+        c_viport = (int)atol10(p + 6);
+        for (p += 6; *p > ' '; p++)
+            ;
+        c_vsport = (int)atol10(p + 1);
+    }
+}
+
 void account()                          // the IMAP / SMTP account, asked and written to ~/.mailrc
 {
     char d[8];
+    if (!c_via[0])
+        known_bridge();
     if (!ask("Your address (Name <me@example.com>): ", c_from, sizeof c_from))
         return;
     copyn(d, c_bridge || !c_imap[0] ? "y" : "n", sizeof d);
-    if (!ask("Through mailbridge on a PC (y), or straight to a server without TLS (n)? ", d, 2))
+    if (!ask("Through the bridge on a PC (y), or straight to a server without TLS (n)? ", d, 2))
         return;
     c_bridge = d[0] != 'n' && d[0] != 'N';
     if (c_bridge) {
@@ -2896,7 +2920,7 @@ void ui()
         } else if (k == 'b' || k == 'B') {
             imap_logout();              // (a connection to the other one is no use now)
             c_bridge = !c_bridge;
-            copyn(msg, c_bridge ? "Through mailbridge: " : "Without the bridge, plain IMAP and SMTP: ", sizeof msg);
+            copyn(msg, c_bridge ? "Through the bridge: " : "Without the bridge, plain IMAP and SMTP: ", sizeof msg);
             addn(msg, srv_host(0)[0] ? srv_host(0) : "not set yet, a sets it up", sizeof msg);
             if (!save_rc())
                 addn(msg, " (cannot write ~/.mailrc)", sizeof msg);
@@ -3068,7 +3092,7 @@ void usage()
         "TO may be the beginning of a contact's name (~/.contacts); TAB after it in To: writes the address.\n"
         "The account is in ~/.mailrc (the key a writes it): from, bridge on|off, via HOST IMAPPORT\n"
         "SMTPPORT (the bridge), imap HOST PORT, smtp HOST PORT (bridge off), user, pass, tz. The M4\n"
-        "has no TLS: for a service that wants it, tools/mailbridge.py on a PC (docs/MAIL.md).\n");
+        "has no TLS: LinCPC Bridge on a PC has it (man bridge).\n");
 }
 
 int once(int argc, char **argv)

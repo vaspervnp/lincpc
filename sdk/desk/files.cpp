@@ -9,7 +9,8 @@
 // goes to the program that its name asks for (opener.h), or to Notepad. Zip puts what is chosen into a
 // zip beside it. Parent goes up, Home to the user's home; the cursor keys move the choice and the list
 // follows it. Delete puts what is chosen into the bin (bin.h), and Bin shows that: there Restore puts a
-// thing back where it was, Delete and Empty take one or all of them away for good. The menu Find starts finder.cpp.
+// thing back where it was, Delete and Empty take one or all of them away for good. The menu Find starts finder.cpp,
+// the menu PC the window with the folder of the PC (pcwin.cpp): Get there puts files into the directory shown here.
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -427,19 +428,37 @@ void parent()
     go(g_path);
 }
 
-void find(const char *from)             // Find (finder.cpp, plan item 245), for the directory from
+// Find (finder.cpp, plan item 245) for a directory, PC (pcwin.cpp, 254) for one or with a file to send
+void other(const char *prog, const char *from, const char *name)
 {
-    char cmd[84];
+    char cmd[150];
     struct stat st;
-    strcpy(cmd, "/usr/bin/deskfind");
+    strcpy(cmd, "/usr/bin/");
+    strcat(cmd, prog);
     if (stat(cmd, &st) < 0) {
-        ctl_text(g_win, g_info, "deskfind is not installed");
+        ctl_text(g_win, g_info, "It is not installed: see Apps");
         return;
     }
-    strcat(cmd, " ");
-    strcat(cmd, from);
+    strcat(cmd, name ? " -s " : " ");
+    int n = strlen(cmd);
+    if (name)
+        join(cmd + n, from, name);
+    else
+        strcat(cmd, from);
     if (strlen(cmd) < 62)
         desk_run(cmd);
+}
+
+void menu(struct DeskEvent *e)
+{
+    if (!e->ctl)
+        other("deskfind", e->key ? "/" : g_path, 0);
+    else if (!e->key)
+        other("deskpc", g_path, 0);
+    else if (g_bin || g_sel < 0 || g_sel >= g_n || (g_dir[g_sel] & 1))
+        ctl_text(g_win, g_info, "Choose a file to send");
+    else
+        other("deskpc", g_path, g_name[g_sel]);
 }
 
 int main(int argc, char **argv)
@@ -451,6 +470,7 @@ int main(int argc, char **argv)
     g_win = win_new("Files", 10, 4, C0 + 5, 28 + R0 * 7 + 10);
     win_adapt(g_win);                  // (it lays its window out for its size: plan item 174)
     win_menu(g_win, "Find|In this directory|Everywhere");
+    win_menu(g_win, "PC|Its folder|Send this file");
     g_where = ctl_label(g_win, 1, 2, "");       // (a window has ten controls at most)
     g_b = ctl_button(g_win, 1, 12, 8, "Parent");
     ctl_button(g_win, 10, 12, 6, "Home");
@@ -478,7 +498,7 @@ int main(int argc, char **argv)
         if (e.kind == EV_SIZE)
             size(&e);
         else if (e.kind == EV_MENU)
-            find(e.key ? "/" : g_path);
+            menu(&e);
         else if (e.kind == EV_CLICK) {
             int k = e.ctl - g_b;
             if (k == 0)

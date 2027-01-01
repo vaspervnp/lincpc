@@ -118,7 +118,7 @@ root@lincpc:/root# find /usr -name '*.c' -size +4 | sort
 root@lincpc:/root# diff -u /etc/rc /etc/rc.old | more
 ```
 
-**The manual.** `man ls` shows the page of a command, a screen at a time; `man` alone lists all 104 pages, `man -k disc` those with a word in their name or title. The package is `man` (`cpk install man`). A package can bring a page of its own in `/usr/share/man/NAME`; the form is described at the top of `tools/mkman.py`, the system's pages are in [sdk/man/pages.txt](../sdk/man/pages.txt).
+**The manual.** `man ls` shows the page of a command, a screen at a time; `man` alone lists all 115 pages, `man -k disc` those with a word in their name or title. The package is `man` (`cpk install man`). A package can bring a page of its own in `/usr/share/man/NAME`; the form is described at the top of `tools/mkman.py`, the system's pages are in [sdk/man/pages.txt](../sdk/man/pages.txt).
 
 ```
 cpc@lincpc:/home/cpc$ touch a1 a2 b1; echo a? : *1 : "a*" : x*
@@ -340,7 +340,23 @@ cpc@lincpc:/home/cpc$ browse -dump -s cpc > f    the page as text, its links aft
 
 **startx, the desktop.** With 1MB of RAM or more, the package `desk` (`cpk install desk`) gives a graphical desktop: `startx` on a console, a taskbar with a start menu, windows, the mouse or the cursor keys; Leave the desktop in the start menu comes back to the shell. Everything else: [DESKTOP.md](DESKTOP.md).
 
-**mail, email.** `mail` reads and writes mail between the users of the system (`/var/mail/NAME`) and, through `tools/mailbridge.py` on a PC (the M4 has no TLS), a real mailbox over IMAP and SMTP: the package `mail`, on the network and on the net disc (`cpk install mail`; it needs a RAM expansion). `mail -s "Subject" cpc < file` sends from the command line, `mail` alone is the full screen (TAB: local / IMAP, RETURN reads, c writes, r replies, CTRL+X sends). Everything else: [MAIL.md](MAIL.md).
+**bridge, a PC that helps.** The M4 Board has no TLS, which web and mail servers want today. [LinCPC Bridge](../bridge/README.md), a program for a PC of the network (Windows, Linux or macOS), has: through it Web shows https pages, their pictures and pages that JavaScript makes, Maps its map, News a feed of your own, and `mail` a mailbox at Gmail or elsewhere. LinCPC is told once where it is, by root:
+
+```
+root@lincpc:/root# bridge 192.168.1.10
+LinCPC Bridge 2.1 at http://192.168.1.10:6128
+  Web       pages and pictures, https too; feeds of one's own for News
+  Maps
+Web, Maps, News and mail use it from now on.
+```
+
+`127.0.0.1` is the PC itself for an emulator that runs there. `bridge` alone shows which one is set and what it does, `bridge off` sets none, `bridge -f ADDRESS` one that does not answer just now. It is in the package `bridge`, which `deskweb` and `deskmaps` bring along; the address is kept in `/etc/bridge`.
+
+**The PC beside it.** For who knows its code the same bridge has more: `pc`, a folder of the PC; `ssh`, with the PC's keys; `ask`, a question to a model on the PC (Ollama, LM Studio) or to Claude; `davsync`, the calendar and the contacts of a server; `pcscreen`, the PC's screen with its mouse and keys ([PC.md](PC.md)).
+
+**telnet, and a BBS.** `telnet HOST [PORT]` (the package `telnet`) calls a BBS or another machine, with files by XMODEM; the package `bbs` lets others call this Amstrad, two at once ([BBS.md](BBS.md)).
+
+**mail, email.** `mail` reads and writes mail between the users of the system (`/var/mail/NAME`) and, through LinCPC Bridge on a PC (the M4 has no TLS), a real mailbox over IMAP and SMTP: the package `mail`, on the network and on the net disc (`cpk install mail`; it needs a RAM expansion). `mail -s "Subject" cpc < file` sends from the command line, `mail` alone is the full screen (TAB: local / IMAP, RETURN reads, c writes, r replies, CTRL+X sends). Everything else: [MAIL.md](MAIL.md).
 
 **Files from the PC and to it.** The package `webshare` (`cpk install webshare`; it needs a RAM expansion) makes the CPC a small web server for its files, used from any browser of the same network. Nothing has to be installed on the PC:
 

@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
-"""Web through the site of LinCPC (plan item 228): LinCPC in 1984 with its M4 Board, the site on this PC, and in the
-place of the web the server of tests/reader.py, over https. The login comes with a code, as Community has it.
+"""Web through the bridge (plan items 228 and 253): LinCPC in 1984 with its M4 Board, the bridge on this PC, and in the
+place of the web the server of tests/reader.py, over https.
 
     python3 tests/deskweb.py /path/to/1984      (the 1985 fork's Windows build; EMU1984=...)
     BY_HAND=1 python3 tests/deskweb.py ...      the rig waits for lines of Python in build/webdeskweb/cmd
@@ -14,13 +14,15 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import live, maps, mcp, reader
 from deskcomm import Desk, by_hand
 from rig1984 import ROOT, Rig, address, check, done, emulator
-from webrig import Browser, Site
+from webrig import Bridge
 
 SCRIPT = """cp /mnt/mcp.cnf /etc/mcp.conf
-cpk -y -s /mnt/repo/0.9.0 install mcp desk community deskweb
+cpk -y -s /mnt/repo/0.9.0 install mcp desk deskweb
 cp /mnt/mcp.cnf /etc/mcp.conf
-echo http://%s:%d >/etc/community
-community login %s
+bridge
+bridge 127.0.0.1:9
+bridge %s:%d
+cat /etc/bridge
 echo == page
 deskweb -dump https://127.0.0.1:%d/ https://127.0.0.1:%d/greek1
 echo == end
@@ -35,7 +37,7 @@ def main():
     folder = os.path.join(ROOT, "build", "webdeskweb")
     os.makedirs(folder, exist_ok=True)
     web = reader.Web(folder)
-    env = dict(Reader__Anywhere="true", Reader__Browser=live.BROWSER)
+    env = dict(Reader__Anywhere="true")
     js = live.SHOP_JS.replace("find = this.value;", "find = this.value; fetch('/did?find=' + find);").replace("shown += 3;", "shown += 3; fetch('/did?more');")
     assert js.count("/did?") == 2
     web.files.update({"/shop": ("text/html", live.SHOP.encode()), "/shop.js": ("text/javascript", js.encode()), "/items.json": ("application/json", live.json.dumps(live.ITEMS).encode()),
@@ -44,15 +46,13 @@ def main():
                                + b"".join(b"<p>Behind it %d." % i for i in range(1, 31)) + b"<script>let n = 0</script>")})
     if os.environ.get("AGENT"):
         env["Reader__Agent"] = os.environ["AGENT"]
-    with Site(os.path.join(folder, "site"), host="0.0.0.0", env=env) as site, \
+    with Bridge(os.path.join(folder, "bridge"), "--lan", "--browser", live.BROWSER or "none", env=env) as site, \
             Rig(emu, "dweb", "mount /mnt\nmount /usr\nchmod 755 /usr/bin/cpk\nHOME=/root\nsh /mnt/T.SH >/tmp/out\ncp /tmp/out /mnt/OUT.TXT\n") as rig:
-        b = Browser(site)
-        b.join("maria", "a long password")
         shutil.copytree(os.path.join(ROOT, "dist", "repo", "0.9.0"), rig.path("repo/0.9.0"))
         rig.put("usr/bin/cpk", open(os.path.join(ROOT, "build", "cpk", "CPK"), "rb").read())
         rig.put("mcp.cnf", "# the test's\ntoken %s\nport 8000\n" % mcp.TOKEN)
         rig.put("web.app", "Web\n/usr/bin/deskweb https://127.0.0.1:%d/\nweb\nInternet\n" % web.tls)     # (nothing is asked of FrogFind)
-        rig.put("T.SH", SCRIPT % (address(), site.port, b.code(), web.tls, web.tls))
+        rig.put("T.SH", SCRIPT % (address(), site.port, web.tls, web.tls))
         rig.boot(more="symbiface_mouse=true\n", frames=200000)
         tun = mcp.Tunnel(rig.work, 8000)
         try:
@@ -61,9 +61,10 @@ def main():
                 return done("deskweb")
             out = rig.read("OUT")
             page = out.split("== page")[-1]
-            check("the login with a code", "Logged in as maria." in out, out[-1500:])
+            check("bridge: none is set; one that nobody is at is not taken; the one that is there", "No bridge is set" in out and "Nobody answers at http://127.0.0.1:9" in out and "It is not set" in out
+                  and "LinCPC Bridge 2.1 at http://%s:%d" % (address(), site.port) in out and "use it from now on" in out and "\nhttp://%s:%d\n" % (address(), site.port) in out, out[-1500:])
             check("a page over https, in Web's lines", "A headline" in page and "The first paragraph - with \"quotes\"" in page and "deskweb:" not in page, page)
-            check("the site had one request for a pass, the web one for each page", [p for p, _ in web.asked] == ["/", "/greek1"], web.asked)
+            check("the web had one request for each page", [p for p, _ in web.asked] == ["/", "/greek1"], web.asked)
             for _ in range(60):
                 try:
                     if "login:" in mcp.text(c.tool("read_screen")):
@@ -82,15 +83,15 @@ def main():
                 steps(d, site, web, rig)
         finally:
             tun.close()
-        log = open(os.path.join(folder, "site", "site.log")).read()
-        check("nothing went wrong on the site", "fail:" not in log and "Exception" not in log, log[-1500:])
+        log = site.said()
+        check("nothing went wrong in the bridge", "fail:" not in log and "Exception" not in log, log[-1500:])
     return done("deskweb")
 
 
 def steps(d, site, web, rig):
     c = d.c
     press = lambda x, y: lambda: c.tool("click", x=x, y=y)
-    ours = reader.Reader(site, "nikos")         # (the same pictures, asked for from here)
+    ours = reader.Reader(site)         # (the same pictures, asked for from here)
 
     def menu(y, y2):                    # LinCPC, a group, a program
         d.other(press(30, 390))
@@ -98,12 +99,12 @@ def steps(d, site, web, rig):
         d.other(press(280, y2), 60)
 
     def part(z, x, y, mode=1, cols=56):
-        """the site's picture, or that part of it, and which it was"""
+        """the bridge's picture, or that part of it, and which it was"""
         s, b = ours.get("is/127.0.0.1:%d/middle.png" % web.tls, " %d %d 25 0 15 2 %d %d %d" % (mode, cols, z, x, y))
         return b[:-9], struct.unpack("<B4h", b[-9:])
 
     def shows(mode, cols, secs=60, at=(0, 512, 0)):
-        """the site's picture stands in the window, dot by dot: "" or what is wrong"""
+        """the bridge's picture stands in the window, dot by dot: "" or what is wrong"""
         _, want, _ = reader.pens(part(*at, mode, cols)[0])
         n, per, end, best = {0: 4, 1: 2, 2: 1}[mode], {0: 2, 1: 4, 2: 8}[mode], time.time() + secs, (1 << 30,)
         while time.time() < end:
@@ -138,7 +139,7 @@ def steps(d, site, web, rig):
     menu(323, 327)
     d.still()
     d.shot("page")
-    check("the page is fetched again, by the site", asked() == ["/"], asked)
+    check("the page is fetched again, by the bridge", asked() == ["/"], asked)
     for key in ("space", "space", "-", "down", "down", "down", "down"):         # (its links: link, another, [A view], the field)
         c.tool("press_key", key=key)
         time.sleep(3)
@@ -149,11 +150,11 @@ def steps(d, site, web, rig):
     time.sleep(6)
     d.still()
     d.shot("form")
-    check("a form of the page is sent through the site", "/find?q=a+b&h=7" in asked(), asked)
+    check("a form of the page is sent through the bridge", "/find?q=a+b&h=7" in asked(), asked)
     if live.BROWSER:
         goto("/shop")
         d.shot("shop")
-        check("a page that JavaScript makes: the site opens it with its programs", asked()[-2:] == ["/shop.js", "/items.json"], asked)
+        check("a page that JavaScript makes: the bridge opens it with its programs", asked()[-2:] == ["/shop.js", "/items.json"], asked)
         keys = lambda n: [(c.tool("press_key", key="down"), time.sleep(1.5)) for _ in range(n)]
         keys(1)                         # (its links: Home, the field, the order, the box, three things, [Show more])
         d.type("\n")
@@ -202,7 +203,7 @@ def steps(d, site, web, rig):
     d.still()
     r = shows(1, 56)
     d.shot("picture")
-    check("a PNG picture of an https page, dot by dot what the site makes of it for Mode 1", not r, r)
+    check("a PNG picture of an https page, dot by dot what the bridge makes of it for Mode 1", not r, r)
     d.type("+")                         # (plan item 242)
     time.sleep(5)
     d.still()

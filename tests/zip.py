@@ -238,7 +238,7 @@ def main():
         check("Add: a file more", rig.label(T) == "1 put in, 5 in it" and row(T, "b.zip") is not None, lambda: (rig.label(T), rig.text(T)[:6]))
         rig.cell(T, row(T, "far.bin"), 6)
         rig.push(T, "Remove", 0)
-        rig.wait(lambda: rig.label(T) == "1 taken away, 4 in it", 200)
+        rig.wait(lambda: rig.label(T) == "1 taken away, 4 in it" and row(T, "far.bin") is None, 200)     # (the rows come after the word)
         check("Remove: one less", rig.label(T) == "1 taken away, 4 in it" and row(T, "far.bin") is None, lambda: (rig.label(T), rig.text(T)[:6]))
         left = rig.margin("deskzip", "DESKZIP", 28)
         check("its stack never came near its data: %d bytes untouched" % left, left > 200)

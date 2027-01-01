@@ -573,6 +573,7 @@ void open_book(const char *path)
     strcpy(g_path, path);
     g_npart = g_npg = 0;
     g_wanted = 0;
+    u_mine(path);
     epub(1, "");
 }
 

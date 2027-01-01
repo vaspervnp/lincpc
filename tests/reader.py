@@ -1,16 +1,19 @@
 #!/usr/bin/env python3
-"""The web through the site of LinCPC (web/LinCPC.Web/Reader, plan item 228) on this PC: https pages made simple and
-pictures made the bytes of a CPC's screen, for an Amstrad whose user has an account. The web is a server of this
-test, with a certificate it made itself: nothing is asked of the network outside this machine.
+"""The web through the bridge (bridge/LinCPC.Bridge/Reader, plan items 228 and 253) on this PC: https pages made simple and
+pictures made the bytes of a CPC's screen. The web is a server of this test, with a certificate it made itself: nothing is
+asked of the network outside this machine.
 
     python3 tests/reader.py         (make test-reader; it needs the .NET 10 SDK, openssl and Pillow)
 """
-import http.server, io, os, re, ssl, struct, subprocess, sys, threading, time, zlib
+import http.server, io, os, re, shutil, socket, ssl, struct, subprocess, sys, threading, time, zlib
 
-from PIL import Image
+try:
+    from PIL import Image
+except ImportError:
+    Image = None                        # (live.py uses this file too, and no pictures)
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from webrig import ROOT, Amstrad, Browser, Site
+from webrig import ROOT, Bridge
 
 bad = 0
 INKS = [25, 0, 15, 2]
@@ -86,6 +89,15 @@ NEWS = """<!DOCTYPE html><html><head><title>News &amp; more</title><style>p { co
 GREEK = "<html><head><title>\u03a4\u03af\u03c4\u03bb\u03bf\u03c2</title></head><body><p>\u039a\u03b1\u03bb\u03b7\u03bc\u03ad\u03c1\u03b1 \u03ba\u03cc\u03c3\u03bc\u03b5</p></body></html>"
 
 
+def pair(folder):
+    """a key and its certificate, which nobody has signed (where there is no openssl, Windows: those that lie there)"""
+    key, cert = os.path.join(folder, "key.pem"), os.path.join(folder, "cert.pem")
+    if shutil.which("openssl") or not os.path.exists(cert):
+        subprocess.run(["openssl", "req", "-x509", "-newkey", "rsa:2048", "-nodes", "-keyout", key, "-out", cert, "-days", "2", "-subj", "/CN=localhost"],
+                       check=True, stderr=subprocess.DEVNULL)
+    return key, cert
+
+
 class Web:
     """the web: over https at one port, over http at another"""
 
@@ -153,9 +165,7 @@ class Web:
                 except OSError:
                     pass
 
-        key, cert = os.path.join(folder, "key.pem"), os.path.join(folder, "cert.pem")
-        subprocess.run(["openssl", "req", "-x509", "-newkey", "rsa:2048", "-nodes", "-keyout", key, "-out", cert, "-days", "2", "-subj", "/CN=localhost"],
-                       check=True, stderr=subprocess.DEVNULL)
+        key, cert = pair(folder)
         self.servers = [http.server.ThreadingHTTPServer(("127.0.0.1", 0), H) for _ in range(2)]
         c = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
         c.load_cert_chain(cert, key)
@@ -167,18 +177,14 @@ class Web:
 
 
 class Reader:
-    def __init__(self, site, name="maria"):
-        self.b = Browser(site)
-        self.b.join(name, "a password 1")
-        self.a = Amstrad(site)
-        self.a.login(self.b.code())
-        self.status, self.type = self.a.signed("/api/web/pass")
-        self.pass_ = self.type.strip()
+    def __init__(self, bridge, source="127.0.0.1"):
+        self.a, self.source = bridge, source
+        self.status, b = bridge.ask("/api/web/pass", b"", source=source)
+        self.pass_ = b.decode().strip()
 
-    def get(self, path, wish=" 1 56 25 0 15 2", pass_=None):
+    def get(self, path, wish=" 1 56 25 0 15 2", pass_=None, source=None):
         path = path if path.startswith("/api/") else "/api/web/" + path
-        s, d = self.a.ask(path, headers={"Pass": (self.pass_ if pass_ is None else pass_) + wish})
-        return s, d
+        return self.a.ask(path, headers={"Pass": (self.pass_ if pass_ is None else pass_) + wish}, source=source or self.source)
 
     def page(self, path):
         s, d = self.get(path)
@@ -190,12 +196,13 @@ def main():
     os.makedirs(folder, exist_ok=True)
     web = Web(folder)
     S, H = "s/127.0.0.1:%d" % web.tls, "h/127.0.0.1:%d" % web.port
-    with Site(os.path.join(folder, "site"), env=dict(Reader__Anywhere="true", Reader__PerMinute="1000")) as site:
-        a = Amstrad(site)
-        check("a pass is for somebody with an account", a.ask("/api/web/pass", b"")[0] == 401)
+    with Bridge(os.path.join(folder, "bridge"), env=dict(Reader__Anywhere="true", Reader__PerMinute="1000")) as site:
         r = Reader(site)
-        check("a signed request brings one", r.status == 200 and re.fullmatch(r"[a-z2-9]{20}\n", r.type), (r.status, r.type))
-        check("nothing is fetched without it, or with a wrong one", r.get(S + "/", pass_="")[0] == 401 and r.get(S + "/", pass_="a" * 20)[0] == 401 and not web.asked)
+        check("a pass, for whoever asks from this network", r.status == 200 and re.fullmatch(r"[a-z2-9]{20}", r.pass_), (r.status, r.pass_))
+        strange = [dict(Origin="http://evil.example"), {"Sec-Fetch-Site": "cross-site"}, dict(Host="evil.example:%d" % site.port)]
+        check("not for a page of somebody's in a browser here, by its own name or by another", [site.ask("/api/web/pass", b"", h)[0] for h in strange] == [403] * 3)
+        check("by this PC's names it is found", [site.ask("/api/bridge", headers=dict(Host=h))[0] for h in ("localhost", "192.168.1.7:6128", socket.gethostname().upper() + ":1", socket.gethostname() + ".local")] == [200] * 4)
+        check("nothing is fetched without it, with a wrong one, or from another address", r.get(S + "/", pass_="")[0] == 401 and r.get(S + "/", pass_="a" * 20)[0] == 401 and r.get(S + "/", source="127.0.0.2")[0] == 401 and not web.asked)
 
         # ---- a page
         s, t = r.page(S + "/")
@@ -203,16 +210,16 @@ def main():
               and "<h1>A headline" in t and 'The first paragraph - with &quot;quotes&quot;, caf' in t and "EUR5" in t and "\u0393\u03b5\u03b9\u03ac \u03c3\u03bf\u03c5" in t and "Privet" in t, t)
         check("no letter that the CPC's font has not", all(c == "\n" or 32 <= ord(c) < 127 or 0x386 <= ord(c) <= 0x3CE for c in t), lambda: sorted(set(c for c in t if ord(c) > 126)))
         check("no scripts, styles, menus, offers, footers, hidden words", not any(w in t for w in ("secret", "color", "Menu one", "cookies", "Copyright", "Hidden")), t)
-        check("its links lead through the site again, the others are text", 'href="/api/web/%s/sub/page?x=1&amp;y=2">link</a>' % S in t
+        check("its links lead through the bridge again, the others are text", 'href="/api/web/%s/sub/page?x=1&amp;y=2">link</a>' % S in t
               and 'href="/api/web/s/other.example/a">another</a>' in t and "mail and none" in t, t)
-        check("the picture that is wide enough and no wider, by the site too; no dots", 'src="/api/web/i%s/middle.png" alt="A view"' % S in t and "tiny" not in t, t)
+        check("the picture that is wide enough and no wider, by the bridge too; no dots", 'src="/api/web/i%s/middle.png" alt="A view"' % S in t and "tiny" not in t, t)
         check("lists and tables", "<li>one" in t and "<li>two" in t and "<tr><td>Name<td>Size" in t and "<tr><td>CPC<td>128K" in t, t)
         check("a form that asks, with a button; none that sends more", 'action="/api/web/%s/find"' % S in t and 'type="hidden" name="h" value="7"' in t and "submit" in t and "card" not in t, t)
         check("a form's answer", "You asked for /find?q=a+b&amp;h=7" in r.page(S + "/find?q=a+b&h=7")[1])
         check("the whole page on wish", '"/api/web/S/127.0.0.1:%d/">With its menus' % web.tls in t and all(w in r.page("S" + S[1:] + "/")[1] for w in ("Menu one", "Copyright", "Its text alone")), t[-300:])
         check("http as well", r.page(H + "/")[1].count("A headline") == 1)
         h = web.asked[0][1]
-        check("the page's server hears of the site, not of the Amstrad or its user", "LinCPC" in h["User-Agent"] and not any(k in h for k in ("Pass", "Cookie", "X-Forwarded-For", "Device")), h)
+        check("the page's server hears of the bridge, not of the Amstrad", "LinCPC-bridge" in h["User-Agent"] and not any(k in h for k in ("Pass", "Cookie", "X-Forwarded-For", "traceparent")), h)
         check("Greek of the old kinds, as the server or the page says", all("\u039a\u03b1\u03bb\u03b7\u03bc\u03ad\u03c1\u03b1 \u03ba\u03cc\u03c3\u03bc\u03b5" in r.page(S + p)[1] for p in ("/greek1", "/greek2")), lambda: r.page(S + "/greek2"))
 
         # ---- long ones
@@ -288,23 +295,21 @@ def main():
         import urllib.request
         q = urllib.request.Request(site.url + "/api/web/" + S + "/steps.png", headers={"Pass": r.pass_ + " 1 56 25 0 15 2"})
         check("a page that turns out to be a picture says what it is", urllib.request.urlopen(q).headers["Content-Type"].startswith("image/"))
-        log = open(os.path.join(folder, "site", "site.log")).read()
+        log = site.said()
         check("nothing went wrong inside, and nobody can read there what was read", "fail:" not in log and "Exception" not in log and "/deep" not in log and str(web.tls) not in log, log[-1500:])
 
     # ---- as it stands on the internet
-    with Site(os.path.join(folder, "site"), env=dict(Reader__PerMinute="30")) as site:
+    with Bridge(os.path.join(folder, "bridge"), env=dict(Reader__PerMinute="30")) as site:
         r = Reader(site)
         n = len(web.asked)
         no = [r.page(p) for p in (H + "/", "h/127.0.0.1/", "h/localhost/", "h/10.0.0.1/", "h/192.168.1.1/", "h/172.20.0.1/", "h/169.254.169.254/latest/meta-data", "h/[::1]/", "h/[::ffff:127.0.0.1]/",
                                   "h/0.0.0.0/", "h/2130706433/", "h/0x7f.1/", "h/100.64.0.1/", "h/[fe80::1]/", "h/[fd00::1]/", "h/[64:ff9b::7f00:1]/", "h/[2002:7f00:1::]/")]
-        check("the site's own machine and its network are not for reading", all(s == 502 and ("public internet" in t or "usual ports" in t) for s, t in no) and len(web.asked) == n,
+        check("the PC itself and its network are not for reading", all(s == 502 and ("public internet" in t or "usual ports" in t) for s, t in no) and len(web.asked) == n,
               lambda: [(s, t[-160:]) for s, t in no if "public internet" not in t and "usual ports" not in t])
         got = [r.page("h/127.0.0.1/")[0] for _ in range(20)]
         check("so many in a minute and no more", got[:13] == [502] * 13 and got[13:] == [429] * 7, got)
-        r.b.go("/")
-    with Site(os.path.join(folder, "site"), env=dict(Reader__On="false")) as site:
-        r = Reader(site)
-        check("a site that does not want to: no pass, no pages", r.status == 404 and r.get(H + "/", pass_="a" * 20)[0] == 401)
+    with Bridge(os.path.join(folder, "bridge"), "--no-pages") as site:
+        check("--no-pages: no pass, no pages, and it says so", site.ask("/api/web/pass", b"")[0] == 404 and site.ask("/api/web/h/a.example/")[0] == 404 and site.ask("/api/bridge") == (200, b"LinCPC Bridge 2.1\nmaps\nend\n"), site.ask("/api/bridge"))
     print("reader: all ok" if not bad else "reader: %d FAILED" % bad)
     return bad != 0
 

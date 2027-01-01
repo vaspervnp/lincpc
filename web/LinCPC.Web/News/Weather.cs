@@ -2,7 +2,7 @@ using System.Collections.Concurrent;
 using System.Globalization;
 using System.Text;
 using System.Text.Json;
-using LinCPC.Web.Reader;
+using LinCPC.Fetch;
 using LinCPC.Web.Services;
 using Microsoft.Extensions.Options;
 
@@ -34,7 +34,7 @@ public sealed class Weather : IDisposable
     {
         _o = o.Value;
         _log = log;
-        _web = new HttpClient(new SocketsHttpHandler { AutomaticDecompression = System.Net.DecompressionMethods.All, PooledConnectionLifetime = TimeSpan.FromMinutes(10) })
+        _web = new HttpClient(new SocketsHttpHandler { ActivityHeadersPropagator = null, AutomaticDecompression = System.Net.DecompressionMethods.All, PooledConnectionLifetime = TimeSpan.FromMinutes(10) })
             { Timeout = TimeSpan.FromSeconds(12), MaxResponseContentBufferSize = 2 * 1024 * 1024 };
         _web.DefaultRequestHeaders.TryAddWithoutValidation("User-Agent", _o.Agent.Length > 0 ? _o.Agent : $"LinCPC-weather/1.0 (+{site.Value.Address})");
     }
@@ -110,7 +110,7 @@ public sealed class Weather : IDisposable
                 string? part(string n) => p.TryGetProperty(n, out var v) ? v.GetString() : null;
                 var names = new[] { part("name"), part("admin1"), part("country") }.Where(s => !string.IsNullOrWhiteSpace(s)).Distinct();
                 o.Append(string.Create(CultureInfo.InvariantCulture, $"{p.GetProperty("latitude").GetDouble():0.00}\t{p.GetProperty("longitude").GetDouble():0.00}\t"))
-                    .Append(PageText.Letters(string.Join(", ", names)).Replace('\t', ' ')).Append('\n');
+                    .Append(Letters.Of(string.Join(", ", names)).Replace('\t', ' ')).Append('\n');
             }
         return o.ToString();
     }

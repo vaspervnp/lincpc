@@ -13,6 +13,14 @@ char sf_url[180];                       // the site, and behind it what is asked
 int sf_site;                            // so long is the site
 struct http sf_h;
 
+#ifdef SF_BRIDGE                        // (News: a feed of one's own comes by the bridge, a PC of the network)
+#include "../bridge/bridge.h"
+int sf_bridge()                         // the next request goes there: 0, there is none
+{
+    return sf_site = br_site(sf_url);
+}
+#endif
+
 void sf_begin()
 {
     int fd = open("/etc/community", O_RDONLY, 0), n = fd < 0 ? 0 : read(fd, sf_url, 62);

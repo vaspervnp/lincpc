@@ -212,7 +212,9 @@ int main(int argc, char **argv)
     if (k + 1 < argc)
         g_round = 0;
     snd_note(note, 0, 0, 0, 0, 1, 0);
-    if (snd_play(0, note, 1) < 0) {     // (nothing, for a 50th: the sound is this program's, or it is not free)
+    for (n = g_quiet ? 40 : 0; (late = snd_play(0, note, 1)) < 0 && n; n--)
+        msleep(50);                     // (nothing, for a 50th: the sound is this program's, or it is not free: then the song
+    if (late < 0) {                     // that was told to end may still be waiting for its turn to do so)
         printf("play: another program has the sound\n");
         return 1;
     }

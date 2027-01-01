@@ -17,8 +17,10 @@
 #include "util.h"
 #include "people.h"
 #include "vcf.h"
+#define FD_NOFILE
 #include "filedlg.h"
 #include "keys.h"
+#include "syncer.h"
 
 enum { NMAX = 160, POOL = 5400, ROWS = 15, LW = 21, CARD = 23, CW = 36, CAP = 7 };     // (CARD: its column)
 char *g_pool;                           // their lines, each with its 0
@@ -103,6 +105,7 @@ void say(const char *s) { ctl_text(g_win, g_say, s); }
 void load()
 {
     char l[PE_LINE];
+    sy_other(g_path);
     if (pe_open(g_path) < 0)
         return;
     while (pe_line(l))
@@ -160,6 +163,7 @@ void store()                            // the lines with a # first, then the pe
         unlink(g_path);
         rename(tmp, g_path);
     }
+    sy_other(g_path);
 }
 
 // ---- what shows --------------------------------------------------------------------------------------------------
@@ -302,6 +306,34 @@ void hint()
     say(t);
 }
 
+int still()                             // somebody else has written the file (davsync): it is read again. 0: who was chosen is not in it
+{
+    char l[PE_LINE];
+    int k;
+    if (!sy_other(g_path))
+        return 1;
+    l[0] = 0;
+    if (g_cho >= 0)
+        strcpy(l, who(g_cho));
+    g_n = g_len = g_full = 0;
+    load();
+    if (g_new || g_cho < 0) {
+        if (g_new)
+            g_cho = add(l);
+        return 1;
+    }
+    for (k = 0; k < g_n; k++)
+        if (!strcmp(who(k), l)) {
+            g_cho = k;
+            return 1;
+        }
+    g_row = -1;
+    g_line[0] = 0;
+    choose(0);
+    say("Changed meanwhile: once more");
+    return 0;
+}
+
 // ---- writing a line ----------------------------------------------------------------------------------------------
 int keep()                              // what is being written goes to the person: 0 it cannot
 {
@@ -346,6 +378,12 @@ int keep()                              // what is being written goes to the per
             v = t;
         }
     }
+    if (v != t) {                       // (reading the file wants g_line)
+        memmove(g_line, v, strlen(v) + 1);
+        v = g_line;
+    }
+    if (!still())
+        return 0;
     n = change(g_cho, g_row, v);
     if (n < 0) {
         say("It is full");
@@ -435,6 +473,7 @@ void find()                             // the first whose name has a word that 
 // ---- the buttons and the menu ------------------------------------------------------------------------------------
 void fresh()
 {
+    still();
     int k = add("");
     if (k < 0 || g_full) {
         if (k >= 0)
@@ -456,6 +495,8 @@ void deleted()
         ctl_text(g_win, g_b[2], "Sure?");
         return;
     }
+    if (!still())
+        return;
     drop(g_cho);
     store();
     choose(g_cho);
@@ -486,6 +527,12 @@ void import(const char *path)
     if (pe_open(path) < 0) {
         say("Cannot read it");
         return;
+    }
+    if (sy_other(g_path)) {             // (davsync has written it meanwhile)
+        g_n = g_len = g_full = 0;
+        g_cho = -1;
+        load();
+        pe_open(path);
     }
     vc_peek = -2;
     say("...");
@@ -574,6 +621,16 @@ void menu(int k)
             else
                 import(g_file);
         }
+    } else {                            // with a server's, by the bridge
+        char t[82];
+        say("The server is asked ...");
+        if (sy_run("contacts", t, 80)) {
+            g_n = g_len = g_full = g_top = 0;
+            load();
+            choose(g_n ? 0 : -1);
+        }
+        t[31] = 0;
+        say(t);
     }
 }
 
@@ -652,7 +709,7 @@ int main(int argc, char **argv)
     g_win = win_new("Contacts", 8, 14, CARD + CW + 5, 18 + ROWS * 7);
     if (g_win < 0)
         return 1;
-    win_menu(g_win, "File|Import .vcf...|Export .vcf...|Quit");
+    win_menu(g_win, "File|Import .vcf...|Export .vcf...|Synchronize|Quit");
     g_bar = ctl_scroll(g_win, 1, 3, ROWS * 7);
     g_grid = ctl_sgrid(g_win, 4, 3, CARD + CW, ROWS);
     g_say = ctl_label(g_win, 1, 8 + ROWS * 7, "");
@@ -673,7 +730,7 @@ int main(int argc, char **argv)
             k_alone();
             continue;
         }
-        if (e.kind == EV_CLOSE || (e.kind == EV_MENU && e.key == 2)) {
+        if (e.kind == EV_CLOSE || (e.kind == EV_MENU && e.key == 3)) {
             leave();
             break;
         }

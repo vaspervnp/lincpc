@@ -8,7 +8,7 @@
 // due: what is kept of it is the minute of the next thing to tell. Then a window comes to the front with
 // what it is, and a sound; it waits for OK, or comes again in ten minutes. ~/.calendar.told has the
 // minute up to which all was told: what fell due while the machine was off, a day at most, is told at the
-// next start. It ends with the desktop.
+// next start. It ends with the desktop. Once an hour it starts davsync (plan item 257), for a user who has used that.
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -20,7 +20,7 @@
 #include "jingle.h"
 
 enum { LINES = 5, WIDE = 40 };
-char g_path[80], g_told[84], g_people[80];
+char g_path[80], g_told[84], g_people[80], g_dav[80];
 long g_last, g_next;                    // all is told up to this minute (since 1980); the next one
 long g_seen;                            // the minute at the last look
 unsigned g_key[6];                      // the file's size, time and date when it was read, and the contacts'
@@ -209,9 +209,14 @@ int tell()                              // the window: 1 it is done with, 0 agai
 int main()
 {
     struct lc_time t;
+    struct stat st;
+    char fds[4];
+    int sync = 3, child = 0;            // the first time some minutes after the start
     long again = 0;                     // the minute at which what was put off comes again
     ca_people(g_people);
     ca_path(g_path);
+    strcpy(g_dav, g_path);
+    strcpy(g_dav + strlen(g_dav) - 9, ".davsync");
     strcpy(g_told, g_path);
     strcat(g_told, ".told");
     g_boss = parent();
@@ -253,6 +258,18 @@ int main()
                 again = now() + 10;
             }
             continue;
+        }
+        if (child > 0 && waitpid(child, WNOHANG))
+            child = 0;
+        if (!--sync) {                  // once an hour: the same as the server's, for who has used davsync
+            sync = 60;
+            if (!child && stat(g_dav, &st) == 0 && st.st_size) {
+                int fd = open("/dev/null", O_RDWR, 0);
+                fds[0] = fds[1] = fds[2] = fd;
+                fds[3] = 0;
+                child = spawnfd("/usr/bin/davsync", "-q", fds);
+                close(fd);
+            }
         }
         gettime(&t);
         for (int left = 60 - t.second; left > 0; left -= 20) {     // to the next minute, and is the desktop there?

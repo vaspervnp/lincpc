@@ -3,7 +3,7 @@
 `mail` reads and writes email in two places:
 
 - **local mail** between the users of the system, as Unix has it: every user has a mailbox, `/var/mail/NAME`, and an address without `@` (or `name@lincpc`) is one of them. No network needed.
-- **a real mailbox** (Gmail, Outlook, your provider) over IMAP and SMTP, through a small program on a PC, `tools/mailbridge.py`, because the M4 Board has no TLS and mail services accept nothing else; or, with the bridge off, straight to a server that takes plain IMAP and SMTP (one of your own at home, say).
+- **a real mailbox** (Gmail, Outlook, your provider) over IMAP and SMTP, through [LinCPC Bridge](../bridge/README.md), a program on a PC, because the M4 Board has no TLS and mail services accept nothing else; or, with the bridge off, straight to a server that takes plain IMAP and SMTP (one of your own at home, say).
 
 It is the package `mail` (on the network and on the net disc, `dist/lincpc-net.dsk`): `cpk install mail`, as root. It needs a RAM expansion (56K, 80 pages of memory). Installing it also makes `/var/mail` and a mailbox for every user (`mail --setup`; run it again as root after adding a user).
 
@@ -29,7 +29,7 @@ N   1 root@lincpc          Lunch on Friday?                                  15 
 | TAB | local mail / the IMAP INBOX |
 | g | look for new mail |
 | a | the account: asks its settings and writes `~/.mailrc` |
-| b | the bridge on / off: IMAP and SMTP through mailbridge, or straight to the servers (saved in `~/.mailrc`) |
+| b | the bridge on / off: IMAP and SMTP through the bridge on a PC, or straight to the servers (saved in `~/.mailrc`) |
 | q | quit |
 
 Writing: `To:` and `Subject:` are asked on the status line (several addresses with commas between them), then the text is written as in an editor: the cursor keys, HOME, END, DEL and the key that rubs out move and change it, RETURN starts a new line. **CTRL+X** sends, **ESC** gives up. A message holds up to 3,000 bytes of text.
@@ -60,21 +60,21 @@ mail -c FILE, mail -f MBOX                  another account file, another mailbo
 
 ## A real mailbox
 
-1. **On a Windows PC**, the simplest: `mailbridge-setup.exe` (built by `make mailbridge-setup` into `dist`) installs MailBridge as a Windows service, started with Windows: the bridge in C# (`tools/mailbridge`), with .NET 10 inside it, so nothing else needs installing. It asks for the mail service (Gmail, Outlook, Yahoo, iCloud, or the IMAP and SMTP servers of another), whether the CPC is the 1984 emulator on this PC or a real one on the home network (then it listens on every address and opens the two ports in Windows Firewall for private networks) and the two ports (1143 and 1025). The answers go to `mailbridge.conf` in its folder, the same options as the command line below; running the installer again changes them. What it does goes to the Event Viewer (Windows Logs > Application, source MailBridge). The same program runs by hand too, on Windows or on any PC with .NET 10 (`dotnet run --project tools/mailbridge -- gmail`).
-
-   **On any PC** (the one that runs the 1984 emulator, or any PC on the CPC's network) with Python 3:
+1. **On a PC** of the network, or the one that runs the emulator, with Windows, Linux or macOS: [LinCPC Bridge](../bridge/README.md), which also fetches web pages and maps. On Windows `lincpc-bridge-setup.exe` asks for the mail service and makes a service of it; anywhere it is a command:
 
    ```
-   python3 tools/mailbridge.py gmail
+   lincpc-bridge gmail
    IMAP: 127.0.0.1:1143 -> imap.gmail.com:993 (TLS)
    SMTP: 127.0.0.1:1025 -> smtp.gmail.com:465 (TLS)
    ```
 
-   The presets are `gmail`, `outlook`, `yahoo` and `icloud`; any other service is `python3 tools/mailbridge.py imap.example.com smtp.example.com:587`. Port 993 and 465 are TLS from the start, 143 and 587 plain first and then STARTTLS, which the bridge does itself. The server's certificate is checked.
+   With Python 3 and nothing else, `python3 tools/mailbridge.py gmail` does the mail alone, with the same words.
 
-   It listens on `127.0.0.1`: in the 1984 emulator on the same PC that is enough. A real CPC on the network needs `--listen 0.0.0.0`, and the PC's firewall must let the ports in. Between the CPC and the PC the password travels in the clear, as on any plain connection: keep that to a network you trust.
+   The presets are `gmail`, `outlook`, `yahoo` and `icloud`; any other service is its two servers, `lincpc-bridge imap.example.com smtp.example.com:587`. Port 993 and 465 are TLS from the start, 143 and 587 plain first and then STARTTLS, which the bridge does itself. The server's certificate is checked.
 
-2. **In LinCPC**, the account: `a` in `mail` asks for it and writes `~/.mailrc` (only you can read it). First it asks whether to go through the bridge (`y`); then the bridge's PC and its two ports:
+   It listens on `127.0.0.1`: for an emulator on the same PC that is enough. A real CPC on the network needs `--lan` (mailbridge.py: `--listen 0.0.0.0`), and the PC's firewall must let the ports in. Between the CPC and the PC the password travels in the clear, as on any plain connection: keep that to a network you trust.
+
+2. **In LinCPC**, once, as root: `bridge 192.168.1.10`, the PC's address. Then the account: `a` in `mail` asks for it and writes `~/.mailrc` (only you can read it). First it asks whether to go through the bridge (`y`); its PC and its two ports stand there already:
 
    ```
    from    Maria Papadaki <maria@example.com>
@@ -109,4 +109,4 @@ Every user has `/var/mail/NAME`, `rw--w--w-`: its owner reads it, anyone may add
 
 ## Testing it
 
-`make test-mail` builds `mail` with g++ and puts it through local mail, MIME (quoted-printable, base64 in Greek, HTML only, an attachment, encoded words), the screen driven by keys, and IMAP and SMTP through `mailbridge.py` against fake servers with TLS and STARTTLS (a certificate made for the test), and with the bridge off straight to a plain IMAP and SMTP server (`b` and `a` on the screen switch it); the C# bridge (`tools/mailbridge`, built with `dotnet` when there is one) set by its `mailbridge.conf`, as the Windows service is, with IMAP, SMTP over STARTTLS and a certificate it cannot trust refused; then installs it in the headless emulator, has root write to cpc and to itself on the command line and from the screen's editor, and checks that cpc reads its mail and cannot read root's.
+`make test-mail` builds `mail` with g++ and puts it through local mail, MIME (quoted-printable, base64 in Greek, HTML only, an attachment, encoded words), the screen driven by keys, and IMAP and SMTP through `mailbridge.py` and through LinCPC Bridge against fake servers with TLS and STARTTLS (a certificate made for the test), and with the bridge off straight to a plain IMAP and SMTP server (`b` and `a` on the screen switch it); the C# bridge (`tools/mailbridge`, built with `dotnet` when there is one) set by its `mailbridge.conf`, as the Windows service is, with IMAP, SMTP over STARTTLS and a certificate it cannot trust refused; then installs it in the headless emulator, has root write to cpc and to itself on the command line and from the screen's editor, and checks that cpc reads its mail and cannot read root's.

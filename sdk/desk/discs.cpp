@@ -15,6 +15,7 @@
 #include <desk.h>
 #define U_BUF 256
 #include "util.h"
+#define FD_NOFILE
 #include "filedlg.h"
 
 enum { NONE, TOFILE, TODISC, EMPTY, SYSTEM };

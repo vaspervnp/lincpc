@@ -52,6 +52,22 @@ int u_dialog(int save, const char *ext, char *path)
     return 1;
 }
 
+#ifndef FD_NOFILE                       // (a program that is not given a file to open again says so)
+// This program shows that file ("": none yet): deskagain (plan item 261) wants to know, if it runs, to open it again.
+void u_mine(const char *path)
+{
+    int fd = path[0] && path[0] != '/' ? -1 : open("/tmp/.session", O_WRONLY | O_APPEND, 0);
+    if (fd < 0)
+        return;
+    itoa(getpid(), fd_buf);
+    strcat(fd_buf, " ");
+    strcat(fd_buf, path);
+    strcat(fd_buf, "\n");
+    write(fd, fd_buf, strlen(fd_buf));
+    close(fd);
+}
+#endif
+
 // the window's title: the program's name, and the file's without its directory
 void u_title(int win, const char *app, const char *path)
 {
@@ -65,6 +81,9 @@ void u_title(int win, const char *app, const char *path)
         strcat(fd_buf, b);
     }
     win_title(win, fd_buf);
+#ifndef FD_NOFILE
+    u_mine(path);
+#endif
 }
 
 #endif

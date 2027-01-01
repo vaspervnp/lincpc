@@ -714,6 +714,44 @@ COPY+Q	close
 Example:
  xterm top
 
+@desklook	desktop	Screen: what is behind the windows, a saver
+ (Start menu, System, Screen)
+
+A picture ... is a GIF, or a CPC screen (.scr): it lies behind the windows in the desktop's four colours. A small GIF is laid side by side. Pattern goes through six of them. One colour takes it away.
+
+Screen saver, and after how many minutes without a key or the mouse it comes: stars, pipes, a clock, colours, or a dark screen. The programs go on working meanwhile. Any key or the mouse ends it.
+
+Open all again at start: yes. Then the programs that were open when the desktop ended, or the machine was switched off, open again with it, each with its file. Where their windows stood is not kept.
+
+In Mode 0 the middle of the picture is seen, in Mode 2 one colour.
+
+It is in the package desklook: cpk install desklook. For GIFs also deskweb.
+
+@desksaver	desktop	The screen saver alone
+ desksaver [KIND]
+
+KIND: 0 stars, 1 pipes, 2 a clock, 3 colours, 4 dark. Without it, what Screen chose (man desklook). A key, a button or the mouse ends it.
+
+It is in the package desklook: cpk install desklook.
+
+@deskforms	desktop	Forms: HellenDB's tables as forms
+ deskforms [BASE [TABLE]]
+ deskforms -h HOST -u USER -pPASSWORD
+
+Choose a base and a table: a row of it shows as a form. Cursor keys up and down: the lines; left and right: the rows. What you write is in the table when you leave the row, or with Save. ESC: as it was. Find looks in the line with the cursor.
+
+Base	new bases and tables. A new table is a line for each column: title text 40, price number, customer number of customers
+View	the form, all rows (Table), the design of the form, the design of the report
+Report	shows it, prints it, or writes it as Markdown
+
+In the design a column gets a name for people, is left out (SPACE), goes up or down (+ -), or takes its value from another table: customers.id.name shows the name of customer 7, and finds the number when you write the name.
+
+A report has a title, which rows (price > 10), sorted by, grouped by, and for each column its width and a sum.
+
+A table without a PRIMARY KEY can only be looked at.
+
+It is in the package deskforms: cpk install deskforms.
+
 @startx	desktop	Start the graphical desktop
  startx
 
@@ -875,13 +913,181 @@ Examples:
 
 It is in the package browse: cpk install browse.
 
+@bridge	network	Which PC fetches the web, maps and mail for us
+ bridge
+ bridge [-f] ADDRESS[:PORT]
+ bridge off
+ bridge -k CODE
+
+The M4 Board speaks no TLS, which web and mail servers want today. LinCPC Bridge is a program for a PC of your network, with Windows, Linux or macOS, that does. Through it Web shows https pages, their pictures and pages that JavaScript makes, Maps has its map, News reads feeds of your own, and mail a real mailbox.
+
+First get it on the PC: the files and how they are set up are in the directory bridge of LinCPC's sources. For an Amstrad it is started with --lan, for an emulator on that PC without.
+
+Then, here, as root, the PC's address. The bridge is asked what it can do, and the address is kept in /etc/bridge.
+
+Alone, the command shows which bridge is set and what it does.
+-f	set it though nobody answers
+off	none: Web asks FrogFind, and there are no maps
+-k	the code of the PC: what is its user's own, a folder for one, is for who knows it. The PC shows it when the bridge starts, and at http://127.0.0.1:6128/. Each user here gives it once, it is kept in ~/.bridge
+
+Examples:
+ bridge 192.168.1.10
+ bridge 127.0.0.1
+
+It is in the package bridge, which comes with deskweb and deskmaps.
+
+@pc	network	A folder of the PC: files from it and to it
+ pc ls [DIR]
+ pc get [-s MODE] PATH [TO]
+ pc put PATH [DIR]
+ pc cat PATH
+ pc mkdir DIR
+ pc rm PATH
+ pc mv PATH NAME-OR-DIR
+
+The PC shows one of its folders to LinCPC when its bridge was started with --files FOLDER. It wants the PC's code first: see bridge.
+
+Paths begin at that folder. Names here have 14 letters, so a longer one, or one with blanks or other letters, has a shorter name here, such as Letter~k7.docx; ls shows both, and both are taken.
+
+get brings a file, or a directory with all that is in it, into this directory or to TO; put takes one of ours there. What is replaced or deleted there is not lost: the PC keeps it in .lincpc-old in the folder.
+-s	a photograph as a picture of Mode 0, 1 or 2, NAME.scr, for Paint and scrview
+-q	before the word: says only what went wrong
+
+Examples:
+ pc ls
+ pc get Documents/notes.txt
+ pc get -s 0 "Photos/Summer 2026/sea.jpg"
+ pc put report.md Documents
+
+It is in the package bridge.
+
+@ssh	network	A shell on another machine of the network
+ ssh [USER@]HOST[:PORT]
+ ssh [-p PORT] [-r] [USER@]HOST
+ ssh
+
+The ssh of the PC does it, by way of LinCPC Bridge: its keys and the names in its ~/.ssh/config serve here too. The bridge has to be started with --ssh and the machines that may be reached, and it wants the PC's code: see bridge.
+
+It asks what ssh asks: the password, or whether a machine that it does not know yet is the right one. Without a machine it asks where to, and RETURN takes the last one.
+
+vi, nano, less and top work over there, in 80 columns.
+-p	the port, as behind the :
+-r	for a router or a switch, which has no shell: it is not told how large our screen is
+
+RETURN and then ~ and . end it from here, when the other side does not answer any more.
+
+Examples:
+ ssh me@192.168.1.20
+ ssh nas
+
+It is in the package ssh. For the other direction, from a PC to this Amstrad: sshd.
+
+@telnet	network	Call a BBS or another machine
+ telnet [-c | -u] [HOST [PORT]]
+
+Without HOST it asks where to, and shows the last nine calls with a number each.
+-c	the letters that come are those of old PCs (CP437)
+-u	they are UTF-8. Without either it is seen from what comes
+
+CTRL+] and then a key:
+Q	ends the call
+R	receives a file by XMODEM: first tell the other side to send
+S	sends one
+E	shows what you type, or does not, when you see it twice or not at all
+
+Everything goes over the line as it is, the password too.
+
+Examples:
+ telnet 192.168.1.30 6400
+ telnet bbs.example.org
+
+It is in the package telnet.
+
+@bbs	network	A BBS: others call this Amstrad
+ bbs
+ service bbs start
+
+Who calls by telnet, on port 6400, finds boards with messages, private mail, files to get and to send by XMODEM, games, news, and the others who are on. Two can be there at once.
+
+Alone, as root, it is the BBS on this screen. The first user made here is its keeper, whose menu has X: the users, who is barred, the news. So begin here, and then start the service.
+
+Its settings are in /etc/bbs.conf: the name, the port, the lines (1 to 3), the minutes of a call, the boards, and the games, as
+ door NAME|PROGRAM ITS WORDS
+
+Its files are in /var/bbs: welcome.txt is shown to everybody who calls, files has the files, and files.txt what each is. A dir in the settings puts them elsewhere, on the SD card for one.
+
+All of it runs as the user bbs and not as root. The names and the passwords are the BBS's own, no one's of this system. Over telnet they travel as they are: use one that you have nowhere else. For callers from the Internet your router has to pass the port on.
+
+It is in the package bbs. Other BBSs are called with telnet.
+
+@ask	network	A question to a model on the PC, or to Claude
+ ask QUESTION...
+ ask
+ COMMAND | ask QUESTION...
+ ask [-m N] [-f FILE] [-b] QUESTION...
+ ask -l
+
+The model runs on the PC in Ollama or LM Studio, or it is Claude of Anthropic, as the bridge was started: --assistant ollama, --assistant lmstudio, --assistant claude. It wants the PC's code: see bridge.
+
+Alone it is a conversation, a line each; an empty line ends it. What a command writes goes along with the question when it comes from a pipe.
+-l	the models that there are, with their numbers
+-m N	model N of that list
+-f FILE	the text of a file goes along
+-b	the question is about SuperBASIC: the model is told which words ours has
+
+What you ask and what goes along is sent to that model. One on the PC keeps it at home, Claude gets it over the Internet. Models make mistakes: look at a command before you run it.
+
+Examples:
+ ask how do I find large files
+ dmesg | ask what went wrong here
+ ask -b draw a circle that grows
+
+It is in the package ask; Assistant, in a window of the desktop, is the package deskask.
+
+@davsync	network	Calendar and contacts the same as a server's
+ davsync
+ davsync calendar | contacts
+ davsync [-d] [-q]
+
+Makes the calendar and the contacts of this Amstrad and those of a CalDAV and CardDAV server the same: of iCloud, Nextcloud and others. LinCPC Bridge does it, started with --calendar and --contacts, and it wants the PC's code: see bridge.
+
+What was written, changed or deleted on one side since the last time is on the other one afterwards. Where both have changed the same thing, the server's stays and it is said. Synchronize in the menus of Calendar and Contacts runs it too.
+
+What comes again in a way that Calendar has no word for (every second Tuesday) comes as its next ten days, which cannot be changed here. Days of more than a month ago stay at the server.
+-d	also deletes at the server when most things are missing here; without it that is taken for a mistake
+-q	says only what went wrong
+
+Once it has been used, the desktop does it every hour.
+
+It is in the package davsync.
+
+@pcscreen	network	The PC's screen, mouse and keys
+ pcscreen [-0 | -1 | -2]
+
+Shows the screen of the PC on all of this one. The mouse or the joystick moves the pointer there and clicks, and what is typed goes there. LinCPC Bridge does it, started with --screen, or with --look when the PC is only to be looked at; it wants the PC's code: see bridge.
+-0 -1 -2	the mode: 160 dots across in 16 colours, 320 in 4, 640 in black and white
+
+COPY, and then a key:
+up, down	nearer and farther; the part follows the pointer
+0 1 2	the mode
+C	the colours that serve best what is seen now
+M	the cursor keys move the pointer, ENTER clicks
+8 9	the wheel
+f1 to f0	F1 to F10
+left, right, P, N	Home, End, Page up, Page down
+W T X D	the Windows key, ALT TAB, ALT F4, Delete
+COPY	shows these
+Q	back to LinCPC
+
+It wants the whole screen: a console, or the start menu of the desktop. It is in the package pcscreen.
+
 @mail	network	Read and write email
  mail
  mail -s "SUBJECT" USER... < FILE
  mail -H [-i]
  mail -p N | -d N | -r N  [-i]
 
-Mail between the users of this system needs no network. A real mailbox is read over IMAP and SMTP, through mailbridge on a PC or from a server without TLS.
+Mail between the users of this system needs no network. A real mailbox is read over IMAP and SMTP, through LinCPC Bridge on a PC (man bridge) or from a server without TLS.
 
 -s "SUBJECT"	send the input to users or addresses
 -H	list the mailbox

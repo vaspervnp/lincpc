@@ -185,11 +185,15 @@ menu, then  cpk -s /media/fd0 install <package>.
 
 Email: as root, cpk install mail (or cpk -s /mnt/repo/0.9.0 install mail).
 Mail between LinCPC's users works at once (mail -s "Hi" cpc < file, or mail).
-For a real mailbox (Gmail, Outlook ...) run the bridge on this PC, with Python 3:
-  python mailbridge.py gmail
-and in LinCPC's mail press a: IMAP server 127.0.0.1 port 1143, SMTP 127.0.0.1
-port 1025, and an app password of the mail service (docs/MAIL.md in LinCPC's
-source says more).
+
+Web pages over https, maps, and a real mailbox (Gmail, Outlook ...) come by
+LinCPC Bridge, a program on this PC (lincpc-bridge-setup.exe, or the folder
+bridge in LinCPC's source). When it runs, in LinCPC, once, as root:
+  cpk install bridge
+  bridge 127.0.0.1
+For mail alone, with Python 3:  python mailbridge.py gmail
+Then press a in LinCPC's mail: the bridge's PC 127.0.0.1, its ports 1143 and
+1025, and an app password of the mail service.
 
 The settings are in lincpc.conf, which each .bat writes again at every start
 (so the folder can be moved); change them in the .bat. Anything after the .bat's

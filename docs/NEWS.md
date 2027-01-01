@@ -18,7 +18,7 @@ Two programs of the desktop, in the package `desknews` (`cpk install desknews`; 
 | `a` | a feed of your own |
 | `q` | quit |
 
-**A feed of your own** is an address like `example.org/feed.xml`, RSS or Atom; a page that names its feed does too (`example.org`). It is kept in `~/.news`, an address in each line; **News**, Take it away removes the chosen one. For these the site wants to know who asks: an account and a login in [Community](COMMUNITY.md), and the package `deskweb`, whose `webpass` gets the pass. Without the `https://` an address may have some 50 characters.
+**A feed of your own** is an address like `example.org/feed.xml`, RSS or Atom; a page that names its feed does too (`example.org`). It is kept in `~/.news`, an address in each line; **News**, Take it away removes the chosen one. These are fetched by [LinCPC Bridge](../bridge/README.md), a program on a PC of your network: `bridge ADDRESS`, once. Without the `https://` an address may have some 50 characters.
 
 ![Weather: now, the next hours, a week](img/desk-weather.png)
 
@@ -35,8 +35,8 @@ Lines of text in UTF-8, in the letters that the desktop has, parts of a line wit
 | `/api/news` | the feeds: number, name |
 | `/api/news/N` | the feed's name, then for each thing: its key, how many minutes ago (-1: not known), its title |
 | `/api/news/N/KEY` | the title; the minutes and the address; then its text, a paragraph in each line (no `end`) |
-| `/api/news/at?p=PASS&u=ADDRESS` | the same for any feed, with a pass (`POST /api/web/pass`, signed: [COMMUNITY.md](COMMUNITY.md)); `401` with `pass` when it is none |
-| `/api/news/at/KEY?p=PASS` | one of its things |
+| `/api/news/at?u=ADDRESS` | at the bridge: the same for any feed |
+| `/api/news/at/KEY` | at the bridge: one of its things |
 | `/api/weather/find?q=NAME` | places: latitude, longitude, name with region and country |
 | `/api/weather/LAT/LON` | see below |
 
@@ -53,4 +53,4 @@ What the site learns is which feed and which place are looked at. The weather se
 
 ## Tests
 
-`make test-news`: the site's half on the PC, with feeds of its own (RSS 2.0, 1.0, 0.91, Atom, the usual mistakes) and a weather service of its own. `make test-desknews`: the two windows in the emulator with files in the place of the network; with `EMU1984=` also in 1984, over its M4 Board.
+`make test-news`: the site's half and the bridge's on the PC, with feeds of its own (RSS 2.0, 1.0, 0.91, Atom, the usual mistakes) and a weather service of its own. `make test-desknews`: the two windows in the emulator with files in the place of the network; with `EMU1984=` also in 1984, over its M4 Board.

@@ -1,5 +1,6 @@
 using System.Security.Cryptography;
 using System.Text;
+using LinCPC.Fetch;
 using LinCPC.Web.Data;
 using Microsoft.AspNetCore.DataProtection;
 using Microsoft.EntityFrameworkCore;

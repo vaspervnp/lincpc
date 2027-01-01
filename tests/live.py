@@ -1,10 +1,12 @@
 #!/usr/bin/env python3
-"""Pages that JavaScript makes, through the site of LinCPC (web/LinCPC.Web/Live, plan item 241): the site opens them in
+"""Pages that JavaScript makes, through the bridge (bridge/LinCPC.Bridge/Live, plan items 241 and 253): it opens them in
 a Chromium without a window, and an Amstrad presses and types in them by addresses. The web is a server of this test:
 nothing is asked of the network outside this machine.
 
     python3 tests/live.py           (make test-live)
     BROWSER=/path/to/chrome-headless-shell   else one that is installed: chrome-headless-shell, chromium, google-chrome
+    BRIDGE_PROGRAM=/path/to/lincpc-bridge    a bridge that is published already; so this runs on Windows too, with a copy
+                                             of tests/, and the key.pem and cert.pem of a run on Linux in build/weblive
 
 Without a browser the test says so and is not done.
 """
@@ -13,7 +15,7 @@ import html, http.server, json, os, re, shutil, socket, ssl, struct, subprocess,
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import reader
 from reader import check
-from webrig import ROOT, Site
+from webrig import ROOT, Bridge
 
 BROWSER = os.environ.get("BROWSER") or next(filter(None, map(shutil.which, ("chrome-headless-shell", "chromium", "chromium-browser", "google-chrome"))), "")
 
@@ -161,7 +163,8 @@ class Pages:
                     pass
 
             def do_GET(self):
-                outer.asked.append((self.command, self.path, dict(self.headers)))
+                if self.path != "/favicon.ico":        # (a whole Chrome wants it, chrome-headless-shell does not)
+                    outer.asked.append((self.command, self.path, dict(self.headers)))
                 path = self.path.split("?")[0]
                 if path.startswith("/shop/"):
                     path = "/shop"
@@ -177,8 +180,7 @@ class Pages:
                 outer.asked.append((self.command, self.path, body))
                 self.say(page, "<title>Thanks</title><h1>We have it</h1><p>" + html.escape(json.dumps(urllib.parse.parse_qs(body, True), ensure_ascii=False)))
 
-        key, cert = os.path.join(folder, "key.pem"), os.path.join(folder, "cert.pem")
-        subprocess.run(["openssl", "req", "-x509", "-newkey", "rsa:2048", "-nodes", "-keyout", key, "-out", cert, "-days", "2", "-subj", "/CN=localhost"], check=True, stderr=subprocess.DEVNULL)
+        key, cert = reader.pair(folder)
         c = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
         c.load_cert_chain(cert, key)
         self.servers = [http.server.ThreadingHTTPServer(("127.0.0.1", 0), H) for _ in range(2)]
@@ -262,7 +264,7 @@ def main():
     web = Pages(folder, trap.ports)
     S = "s/127.0.0.1:%d" % web.tls
     J, K = "j" + S[1:], "k/127.0.0.1:%d" % web.port
-    with Site(os.path.join(folder, "site"), env=dict(Reader__Anywhere="true", Reader__PerMinute="1000", Reader__Browser=BROWSER)) as site:
+    with Bridge(os.path.join(folder, "bridge"), "--browser", BROWSER, env=dict(Reader__Anywhere="true", Reader__PerMinute="1000")) as site:
         r = reader.Reader(site)
         if os.environ.get("BY_HAND"):
             known = dict(globals(), **locals(), h=Hand(r))
@@ -271,16 +273,16 @@ def main():
             return 0
         steps(site, web, trap, r, S, J, K)
     # ---- as it stands on the internet: of this machine only the test's own web, by http
-    with Site(os.path.join(folder, "site"), env=dict(Reader__Also__0="127.0.0.1:%d" % web.port, Reader__Also__1="127.0.0.1:%d" % web.tls, Reader__PerMinute="1000", Reader__Browser=BROWSER, Reader__Tabs="1", Reader__TabMinutes="1")) as site:
+    with Bridge(os.path.join(folder, "bridge"), "--browser", BROWSER, env=dict(Reader__Also__0="127.0.0.1:%d" % web.port, Reader__Also__1="127.0.0.1:%d" % web.tls, Reader__PerMinute="1000", Reader__Tabs="1", Reader__TabMinutes="1")) as site:
         walls(site, web, trap, reader.Reader(site), K)
-    with Site(os.path.join(folder, "site"), env=dict(Reader__Also__0="127.0.0.1:%d" % web.port, Reader__Browser=os.path.join(folder, "none"))) as site:
+    with Bridge(os.path.join(folder, "bridge"), "--browser", os.path.join(folder, "none"), env=dict(Reader__Also__0="127.0.0.1:%d" % web.port)) as site:
         h = Hand(reader.Reader(site))
         h.go("h" + K[1:] + "/shop")
         check("a browser that is not there: the page as it comes, and why there is nothing in it", h.s == 200 and "hardly any text" in h.t, (h.s, h.t))
         check("and on wish: said", "does not start" in h.go(K + "/shop"), (h.s, h.t))
-    with Site(os.path.join(folder, "site"), env=dict(Reader__Also__0="127.0.0.1:%d" % web.port)) as site:
+    with Bridge(os.path.join(folder, "bridge"), "--browser", "none", env=dict(Reader__Also__0="127.0.0.1:%d" % web.port)) as site:
         h = Hand(reader.Reader(site))
-        check("a site without a browser", "hardly any text" in h.go("h" + K[1:] + "/shop") and "no browser" in h.go(K + "/shop"), (h.s, h.t))
+        check("a bridge without a browser", "hardly any text" in h.go("h" + K[1:] + "/shop") and "no browser" in h.go(K + "/shop"), (h.s, h.t))
     return done()
 
 
@@ -303,14 +305,17 @@ def walls(site, web, trap, r, K):
     check("nor does somebody who asks for them", not trap.got and all("not on the public internet" in t or "usual ports" in t and ":" in b for b, _, t in got), lambda: got)
     h.go("j/127.0.0.1:%d/shop" % web.tls)
     check("a server whose certificate nobody has signed", h.s == 502 and "certificate" in h.t, (h.s, h.t))
+    if not os.path.exists("/proc/self"):
+        print("NOT DONE: what stands about the browser itself (only Linux has /proc)")
+        return
     # what stands about the browser itself
     kids = [p for p in os.listdir("/proc") if p.isdigit() and same(p, site.p.pid)]
     seen = [open("/proc/%s/cmdline" % p).read().split("\0") for p in kids]
     check("the browser runs, in its own sandbox (%d processes)" % len(kids), len(kids) > 2 and not any("--no-sandbox" in c for c in seen), seen)
-    check("it opens no port, and knows nothing of the site's settings", not listens(kids) and not any("Site__" in read("/proc/%s/environ" % p) or "Reader__" in read("/proc/%s/environ" % p) for p in kids), lambda: listens(kids))
-    other = Hand(reader.Reader(site, "nikos"))
+    check("it opens no port, and knows nothing of the bridge's settings", not listens(kids) and not any("Reader__" in read("/proc/%s/environ" % p) for p in kids), lambda: listens(kids))
+    other = Hand(reader.Reader(site, "127.0.0.2"))
     other.go(K + "/plain")
-    check("no more people at once than the site wants", other.s == 502 and "Others are using" in other.t, (other.s, other.t))
+    check("no more of them at once than the bridge wants", other.s == 502 and "Other Amstrads are using" in other.t, (other.s, other.t))
     old, end = h.go(K + "/shop") and h.link("[Show more]"), time.time() + 150
     while other.s != 200 and time.time() < end:
         time.sleep(5)
@@ -321,7 +326,7 @@ def walls(site, web, trap, r, K):
     folders = [c[len("--user-data-dir="):] for s in seen for c in s if c.startswith("--user-data-dir=")]
     site.close()
     time.sleep(1)
-    check("when the site ends the browser does, and leaves nothing", folders and not any(os.path.exists("/proc/" + p) for p in kids) and not any(os.path.exists(os.path.dirname(f)) for f in folders), (kids, folders))
+    check("when the bridge ends the browser does, and leaves nothing", folders and not any(os.path.exists("/proc/" + p) for p in kids) and not any(os.path.exists(os.path.dirname(f)) for f in folders), (kids, folders))
 
 
 def read(path):
@@ -405,7 +410,7 @@ def steps(site, web, trap, r, S, J, K):
     h.press("[Ask]")
     check("what it says in a box of the browser's is said", "** Only 3 left" in h.t, show)
     h.press("[Delete]")
-    check("what it asks there is answered with no", "** Really? (The site has answered no.)" in h.t and "[Kept]" in h.t, show)
+    check("what it asks there is answered with no", "** Really? (The PC has answered no.)" in h.t and "[Kept]" in h.t, show)
     h.press("Home")
     check("back by its own link", "All things" in h.t and "Basket: 2" in h.t and len(web.asked) == n, show)
 
@@ -417,7 +422,7 @@ def steps(site, web, trap, r, S, J, K):
     h.t = before
     h.press("[Cookies]")
     check("what is not in the page any more: said, and how it stands now", "not in the page any more" in h.t and "<h1>Tape" in h.t, show)
-    other = Hand(reader.Reader(site, "nikos"))
+    other = Hand(reader.Reader(site, "127.0.0.2"))
     other.go(add)
     check("somebody else's page is not to be had", other.s == 404 and "closed" in other.t and "Tape" not in other.t and "Open it again" not in other.t, (other.s, other.t))
     n = [t for t in re.findall(r"ticks|Ticks", h.press("Home"))]
@@ -556,7 +561,7 @@ def steps(site, web, trap, r, S, J, K):
     # what the browser itself wants from outside would have come through the gate as well
     agent = [x["User-Agent"] for m, p, x in web.asked if p == "/shop.js"][0]
     check("the page's server hears whose browser it is", "Chrome/" in agent and "LinCPC" in agent, agent)
-    log = open(os.path.join(site.folder, "site.log")).read()
+    log = site.said()
     check("nothing went wrong inside, and nobody can read there what was read", "fail:" not in log and "Exception" not in log and "/shop" not in log and str(web.tls) not in log, log[-2500:])
 
 

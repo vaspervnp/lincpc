@@ -18,7 +18,7 @@
 2. In the headless emulator: cpk installs mail from the net disc and makes /var/mail (mail
    --setup); root writes to cpc and to itself; cpc reads its mail; cpc cannot read root's mailbox.
 """
-import base64, os, re, shutil, socket, ssl, subprocess, sys, tempfile, threading, time
+import base64, os, re, shutil, socket, ssl, subprocess, sys, tempfile, threading, time, urllib.request
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 HERE = os.path.join(ROOT, "tests", "mail")
@@ -399,7 +399,7 @@ def on_pc():
         check("b on the screen: the bridge on, saved; the servers and the bridge's PC kept",
               "bridge on\n" in t and "via 127.0.0.1 %d %d\n" % (ip, sp) in t
               and "imap 127.0.0.1 %d\n" % fake.plain_port in t and "pass se\"cret\n" in t, t)
-        check("and the screen says so", "Through mailbridge: 127.0.0.1" in r.stdout.decode("utf-8", "replace"),
+        check("and the screen says so", "Through the bridge: 127.0.0.1" in r.stdout.decode("utf-8", "replace"),
               r.stdout[-1500:])
         # a: the account, without the bridge (the answers as they were, but n)
         r = run([], b"a\r\x7fn\r\r\r\r\r\r\rq", "a without the bridge")
@@ -420,27 +420,30 @@ def on_pc():
 
 
 def csharp_bridge(run, rc, acct, fake, cert, work):
-    """The bridge in C# (tools/mailbridge, plan item 103: the Windows service), built for this PC and
-    set as the service is, by mailbridge.conf beside it: the same IMAP and SMTP through it."""
+    """LinCPC Bridge (bridge/LinCPC.Bridge/Mail, plan items 103 and 253), set by the mailbridge.conf that its predecessor
+    left beside it: the same IMAP and SMTP through it."""
     dotnet = os.environ.get("DOTNET") or shutil.which("dotnet") or os.path.expanduser("~/.dotnet/dotnet")
     if not os.path.exists(dotnet):
         print("skip: the C# bridge (no dotnet: DOTNET=...)")
         return
     out_dir = os.path.join(work, "csbridge")
-    r = subprocess.run([dotnet, "build", os.path.join(ROOT, "tools", "mailbridge"), "-c", "Release", "-o", out_dir,
-                        "-v", "q", "-nologo"], capture_output=True, text=True)
+    r = subprocess.run([dotnet, "build", os.path.join(ROOT, "bridge", "LinCPC.Bridge"), "-c", "Release", "-o", out_dir,
+                        "-v", "q", "-nologo", "-nodeReuse:false", "-p:UseSharedCompilation=false"], capture_output=True, text=True)
     if not check("the C# bridge builds", r.returncode == 0 and "warning" not in r.stdout, r.stdout[-3000:]):
         return
 
+    web = free_port()
+
     def start(conf):
+        conf += "--port %d\n" % web        # (6128 may be somebody's here)
         open(os.path.join(out_dir, "mailbridge.conf"), "w").write(conf)
-        p = subprocess.Popen([dotnet, os.path.join(out_dir, "mailbridge.dll")], stdout=subprocess.PIPE,
+        p = subprocess.Popen([dotnet, os.path.join(out_dir, "lincpc-bridge.dll")], stdout=subprocess.PIPE,
                              stderr=subprocess.STDOUT, text=True)
         said = []
-        for _ in range(40):             # (until it says it listens on both)
+        for _ in range(40):             # (until it says it listens on all three)
             line = p.stdout.readline()
             said.append(line)
-            if not line or "SMTP:" in line:
+            if not line or all(any(k in l for l in said) for k in ("IMAP:", "SMTP:", "WEB:")):
                 break
         return p, said
 
@@ -452,6 +455,8 @@ def csharp_bridge(run, rc, acct, fake, cert, work):
         check("the C# bridge: its settings from mailbridge.conf, IMAP and SMTP listening",
               any("IMAP: 127.0.0.1:%d -> 127.0.0.1:%d (TLS)" % (ip, fake.imap_port) in l for l in said)
               and any("SMTP: 127.0.0.1:%d -> 127.0.0.1:%d (STARTTLS)" % (sp, fake.smtp_port) in l for l in said), said)
+        told = urllib.request.urlopen("http://127.0.0.1:%d/api/bridge" % web, timeout=10).read().decode()
+        check("an Amstrad is told the two ports", "mail %d %d\n" % (ip, sp) in told, told)
         open(rc, "w").write(re.sub(r"via 127\.0\.0\.1 \d+ \d+", "via 127.0.0.1 %d %d" % (ip, sp), acct % "on"))
         fake.flags[101] = ""
         r = run(["-i", "-H"], what="imap list (C#)")
@@ -483,7 +488,7 @@ def csharp_bridge(run, rc, acct, fake, cert, work):
         open(rc, "w").write(re.sub(r"via 127\.0\.0\.1 \d+ \d+", "via 127.0.0.1 %d %d" % (ip, sp), acct % "on"))
         r = run(["-i", "-H"], what="imap unknown certificate (C#)")
         check("a certificate it cannot trust: refused, and the CPC told so",
-              r.returncode == 1 and b"mailbridge" in r.stderr, (r.stdout, r.stderr))
+              r.returncode == 1 and b"the bridge" in r.stderr, (r.stdout, r.stderr))
     finally:
         p.kill()
         p.communicate()
@@ -540,6 +545,24 @@ def headless():
     ok = s.wait_for("Sent.", 3000)
     check("CTRL+X: sent", ok, "\n".join(s.screen()))
     s.type("q")
+    # the account: the PC and the ports that the command "bridge" has kept stand there already
+    cctest.until(s, "echo http://10.0.0.9:6128 > /etc/bridge; echo mail 1144 1026 >> /etc/bridge", "br", 2000)
+    s.line("clear; mail", settle=0)
+    s.wait_for("Local mail of root", 3000)
+    s.type("a")
+    s.wait_for("Your address", 2000)
+    s.type("root@example.com\r")
+    s.wait_for("Through the bridge on a PC", 2000)
+    seen = []
+    for key in ("\r", "\r", "\r", "\r", "\r", "\r"):
+        s.type(key)
+        s.frames(60)
+        seen.append("\n".join(s.screen()))
+    s.wait_for("Saved in", 2000)
+    s.type("q")
+    cctest.until(s, "cat /root/.mailrc", "rc", 2000)
+    scr = "\n".join(s.screen())
+    check("a: the account, the bridge's PC and ports known from /etc/bridge", "via 10.0.0.9 1144 1026" in scr, scr + "\n".join(seen))
     ok = cctest.until(s, "true", "after", 2000)
     cctest.until(s, "echo mail -H > /tmp/u.sh", "u1", 2000)
     cctest.until(s, "echo cat /var/mail/root >> /tmp/u.sh", "u2", 2000)

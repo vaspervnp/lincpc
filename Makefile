@@ -640,10 +640,45 @@ $(BUILD)/desk/DESKMAIL: sdk/include/lincpc.inc $(SDKSRC) sdk/desk/mailwin.cpp sd
 $(BUILD)/desk/DESKWEB: sdk/include/lincpc.inc $(SDKSRC) sdk/desk/web.cpp sdk/include/desk.h
 	@mkdir -p $(BUILD)/desk
 	$(PYTHON) tools/lcc.py sdk/desk/web.cpp -o $@ --pages 32
-# webpass (plan item 228): Web's pass for the site of LinCPC, and the pictures that come from there
-$(BUILD)/desk/WEBPASS: sdk/include/lincpc.inc $(SDKSRC) sdk/desk/webpass.cpp sdk/community/net.h sdk/crypto/sha256.h sdk/desk/crc.h $(BUILD)/desk/crcb.h sdk/desk/util.h sdk/include/http.h
+# webpass (plan items 228, 253): Web's pass of the bridge, the program on a PC, and the pictures that come from there
+$(BUILD)/desk/WEBPASS: sdk/include/lincpc.inc $(SDKSRC) sdk/desk/webpass.cpp sdk/bridge/bridge.h sdk/desk/util.h sdk/include/http.h
 	@mkdir -p $(BUILD)/desk
-	$(PYTHON) tools/lcc.py sdk/desk/webpass.cpp -o $@ -I $(BUILD)/desk --pages 26
+	$(PYTHON) tools/lcc.py sdk/desk/webpass.cpp -o $@ --pages 20
+# bridge (plan item 253): which PC that is, kept in /etc/bridge
+$(BUILD)/BRIDGE: sdk/include/lincpc.inc $(SDKSRC) sdk/bridge/bridge.cpp sdk/bridge/brask.h sdk/bridge/bridge.h sdk/desk/util.h sdk/include/http.h
+	@mkdir -p $(BUILD)
+	$(PYTHON) tools/lcc.py sdk/bridge/bridge.cpp -o $@ --pages 20
+# pc (plan item 254): the folder of the PC, by the bridge
+$(BUILD)/PC: sdk/include/lincpc.inc $(SDKSRC) sdk/bridge/pc.cpp sdk/bridge/pcfile.h sdk/bridge/brask.h sdk/bridge/bridge.h sdk/include/http.h
+	@mkdir -p $(BUILD)
+	$(PYTHON) tools/lcc.py sdk/bridge/pc.cpp -o $@ --pages 60
+# ssh, ask, davsync, pcscreen (plan items 255 to 258): other machines, a model, a calendar server and the PC's screen, by the bridge
+$(BUILD)/SSH: sdk/include/lincpc.inc $(SDKSRC) sdk/bridge/ssh.cpp sdk/bridge/brask.h sdk/bridge/bridge.h sdk/desk/util.h sdk/include/http.h
+	@mkdir -p $(BUILD)
+	$(PYTHON) tools/lcc.py sdk/bridge/ssh.cpp -o $@ --pages 24
+$(BUILD)/ASK: sdk/include/lincpc.inc $(SDKSRC) sdk/bridge/ask.cpp sdk/bridge/asker.h sdk/bridge/brask.h sdk/bridge/bridge.h sdk/desk/util.h sdk/include/http.h
+	@mkdir -p $(BUILD)
+	$(PYTHON) tools/lcc.py sdk/bridge/ask.cpp -o $@ --pages 24
+$(BUILD)/DAVSYNC: sdk/include/lincpc.inc $(SDKSRC) sdk/bridge/davsync.cpp sdk/bridge/brask.h sdk/bridge/bridge.h sdk/desk/util.h sdk/include/http.h
+	@mkdir -p $(BUILD)
+	$(PYTHON) tools/lcc.py sdk/bridge/davsync.cpp -o $@ --pages 24
+$(BUILD)/PCSCREEN: sdk/include/lincpc.inc $(SDKSRC) sdk/bridge/pcscreen.cpp sdk/include/gfx.h sdk/bridge/brask.h sdk/bridge/bridge.h sdk/desk/util.h sdk/include/http.h
+	@mkdir -p $(BUILD)
+	$(PYTHON) tools/lcc.py sdk/bridge/pcscreen.cpp -o $@ --pages 24
+# the BBS, the service that answers for it, and telnet, which calls others (plan item 259)
+BBSHDR := sdk/bbs/line.h sdk/bbs/xmodem.h sdk/bbs/conf.h sdk/bbs/store.h sdk/desk/pwcheck.h
+$(BUILD)/BBS: sdk/include/lincpc.inc $(SDKSRC) sdk/bbs/bbs.cpp $(BBSHDR)
+	@mkdir -p $(BUILD)
+	$(PYTHON) tools/lcc.py sdk/bbs/bbs.cpp -o $@ --pages 38
+$(BUILD)/BBSDOOR: sdk/include/lincpc.inc $(SDKSRC) sdk/bbs/bbsdoor.cpp sdk/bbs/line.h
+	@mkdir -p $(BUILD)
+	$(PYTHON) tools/lcc.py sdk/bbs/bbsdoor.cpp -o $@ --pages 16
+$(BUILD)/BBSD: sdk/include/lincpc.inc $(SDKSRC) sdk/bbs/bbsd.cpp sdk/bbs/conf.h sdk/desk/pwcheck.h
+	@mkdir -p $(BUILD)
+	$(PYTHON) tools/lcc.py sdk/bbs/bbsd.cpp -o $@ --pages 18
+$(BUILD)/TELNET: sdk/include/lincpc.inc $(SDKSRC) sdk/bbs/telnet.cpp sdk/bbs/xmodem.h sdk/desk/util.h
+	@mkdir -p $(BUILD)
+	$(PYTHON) tools/lcc.py sdk/bbs/telnet.cpp -o $@ --pages 24
 # gifpic (plan item 169): a GIF's picture in the desktop's four pens; Web runs it for a page's images
 # (76 pages: the 16K of LZW's tables. A program's area may lie over any but that of the one that starts it,
 # and Web's 32 pages lie where the free pages were: started from a shell with the desktop running, 80 pages
@@ -704,7 +739,7 @@ $(BUILD)/desk/DESKSOL: sdk/include/lincpc.inc $(SDKSRC) sdk/desk/solitaire.cpp s
 $(BUILD)/desk/DESKMINE: sdk/include/lincpc.inc $(SDKSRC) sdk/desk/mines.cpp sdk/desk/pix.h $(BUILD)/desk/pixb.h \
                        sdk/desk/util.h sdk/include/desk.h sdk/include/deskdraw.h
 	$(PYTHON) tools/lcc.py sdk/desk/mines.cpp -o $@ -I $(BUILD)/desk --pages 26
-# Maps (plan item 225): the package deskmaps; paint.asm's routines with two more. The other half of it is the site's
+# Maps (plan item 225): the package deskmaps; paint.asm's routines with two more. The other half of it is the bridge's (bridge/)
 $(BUILD)/desk/pixg.h: sdk/desk/paint.asm tools/mkblob.py
 	mkdir -p $(BUILD)/desk
 	$(PYTHON) tools/mkblob.py sdk/desk/paint.asm $@ paint gaps -DPIXONLY=1 -DBITS=1 -DMAP=1
@@ -734,13 +769,32 @@ $(BUILD)/desk/DESKZIP: sdk/include/lincpc.inc $(SDKSRC) sdk/desk/zipwin.cpp sdk/
                        sdk/desk/filedlg.h sdk/include/desk.h
 	$(PYTHON) tools/lcc.py sdk/desk/zipwin.cpp -o $@ --pages 28
 # Calendar and its reminders (plan item 205): the package deskcal
-$(BUILD)/desk/DESKCAL: sdk/include/lincpc.inc $(SDKSRC) sdk/desk/calendar.cpp sdk/desk/keys.h sdk/desk/cal.h sdk/desk/people.h sdk/desk/util.h sdk/include/desk.h
+$(BUILD)/desk/DESKCAL: sdk/include/lincpc.inc $(SDKSRC) sdk/desk/calendar.cpp sdk/desk/syncer.h sdk/desk/keys.h sdk/desk/cal.h sdk/desk/people.h sdk/desk/util.h sdk/include/desk.h
 	$(PYTHON) tools/lcc.py sdk/desk/calendar.cpp -o $@ --pages 41
 $(BUILD)/desk/CALWATCH: sdk/include/lincpc.inc $(SDKSRC) sdk/desk/calwatch.cpp sdk/desk/cal.h sdk/desk/people.h sdk/desk/jingle.h sdk/desk/util.h \
                         sdk/include/desk.h sdk/include/snd.h
 	$(PYTHON) tools/lcc.py sdk/desk/calwatch.cpp -o $@ --pages 16
+# Screen, the screen saver, and what opens again with the desktop (plan item 261): the package desklook
+$(BUILD)/desk/DESKLOOK: sdk/include/lincpc.inc $(SDKSRC) sdk/desk/look.cpp sdk/desk/rc.h sdk/desk/scr.h sdk/desk/filedlg.h sdk/desk/util.h sdk/include/desk.h sdk/include/gfx.h
+	@mkdir -p $(BUILD)/desk
+	$(PYTHON) tools/lcc.py sdk/desk/look.cpp -o $@ --pages 41
+$(BUILD)/desk/DESKSAVER: sdk/include/lincpc.inc $(SDKSRC) sdk/desk/saver.cpp sdk/desk/rc.h sdk/desk/util.h sdk/include/gfx.h
+	@mkdir -p $(BUILD)/desk
+	$(PYTHON) tools/lcc.py sdk/desk/saver.cpp -o $@ --pages 20
+$(BUILD)/desk/DESKAGAIN: sdk/include/lincpc.inc $(SDKSRC) sdk/desk/again.cpp sdk/desk/rc.h sdk/desk/util.h sdk/include/desk.h
+	@mkdir -p $(BUILD)/desk
+	$(PYTHON) tools/lcc.py sdk/desk/again.cpp -o $@ --pages 18
+LOOKPRG := $(BUILD)/desk/DESKLOOK $(BUILD)/desk/DESKSAVER $(BUILD)/desk/DESKAGAIN
+# Forms (plan item 260): the package deskforms
+$(BUILD)/desk/DESKFORMS: sdk/include/lincpc.inc $(SDKSRC) sdk/desk/forms.cpp sdk/hellendb/asksql.h sdk/desk/keys.h sdk/desk/filedlg.h sdk/desk/opener.h sdk/desk/toprint.h sdk/desk/util.h sdk/include/desk.h
+	@mkdir -p $(BUILD)/desk
+	$(PYTHON) tools/lcc.py sdk/desk/forms.cpp -o $@ --pages 41
+# Assistant (plan item 256): the package deskask
+$(BUILD)/desk/DESKASK: sdk/include/lincpc.inc $(SDKSRC) sdk/desk/askwin.cpp sdk/bridge/asker.h sdk/bridge/brask.h sdk/bridge/bridge.h sdk/desk/keys.h sdk/desk/filedlg.h sdk/desk/util.h sdk/include/desk.h sdk/include/http.h
+	@mkdir -p $(BUILD)/desk
+	$(PYTHON) tools/lcc.py sdk/desk/askwin.cpp -o $@ --pages 41
 # Contacts (plan item 236): the package deskcont
-$(BUILD)/desk/DESKCONT: sdk/include/lincpc.inc $(SDKSRC) sdk/desk/contacts.cpp sdk/desk/keys.h sdk/desk/people.h sdk/desk/vcf.h sdk/desk/util.h \
+$(BUILD)/desk/DESKCONT: sdk/include/lincpc.inc $(SDKSRC) sdk/desk/contacts.cpp sdk/desk/syncer.h sdk/desk/keys.h sdk/desk/people.h sdk/desk/vcf.h sdk/desk/util.h \
                         sdk/desk/filedlg.h sdk/include/desk.h
 	$(PYTHON) tools/lcc.py sdk/desk/contacts.cpp -o $@ --pages 41
 # News and Weather (plan item 237): the package desknews
@@ -803,6 +857,10 @@ $(BUILD)/desk/DESKBACK: sdk/include/lincpc.inc $(SDKSRC) sdk/desk/backwin.cpp sd
 $(BUILD)/desk/hop.h: sdk/desk/hop.asm tools/mkblob.py
 	@mkdir -p $(BUILD)/desk
 	$(PYTHON) tools/mkblob.py sdk/desk/hop.asm $@ hop
+# PC (plan item 254): the folder of the PC that the bridge shows
+$(BUILD)/desk/DESKPC: sdk/include/lincpc.inc $(SDKSRC) sdk/desk/pcwin.cpp sdk/bridge/pcfile.h sdk/bridge/brask.h sdk/bridge/bridge.h sdk/desk/util.h sdk/desk/opener.h sdk/desk/keys.h sdk/desk/filedlg.h sdk/include/desk.h sdk/include/http.h
+	@mkdir -p $(BUILD)/desk
+	$(PYTHON) tools/lcc.py sdk/desk/pcwin.cpp -o $@ --pages 41
 $(BUILD)/desk/DESKFIND: sdk/include/lincpc.inc $(SDKSRC) sdk/desk/finder.cpp $(BUILD)/desk/hop.h sdk/desk/util.h sdk/desk/opener.h sdk/desk/keys.h sdk/include/desk.h
 	$(PYTHON) tools/lcc.py sdk/desk/finder.cpp -o $@ -I $(BUILD)/desk --pages 41
 $(BUILD)/desk/DESKFILE: sdk/include/lincpc.inc $(SDKSRC) sdk/desk/files.cpp sdk/desk/bin.h sdk/desk/util.h sdk/desk/opener.h sdk/include/desk.h
@@ -823,6 +881,10 @@ $(BUILD)/desk/DESKAPPS: sdk/include/lincpc.inc $(SDKSRC) sdk/desk/appman.cpp sdk
 $(BUILD)/WORKBNCH: sdk/include/lincpc.inc $(SDKSRC) sdk/hellendb/workbench.cs sdk/cs/lib/LinCPC.Desktop.cs \
                    sdk/cs/lib/deskcs.h sdk/include/desk.h tools/lcs.py $(wildcard tools/cs/*.py)
 	$(PYTHON) tools/lcs.py sdk/hellendb/workbench.cs -o $@ --pages 32
+test-look: $(DSK) $(LOOKPRG) $(BUILD)/desk/GIFPIC $(BUILD)/desk/DESKOPEN $(DESKPRG) $(BUILD)/desk/kmod.bin $(BUILD)/cpcemu1m/libcpcheadless.so
+	CPCEMU_DIR=$(BUILD)/cpcemu1m $(PYTHON) tests/look.py
+test-forms: $(DSK) $(HDBPROG) $(BUILD)/desk/DESKFORMS $(BUILD)/desk/DESKOPEN $(DESKPRG) $(BUILD)/desk/kmod.bin $(BUILD)/cpcemu1m/libcpcheadless.so
+	CPCEMU_DIR=$(BUILD)/cpcemu1m $(PYTHON) tests/forms.py
 test-workbench: $(DSK) $(HDBDSK) $(BUILD)/cpcemu1m/libcpcheadless.so $(BUILD)/desk/kmod.bin
 	CPCEMU_DIR=$(BUILD)/cpcemu1m $(PYTHON) tests/workbench.py
 
@@ -855,7 +917,9 @@ $(REPO)/INDEX: $(BUILD)/LCLOW.BIN $(BUILD)/kexec/KEXEC $(BUILD)/cpk/CPK $(BUILD)
                $(COMMUNITY) $(BUILD)/WORKBNCH sdk/hellendb/workbench.app $(BUILD)/sshd/SSHD $(BUILD)/desk/DESKMD sdk/desk/markdown.app \
                $(BUILD)/desk/DESKCALC $(BUILD)/desk/XLSX sdk/desk/calc.app \
                $(BUILD)/desk/DESKDOC $(BUILD)/desk/DOCX sdk/desk/docedit.app $(BUILD)/desk/DESKMAIL sdk/desk/mail.app \
-               $(BUILD)/desk/DESKWEB $(BUILD)/desk/WEBPASS $(BUILD)/desk/GIFPIC sdk/desk/web.app $(BUILD)/desk/DESKSNAKE sdk/desk/snake.app \
+               $(BUILD)/desk/DESKWEB $(BUILD)/desk/WEBPASS $(BUILD)/BRIDGE $(BUILD)/PC $(BUILD)/desk/DESKPC sdk/desk/pc.app \
+               $(BUILD)/SSH sdk/bridge/ssh.app $(BUILD)/ASK $(BUILD)/DAVSYNC $(BUILD)/PCSCREEN sdk/bridge/pcscreen.app $(BUILD)/desk/DESKASK sdk/desk/ask.app $(BUILD)/desk/DESKFORMS sdk/desk/forms.app $(LOOKPRG) sdk/desk/look.app sdk/desk/again.auto \
+               $(BUILD)/BBS $(BUILD)/BBSD $(BUILD)/BBSDOOR $(BUILD)/TELNET sdk/bbs/telnet.app $(BUILD)/desk/GIFPIC sdk/desk/web.app $(BUILD)/desk/DESKSNAKE sdk/desk/snake.app \
                $(BUILD)/desk/DESKPNT $(BUILD)/desk/SCRVIEW sdk/desk/paint.app $(BUILD)/utils/BACKUP $(BUILD)/desk/DESKBACK sdk/desk/backups.app $(BUILD)/desk/DESKFIND sdk/desk/find.app $(BUILD)/desk/DESKBOOK $(BUILD)/desk/EPUB sdk/desk/books.app $(BUILD)/desk/el $(BUILD)/story/STORY $(BUILD)/story/lastdisc.z3 sdk/story/story.app $(BUILD)/asm/ASM sdk/include/lincpc.inc sdk/examples/hello.asm sdk/examples/bars.asm \
                $(BUILD)/desk/DESKMUS $(BUILD)/desk/DESKPLR $(BUILD)/play/PLAYAY $(BUILD)/play/YMOPEN sdk/desk/player.app $(BUILD)/PLAY $(SONGS) $(BUILD)/desk/DESKSOL $(BUILD)/desk/DESKMINE $(BUILD)/desk/DESKCHES $(BUILD)/desk/NETCHESS $(BUILD)/desk/CHESWIRE sdk/desk/netchess.app \
                $(BUILD)/ZIP $(BUILD)/UNZIP $(BUILD)/desk/DESKZIP $(BUILD)/desk/DESKSLID $(BUILD)/desk/SLIDES \
@@ -1089,7 +1153,7 @@ test-deskfind: $(DSK) $(BUILD)/desk/DESKFIND $(BUILD)/desk/DESKFILE $(BUILD)/des
 test-deskplayer: $(DSK) $(BUILD)/desk/DESKPLR $(BUILD)/desk/DESKOPEN $(BUILD)/desk/DESK $(BUILD)/desk/STARTX $(BUILD)/PLAY $(BUILD)/dawn.mus \
                  $(BUILD)/play/PLAYAY $(BUILD)/play/YMOPEN $(BUILD)/cpcemu1m/libcpcheadless.so
 	CPCEMU_DIR=$(BUILD)/cpcemu1m $(PYTHON) tests/deskplayer.py
-# News and Weather (plan item 237): the site's part on this PC; the windows, and with EMU1984= in 1984 too
+# News and Weather (plan item 237): the site's part and the bridge's on this PC; the windows, and with EMU1984= in 1984 too
 test-news:
 	$(PYTHON) tests/news.py
 test-desknews: $(DSK) $(DESKPRG) $(REPO)/INDEX $(BUILD)/cpk/CPK $(BUILD)/cpcemu1m/libcpcheadless.so
@@ -1237,9 +1301,13 @@ test-chessnet: $(DSK) $(DESKPRG) $(BUILD)/desk/NETCHESS $(BUILD)/desk/CHESWIRE $
 	CPCEMU_DIR=$(BUILD)/cpcemu1m $(PYTHON) tests/chessnet.py
 test-reader:
 	$(PYTHON) tests/reader.py
-# pages that JavaScript makes, in the site's browser (plan item 241): BROWSER=/path/to/chrome-headless-shell, or one that is installed
+# pages that JavaScript makes, by the bridge in a browser of the PC (plan items 241, 253): BROWSER=/path/to/chrome-headless-shell, or one that is installed
 test-live:
 	$(PYTHON) tests/live.py
+# lincpc-bridge install and uninstall (plan item 253): the files they write; nothing is installed
+test-bridgesetup:
+	DOTNET="$(DOTNET)" tools/mkbridge.sh linux-x64
+	$(PYTHON) tests/bridgesetup.py $(BUILD)/bridge/linux-x64/lincpc-bridge
 test-deskweb: $(DSK) $(REPO)/INDEX $(BUILD)/cpk/CPK
 	$(PYTHON) tests/deskweb.py $(EMU1984)
 test-utils: $(DSK) $(UTILS) $(BUILD)/cpcemu576/libcpcheadless.so
@@ -1259,6 +1327,28 @@ test-webscreen: $(DSK) $(BUILD)/webscreen/WEBSCREEN $(REPO)/INDEX $(BUILD)/cpk/C
 	CPCEMU_DIR=$(BUILD)/cpcemu576 $(PYTHON) tests/webscreen.py
 test-webshare: $(DSK) $(BUILD)/WEBSHARE $(REPO)/INDEX $(BUILD)/cpk/CPK
 	$(PYTHON) tests/webshare.py
+test-pcfolder:
+	$(PYTHON) tests/pcfolder.py
+# what the bridge has for its user beside the folder (plan items 255 to 258): on this PC, with servers of the tests'
+test-ssh: $(BUILD)/sshd-pc
+	$(PYTHON) tests/ssh.py
+test-assistant:
+	$(PYTHON) tests/assistant.py
+test-dav:
+	$(PYTHON) tests/dav.py
+test-pcscreen:
+	$(PYTHON) tests/pcscreen.py
+# the BBS (plan item 259): on this PC, and with telnet in two LinCPCs, in 1984 as test-deskpc
+test-bbs:
+	$(PYTHON) tests/bbs.py
+test-bbs1984: $(DSK) $(REPO)/INDEX $(BUILD)/cpk/CPK
+	$(PYTHON) tests/bbs1984.py $(EMU1984)
+# ssh, ask, Assistant, davsync and pcscreen in LinCPC, in 1984 as test-deskpc
+test-bridgeprogs: $(DSK) $(REPO)/INDEX $(BUILD)/cpk/CPK
+	$(PYTHON) tests/bridgeprogs.py $(EMU1984)
+# the command pc and the window PC in LinCPC, in 1984 with its M4 Board: needs EMU1984=<the 1985 fork's Windows build>
+test-deskpc: $(DSK) $(REPO)/INDEX $(BUILD)/cpk/CPK $(BUILD)/desk/DESKPC $(BUILD)/PC
+	$(PYTHON) tests/deskpc.py $(EMU1984)
 test-maps:
 	$(PYTHON) tests/maps.py
 test-deskmaps: $(DSK) $(REPO)/INDEX $(BUILD)/cpk/CPK
@@ -1404,21 +1494,22 @@ rvm: $(DSK)
 win1984: $(DSK) $(ROMS)
 	tools/mk1984.sh $(EMU1984)
 
-# MailBridge for Windows (plan item 103): tools/mailbridge published self-contained (.NET 10 inside,
-# one file), and its installer, made by Inno Setup's compiler on Windows (from WSL), in dist
+# LinCPC Bridge (plan item 253; bridge/README.md), the program on a PC that fetches pages, maps and mail: packed for Windows,
+# Linux and macOS in dist, .NET 10 inside. RIDS="linux-arm64" for another kind of PC (the SDK fetches that runtime first).
+# bridge-setup: its installer for Windows, made by Inno Setup's compiler on Windows (from WSL).
 DOTNET ?= $(shell command -v dotnet || echo $(HOME)/.dotnet/dotnet)
 ISCC   ?= /mnt/c/Program Files/Inno Setup 7/ISCC.exe
-mailbridge-setup:
-	$(DOTNET) publish tools/mailbridge -c Release -r win-x64 --self-contained -p:PublishSingleFile=true \
-	  -p:EnableCompressionInSingleFile=true -p:DebugType=none -o $(BUILD)/mailbridge-win -v q -nologo
-	mkdir -p $(DIST)
-	"$(ISCC)" /Q /DSrc="$$(wslpath -w $(BUILD)/mailbridge-win)" /DOut="$$(wslpath -w $(DIST))" \
-	  "$$(wslpath -w tools/mailbridge/mailbridge.iss)"
-	@ls -l $(DIST)/mailbridge-setup.exe
+bridge:
+	DOTNET="$(DOTNET)" tools/mkbridge.sh $(RIDS)
+bridge-setup:
+	DOTNET="$(DOTNET)" tools/mkbridge.sh win-x64
+	"$(ISCC)" /Q /DSrc="$$(wslpath -w $(BUILD)/bridge/win-x64)" /DOut="$$(wslpath -w $(DIST))" \
+	  "$$(wslpath -w bridge/bridge.iss)"
+	@ls -l $(DIST)/lincpc-bridge-setup.exe
 
 clean:
 	rm -f $(BUILD)/*.BIN $(BUILD)/*.sym $(BUILD)/*.cpr $(BUILD)/*.rom $(BUILD)/*.bin
 	rm -rf $(DIST)
 
-.PHONY: test-manypkg test-asm test-story test-sbform test-desklang test-book test-backup test-deskback test-deskfind test-stacks test-live test-sbc test-boxedit test-deskplayer test-playay test-news test-desknews test-deskcont test-webscreen test-deskdisc test-dsk test-print test-deskprint hwtest test-hwtest test-bin test-chessnet test-utils test-webshare test-reader test-deskweb test-maps test-deskmaps community site test-web test-community test-deskcomm mcp test-mcp test-deskcs test-charts test-chess all dsk rom src hdb games apps sprites hellendb check test test-gif test-keep test-paint test-music test-deskgames test-slides test-zip test-deskcal test-webpic test-deskmode test-winsize test-sb test-sbdesk test-sh test-savepace test-savenet test-webcs test-games test-cpcrun test-cpcrun1984 test-ramusr test-cpkcache test-ldcard test-svboot test-csspeed test-sdk test-parts test-cc test-cc-native test-fm \ test-irc test-joe test-desklogin test-sbwin test-deskedit test-deskplay test-termkeys
-	test-hdb test-hdb-cpc test-neofetch test-service test-cs test-snake test-code test-csc test-where test-areas test-trace test-cdb test-gfx test-snd test-romboot test-crypto test-sshd test-autosave test-kexec sshd sshd-pc test-vrouves test-editmd test-curl test-browse test-mail test-desk test-xlsx test-docx test-lang test-pccs pc-vrouves pc-comet lang desk code csc net sdk clean rvm win1984 mailbridge-setup
+.PHONY: test-look test-forms test-bbs test-bbs1984 test-ssh test-assistant test-dav test-pcscreen test-bridgeprogs test-pcfolder test-deskpc test-bridgesetup test-manypkg test-asm test-story test-sbform test-desklang test-book test-backup test-deskback test-deskfind test-stacks test-live test-sbc test-boxedit test-deskplayer test-playay test-news test-desknews test-deskcont test-webscreen test-deskdisc test-dsk test-print test-deskprint hwtest test-hwtest test-bin test-chessnet test-utils test-webshare test-reader test-deskweb test-maps test-deskmaps community site test-web test-community test-deskcomm mcp test-mcp test-deskcs test-charts test-chess all dsk rom src hdb games apps sprites hellendb check test test-gif test-keep test-paint test-music test-deskgames test-slides test-zip test-deskcal test-webpic test-deskmode test-winsize test-sb test-sbdesk test-sh test-savepace test-savenet test-webcs test-games test-cpcrun test-cpcrun1984 test-ramusr test-cpkcache test-ldcard test-svboot test-csspeed test-sdk test-parts test-cc test-cc-native test-fm test-irc test-joe test-desklogin test-sbwin test-deskedit test-deskplay test-termkeys \
+	test-hdb test-hdb-cpc test-neofetch test-service test-cs test-snake test-code test-csc test-where test-areas test-trace test-cdb test-gfx test-snd test-romboot test-crypto test-sshd test-autosave test-kexec sshd sshd-pc test-vrouves test-editmd test-curl test-browse test-mail test-desk test-xlsx test-docx test-lang test-pccs pc-vrouves pc-comet lang desk code csc net sdk clean rvm win1984 bridge bridge-setup
