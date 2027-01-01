@@ -38,6 +38,7 @@
 #    make test-kexec  the system upgraded by cpk: package base and kexec, in 1984 (EMU1984=...)
 #    make test-romboot  LinCPC from its ROMs on a ROM board, and cpk out of the ROMs LCP1 to LCP3
 #    make test-snd   the sound (notes on the AY's three channels, the bell) and the joystick as cursor keys
+#    make test-manypkg  cpk and Apps with a list of 380 packages
 #    make test-cpk the package manager: install, remove, upgrade, refusals, from a disc and a damaged one
 #    make test-vrouves  Let's Go for Vrouves: installed from its disc, played through its keys, its high scores
 #    make test-desk     the desktop: startx, a program's window, scrolling, leaving (576K)
@@ -106,9 +107,9 @@ $(BUILD)/FM: sdk/include/lincpc.inc $(SDKSRC)
 $(BUILD)/cpk/crc.h: sdk/cpk/crc.asm tools/mkblob.py
 	@mkdir -p $(BUILD)/cpk
 	$(PYTHON) tools/mkblob.py sdk/cpk/crc.asm $@ crc
-$(BUILD)/cpk/CPK: sdk/include/lincpc.inc $(SDKSRC) $(BUILD)/cpk/crc.h
+$(BUILD)/cpk/CPK: sdk/include/lincpc.inc $(SDKSRC) $(BUILD)/cpk/crc.h sdk/cpk/catalog.h
 	@mkdir -p $(BUILD)/cpk
-	$(PYTHON) tools/lcc.py sdk/cpk/cpk.cpp -o $(BUILD)/cpk/CPK -I $(BUILD)/cpk --pages 60 --small
+	$(PYTHON) tools/lcc.py sdk/cpk/cpk.cpp -o $(BUILD)/cpk/CPK -I $(BUILD)/cpk --pages 60 --small --lib-define LX_NOTRACE --lib-define LX_CMP1
 # ram and noram (plan item 117): the installed programs in RAM or on the SD card; in cpk's package
 $(BUILD)/cpk/RAM: sdk/include/lincpc.inc $(SDKSRC) sdk/cpk/ram.cpp
 	@mkdir -p $(BUILD)/cpk
@@ -815,7 +816,7 @@ $(BUILD)/desk/DESKHICS: sdk/include/lincpc.inc $(SDKSRC) sdk/desk/hellocs.cs sdk
                        sdk/cs/lib/deskcs.h sdk/include/desk.h tools/lcs.py $(wildcard tools/cs/*.py)
 	@mkdir -p $(BUILD)/desk
 	$(PYTHON) tools/lcs.py sdk/desk/hellocs.cs -o $@ --pages 20
-$(BUILD)/desk/DESKAPPS: sdk/include/lincpc.inc $(SDKSRC) sdk/desk/appman.cpp sdk/include/desk.h
+$(BUILD)/desk/DESKAPPS: sdk/include/lincpc.inc $(SDKSRC) sdk/desk/appman.cpp sdk/include/desk.h sdk/cpk/catalog.h
 	@mkdir -p $(BUILD)/desk
 	$(PYTHON) tools/lcc.py sdk/desk/appman.cpp -o $@ --pages 37
 # HellenDB Workbench (plan item 90): the package workbench
@@ -1009,6 +1010,10 @@ test-mail: $(DSK) $(NETDSK) $(BUILD)/cpcemu576/libcpcheadless.so
 # the desktop: the module, startx, a program's window through desk.h, scrolling, leaving (576K)
 test-apps: $(DSK) $(BUILD)/cpcemu1m/libcpcheadless.so $(BUILD)/cpk/CPK $(BUILD)/desk/kmod.bin
 	CPCEMU_DIR=$(BUILD)/cpcemu1m $(PYTHON) tests/apps.py
+
+# cpk and Apps with a list of hundreds of packages, in parts (plan item 252)
+test-manypkg: $(DSK) $(DESKPRG) $(BUILD)/cpk/CPK $(BUILD)/desk/kmod.bin $(BUILD)/cpcemu1m/libcpcheadless.so
+	CPCEMU_DIR=$(BUILD)/cpcemu1m $(PYTHON) tests/manypkg.py
 
 test-desk: $(DSK) $(BUILD)/cpcemu1m/libcpcheadless.so
 	CPCEMU_DIR=$(BUILD)/cpcemu1m $(PYTHON) tests/desk.py
@@ -1415,5 +1420,5 @@ clean:
 	rm -f $(BUILD)/*.BIN $(BUILD)/*.sym $(BUILD)/*.cpr $(BUILD)/*.rom $(BUILD)/*.bin
 	rm -rf $(DIST)
 
-.PHONY: test-asm test-story test-sbform test-desklang test-book test-backup test-deskback test-deskfind test-stacks test-live test-sbc test-boxedit test-deskplayer test-playay test-news test-desknews test-deskcont test-webscreen test-deskdisc test-dsk test-print test-deskprint hwtest test-hwtest test-bin test-chessnet test-utils test-webshare test-reader test-deskweb test-maps test-deskmaps community site test-web test-community test-deskcomm mcp test-mcp test-deskcs test-charts test-chess all dsk rom src hdb games apps sprites hellendb check test test-gif test-keep test-paint test-music test-deskgames test-slides test-zip test-deskcal test-webpic test-deskmode test-winsize test-sb test-sbdesk test-sh test-savepace test-savenet test-webcs test-games test-cpcrun test-cpcrun1984 test-ramusr test-cpkcache test-ldcard test-svboot test-csspeed test-sdk test-parts test-cc test-cc-native test-fm \ test-irc test-joe test-desklogin test-sbwin test-deskedit test-deskplay test-termkeys
+.PHONY: test-manypkg test-asm test-story test-sbform test-desklang test-book test-backup test-deskback test-deskfind test-stacks test-live test-sbc test-boxedit test-deskplayer test-playay test-news test-desknews test-deskcont test-webscreen test-deskdisc test-dsk test-print test-deskprint hwtest test-hwtest test-bin test-chessnet test-utils test-webshare test-reader test-deskweb test-maps test-deskmaps community site test-web test-community test-deskcomm mcp test-mcp test-deskcs test-charts test-chess all dsk rom src hdb games apps sprites hellendb check test test-gif test-keep test-paint test-music test-deskgames test-slides test-zip test-deskcal test-webpic test-deskmode test-winsize test-sb test-sbdesk test-sh test-savepace test-savenet test-webcs test-games test-cpcrun test-cpcrun1984 test-ramusr test-cpkcache test-ldcard test-svboot test-csspeed test-sdk test-parts test-cc test-cc-native test-fm \ test-irc test-joe test-desklogin test-sbwin test-deskedit test-deskplay test-termkeys
 	test-hdb test-hdb-cpc test-neofetch test-service test-cs test-snake test-code test-csc test-where test-areas test-trace test-cdb test-gfx test-snd test-romboot test-crypto test-sshd test-autosave test-kexec sshd sshd-pc test-vrouves test-editmd test-curl test-browse test-mail test-desk test-xlsx test-docx test-lang test-pccs pc-vrouves pc-comet lang desk code csc net sdk clean rvm win1984 mailbridge-setup

@@ -266,7 +266,7 @@ def groups(work):
     s.frames(40)
     key("q")
     ok = waits("m1=0", 600)
-    check("Q: the console again, in order", ok and until(s, "echo back; ls /tmp", "m2") and "cpkidx" not in screen(), screen)
+    check("Q: the console again, in order", ok and until(s, "echo back; ls /tmp", "m2") and "cpi" not in screen(), screen)
     until(s, "cat /var/lib/cpk/status", "m3")
     check("what is installed is written down", "glib 1.0" in screen() and "gtwo" not in screen(), screen)
     # a newer version, more packages than a screen has, and somebody who is not root
@@ -352,6 +352,10 @@ def main():
             "tpieces": ("1.0", "A package in two pieces", "", "",
                         lambda: [(text("p1", b"\x1a" * 32000), "/usr/share/p1", 0o644),
                                  (text("p2", b"\x1a" * 32000), "/usr/share/p2", 0o644)], []),
+            "tlater": ("1.0", "One that needs what only the other disc has", "ttwo", "",
+                       lambda: [(text("later", "later\n"), "/usr/share/tlater.txt", 0o644)], []),
+            "tnever": ("1.0", "One that needs what there is nowhere", "tone tnowhere", "",
+                       lambda: [(text("never", "never\n"), "/usr/share/tnever.txt", 0o644)], []),
             # (commands: X after it is installed, Y before it is removed)
             "truns": ("1.0", "One that has commands run", "", "",
                       lambda: [(text("r1", "one\n"), "/usr/share/truns.txt", 0o644)],
@@ -429,6 +433,13 @@ def main():
               and "colour=blue" in screen(), screen)
         ok = until(s, "ls /usr/share/tone", "g3")
         check("what tone 1.1 no longer has is gone", "old.txt" not in screen(), screen)
+
+        ok = until(s, "cpk -y -s /media/fd0 install tlater", "n1", 9000)
+        check("what it needs is in no source, but installed: that is enough", ok and "1 to install: tlater 1.0" in screen()
+              and "tlater 1.0 is installed" in screen(), screen)
+        until(s, "cpk -y remove tlater", "n2", 9000)
+        ok = until(s, "cpk -y -s /media/fd0 install tnever", "n3", 9000)
+        check("neither: it says which", not ok and "cpk: no package tnowhere" in screen() and "is installed" not in screen(), screen)
 
         ok = until(s, "cpk -y -s /media/fd0 install tpieces", "p1", 60000)
         check("a package in two pieces, the first ending in #1A", ok and "tpieces 1.0 is installed" in screen(), screen)

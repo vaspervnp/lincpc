@@ -168,7 +168,8 @@ Anything that changes what is installed is for root (or `sudo cpk ...`); `list`,
 
 - **What it refuses.** A package that another installed one needs is not removed (`cpk: cc is needed by code`). A package that needs a RAM expansion, an M4 Board or a SYMBiFACE II is not installed on a machine without one. A package whose size or CRC-32 does not match its `INDEX` is not installed at all: its files are written under temporary names and put in place only when the whole package checked out.
 - **Configuration files.** A package marks its configuration files. If one is there already when the package is upgraded, it stays, and the new one is written beside it as `NAME.new`. `remove` keeps it too; `remove --purge` does not.
-- **What it keeps.** `/var/lib/cpk/status` lists what is installed, a line each (name, version, what it needs). `/var/lib/cpk/NAME.list` lists the files of a package. `/var/lib/cpk/INDEX.N` is what `update` brought of source N.
+- **What it keeps.** `/var/lib/cpk/status` lists what is installed, a line each (name, version, what it needs). `/var/lib/cpk/NAME.list` lists the files of a package. `/var/lib/cpk/INDEX.N` is what `update` brought of source N, and `/var/lib/cpk/CATALOG` what came of all the lists, so that a command does not go through them again.
+- **How many packages.** A list may have 400 (cpk 1.10, plan item 252; 80 before, and Apps 72). It comes in parts of 72, and the parts after the first are kept in `/usr/lib/cpk`, so on the SD card where `/usr` is the card's. No program has the list in memory: names and descriptions are read from it as they are shown. An older cpk sees the first part only: `cpk upgrade`, then `cpk update` once more.
 - **Time.** A package is checked byte by byte (CRC-32) as it is unpacked. `cc` and `code` together, 132K from a disc, take about two minutes.
 
 ## The system itself: package base

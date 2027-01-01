@@ -34,9 +34,12 @@ FILES = [
 
 
 def packages(index):
-    """(the groups' titles, the packages) of an INDEX (pkmanager.md, section 3)"""
-    titles, out = {}, []
-    for part in open(index, encoding="latin-1").read().split("\n\n"):
+    """(the groups' titles, the packages) of an INDEX and its further parts (pkmanager.md, section 3)"""
+    titles, out, text, k = {}, [], "", 1
+    while os.path.exists(index + (".%d" % k if k > 1 else "")):
+        text += open(index + (".%d" % k if k > 1 else ""), encoding="latin-1").read() + "\n"
+        k += 1
+    for part in text.split("\n\n"):
         p = {}
         for line in part.split("\n"):
             if line[:2] == "T ":

@@ -173,7 +173,8 @@ def until(s, cmd, mark, frames=3000):
         n += 50
         for r in s.screen():
             if r.startswith(mark + "="):
-                s.frames(10)
+                s.frames(10)            # (the number may not have been there yet: the row again)
+                r = next((x for x in s.screen() if x.startswith(mark + "=")), r)
                 return r[len(mark) + 1:].strip() == "0"
     return False
 

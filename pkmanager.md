@@ -43,8 +43,9 @@ http://lincpc.revive8bit.com/repo/0.9.0/
 
 ```
 repo/0.9.0/
-    INDEX           the packages: one block each, in text
-    INDEX.sum       CRC-32 of INDEX (see section 6)
+    INDEX           the packages: one block each, in text; the first 72 of them
+    INDEX.2         the next 72, INDEX.3 those after them ... (only where there are so many)
+    INDEX.sum       CRC-32 of INDEX (see section 6), and on a line each those of the other parts
     pkgs/code_1.0.lpk               (pkgs/code_1.0.lp1 ...: the further pieces of a large one)
     pkgs/csc_1.0.lpk
     ...
@@ -77,6 +78,8 @@ I 61440                         the memory its files take once installed
 H 3f1a09c2                      CRC-32 of the package
 F pkgs/code_1.0.lpk pkgs/code_1.0.lp1   its pieces, from the repository's directory
 ```
+
+**In parts** (cpk 1.10, plan item 252). A repository can have hundreds of packages: nobody has to hold the whole list, neither in memory nor in one file. `mkrepo.py` begins a new part after every 72 packages (`IN_PART`). `cpk update` takes as many as `INDEX.sum` has lines; for a directory the parts are those that are there. A cpk before 1.10 and an Apps before desk 2.40 see the first part only, which is why `cpk` and `desk` have to be in it (`mkrepo.py` looks), and a repository of up to 72 packages is what it always was. The `T` lines are in the first block of the first part.
 
 `tools/mkrepo.py` writes the `B` lines: a program is a file it installs into a `bin` or `sbin` directory with the execute bits (not a program's second part, `NAME.1`), and it is the desktop's when the second line of a start-menu entry of the same package (`/usr/share/desk/apps/NAME`) runs it, or when `mkrepo.py`'s `DESKTOP` names it (`deskhellocs`, which has no entry). A package without programs, such as a language pack, has no `B` line. Old versions of `cpk` pass over the lines they do not know.
 
@@ -119,6 +122,8 @@ Y service hellendb stop    what to run before it is removed
                               and the Y lines to run before it is removed
 /var/lib/cpk/INDEX.N        the last INDEX of source N (cpk update); a directory source is
                               read where it is
+/usr/lib/cpk/INDEXN.2 ...   its further parts: on the SD card, where /usr is the card's
+/var/lib/cpk/CATALOG        what came of all the lists (section 8): cpk update writes it
 /mnt/cpk/cache/             downloaded pieces, dl0.lpk dl1.lpk ... (on the SD card: not in
                               memory; /tmp when there is no card)
 ```
@@ -149,7 +154,9 @@ Y service hellendb stop    what to run before it is removed
 
 ## 8. cpk on the CPC
 
-- **C++ with the SDK** (the rule of plan.md, 2026-12-12), built by `tools/lcc.py`. **Built:** 48.8K in three parts, 60 pages of private memory (29K and 32 until the groups and the menu of 1.9: the packages of INDEX are a table in memory, 80 of them at most; its three ROMs hold 49,104 bytes, 278 more than it has; its tables and the largest step, unpacking, need 14K of stack and data; with fewer pages the stack ran into the data, which on a Z80 overwrites the system: it runs with `stackguard()` since).
+- **C++ with the SDK** (the rule of plan.md, 2026-12-12), built by `tools/lcc.py`. **Built:** 48.8K in three parts, 60 pages of private memory (29K and 32 until the groups and the menu of 1.9; its three ROMs hold 49,104 bytes, 170 more than it has; its tables and the largest step, unpacking, need 14K of stack and data; with fewer pages the stack ran into the data, which on a Z80 overwrites the system: it runs with `stackguard()` since).
+- **The list stays in its file** (1.10, plan item 252; `sdk/cpk/catalog.h`, which Apps has too). Until 1.9 the packages were a table in memory with their names and versions, 80 at most. Now a package is where its block begins, one byte of its name to find it by, and what it is: 11 bytes, and four for each thing it needs; names and descriptions are read from the list for the rows that are on the screen. There is room for 400 packages and 300 needs (`NITEM`, `NNEED`); `cpk` says so when a list has more, and `mkrepo.py` stops before that.
+- **CATALOG.** Going through the 72 packages takes five seconds, and every command did it. `cpk update` now leaves what came of it, 1.2K, and a command reads that in a moment: `cpk group` takes 2.5 seconds, not 7. It is good as long as every list has the size and the date it was made from; otherwise, and for a disc or `-s`, the lists are gone through as before.
 - **HTTP/1.0 GET** over the socket calls of `unistd.h` (`resolve`, `connect`, `read`), with `Host:` and `Connection: close`. It follows a redirect to another `http://` address and refuses `https://`. It is written once as `sdk/include/http.h`, so other C++ programs get it too (C# has `HttpClient`).
 - **Streaming:** the socket goes straight into a file in the cache, 128 bytes at a time. Unpacking reads the file back the same way, with the CRC-32 worked out as the bytes pass. Nothing larger than one buffer is ever in memory.
 - **Replacing itself:** `cpk install cpk` writes `/usr/bin/cpk.new`, and the running copy renames it into place as its last step. That is safe, because a loaded program runs from its own pages and not from the file.

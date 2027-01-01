@@ -437,7 +437,7 @@ struct lc_time {
 | | |
 |---|---|
 | `unsigned stackroom(void)` | the bytes the stack may still grow before it reaches the heap (or the data of a program in parts) |
-| `void stackguard(void)` | from now on every compiled function checks, as it starts, that its variables leave at least 96 bytes above the heap; one that finds no room ends the program with `Stack overflow.` and the trace of `stacktrace`, exit status 1. 60 T-states a call. A program of `cc` does this always |
+| `void stackguard(void)` | from now on every compiled function checks, as it starts, that its variables leave at least 96 bytes above the heap; one that finds no room ends the program with `Stack overflow.` and the trace of `stacktrace`, exit status 1. 60 T-states a call. A program of `cc` does this always. `lcc.py --lib-define LX_NOTRACE` leaves the trace out, 0.6K (cpk, which has to fit its ROMs) |
 | `void stacktrace(void)` | writes `   at 0:01a3 0:0057 ...` to the error output: where it was called (part:offset), and the callers back to `main`, at most 16. `where` (or `tools/where.py` on the PC) turns them into lines of the source with the map ([SDK.md](SDK.md), section 9). The program goes on |
 | `void setbrk(char *p)` | the heap ends at `p` from now on, for `malloc`, `stackroom` and `stackguard` |
 | `int ptrace(int request, int pid, unsigned addr, int data)` | *lcc only.* What a debugger needs: the `PT_` requests ([SDK.md](SDK.md), section 10) |

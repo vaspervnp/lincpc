@@ -1860,7 +1860,12 @@ ifused _stackguard
 __stkover:                              ; what .NET says of a recursion without end, where it was
         ld sp,ix                        ; (DE: in the function that found no room), and the end
         ld hl,.text
+ifdef LX_NOTRACE                        ; (without where: cpk, whose ROMs have no room for it)
+        call __pstr
+        call __flush
+else
         call __trace
+endif
         ld a,1
         SYS NR_EXIT
 .text   db "Stack overflow.",10,0

@@ -27,7 +27,9 @@ is taken off when it is read: cpk knows how long each piece is and puts them bac
 INDEX has a block per package, an empty line between them:
     P name  V version  D description  N needs  Q machine  S size of the package (all its files)
     I bytes once installed  H its CRC-32 (8 hex digits)  F its files, from the repository
-INDEX.sum is the CRC-32 of INDEX. CRC-32 (zlib's) catches a damaged transfer; it is no
+It has the first 72 packages (IN_PART); INDEX.2 has the next 72, INDEX.3 those after them (plan item
+252: no program has to hold all of it, and a cpk before 1.10, which knew no parts, had room for 80).
+INDEX.sum is the CRC-32 of INDEX, and on a line each those of the other parts. CRC-32 (zlib's) catches a damaged transfer; it is no
 protection against somebody who changes the files on purpose: cpk trusts the network
 (pkmanager.md section 6).
 """
@@ -36,6 +38,7 @@ import os, re, sys, zlib
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 B = os.path.join(ROOT, "build")
 PART = 60 * 1024
+IN_PART = 72                            # the packages in a part of INDEX
 
 
 def prog(path, dest):
@@ -89,7 +92,8 @@ PACKAGES = {
     # 1.8: the programs on the card unless ram says RAM; the download cache never in the RAM file
     # system, where it was saved with the system, plan item 167;
     # 1.9: the groups of packages, @games, and the menu of cpk alone, plan item 210)
-    "cpk": ("1.9", "The package manager: installs, upgrades and removes the packages of LinCPC (cpk ram noram)",
+    # (1.10: the list in parts, hundreds of packages, and a catalogue of it that is ready: plan item 252)
+    "cpk": ("1.10", "The package manager: installs, upgrades and removes the packages of LinCPC (cpk ram noram)",
             "", "", lambda: prog(os.path.join(B, "cpk", "CPK"), "/usr/bin/cpk")
             + prog(os.path.join(B, "cpk", "RAM"), "/usr/bin/ram") + prog(os.path.join(B, "cpk", "NORAM"), "/usr/bin/noram"),
             ['X "/usr/bin/ram -i"']),
@@ -300,7 +304,8 @@ PACKAGES = {
     #  202 to 205; pictures, titles and scroll bars drawn faster: plan item 208)
     # (2.35: Apps has room for 72 packages; it had 40, and the last eight of 48 were not in its list)
     # (2.36: its module built for the LOW of base 0.9.8, plan item 214)
-    "desk": ("2.39", "A graphical desktop for 1MB of RAM and more: startx, windows, a start menu, Terminal, Files, Notepad, Apps (desk)",
+    # (2.40: Apps the same, with the list in parts: plan item 252)
+    "desk": ("2.40", "A graphical desktop for 1MB of RAM and more: startx, windows, a start menu, Terminal, Files, Notepad, Apps (desk)",
              "", "ram 1024", lambda: prog(os.path.join(B, "desk", "DESK"), "/usr/bin/desk")
              + prog(os.path.join(B, "desk", "STARTX"), "/usr/bin/startx")
              + prog(os.path.join(B, "desk", "DESKLOGIN"), "/usr/bin/desklogin")
@@ -571,6 +576,8 @@ def build(name):
     files = PACKAGES[name][4]()
     if len(files) > 40:
         sys.exit("mkrepo: %s: %d files, cpk takes 40 at most" % (name, len(files)))
+    if max([0] + [len(f[1]) for f in files]) > 39 or sum(len(f[1]) + 1 for f in files) > 1000:
+        sys.exit("mkrepo: %s: a path over 39 letters, or over 1000 of them in all its files" % name)
     for line in PACKAGES[name][5]:      # (cpk runs an X line as sh -c LINE, and sh -c takes one word:
         cmd = line[2:]                  # unquoted, `ram -i` ran as `ram`, cpk 1.4)
         if line[:2] in ("X ", "Y ") and " " in cmd and not (cmd[0] == '"' and cmd[-1] == '"'):
@@ -606,10 +613,24 @@ def suffix(i):
 
 
 def write_index(d, blocks, sumname, pad=lambda t: t):
-    text = "\n".join(blocks).encode()
-    open(os.path.join(d, "INDEX"), "wb").write(pad(text))
-    open(os.path.join(d, sumname), "wb").write(pad((crc(text) + "\n").encode()))
-    return text
+    sums = ""
+    for k in range(0, len(blocks), IN_PART):
+        text = "\n".join(blocks[k:k + IN_PART]).encode()
+        open(os.path.join(d, "INDEX" + (".%d" % (k // IN_PART + 1) if k else "")), "wb").write(pad(text))
+        sums += crc(text) + "\n"
+    open(os.path.join(d, sumname), "wb").write(pad(sums.encode()))
+
+
+def limits():
+    """What cpk and Apps have room for (sdk/cpk/catalog.h), and what an older cpk must find in the first part."""
+    text = open(os.path.join(ROOT, "sdk", "cpk", "catalog.h")).read()
+    items, pairs = (int(re.search(n + r" = (\d+)", text).group(1)) for n in ("NITEM", "NNEED"))
+    needs = [w for p in PACKAGES.values() for w in p[2].split()]
+    if len(PACKAGES) > items or len(needs) > pairs or sum(len(w) + 1 for w in set(needs)) > 1000:
+        sys.exit("mkrepo: %d packages that need %d others: more than sdk/cpk/catalog.h has room for" % (len(PACKAGES), len(needs)))
+    for name in ("cpk", "desk"):
+        if name not in list(PACKAGES)[:IN_PART]:
+            sys.exit("mkrepo: %s has to be among the first %d: a cpk before 1.10 sees no others" % (name, IN_PART))
 
 
 def record(data):                       # a CP/M text: whole records, #1A to the end
@@ -683,8 +704,7 @@ def main():
         for name in PACKAGES:
             if not groups(name) and name not in NO_GROUP:
                 sys.exit("mkrepo: %s is in none of the GROUPS (nor in NO_GROUP)" % name)
-        if len(PACKAGES) > 72:
-            sys.exit("mkrepo: more packages than Apps (NP, sdk/desk/appman.cpp) and cpk (NITEM) have room for")
+        limits()
         for g, _, members in GROUPS:
             for name in members.split():
                 if name not in PACKAGES:
