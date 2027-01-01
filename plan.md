@@ -911,6 +911,7 @@ Asked 2026-12-30 ("Κανε 2 ως 9", of nine proposals; 1, LinCPC in the brows
 234. ~~Floppies into `.dsk` files on the SD card, and back.~~ — done 2026-12-31: the package `dsk` 1.0, `dsk` and Discs ([USAGE.md](docs/USAGE.md), section 11); the base system did not change
 The program drives the controller itself (`sdk/dsk/fdc.asm`; the kernel must not have the disc mounted) and makes the clock right again if root runs it. It keeps each track's sectors as they are: numbers, sizes, marks of deletion, errors. It writes an image by formatting each track, reads it back, and says what cannot be written (sectors of several sizes on a track).
 **Tests**: `make test-dsk`: in the headless emulator at a drive's own speed (a disc in 40 s; the first version was too slow for the byte every 32 microseconds and lost some), in 1984 both drives, seven formats, errors, `format`, `list`, `get`. `make test-deskdisc`: the window. **Not tested**: a real drive.
+**Mended 2027-01-01** (dsk 1.1): while another program ran, the header of a sector could go by between two looks, and the image then lacked that sector without a word (the suite found a track with 8 of its 9). Interrupts stay off now until all the headers of a track have been seen.
 
 235. ~~The Amstrad's screen in the PC's browser, with the PC's keyboard and mouse.~~ — done 2026-12-31: the package `webscreen` 1.0 ([USAGE.md](docs/USAGE.md), section 9); the base system did not change
 **How**: a WebSocket. The browser has a copy of the CPC's 16K of screen memory; what goes over the network are pieces of 64 bytes whose sums are not what they were, found by a routine that runs with the screen's bank in the window (0.16 s for all of it), and the mode, the scroll and the colours. Keys come as the CPC's matrix has them, so games see them too. What it shares with `mcpd` (`sdk/mcp/look.cpp`) and `webshare` (`sdk/webshare/serve.h`, `webshare` 1.1) is in files of its own now.
@@ -960,3 +961,46 @@ The program drives the controller itself (`sdk/dsk/fdc.asm`; the kernel must not
 **Did not change**: `cat` in Terminal, a page of Markdown, a key typed (little).
 **Found on the way**: a note of a tune could begin a frame late and stay so to its end (`music.h` read the time before it worked the note out, which takes milliseconds); `tests/deskmode.py` and `tests/winsize.py` took what `desk -k` had left in memory for the desktop's stack: it has 1600 bytes free, not some 300. `make profile-desk` puts its programs on as many discs as they need (Mail's no longer fitted one).
 **Tests**: the desktop's suites, the kernel's, sound, SDK and SuperBASIC's, gfx on a plain 6128, kexec and the save in 1984. **Not tested**: a real CPC.
+
+Asked 2027-01-01 ("Κανε τα με την σειρά", of eight proposals; LinCPC in the browser, signed packages, and the time from the network with `cron` were left from the lists before and are not among them):
+
+244. ~~Photographs from the PC: a JPEG or PNG put on `webshare`'s page arrives as a picture for Paint.~~ — done 2027-01-01: `webshare` 1.2 ([USAGE.md](docs/USAGE.md), section 9); the base system did not change
+**What it does**: the page shows the picture as the CPC will before it is sent, in Mode 0, 1 or 2, with sliders for light, contrast and colour, and sends a `.scr` as Paint writes them. The PC's browser does it (`sdk/webshare/photo.js`, 9K, loaded only when a picture is about to be sent). Of the 27 colours those are taken that serve the picture best when dots of two are mixed; light counts twice, without that a picture in two colours had lost its dark half. In Mode 1 and 2 the colours lie in the pens as light and dark as the desktop's do, so the picture can be made out in Paint's window too.
+**Tests**: `make test-webshare` with `BROWSER=`: through a real browser, in the three modes, each file read again and compared with the picture square by square; in 1984 the script and the desktop's colours. Opened in Paint in the emulator.
+
+245. ~~Search in Files: by a file's name, or by a word in it.~~ — done 2027-01-01: the package `deskfind` 1.0, and the menu Find of Files, `desk` 2.39 ([DESKTOP.md](docs/DESKTOP.md)); the base system did not change
+**How**: a program of its own, since a window has ten controls and Files has them all. A text is looked through by a small routine in assembler (`hop.asm`, 10 microseconds a byte, 70 in C++), which stops at what may be the word's first letter. Capitals, accents and Greek are folded.
+**Tests**: `make test-deskfind`: 3000 texts on the PC against Python; names, words, patterns, stopping, opening, in the emulator.
+
+246. ~~Backups: `/home` and `/etc` into one zip with its date on the SD card, and any file of it back.~~ — done 2027-01-01: the package `backup` 1.0: `backup`, and Backups on the desktop ([USAGE.md](docs/USAGE.md), section 12); the base system did not change
+**What it does**: `/root` too. Owners and rights stand in the zip as Linux's has them. It is read back and compared before it gets its name; the last five are kept; a file that is put back is written beside the old one first.
+**Found on the way**: a file made on the card does not take the rights that `open` gives, only those of `chmod`: the first backups could be read by everybody, with `/etc/shadow` in them.
+**Tests**: `make test-backup`: on the PC with the sanitizers, read by `unzip` and Python, damaged ones, names that lead out of the directory; in 1984 with the card. `make test-deskback`: the window.
+
+247. ~~Books: a reader of `.epub` files that remembers the page.~~ — done 2027-01-01: the package `deskbook` 1.0, Books under Office ([DESKTOP.md](docs/DESKTOP.md)); `zip` 1.3 and Files open `.epub` files in it; the base system did not change
+**Tests**: `make test-book`. **Not tested**: a real book from a shop or a library; there was none on this PC.
+
+248. ~~Greek menus on the desktop.~~ — done 2027-01-01: the package `desk-el` 1.0, 615 words, and the menu Language of Settings, `desk` 2.39 ([DESKTOP.md](docs/DESKTOP.md), "The desktop in another language"); the base system did not change
+**How**: the programs are as they were. The desktop looks up each title, menu, button and label in a list that lies in a bank of its own, so programs that are written later, or by others, have their usual words in Greek too. What a program writes in its own grid (Calendar's months, Contacts' captions) stays English, and so do the long hints that are cut in two labels.
+**Found on the way**: five menus (Chess, Music, News, Web, Chess with others) were longer than a message and had lost their end: News and Web had no Quit in them. Shorter words in them now. Settings had all the ten controls of a window.
+**Tests**: `make test-desklang`; pictures of eighteen programs looked at by eye.
+
+249. ~~A designer of windows for SuperBASIC.~~ — done 2027-01-01: `deskform`, in the package `desksb` 1.12, from the editor's *Run > Window* ([SUPERBASIC.md](docs/SUPERBASIC.md), "A window drawn with the mouse"); the base system did not change
+**What it is**: labels, buttons, fields, lists, grids and menus are put in a picture of the window with the mouse or the keys; Done writes the program's lines, with a loop for the events. A window that is in the program is read back from its lines, and what is not understood in them stays.
+**How**: `sdk/desk/sbform.cpp`, drawn with `pix.h` in the three modes, 32 pages. The lines go through the clipboard, and the editor is told by a message of the desktop's module, which takes one from any program to any other: a file that the editor looked for once a second would have had their two memories, which lie over each other, change places each time.
+**Tests**: `make test-sbform`: 400 windows made at random on the PC, whose lines `sb -c` reads without a mistake and which come back the same; on the emulator a window drawn from the editor, changed from its lines, and the program run.
+**Not done**: a design larger than the picture (64 columns by 138 lines) is cut at its edge; no scrolling.
+
+250. ~~Text adventures: an interpreter for Infocom's story files.~~ — done 2027-01-01: the package `story` 1.0 ([USAGE.md](docs/USAGE.md), section 18), with a small adventure of our own, The last disc; the base system did not change
+**What it is**: `story` plays versions 3, 4, 5, 7 and 8, on the console and, from the start menu and Files, on the whole screen; kept games are Quetzal files. `tools/mkstory.py` makes stories from a small language.
+**How**: the story is read in blocks of 256 bytes as it needs them, and what it writes goes to a file of `/tmp` when it is too much for the program's memory. The commonest instructions are a core in assembly (`zcore.asm`, 2.3K): a story that only computes takes 3.2 s for 8,000 of them, and 46 s in C++.
+**Found on the way**: a block of a file in RAM costs 7 to 14 ms to read, the more the further in the file; that is the kernel's, and the same that makes programs take a second to load.
+**Tests**: `make test-story`: The last disc from beginning to end in four versions and 600 programs made at random say the same as a second interpreter written for this in Python; kept games go over from the one to the other; 300 files with changed bytes; on the emulator the same programs, the screen, the desktop; in 1984 a story of 120K from the SD card.
+**Not tested**: a story of Infocom's or of Inform's: none was at hand. A real CPC.
+
+251. ~~An assembler on the CPC.~~ — done 2027-01-01: the package `asm` 1.0 ([SDK.md](docs/SDK.md), section 5), and code 1.3, which builds `.asm` files; the base system did not change
+**What it is**: `asm` reads RASM's language as far as the sources here use it, and makes programs of LinCPC (with the C library of `cc`, or without), bytes, or files with AMSDOS's header that `cpcrun` starts. `-g` writes the map that `cdb` reads, so a program in assembly is debugged line by line.
+**How**: two readings; that a value is an address goes along through a sum, so the words to relocate are known without the PC's trick of assembling twice. A file is closed while another that it includes is read: a process has eight files at most.
+**Found on the way**: `cdb` took it that a program begins at its first byte (mended: `start` works for any). In RASM the comparisons are all of one rank.
+**Tests**: `make test-asm`: 942 instructions, nine of the system's sources and 1,000 programs made at random give RASM's bytes, and the programs give them too when they are moved; 45 mistakes are said with their lines; 400 files of nonsense; on the emulator programs are built, run, drawn and debugged, from `code` too; in 1984 a program for the bare CPC is made on the card and started.
+**Not tested**: a real CPC. Sources of others for RASM: none was at hand.

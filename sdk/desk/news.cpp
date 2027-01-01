@@ -704,7 +704,7 @@ int main()
     g_win = win_new("News", 6, 10, COLS + 5, 14 + ROWS * 7 + 11);
     if (g_win < 0)
         return 1;
-    win_menu(g_win, "News|The feeds|Load again (r)|A feed of yours (a)|Take it away|Quit (q)");
+    win_menu(g_win, "News|Feeds|Reload (r)|My own feed (a)|Take it away|Quit (q)");
     win_menu(g_win, "Go|In Web (w)|The next (n)|The one before (p)|Back (ESC)");
     g_grid = ctl_sgrid(g_win, 1, 14, COLS, ROWS);
     g_bar = ctl_scroll(g_win, COLS + 2, 14, ROWS * 7);

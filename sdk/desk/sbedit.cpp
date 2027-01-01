@@ -12,7 +12,7 @@
 //   CTRL+R    saves, and runs the program (sb -w: it waits for a key at the end): in a Terminal
 //             window, or on the whole screen if it draws (mode, plot, ...: draws(), plan item 195)
 //   CTRL+K    saves, and has sb look for mistakes (sb -c); the cursor goes to the line of one
-// and the menus: File, Edit, Run (Run, Check, Compile), Help (This word, Help pages, Keys). Text is
+// and the menus: File, Edit, Run (Run, Check, Compile, Window), Help (This word, Help pages, Keys). Text is
 // selected with SHIFT and the cursor keys or the mouse, and from Edit (all, the word, the line);
 // CTRL+C copies it, CTRL+X cuts it, CTRL+V pastes: also what the help's Copy buttons took (plan
 // items 190, 191). (CTRL+A is the help here: Select all is in the menu.)
@@ -519,6 +519,83 @@ void help_pages()
     hints("The help opens in a window of its own", "");
 }
 
+// ---------------------------------------------------------------- a window drawn with the mouse
+// Run, Window (plan item 249): deskform, a window of its own, writes the lines that make a window and puts them in the
+// clipboard. It is given this program's number, and sends it a message when it has (EV_ENTER: nothing here has a field that
+// would give one). On a line that has to do with a window, those around it that have too are selected and go to it: it reads them, and what
+// comes back takes their place.
+int f_len, f_anc, f_cur;                // the text and the selection as they were
+
+int of_window(int at)                   // a line of `w = window(` (f_cur 1), `b = wbutton(`, `wmenu w`: where the next begins, or 0
+{                                       // (by letters, not words: there is no memory here for the words)
+    char *p = g_text + at, *e = g_text + g_len, *q;
+    while (p < e && *p == ' ')
+        p++;
+    for (q = p; q < e && is_word(*q); q++)
+        ;
+    while (q < e && *q == ' ')
+        q++;
+    if (q < e && *q == '=')
+        for (p = q + 1; p < e && *p == ' '; p++)
+            ;
+    if (p + 5 > e || lower(*p) != 'w')
+        return 0;
+    int c = lower(p[1]), d = lower(p[2]);       // window, wlabel, wbutton, wfield, wlist, wgrid, wmenu
+    if (!(c == 'i' && d == 'n' || c == 'l' && (d == 'a' || d == 'i') || c == 'b' && d == 'u' || c == 'f' && d == 'i'
+          || c == 'g' && d == 'r' || c == 'm' && d == 'e'))
+        return 0;
+    f_cur = c == 'i';
+    while (p < e && *p != '\n')
+        p++;
+    return p - g_text + (p < e);
+}
+
+void form()
+{
+    char cmd[44];
+    struct stat st;
+    strcpy(cmd, "/usr/bin/deskform");
+    if (stat(cmd, &st) < 0) {
+        hints(cmd, "");
+        return;
+    }
+    if (ed_sel(&f_cur) < 0) {
+        int a = g_cur, b, n;
+        while (a && g_text[a - 1] != '\n')
+            a--;
+        b = of_window(a);
+        if (b) {                        // up to the line that makes the window, and down to the last of its things
+            while (a && !f_cur) {
+                for (n = a - 1; n && g_text[n - 1] != '\n'; n--)
+                    ;
+                if (!of_window(n))
+                    break;
+                a = n;
+            }
+            while (b < g_len && (n = of_window(b)) && !f_cur)
+                b = n;
+            g_anc = a;
+            g_cur = b;
+        }
+    }
+    if (ed_sel(&f_cur) >= 0 && ed_copy())
+        strcat(cmd, " -e");
+    f_len = g_len;
+    f_anc = g_anc;
+    f_cur = g_cur;
+    desk_run(u_num(strcat(cmd, " "), getpid()));
+}
+
+void formed()                           // it has been closed with Done: the lines go in
+{
+    if (g_len == f_len) {               // (nothing was typed meanwhile)
+        g_anc = f_anc;
+        g_cur = f_cur;
+    }
+    ed_paste();
+    show();
+}
+
 int main(int argc, char **argv)
 {
     if (desk_open() < 0) {
@@ -530,7 +607,7 @@ int main(int argc, char **argv)
     win_select(g_win);                  // (the mouse held over the text selects: edit.h)
     win_menu(g_win, "File|New|Open|Save|Save as|Quit");
     win_menu(g_win, ED_MENU);
-    win_menu(g_win, "Run|Run|Check|Compile");
+    win_menu(g_win, "Run|Run|Check|Compile|Window");
     win_menu(g_win, "Help|This word|Help pages|Keys");
     g_grid = ctl_sgrid(g_win, 1, 14, COLS, ROWS);
     g_bar = ctl_scroll(g_win, COLS + 2, 14, ROWS * 7);
@@ -587,6 +664,8 @@ int main(int argc, char **argv)
             else if (e.ctl == 2) {
                 if (e.key == 0)
                     run_prog();
+                else if (e.key == 3)
+                    form();
                 else
                     check_prog(e.key == 1 ? " -c " : "c ");
             } else if (e.key == 0)
@@ -604,7 +683,9 @@ int main(int argc, char **argv)
             g_hk = 0;
             hints0();                           // (a grid placed is empty)
             show();
-        } else if (e.kind == EV_CLOSE)
+        } else if (e.kind == EV_ENTER)
+            formed();
+        else if (e.kind == EV_CLOSE)
             g_quit = 1;
     }
     win_close(g_win);

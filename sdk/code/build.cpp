@@ -49,7 +49,7 @@ void build(int run)
         }
     }
     if (!target()) {
-        strcpy(msg, "Nothing to build: no project, and not a .c, .cpp or .cs file");
+        strcpy(msg, "Nothing to build: no project, and not a .c, .cpp, .cs or .asm file");
         return;
     }
     if (changed && !save_file())
@@ -72,6 +72,11 @@ void build(int run)
         if (pwhere == 'c' && (pkind == 's' || ends_with(pmain, ".cs"))) {
             add_to(fd, "b /usr/bin/csc ");     // csc C# and hands it to cc itself
             add_to(fd, pkind ? pfile : pmain);
+            add_to(fd, " -o ");
+            add_to(fd, pout);
+        } else if (pwhere == 'c' && !pkind && ends_with(pmain, ".asm")) {
+            add_to(fd, "b /usr/bin/asm -g ");   // (its package: asm)
+            add_to(fd, pmain);
             add_to(fd, " -o ");
             add_to(fd, pout);
         } else if (pwhere == 'c') {
@@ -111,7 +116,8 @@ void build(int run)
     if (run != 2) {
         out("Building ");
         outn(pout, strlen(pout));
-        out(pwhere == 'p' ? " on the PC ...\r\n" : pkind == 's' || ends_with(pmain, ".cs") ? " with csc and cc ...\r\n" : " with cc ...\r\n");
+        out(pwhere == 'p' ? " on the PC ...\r\n" : pkind == 's' || ends_with(pmain, ".cs") ? " with csc and cc ...\r\n"
+            : !pkind && ends_with(pmain, ".asm") ? " with asm ...\r\n" : " with cc ...\r\n");
     }
     oflush();
     pf_tty(0);

@@ -8,7 +8,7 @@
 
 #define strerror_r(e, to, n) snprintf(to, n, "%s", strerror(e))
 
-struct lc_stat { unsigned st_mode, st_size, st_sizehi, st_time, st_date; };
+struct lc_stat { unsigned st_mode, st_uid, st_gid, st_size, st_sizehi, st_time, st_date; };
 static int lc_stat(const char *path, struct lc_stat *to)
 {
     struct stat s;
@@ -17,6 +17,8 @@ static int lc_stat(const char *path, struct lc_stat *to)
         return -1;
     localtime_r(&s.st_mtime, &t);
     to->st_mode = s.st_mode;
+    to->st_uid = s.st_uid;
+    to->st_gid = s.st_gid;
     to->st_size = s.st_size & 0xFFFF;
     to->st_sizehi = s.st_size >> 16;
     to->st_time = t.tm_hour << 11 | t.tm_min << 5 | t.tm_sec >> 1;
@@ -24,6 +26,24 @@ static int lc_stat(const char *path, struct lc_stat *to)
     return 0;
 }
 #define stat lc_stat
+
+struct lc_time { int year; char month, day, hour, minute, second, source; };
+static int gettime(struct lc_time *to)          /* TODAY=270131: another day, for backup */
+{
+    time_t now = time(0);
+    struct tm *t = localtime(&now);
+    const char *d = getenv("TODAY");
+    int v = d ? atoi(d) : 0;
+    to->year = d ? 2000 + v / 10000 : t->tm_year + 1900;
+    to->month = d ? v / 100 % 100 : t->tm_mon + 1;
+    to->day = d ? v % 100 : t->tm_mday;
+    to->hour = t->tm_hour;
+    to->minute = t->tm_min;
+    to->second = t->tm_sec;
+    to->source = 1;
+    return 0;
+}
+#define lseekl(fd, at) lseek(fd, at, SEEK_SET)
 
 static DIR *pc_dir;
 static int pc_opendir(const char *path) { pc_dir = opendir(path); return pc_dir ? 9999 : -1; }

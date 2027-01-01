@@ -104,9 +104,11 @@ class Desk:
     def until(self, cmd, mark, frames=3000):
         return self.cctest.until(self.s, cmd, mark, frames)
 
-    def startx(self, modes="1 0 2 1"):
+    def startx(self, modes="1 0 2 1", more=""):        # more: another line of ~/.deskrc
         s = self.s
         self.until("echo mode %s > /root/.deskrc" % modes, "rc")
+        if more:
+            self.until("echo %s >> /root/.deskrc" % more, "rd")
         s.line("startx", settle=0)
         want = int(modes.split()[0])
         for _ in range(160):
@@ -161,7 +163,16 @@ class Desk:
         if not base or self.s.word(base + 2) != base + self.end(prog, mapfile):
             return False
         at = self.data("desk")
-        return prog == "desk" or not at or at < base or self.s.word(at + 2) != at + self.end("desk", "DESK")
+        if prog == "desk" or not at:
+            return True
+        pages = {}                      # (the pages of both: a small program's, under the desktop's, are its own)
+        for k in range(24):
+            e = self.s.cpc.read_ram(self.sym["PROCTAB"] + 64 * k, 64)
+            if e[0] not in (0, 5):
+                pages[0x8000 + e[12] * 256 + 56] = e[13] * 256
+        if base + pages.get(base, 0) <= at or at + pages.get(at, 0) <= base:
+            return True
+        return at < base or self.s.word(at + 2) != at + self.end("desk", "DESK")
 
     def present(self):                  # the desktop's memory in its place, for who reads it: a nudge of the mouse
         for k in range(60):             # wakes it (it may sleep to the minute's end with a large program's there)
@@ -192,6 +203,31 @@ class Desk:
         end = self.end(prog, mapfile)
         mem = bytes(self.s.cpc.read_ram(self.data(prog) + end, pages * 256 - 56 - end))
         return max(len(z) for z in re.findall(rb"\xa5+" if b"\xa5" * 40 in mem else rb"\0+", mem) + [b""])
+
+    def deep(self, cmd, prog, mapfile, pages, n=20000):     # a command on the second console: the bytes that its stack
+        import cpc, ctypes                                  # never came to (the emulator watches it), None: it did not run
+        minsp = cpc._lib.cpcemu_minsp
+        minsp.restype, minsp.argtypes = ctypes.c_uint32, [ctypes.c_void_p] + [ctypes.c_uint32] * 5
+        s, name, low = self.s, prog.encode()[:8].ljust(8, b"\0"), None
+        self.shell("clear", 50)
+        s.fkey(2)
+        s.frames(60)
+        s.line(cmd, settle=0)
+        for _ in range(n):
+            p = [a for a in (self.sym["PROCTAB"] + 64 * k for k in range(24)) if bytes(s.cpc.read_ram(a + 52, 8)) == name and s.byte(a) not in (0, 5)]
+            if not p:
+                if low is not None:
+                    break
+                s.frames(1)
+                continue
+            base = 0x8000 + s.byte(p[0] + 12) * 256 + 56
+            lo, hi = base + self.end(prog, mapfile), base - 56 + pages * 256
+            self.took = 1 if low is None else self.took + 1     # (in frames)
+            low = min(hi if low is None else low, minsp(s.cpc._h, 20000, self.sym["CUR_PROC"], p[0], lo, hi))
+        s.fkey(1)
+        s.frames(150)
+        self.low = low                  # (its address: for a program whose own memory goes on behind its data)
+        return None if low is None else low - lo
 
     # ---- the windows
     def windows(self):                  # (state, title, the bytes of it), all of them

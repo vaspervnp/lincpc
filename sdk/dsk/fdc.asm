@@ -8,7 +8,7 @@
 ; that the sectors of a track are caught as they come by. An entry of the list has 16 bytes:
 ; the command (9 at most), from +9 the results (7 at most). What the commands read goes to buf,
 ; what they write comes from it, each where the one before stopped. Interrupts are off
-; during a command and on between two. Back come the commands done: fewer than count when
+; during a command and on between two, but for READ ID. Back come the commands done: fewer than count when
 ; the controller did not answer. At +6 (a word) lies the time spent waiting for sectors,
 ; in passes of 10 us, added up, for the clock (interrupts are off then).
 ;
@@ -181,8 +181,11 @@ r_take: inc c
         inc hl
         dec d
         jr nz,r_more
-r_end:  ei
-        pop hl
+r_end:  ld a,(f_n)                      ; (READ ID, two bytes long: the headers of a track go by one after the
+        cp 2                            ; other, and one would be missed if another program had its turn now)
+        jr z,r_off
+        ei
+r_off:  pop hl
         ld de,16
         add hl,de
         ex de,hl
@@ -192,7 +195,8 @@ r_end:  ei
 
 r_bad:  ei
         pop de
-r_done: ld a,(f_all)
+r_done: ei
+        ld a,(f_all)
         ld hl,f_left
         sub (hl)
         ld l,a

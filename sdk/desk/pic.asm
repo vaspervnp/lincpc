@@ -1290,7 +1290,11 @@ p_btext: push ix
         inc hl
         cp 127
         jr c,.asc
-        call p_grk                      ; a Greek letter of UTF-8 (two bytes): its glyph, after ASCII's
+        bit 6,a
+        jr nz,.utf
+        dec a                           ; a Greek letter in one byte, 128 on: the menus' words (plan item 248)
+        jr .asc
+.utf    call p_grk                      ; a Greek letter of UTF-8 (two bytes): its glyph, after ASCII's
         jp c,.end
         inc hl
         inc b

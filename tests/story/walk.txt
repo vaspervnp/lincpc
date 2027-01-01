@@ -1,0 +1,49 @@
+help
+look
+x letter
+n
+move pot
+take key
+open door
+n
+take batteries
+u
+take torch
+take all
+take cable
+put batteries in torch
+light torch
+d
+e
+x computer
+x drive
+n
+take milk
+take band
+s
+put band in drive
+plug cable into computer
+run
+w
+d
+x cat
+open box
+give milk to cat
+open box
+save
+t.sav
+take disc
+x disc
+i
+score
+xyzzy
+put the lamp
+go up
+restore
+t.sav
+take disc
+u
+e
+put disc in drive
+type run
+quit

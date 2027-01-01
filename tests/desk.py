@@ -553,20 +553,20 @@ def main():
     item(4)                             # Settings
     s.frames(300)
     shot("settings")
-    press((16 + 2 + 5) * 4, 16 + 10 + 14 + 5)       # the colour of the windows: the next one
+    press((16 + 2 + 5) * 4, 12 + 19 + 14 + 5)       # the colour of the windows: the next one
     s.frames(60)
-    press((16 + 2 + 5) * 4, 16 + 10 + 64 + 5)       # Background: from black to the next pen, orange
+    press((16 + 2 + 5) * 4, 12 + 19 + 64 + 5)       # Background: from black to the next pen, orange
     s.frames(60)
-    press((16 + 26 + 3) * 4, 16 + 10 + 104 + 5)    # Save
+    press((16 + 26 + 3) * 4, 12 + 19 + 104 + 5)    # Save
     s.frames(400)
     shot("saved")
     ram = s.screen_ram()
     check("Settings: the background another pen, orange, at once", ram[at(70, 150)] == 0x0F,
           lambda: hex(ram[at(70, 150)]))
     for _ in range(3):                  # and back to black
-        press((16 + 2 + 5) * 4, 16 + 10 + 64 + 5)
+        press((16 + 2 + 5) * 4, 12 + 19 + 64 + 5)
         s.frames(60)
-    press((16 + 26 + 3) * 4, 16 + 10 + 104 + 5)    # Save
+    press((16 + 26 + 3) * 4, 12 + 19 + 104 + 5)    # Save
     s.frames(400)
     ram = s.screen_ram()
     check("and back to black", ram[at(70, 150)] == 0xF0, lambda: hex(ram[at(70, 150)]))
@@ -928,16 +928,16 @@ def main():
     check("Quit closes it", ram[at(30, 12)] == 0xF0, lambda: hex(ram[at(30, 12)]))
     check("and the end of its program woke the desktop: Notepad is off the system's table already",
           "notepad" not in [n for n, st in table()] and 5 not in [st for n, st in table()], table)
-    # Files: at (10, 4); its grid at line 4 + 10 + 27, a column in
+    # Files: at (10, 4); its grid at line 4 + 19 + 27, a column in
     item(1)
     s.frames(400)
     shot("files")
-    rows = [grid_text(11, 41 + 7 * r, 40) for r in range(8)]
+    rows = [grid_text(11, 50 + 7 * r, 42) for r in range(8)]
     row = [r for r, t in enumerate(rows) if "note.txt" in t]
     check("Files: the home directory, with the file Notepad saved", row != [], lambda: rows)
     check("each line with an icon", row != [] and rows[row[0]][:2] != "  ", lambda: rows)
     if row:
-        y = 41 + 7 * row[0] + 3
+        y = 50 + 7 * row[0] + 3
         press(13 * 4, y)
         s.frames(60)
         ram = s.screen_ram()
@@ -955,11 +955,11 @@ def main():
         menu(5)
         s.frames(200)
     # Markdown: doc.md in Files, a second click opens it in Markdown (at (6, 8), as Notepad)
-    rows = [grid_text(11, 41 + 7 * r, 40) for r in range(8)]
+    rows = [grid_text(11, 50 + 7 * r, 42) for r in range(8)]
     row = [r for r, t in enumerate(rows) if "doc.md" in t]
     check("Files lists doc.md", row != [], lambda: rows)
     if row:
-        y = 41 + 7 * row[0] + 3         # (clicked far right: the pointer stays where no check looks)
+        y = 50 + 7 * row[0] + 3         # (clicked far right: the pointer stays where no check looks)
         press(45 * 4, y)
         s.frames(60)
         press(45 * 4, y)
@@ -1019,11 +1019,11 @@ def main():
         s.frames(200)
     # Spreadsheet: book.xlsx in Files, a second click opens it (at (4, 8): the grid at column 5, line 41;
     # the cells' line, the letters, then rows 1, 2 ... at 55, 62 ...; columns A, B ... at 8, 17 ...)
-    rows = [grid_text(11, 41 + 7 * r, 40) for r in range(8)]
+    rows = [grid_text(11, 50 + 7 * r, 42) for r in range(8)]
     row = [r for r, t in enumerate(rows) if "book.xlsx" in t]
     check("Files lists book.xlsx", row != [], lambda: rows)
     if row:
-        y = 41 + 7 * row[0] + 3
+        y = 50 + 7 * row[0] + 3
         press(45 * 4, y)
         s.frames(60)
         press(45 * 4, y)
@@ -1114,11 +1114,11 @@ def main():
         s.frames(200)
     # Document: letter.docx in Files, a second click opens it in Document (at (6, 8), as Markdown), on
     # its page; RETURN its text as Markdown, a line typed, CTRL+S: docx -w
-    rows = [grid_text(11, 41 + 7 * r, 40) for r in range(8)]
+    rows = [grid_text(11, 50 + 7 * r, 42) for r in range(8)]
     row = [r for r, t in enumerate(rows) if "letter.docx" in t]
     check("Files lists letter.docx", row != [], lambda: rows)
     if row:
-        y = 41 + 7 * row[0] + 3
+        y = 50 + 7 * row[0] + 3
         press(45 * 4, y)
         s.frames(60)
         press(45 * 4, y)
@@ -1162,7 +1162,7 @@ def main():
         check("a line typed, CTRL+S: Saved", line_text(7, 162, 5) == "Saved", lambda: line_text(7, 162, 30))
         menu(5)                         # Quit
         s.frames(200)
-    press((10 + 45 - 3) * 4, 8)         # Files' close box
+    press((10 + 47 - 3) * 4, 8)         # Files' close box
     s.frames(150)
     if prof["on"]:
         prof["on"] = False

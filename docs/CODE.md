@@ -88,7 +88,7 @@ On a telnet session, PC keys also work: Home, End, Page Up and Page Down. In a w
 
 **A C# project** is whatever `lcs` accepts ([CSHARP.md](CSHARP.md), section 1). The editor reads only `AssemblyName` from it; `lcs` reads the rest on the PC.
 
-**Without a project**, a `.c` or `.cpp` file is built with `cc`, and a `.cs` file with `csc` if it is installed, else on the PC. The program takes the file's name.
+**Without a project**, a `.c` or `.cpp` file is built with `cc`, a `.asm` file with `asm` ([SDK.md](SDK.md), section 5), and a `.cs` file with `csc` if it is installed, else on the PC. The program takes the file's name.
 
 ## Building on the PC
 

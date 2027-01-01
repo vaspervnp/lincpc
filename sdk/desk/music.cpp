@@ -1265,7 +1265,7 @@ int main(int argc, char **argv)
     win_menu(g_win, "File|New|Open|Save|Save as|For SuperBASIC|For C++|Quit");
     win_menu(g_win, "Edit|Undo|Copy|Paste|Clear|Copy all|Paste all|Higher|Lower");
     win_menu(g_win, "Play|Song|From here|Pattern|Stop|Background|Background off");
-    win_menu(g_win, "Song|Insert|Delete|New pattern|Loop here|No loop|Name|Sounds");
+    win_menu(g_win, "Song|Insert|Delete|New pattern|Loop here|No loop|Name|Sound");
     g_grid = ctl_grid(g_win, 1, 1, COLS, 20);
     g_st = ctl_label(g_win, 1, 143, "Z to M, Q to P: notes  1: off");
     if (argc > 1 && load(argv[1]) == 0)

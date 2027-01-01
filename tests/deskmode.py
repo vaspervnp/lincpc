@@ -269,22 +269,22 @@ def main():
     check("Mode 1: the taskbar across 80 columns, the clock at its end", line_text(1, 191, 6) == "LinCPC"
           and line_text(74, 191, 5)[2] == ":", lambda: (line_text(0, 191, 40), line_text(40, 191, 40)))
     from_tty2("desksettings &", first=True)
-    # Settings at (16, 16), 38 columns: its title at (18, 17); its controls from line 26: the colours'
-    # buttons at lines 40 to 76, the background's at 90, the screen's at 102, Save at (42, 118)
+    # Settings at (16, 12), 38 columns: its title at (18, 13), its menu under it; its controls from line 31: the
+    # colours' buttons at lines 45 to 81, the background's at 95, the screen's at 107, Save at (42, 135)
     point(300, 150)                     # (the pointer off the windows)
     s.frames(50)
-    button = lambda col: line_text(col + 1, 104, 32).strip()    # the screen's button, inside its frame
+    button = lambda col: line_text(col + 1, 109, 32).strip()    # the screen's button, inside its frame
     check("Settings: its window is 38 columns, the screen's mode among its buttons",
-          wait(lambda: line_text(18, 17, 8) == "Settings") and button(18) == "Desktop 1: Mode 1, 80 columns",
-          lambda: (line_text(18, 17, 20), line_text(18, 104, 34)))
+          wait(lambda: line_text(18, 13, 8) == "Settings") and button(18) == "Desktop 1: Mode 1, 80 columns",
+          lambda: (line_text(18, 13, 20), line_text(18, 109, 34)))
     shot("mode1")
 
     # ---- the sound of the desktop's start (plan item 180) ----
     # Its button is under the mode's: a click is the next tune, heard at once. Chime is C5, E5, G5
     # and a long C6 on channel A: periods 119, 95, 80 and 60.
-    sound = lambda col: line_text(col + 1, 116, 32).strip()
+    sound = lambda col: line_text(col + 1, 121, 32).strip()
     was = sound(18)
-    point(col_x(30), 118)
+    point(col_x(30), 123)
     mouse(0, 0, 1)
     s.frames(10)
     mouse(0, 0, 0)
@@ -301,20 +301,20 @@ def main():
     check("and silence after it", tone() == 0, tone)
 
     # ---- the desktop's login at boot (plan item 185): the first button; root's, saved with the rest ----
-    boot = lambda col: line_text(col + 1, 29, 32).strip()
+    boot = lambda col: line_text(col + 1, 34, 32).strip()
     was = boot(18)
-    click(30, 31)
+    click(30, 36)
     point(300, 170)
     s.frames(20)
     check("Settings has a button for the login at boot, which says off; a click: on",
           was == "Desktop at boot: off" and wait(lambda: boot(18) == "Desktop at boot: on"), lambda: (was, boot(18)))
 
     # ---- to Mode 0 ----
-    click(30, 106)
+    click(30, 111)
     point(300, 150)
     check("a click on it: the other mode", wait(lambda: button(18) == "Desktop 1: Mode 0, 40 columns"),
-          lambda: line_text(18, 104, 34))
-    click(46, 134)                      # Save
+          lambda: line_text(18, 109, 34))
+    click(46, 139)                      # Save
     wait(lambda: s.cpc.mode == 0)
     s.frames(300)
     check("Save: the screen is in Mode 0", s.cpc.mode == 0, lambda: s.cpc.mode)
@@ -330,20 +330,20 @@ def main():
     check("the taskbar across 40 columns: the start button, the desktops, the clock", line_text(1, 191, 6, 1) == "LinCPC"
           and line_text(34, 191, 5)[2] == ":" and line_text(25, 191, 8, 0)[0] == "1",
           lambda: (line_text(0, 191, 40), line_text(25, 191, 8, 0)))
-    # the windows start at the left: Settings at (0, 16)
+    # the windows start at the left: Settings at (0, 12)
     check("Settings drawn again, at the left: its title, its buttons, what it says",
-          line_text(2, 17, 8) == "Settings" and button(2) == "Desktop 1: Mode 0, 40 columns"
-          and line_text(2, 132, 5) == "Saved",
-          lambda: (line_text(2, 17, 20), line_text(2, 104, 34), line_text(2, 132, 20)))
+          line_text(2, 13, 8) == "Settings" and button(2) == "Desktop 1: Mode 0, 40 columns"
+          and line_text(2, 137, 5) == "Saved",
+          lambda: (line_text(2, 13, 20), line_text(2, 109, 34), line_text(2, 137, 20)))
     check("its button on the taskbar, 7 columns", line_text(11, 191, 5, 0) == "Setti", lambda: line_text(9, 191, 16, 0))
     m0 = bytes(ram)
 
     # ---- Mode 2 (plan item 171): 80 columns in two pens, letters of eight pixels ----
-    click(14, 106)
+    click(14, 111)
     point(300, 150)
     check("a click more: Mode 2", wait(lambda: button(2) == "Desktop 1: Mode 2, black/white"),
-          lambda: line_text(2, 104, 34))
-    click(30, 134)
+          lambda: line_text(2, 109, 34))
+    click(30, 139)
     wait(lambda: s.cpc.mode == 2)
     s.frames(300)
     point(300, 150)
@@ -355,9 +355,9 @@ def main():
           and line_text(65, 191, 1, inv=True) == "1" and line_text(67, 191, 1) == "2",
           lambda: (s.cpc.mode, line_text(0, 191, 12, inv=True), line_text(62, 191, 18), line_text(62, 191, 18, inv=True)))
     check("Settings in it, at the left: its title paper on ink, its buttons, what it says",
-          line_text(2, 17, 8, inv=True) == "Settings" and button(2) == "Desktop 1: Mode 2, black/white"
-          and line_text(2, 132, 5) == "Saved" and line_text(3, 42, 32).strip() == "Windows: Pastel yel.",
-          lambda: (line_text(0, 17, 20, inv=True), line_text(0, 104, 36), line_text(0, 132, 20), line_text(0, 42, 36)))
+          line_text(2, 13, 8, inv=True) == "Settings" and button(2) == "Desktop 1: Mode 2, black/white"
+          and line_text(2, 137, 5) == "Saved" and line_text(3, 47, 32).strip() == "Windows: Pastel yel.",
+          lambda: (line_text(0, 13, 20, inv=True), line_text(0, 109, 36), line_text(0, 137, 20), line_text(0, 47, 36)))
     check("its button on the taskbar: the window in front, paper on ink", line_text(11, 191, 8, inv=True) == "Settings",
           lambda: (line_text(9, 191, 16, inv=True), line_text(9, 191, 16)))
     # the window's frame is a column of two pixels of ink; its inside paper; the desktop beside it a
@@ -365,48 +365,48 @@ def main():
     # the windows' titles would be lost in it); the pointer is on the desktop
     grey = lambda y: 0x55 if y & 1 else 0xAA
     check("a frame of two pixels, paper inside it, the desktop a grey, the pointer drawn",
-          all(ram[at(0, y)] == 0xC0 and ram[at(20, y)] == 0 and ram[at(37, y)] == 0x03 for y in (61, 88, 127))
-          and all(ram[at(x, y)] == grey(y) for y in (0, 30, 61, 88, 187) for x in (40, 55, 79))
+          all(ram[at(0, y)] == 0xC0 and ram[at(20, y)] == 0 and ram[at(37, y)] == 0x03 for y in (66, 93, 132))
+          and all(ram[at(x, y)] == grey(y) for y in (0, 30, 66, 93, 187) for x in (40, 55, 79))
           and any(ram[at(75 + i, 150 + r)] != grey(150 + r) for i in range(3) for r in range(10)),
           lambda: ([hex(ram[at(x, 61)]) for x in (0, 1, 20, 36, 37, 38, 40)], [hex(ram[at(75 + i, 152)]) for i in range(3)]))
     m2 = bytes(ram)
 
     # ---- and Mode 1: the same picture, a byte of Mode 1 for two of Mode 0 ----
-    click(14, 106)
+    click(14, 111)
     point(300, 150)
     wait(lambda: button(2) == "Desktop 1: Mode 1, 80 columns")
-    click(30, 134)
+    click(30, 139)
     wait(lambda: s.cpc.mode == 1)
     s.frames(300)
     check("Mode 1 again, by a click more", s.cpc.mode == 1 and line_text(74, 191, 5)[2] == ":"
-          and line_text(2, 17, 8) == "Settings", lambda: (s.cpc.mode, line_text(0, 17, 30)))
+          and line_text(2, 13, 8) == "Settings", lambda: (s.cpc.mode, line_text(0, 13, 30)))
     point(300, 150)
     s.frames(100)
     m1 = bytes(s.screen_ram())
     shot("back")
-    # Settings is at the left in both; its window, down to the button that says the mode (line 101),
+    # Settings is at the left in both; its window, down to the button that says the mode (line 106),
     # and the desktop beside it are the same picture: 40 columns of Mode 1 against the 80 bytes of Mode 0
     wrong = []
-    for y in range(0, 100):
+    for y in range(0, 105):
         for c in range(40):
             b = m1[at(c, y)]
             if (m0[at(2 * c, y)], m0[at(2 * c + 1, y)]) != (b & 0xCC, (b << 2) & 0xCC):
                 wrong.append((c, y, hex(b), hex(m0[at(2 * c, y)]), hex(m0[at(2 * c + 1, y)])))
-    check("Mode 0 was that picture, pixel for pixel twice as wide (100 lines of 40 columns)", not wrong
-          and len(set(m1[at(c, y)] for y in range(100) for c in range(40))) > 8, lambda: wrong[:8])
+    check("Mode 0 was that picture, pixel for pixel twice as wide (105 lines of 40 columns)", not wrong
+          and len(set(m1[at(c, y)] for y in range(105) for c in range(40))) > 8, lambda: wrong[:8])
     # and Mode 2 the same windows: where Mode 1 has paper (pen 0) all through a byte Mode 2 has paper or text,
     # and a byte all of pen 1 (the desktop, a frame's line) is all ink
-    wrong = [(c, y, hex(m2[at(c, y)])) for y in range(17, 100) for c in range(38)
+    wrong = [(c, y, hex(m2[at(c, y)])) for y in range(13, 105) for c in range(38)
              if m1[at(c, y)] == 0xF0 and m2[at(c, y)] != 0xFF]
-    lines = sum(1 for y in range(17, 100) for c in range(38) if m1[at(c, y)] == 0xF0)
+    lines = sum(1 for y in range(13, 105) for c in range(38) if m1[at(c, y)] == 0xF0)
     check("Mode 2 was that window too: its %d bytes of the text's pen in Mode 1 are ink" % lines, not wrong and lines > 300,
           lambda: wrong[:8])
 
     # ---- Mode 0 again: the pointer, the start menu, programs ----
-    click(14, 106)
+    click(14, 111)
     point(300, 150)
     wait(lambda: button(2) == "Desktop 1: Mode 0, 40 columns")
-    click(30, 134)
+    click(30, 139)
     wait(lambda: s.cpc.mode == 0)
     s.frames(300)
     click(3, 194)                       # the start button
@@ -492,8 +492,8 @@ def main():
     click(12, 194)                      # Settings' button on the taskbar: it comes to the front
     point(300, 180)
     check("a click on a window's button, 7 columns wide: that window in front",
-          wait(lambda: line_text(2, 17, 8) == "Settings" and button(2) == "Desktop 1: Mode 0, 40 columns"),
-          lambda: (line_text(0, 17, 40), line_text(0, 104, 40)))
+          wait(lambda: line_text(2, 13, 8) == "Settings" and button(2) == "Desktop 1: Mode 0, 40 columns"),
+          lambda: (line_text(0, 13, 40), line_text(0, 109, 40)))
     # each desktop has its own mode (plan item 177): the second is in Mode 1 as it ever was
     click(28, 194)                      # the second desktop, and the first again
     wait(lambda: s.cpc.mode == 1)
@@ -508,8 +508,8 @@ def main():
     wait(lambda: s.cpc.mode == 0)
     s.frames(200)
     point(300, 180)
-    check("and on the first: Mode 0 and the windows again", s.cpc.mode == 0 and wait(lambda: line_text(2, 17, 8) == "Settings"),
-          lambda: (s.cpc.mode, line_text(0, 17, 40)))
+    check("and on the first: Mode 0 and the windows again", s.cpc.mode == 0 and wait(lambda: line_text(2, 13, 8) == "Settings"),
+          lambda: (s.cpc.mode, line_text(0, 13, 40)))
 
     # ---- colour: a picture in the sixteen pens of Mode 0 (plan item 175) ----
     # Web shows the page's GIF: gifpic makes it sixteen pens (the desktop is in Mode 0: ~/.deskrc), Web
@@ -633,21 +633,21 @@ def main():
     from_tty2("desksettings &")         # Settings, started here: it is this desktop's
     point(300, 150)
     check("Settings started on the second desktop names it and its mode",
-          wait(lambda: line_text(18, 17, 8) == "Settings") and button(18) == "Desktop 2: Mode 1, 80 columns",
-          lambda: (line_text(16, 17, 20), line_text(18, 104, 34)))
-    click(30, 106)
-    click(30, 106)
+          wait(lambda: line_text(18, 13, 8) == "Settings") and button(18) == "Desktop 2: Mode 1, 80 columns",
+          lambda: (line_text(16, 17, 20), line_text(18, 109, 34)))
+    click(30, 111)
+    click(30, 111)
     point(300, 150)
-    check("two clicks: Mode 2", wait(lambda: button(18) == "Desktop 2: Mode 2, black/white"), lambda: line_text(18, 104, 34))
-    click(46, 134)
+    check("two clicks: Mode 2", wait(lambda: button(18) == "Desktop 2: Mode 2, black/white"), lambda: line_text(18, 109, 34))
+    click(46, 139)
     wait(lambda: s.cpc.mode == 2)
     s.frames(300)
     point(300, 150)
     s.frames(100)
     check("Save: this desktop in Mode 2, its number paper on ink on the taskbar",
-          s.cpc.mode == 2 and line_text(2, 17, 8, inv=True) == "Settings" and line_text(2, 132, 5) == "Saved"
+          s.cpc.mode == 2 and line_text(2, 13, 8, inv=True) == "Settings" and line_text(2, 137, 5) == "Saved"
           and line_text(67, 191, 1, inv=True) == "2" and line_text(65, 191, 1) == "1",
-          lambda: (s.cpc.mode, line_text(0, 17, 20, inv=True), line_text(0, 132, 20), line_text(62, 191, 12)))
+          lambda: (s.cpc.mode, line_text(0, 13, 20, inv=True), line_text(0, 137, 20), line_text(62, 191, 12)))
     s.fkey(2)
     s.frames(150)
     ok = until(s, "cat /tmp/.deskmode; grep mode /root/.deskrc; ls /etc/deskboot", "dm")

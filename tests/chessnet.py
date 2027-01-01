@@ -213,7 +213,7 @@ def window():
     rig.shot("says")
     rig.push("The site says", "OK")
     check("a move that the site refuses is taken back", until("e4 e5 Bc4 Nc6", "A draw? (Play)"), seen)
-    rig.push(T, "Games")
+    rig.push(T, "List")
     rig.wait(lambda: rig.win("Games"), 200)
     s.frames(100)
     rows = [r.rstrip() for r in rig.text("Games") if r.strip()]
@@ -229,7 +229,7 @@ def window():
     k = "k" * 16
     check("what the site was asked", log == ["list", "new w", "watch 7 %s 0" % k, "watch 7 %s 1" % k, "move 7 0 e2e4", "watch 7 %s 2" % k, "watch 7 %s 3" % k, "move 7 2 f1c4", "move 7 2 f1c4", "watch 7 %s 4" % k, "watch 7 %s 5" % k,
           "watch 7 %s 6" % k, "move 7 4 d1h5", "open 7", "watch 7 %s 6" % k, "list", "open 9", "watch 9 %s 30" % k, "watch 9 %s 31" % k], log)
-    rig.push(T, "Games")
+    rig.push(T, "List")
     rig.wait(lambda: rig.win("Games") and rig.text("Games")[0].strip(), 200)
     s.frames(100)
     rig.cell("Games", 0, 3)

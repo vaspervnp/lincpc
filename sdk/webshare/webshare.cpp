@@ -21,8 +21,9 @@
 const char *CONF = "/etc/webshare.conf";
 #ifdef __LINCPC__
 const char *PAGE = "/usr/share/webshare/page.html";     // the page around a folder's list: its look and its script
+const char *PHOTO = "/usr/share/webshare/photo.js";     // what makes a CPC's picture of a photograph (plan item 244)
 #else
-const char *PAGE = getenv("WEBSHARE_PAGE");
+const char *PAGE = getenv("WEBSHARE_PAGE"), *PHOTO = getenv("WEBSHARE_PHOTO");
 #endif
 char g_dir[64];                         // what is given away, without a / at its end ("" is all)
 char g_path[LINE];                      // the path asked for, DIR in front
@@ -138,13 +139,80 @@ void quoted(const char *s)              // a text for the script: 'text', whatev
     put('\'');
 }
 
+void copy(const char *path)             // a file of the program's own
+{
+    int i = open(path, O_RDONLY, 0), k;
+    if (i < 0) {
+        puts_(path);
+        puts_(" is missing");
+    }
+    flush();
+    while (i >= 0 && !g_broken && (k = read(i, g_buf, BUF)) > 0)
+        send(g_buf, k);
+    if (i >= 0)
+        close(i);
+}
+
+// The script PHOTO, which the page asks for when a picture is about to be sent, and behind it the mode of the desktop
+// on the screen and its four colours, which are kept in the home of whoever has started it
+void converter()
+{
+    struct stat st;
+    char *p, *q;
+    int i, mode = 1;
+    strcpy(g_line, "25,0,15,2");
+    if (stat("/tmp/.deskmode", &st) == 0 && load("/tmp/.deskmode", g_buf, 40) > 5) {
+        mode = g_buf[5] - '0';
+        load("/etc/passwd", g_buf, BUF);
+        for (p = g_buf; *p; p = q) {                            // name:x:uid:gid:who:home:shell
+            for (q = p; *q && *q != '\n'; q++)
+                ;
+            if (*q)
+                *q++ = 0;
+            for (i = 0; *p && i < 2; p++)
+                i += *p == ':';
+            if (!*p || (unsigned)atoi(p) != st.st_uid)
+                continue;
+            for (i = 0; *p && i < 3; p++)
+                i += *p == ':';
+            strcpy(g_path, "/");
+            if (strlen(p) < 90)
+                strcpy(g_path, p);
+            for (p = g_path; *p && *p != ':'; p++)
+                ;
+            strcpy(p, "/.deskrc");
+            if (load(g_path, g_buf, 200) > 5 && has(g_buf, "pens ")) {
+                for (i = 0, p = g_buf + 5; (*p >= '0' && *p <= '9') || (*p == ' ' && i < 3); p++)
+                    i += *p == ' ';
+                *p = 0;
+                if (i == 3 && p < g_buf + 20) {
+                    strcpy(g_line, g_buf + 5);
+                    for (p = g_line; *p; p++)
+                        if (*p == ' ')
+                            *p = ',';
+                }
+            }
+            break;
+        }
+    }
+    head("200 OK", "text/javascript; charset=utf-8");
+    puts_("\r\n");
+    copy(PHOTO);
+    puts_("\nphoto.pens(");
+    putn(mode & 3);
+    put(',');
+    puts_(g_line);
+    puts_(")\n");
+    flush();
+}
+
 // The page of the folder g_path: the file PAGE, and behind it a call of its script for each entry. The browser sorts and
 // shows them, so nothing has to be kept here, and a name is only ever text there.
 void folder(int body)
 {
     char name[20], t[24], *p;
     struct stat st;
-    int n = strlen(g_path), fd, sd, i, k;
+    int n = strlen(g_path), fd, sd;
     if (stat(g_path[0] ? g_path : "/", &st) < 0 || (fd = opendir(g_path[0] ? g_path : "/")) < 0) {
         fault("This folder");
         return;
@@ -153,14 +221,7 @@ void folder(int body)
     head("200 OK", "text/html; charset=utf-8");
     puts_("\r\n");
     if (body) {
-        i = open(PAGE, O_RDONLY, 0);
-        if (i < 0)
-            puts_("/usr/share/webshare/page.html is missing");
-        flush();
-        while (i >= 0 && !g_broken && (k = read(i, g_buf, BUF)) > 0)
-            send(g_buf, k);
-        if (i >= 0)
-            close(i);
+        copy(PAGE);
         puts_("<script>\n");
     }
     while (body && !g_broken && readdir(fd, name) > 0) {
@@ -328,7 +389,7 @@ void request()                          // what g_c wants
     char verb[8];
     const char *v;
     unsigned long length = 0;
-    int i, n, known = 0, login, ask = 0, chunked = 0, body;
+    int i, n, known = 0, login, pic, ask = 0, chunked = 0, body;
     struct stat st;
     g_broken = g_on = 0;
     if (line() <= 0)
@@ -337,6 +398,7 @@ void request()                          // what g_c wants
         verb[i] = g_line[i];
     verb[i] = 0;
     login = !strcmp(verb, "POST") && has(g_line + i, " /?login ");
+    pic = !strcmp(verb, "GET") && has(g_line + i, " /?photo.js ");
     n = strlen(g_line) < LINE - 1 && g_line[i] ? path_of(g_line + i + 1) : -1;
     for (;;) {
         i = line();
@@ -385,6 +447,10 @@ void request()                          // what g_c wants
         puts_("<h1>LinCPC</h1><p>The code that the Amstrad shows (<code>webshare -k</code>):<form method=post action='/?login'>");
         puts_("<input name=code autofocus autocomplete=off autocapitalize=off> <button>Open</button></form>");
         flush();
+        return;
+    }
+    if (pic) {
+        converter();
         return;
     }
     if (n < 0) {

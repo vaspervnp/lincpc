@@ -187,6 +187,49 @@ Examples:
  find . -type f -size +16
  find /tmp -type f -exec 'wc -l {}'
 
+@backup	files	Keep copies of the users' files on the card
+ backup [-q | -a]
+ backup -l [NAME [TEXT]]
+ backup [-y | -n] [-d DIR] -r NAME [PATH]...
+
+Without -l or -r it puts /home, /etc and /root into a zip on the SD card, /mnt/backup/YYMMDDa.zip, and reads it back.
+
+-q	say nothing
+-a	the same, unless there is one of today
+-l	what backups there are; the files in one, or those with TEXT in their path
+-r	put back files and directories of one, or all
+-y	write over files without asking; -n: never
+-d DIR	put them under DIR
+
+/etc/backup.conf may have the lines: what /home /etc /root, to /mnt/backup, keep 5.
+
+Examples:
+ backup -l 270101a letter
+ backup -r 270101a /home/cpc/letter.md
+
+It is in the package backup: cpk install backup.
+
+@story	programs	Text adventures: play a story file
+ story [-s N] FILE
+ story
+
+It plays the story files of Infocom's games and of those written with Inform: names that end in .z3, .z4, .z5, .z7 or .z8. Alone it says which there are here and in /usr/share/story.
+
+-s N	the same dice each time
+
+In a story a few words say what to do: LOOK, NORTH or N, TAKE LAMP, OPEN BOX, INVENTORY or I. SAVE keeps the game in a file and RESTORE takes it up again; QUIT ends it, and so does CTRL+C.
+
+The cursor keys up and down	the lines typed before
+DEL, CTRL+U	rub out a letter, the line
+
+A story longer than 64K has to be on the SD card. A kept game is a Quetzal file, which the interpreters of other machines read too.
+
+Examples:
+ story /usr/share/story/lastdisc.z3
+ story /mnt/STORIES/ZORK1.Z3
+
+It is in the package story: cpk install story.
+
 @head	text	The first lines of a file
  head [-n N] [FILE]...
 
@@ -942,6 +985,8 @@ It is in the package mcp: cpk install mcp.
 
 Shows DIR (or the current directory) to a browser until CTRL+C: fetch, send, delete and make folders. The browser must first give the code shown here.
 
+A photograph that is sent can become a screen of the CPC on its way (.scr), for Paint and scrview.
+
 -r	read only
 -p PORT	another port
 -d	run as the service (/etc/webshare.conf)
@@ -1158,6 +1203,31 @@ Example:
 
 It is in the package cc: cpk install cc.
 
+@asm	languages	An assembler for the Z80
+ asm [-o NAME] [-p PAGES] [-l] [-s] [-g] FILE.asm
+ asm -b FILE.asm
+ asm -a FILE.asm
+
+It makes a program of LinCPC. The source is written as for RASM: labels, org equ db dw ds align include incbin, if ifdef else endif, macro mend, repeat rend.
+
+-b	the bytes alone, as org says: FILE.bin
+-a	the same with AMSDOS's header, for cpcrun
+-o NAME	the file's name
+-p PAGES	its memory in 256-byte pages (4)
+-l	a listing, FILE.lst
+-s	its labels, FILE.sym
+-g	a map for the debugger cdb, FILE.map
+-I DIR	one more place for include files
+-D NAME=N	a label
+
+A program begins at the label start. With include "crt0.asm" first and include "libc.asm" last it has the C library (the package cc) and begins at _main. include "lincpc.inc" gives the kernel's numbers and SYS.
+
+Examples:
+ asm /usr/src/bars.asm -o bars
+ ./bars
+
+It is in the package asm: cpk install asm.
+
 @csc	languages	The C# compiler
  csc FILE.cs... [-o PROGRAM] [-m PAGES] [-n] [-v]
  csc NAME.csproj | DIRECTORY
@@ -1178,7 +1248,7 @@ It is in the package csc: cpk install csc.
 @code	languages	An editor for C++ and C# projects
  code [DIRECTORY | PROJECT | FILE]
 
-Edits the files of a project, builds it and runs it, and goes to the line of a mistake. C++ is built by cc, C# by csc, or on a PC with rbuild.
+Edits the files of a project, builds it and runs it, and goes to the line of a mistake. C++ is built by cc, C# by csc, or on a PC with rbuild; a file in assembly by asm.
 
 ESC	all commands, and help
 ^S ^O	save, the files

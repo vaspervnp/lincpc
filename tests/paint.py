@@ -1062,8 +1062,8 @@ def main():
         x, y = rig.win("Settings")[:2]
         k = 8 if s.cpc.mode == 0 else 4
         for _ in range(n):
-            rig.click((x + 8) * k, y + 10 + 80, 60)
-        rig.click((x + 30) * k, y + 10 + 108, 200)
+            rig.click((x + 8) * k, y + 19 + 80, 60)
+        rig.click((x + 30) * k, y + 19 + 108, 200)
 
     def settings_away():
         x, y, w = rig.win("Settings")[:3]
@@ -1081,7 +1081,7 @@ def main():
     check("Cancel: the desktop stays in Mode 1, and so does the picture",
           s.cpc.mode == 1 and not differ(rig, pic) and rig.says() == "The picture stays, in Mode 1", lambda: (s.cpc.mode, rig.says()))
     x, y = rig.win("Settings")[:2]
-    rig.click((x + 30) * 4, y + 10 + 108, 200)      # Save once more
+    rig.click((x + 30) * 4, y + 19 + 108, 200)      # Save once more
     rig.wait(rig.asked, 60)
     rig.answer("Clear it")
     ok = rig.wait(lambda: s.cpc.mode == 0 and rig.mode() == 0, 60)

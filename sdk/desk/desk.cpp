@@ -220,6 +220,8 @@ int g_remode;                           // 1: the screen is to be opened in anot
 char g_bank[16];                        // the text bank, the windows' pictures', the screen's,
                                         // &bank_set, &cur_bank
 int g_tbank;                            // the text bank: what grids and menus hold
+int g_dict;                             // the bank with the menus' words in another language (plan item 248: word, tr),
+char g_lang[3];                         // 0: they stay as they are; "lang el" in ~/.deskrc
 enum { NWB = 4 };                       // banks for the windows' own pictures, at most
 char g_wb[NWB];
 int g_nwb;
@@ -276,6 +278,8 @@ int setup_pic()
     }
     int nb = 1;                         // (the text bank)
     g_tbank = g_bank[nb - 1] & 255;
+    if (g_lang[0])                      // (the menus' words)
+        g_dict = g_bank[nb++] & 255;
     for (int i = 0; i < g_nwb; i++)     // then the windows' pictures'
         g_wb[i] = g_bank[nb + i];
     nb += g_nwb;
@@ -504,6 +508,125 @@ int u8next(const char **s)
 }
 
 // (A Greek letter's glyph, after the 95 of ASCII in font4: pic.asm's p_grk, tools/mkfont4.py.)
+
+// ---- the menus' language (plan item 248) ---------------------------------------------------------
+// What programs give as a title, a menu, a button or a label is looked up here, so they know nothing of it, and those
+// that are written later are in that language as far as its list has their words. tools/mklang.py makes the list, which is
+// in a bank of its own; its Greek letters are single bytes from 128 on, else half of a label would have no room.
+void dget(int at, char *to, int n) { desk_call(g_pic + 12, g_dict, at, (int)to, n, 0); }
+
+void dict_load()
+{
+    char b[200];
+    int fd, n, at = 0x4000;
+    strcpy(b, "/usr/share/desk/lang/");
+    strcat(b, g_lang);
+    fd = open(b, O_RDONLY, 0);
+    while (fd >= 0 && at < 0x7F00 && (n = read(fd, b, 200)) > 0) {
+        if (at == 0x4000 && memcmp(b, "LG\1", 3))
+            break;
+        pput(g_dict, at, b, n, 1);
+        at += n;
+    }
+    if (fd >= 0)
+        close(fd);
+    if (at < 0x4300)
+        g_dict = 0;
+}
+
+int word(char *s, int size)             // s in the other language, if the list has it: 1. Numbers stay in their places
+{
+    char k[64], was[64], e[72], *d = was, *t;
+    int n = 0, h, h2, at, all = strlen(s), m = all;
+    if (all > 61)
+        return 0;
+    strcpy(was, s);
+    while (m && s[m - 1] == ' ')        // (blanks behind it, which wipe out what was longer, stay)
+        m--;
+    for (t = s; t < s + m; t++)
+        if (*t < '0' || *t > '9')
+            k[n++] = *t;
+        else if (t == s || t[-1] < '0' || t[-1] > '9')
+            k[n++] = '#';
+    if (n < 2)
+        return 0;
+    h = memsum(k, n);
+    h2 = memsum(k + 1, n - 1);
+    dget(0x4004 + (h & 255) * 2, (char *)&at, 2);
+    for (; at; at += e[0]) {
+        dget(at, e, 70);
+        if (!e[0])
+            return 0;
+        if (e[1] == (h >> 8 & 255) && e[2] == (h2 & 255) && e[3] == (h2 >> 8 & 255) && e[4] == n)
+            break;
+    }
+    if (!at)
+        return 0;
+    for (n = 0, t = e + 5; *t && n < size - 1; t++) {
+        if (*t == '#') {
+            while (*d && (*d < '0' || *d > '9'))
+                d++;
+            if (*d) {
+                while (*d >= '0' && *d <= '9' && n < size - 1)
+                    s[n++] = *d++;
+                continue;
+            }
+        }
+        s[n++] = *t;
+    }
+    while (m < all && n < all && n < size - 1)
+        s[n++] = ' ';
+    s[n] = 0;
+    return 1;
+}
+
+void tr(char *s, int size)              // the same; of "Paint - x.scr" and "Windows: Black" each half by itself
+{
+    char a[60], b[60], *p = s;
+    int n;
+    if (!g_dict || !*s || word(s, size))
+        return;
+    for (; *p && memcmp(p, ": ", 2) && memcmp(p, " - ", 3); p++)
+        ;
+    n = p - s;
+    if (!*p || !n || strlen(s) > 57)
+        return;
+    strcpy(b, p);
+    memcpy(a, s, n);
+    a[n] = 0;
+    if (word(a, size) | word(b + (*p == ':' ? 2 : 3), 40)) {
+        scpy(s, a, size);
+        n = strlen(s);
+        scpy(s + n, b, size - n);
+    }
+}
+
+void tr_menu(char *s, int size)         // "File|Open|Quit", each; as it was when they have no room
+{
+    char o[64], w[40], *p = s, *q;
+    int n;
+    if (!g_dict || word(s, size))       // (a menu may be in the list as a whole: with shorter words)
+        return;
+    o[0] = 0;
+    for (;;) {
+        for (q = p; *q && *q != '|'; q++)
+            ;
+        n = q - p;
+        if (n > 38)
+            return;
+        memcpy(w, p, n);
+        w[n] = 0;
+        tr(w, 40);
+        if (strlen(o) + strlen(w) + 2 > size)
+            return;
+        strcat(o, w);
+        if (!*q)
+            break;
+        strcat(o, "|");
+        p = q + 1;
+    }
+    strcpy(s, o);
+}
 
 // text in the 4x8 font, in the pens of pens(), at most n characters (UTF-8: Greek letters drawn,
 // other characters past ASCII a ?)
@@ -759,10 +882,12 @@ void draw_ctl(Win *w, int k)
     } else if (c->kind == C_BUTTON) {
         bbox(x, y, c->w, 12, c->down ? P2 : P0);
         int n = strlen(c->text);
-        if (n > c->w - 2)
-            n = c->w - 2;
+        if (n > c->w - 1)
+            n = c->w - 1;
         pens(1, c->down ? 2 : 0);
-        btext(x + (c->w - n) / 2, y + 2, c->text, n);
+        btext(x + (n > c->w - 2 ? 1 : (c->w - n) / 2), y + 2, c->text, n);
+        if (n > c->w - 2)               // (the last letter's blank pixel lies where the line is)
+            bframe(x, y, c->w, 12);
     } else if (c->kind == C_ICON) {
         if (c->down)
             bfill(x, y, 2, 7, P2);
@@ -1651,6 +1776,10 @@ void read_rc()
     g_bg = pb[bg >= 0 && bg <= 3 ? bg : 1];
     at = 0;
     int mode = 1;
+    g_lang[0] = 0;
+    for (char *p = b; *p; p++)
+        if (!memcmp(p, "lang ", 5) && p > b && p[-1] == '\n' && p[5] >= 'a')
+            memcpy(g_lang, p + 5, 2);   // (the menus' language, at the desktop's start)
     for (int k = 0; k < 4; k++) {       // (a desktop with no number: the one before's)
         int v = number_after(b, "mode ", &at);
         if (v >= 0 && v <= 2)
@@ -2079,6 +2208,7 @@ void message(char *m, int n)
         if (w->x + w->w > DW) w->x = DW - w->w;
         if (w->x < 0) w->x = 0;
         if (w->y + w->h > DH) w->y = DH - w->h;
+        tr(m + 8, 26);
         scpy(w->title, m + 8, 26);
         w->kf = -1;
         tell(pid, 'w', cid, 0, 0, 0);
@@ -2109,6 +2239,7 @@ void message(char *m, int n)
         if (w->nmenu == 4)
             return;
         m[n] = 0;
+        tr_menu(m + 3, 61);
         tput(0x4000 + i * 256 + w->nmenu * 64, m + 3, strlen(m + 3) + 1);
         if (!w->nmenu++) {
             w->h += MH;
@@ -2176,8 +2307,11 @@ void message(char *m, int n)
                 }
             }
             grid_blank(c, 0, rows - 1);
-        } else
+        } else {
+            if (k != 'F')
+                tr(m + 7, TXT);
             scpy(c->text, m + 7, TXT);
+        }
         if (k == 'F' && w->kf < 0 && !has_grid(w))     // the first field gets what is typed
             w->kf = w->nctl;                        // (with a grid: the program)
         w->nctl++;
@@ -2185,6 +2319,7 @@ void message(char *m, int n)
         return;
     }
     if (k == 'T' && !m[3]) {            // control 0: the window's title (win_title, desk 2.17)
+        tr(m + 4, 26);
         scpy(w->title, m + 4, 26);
         if (w->state == W_SHOWN)        // (the whole window was drawn: 0.4 s, at every card that Solitaire counts)
             redraw_in(i, w->x, w->y, w->w, TH);
@@ -2352,8 +2487,11 @@ void message(char *m, int n)
     }
     if (j < w->nctl && (k == 'T' || k == 'A' || k == 'Z')) {
         Ctl *c = &w->ctl[j];
-        if (k == 'T')
+        if (k == 'T') {
+            if (c->kind != C_FIELD)
+                tr(m + 4, TXT);
             scpy(c->text, m + 4, TXT);
+        }
         else if (k == 'A' && c->kind == C_LIST && c->n < LMAX)
             scpy(item(c, c->n++), m + 4, ITW);
         else if (k == 'Z') {
@@ -2456,7 +2594,7 @@ unsigned g_akey[3];                     // the list's size, time and date when t
 
 void read_apps()
 {
-    char name[16], path[48], b[100];
+    char name[16], path[48], b[140], cat[12];
     struct stat st;
     if (stat("/var/lib/cpk/status", &st) < 0)
         memset(&st, 0, sizeof st);
@@ -2482,12 +2620,13 @@ void read_apps()
         close(fd);
         if (n <= 0)
             continue;
-        b[n] = 0;
+        memset(b + n, 0, 40);           // (a word may become longer)
+        strcpy(cat, "Other");
         char *nl = strchr(b, '\n');
         if (!nl)
             continue;
         *nl = 0;
-        char *e = strchr(nl + 1, '\n'), *cat = "Other";
+        char *e = strchr(nl + 1, '\n');
         int icon = 0;
         if (e) {
             *e = 0;
@@ -2498,10 +2637,12 @@ void read_apps()
                 if (g)
                     *g = 0;
                 if (f[1])
-                    cat = f + 1;
+                    scpy(cat, f + 1, 12);
             }
             icon = icon_named(e + 1);
         }
+        tr(cat, 12);
+        tr(b, AN + 1);                  // (before they are put in order)
         int c = 0;                      // its category: one already seen, or a new one
         while (c < g_ncat && strcmp(g_cat[c], cat))
             c++;
@@ -2570,6 +2711,7 @@ void pm_text(int e, char *t, int *icon) // an entry's text, its icon + 1
 {
     if (e == E_LEAVE) {
         strcpy(t, "Leave the desktop");
+        tr(t, AN + 1);
         *icon = I_LEAVE + 1;
     } else if (e >= E_CAT) {
         strcpy(t, g_cat[e - E_CAT]);
@@ -3822,7 +3964,7 @@ int main(int argc, char **argv)
         printf("desk: no desktop module (desk -k as root, with 1MB of RAM)\n");
         return 1;
     }
-    int nb = 1;                         // the text bank, and for the windows' pictures as many
+    int nb = 1 + (g_lang[0] != 0);      // the text bank, one for the menus' words, and for the windows' pictures as many
     g_nwb = win_banks(nb);              // as leave 256K free
     while (desk_sys(9, g_bank, 0, (nb + g_nwb) << 8) < 0)
         if (!g_nwb--) {
@@ -3835,6 +3977,8 @@ int main(int argc, char **argv)
         leave();
         return 1;
     }
+    if (g_dict)
+        dict_load();
     mode_now();
     mode_tell();
     if (gfx_open(g_wm[0]) < 0) {

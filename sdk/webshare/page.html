@@ -38,6 +38,9 @@ function g(path,card,free,write){
  if(!write)return
  async function send(files){
   for(var x of files){
+   if(/^image/.test(x.type)){                                      // a photograph: as a picture of the CPC, if that is wanted
+    if(!window.photo)await new Promise(k=>{var s=document.createElement('script');s.onload=s.onerror=k;s.src='/?photo.js';document.head.append(s)})
+    if(window.photo&&!(x=await photo(x)))continue}
    var n=x.name,k=x.size>>10,w
    if(!card&&x.size>65535)return say(n+' is '+k+'K: only a folder of the SD card (/mnt) holds files over 64K')
    if(!card&&k>=free)return say(n+' is '+k+'K, and '+free+'K of memory are free')

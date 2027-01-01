@@ -30,6 +30,10 @@ int g_mode[4] = {1, 1, 1, 1};           // each desktop's screen mode: 0, 1 or 2
 int g_desk;                             // the desktop this is about, 0-3
 int g_sound;                            // the tune startx plays as the desktop starts: 0 none, 1-4
 int g_boot;                             // the desktop's login at boot (plan item 185): /etc/deskboot is there
+int g_lang;                             // the menus' language: 0 English, then the files of LANGS (plan item 248)
+char g_lng[6][3];                       // their names, "el"
+int g_nlang = 1;
+const char *LANGS = "/usr/share/desk/lang";
 const char *BOOT = "/etc/deskboot";
 char g_rc[64];
 
@@ -59,7 +63,11 @@ void load(const char *file)
             if (g_sound < 0 || g_sound > NJINGLE)
                 g_sound = 0;
         }
-        else if (!memcmp(l, "desk ", 5))        // (/tmp/.deskmode's: the desktop on the screen)
+        else if (!memcmp(l, "lang ", 5)) {
+            for (int k = 1; k < g_nlang; k++)
+                if (!memcmp(l + 5, g_lng[k], 2))
+                    g_lang = k;
+        } else if (!memcmp(l, "desk ", 5))        // (/tmp/.deskmode's: the desktop on the screen)
             g_desk = (num(l + 5) - 1) & 3;
         else if (!memcmp(l, "mode ", 5)) {      // (one number: all four desktops in it)
             char *p = l + 5;
@@ -111,6 +119,10 @@ int save()
     }
     strcat(t, "\nsound ");
     u_num(t, g_sound);
+    if (g_lang) {
+        strcat(t, "\nlang ");
+        strcat(t, g_lng[g_lang]);
+    }
     strcat(t, "\n");
     write(fd, t, strlen(t));
     close(fd);
@@ -169,8 +181,22 @@ void pen_text(char *t, int k)
     strcat(t, g_col[g_pen[k]]);
 }
 
+const char *lang_name(int k) { return !k ? "English" : !strcmp(g_lng[k], "el") ? "Greek" : g_lng[k]; }
+
+void languages()                        // which there are
+{
+    char n[20];
+    int d = opendir(LANGS);
+    while (d >= 0 && g_nlang < 6 && readdir(d, n))
+        if (strlen(n) == 2 && n[0] != '.')
+            strcpy(g_lng[g_nlang++], n);
+    if (d >= 0)
+        close(d);
+}
+
 int main(int argc, char **argv)
 {
+    languages();
     u_home(g_rc);
     strcat(g_rc, "/.deskrc");
     load(g_rc);
@@ -199,7 +225,7 @@ int main(int argc, char **argv)
         close(bfd);
     // (a window holds 10 controls: each button says what it is, and the line beside Save says
     // how they work until it has something else to say)
-    int w = win_new("Settings", 16, 16, 38, 122);
+    int w = win_new("Settings", 16, 12, 38, 122);
     char t[40];
     boot_text(t);
     int boot = ctl_button(w, 2, 1, 34, t);      // (the system's; the rest, under it, is the user's)
@@ -214,8 +240,16 @@ int main(int argc, char **argv)
     int mode = ctl_button(w, 2, 76, 34, t);
     sound_text(t);
     int sound = ctl_button(w, 2, 88, 34, t);
+    int was = g_lang;
     int msg = ctl_label(w, 2, 106, "A click: the next one");
     int ok = ctl_button(w, 26, 104, 10, "Save");
+    char m[60];                         // (the languages: a menu, for the window has its ten controls)
+    strcpy(m, "Language");
+    for (int k = 0; k < g_nlang; k++) {
+        strcat(m, "|");
+        strcat(m, lang_name(k));
+    }
+    win_menu(w, m);
     win_show(w);
     struct DeskEvent e;
     int playing = 0, got;               // playing: a tune is heard, and the sound is this program's
@@ -228,6 +262,10 @@ int main(int argc, char **argv)
             continue;
         if (e.kind == EV_CLOSE)
             break;
+        if (e.kind == EV_MENU) {
+            g_lang = e.key;
+            ctl_text(w, msg, g_nlang == 1 ? "cpk install desk-el" : lang_name(g_lang));
+        }
         if (e.kind != EV_CLICK)
             continue;
         if (e.ctl == boot) {
@@ -261,8 +299,8 @@ int main(int argc, char **argv)
                     boot_text(t);
                     ctl_text(w, boot, t);
                     ctl_text(w, msg, "Saved; boot: root's");
-                } else
-                    ctl_text(w, msg, "Saved");
+                } else                  // (the words are read when the desktop starts)
+                    ctl_text(w, msg, g_lang == was ? "Saved" : "Saved: startx again");
             }
         } else
             for (int k = 0; k < 4; k++)

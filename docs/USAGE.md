@@ -118,7 +118,7 @@ root@lincpc:/root# find /usr -name '*.c' -size +4 | sort
 root@lincpc:/root# diff -u /etc/rc /etc/rc.old | more
 ```
 
-**The manual.** `man ls` shows the page of a command, a screen at a time; `man` alone lists all 101 pages, `man -k disc` those with a word in their name or title. The package is `man` (`cpk install man`). A package can bring a page of its own in `/usr/share/man/NAME`; the form is described at the top of `tools/mkman.py`, the system's pages are in [sdk/man/pages.txt](../sdk/man/pages.txt).
+**The manual.** `man ls` shows the page of a command, a screen at a time; `man` alone lists all 104 pages, `man -k disc` those with a word in their name or title. The package is `man` (`cpk install man`). A package can bring a page of its own in `/usr/share/man/NAME`; the form is described at the top of `tools/mkman.py`, the system's pages are in [sdk/man/pages.txt](../sdk/man/pages.txt).
 
 ```
 cpc@lincpc:/home/cpc$ touch a1 a2 b1; echo a? : *1 : "a*" : x*
@@ -363,6 +363,8 @@ The browser asks for the code once and shows the directory: a click fetches a fi
 | `webshare -p 8000` | another port than 8080 |
 | `service webshare start` | in the background, as root: what `/etc/webshare.conf` says (`code`, `port`, `dir`, `write no`), `/mnt` as it comes. `webshare -k` shows its code |
 
+**Photographs** (webshare 1.2, plan item 244). When a picture is sent (JPEG, PNG, WebP, GIF: what the PC's browser can show), the page shows it first as the CPC will, and **Send it for the Amstrad** makes a `.scr` file of it that [Paint](DESKTOP.md) opens with a click in Files, and `scrview` shows on the whole screen from a console. **Colours**: 16 (Mode 0), 4 (Mode 1) or 2 (Mode 2); the page starts with the mode of the desktop that is on the screen, for Paint opens a picture on a desktop of the same mode. **of the picture** chooses the colours of the CPC's 27 that serve it best, **of the desktop** keeps the window's own. **Shades**: scattered dots, a pattern, or none (for drawings). **Size**: all of it, or as large as the screen, with a slider for the part that is kept. Three more sliders are for light, contrast and colour. **Send the file as it is** sends the file itself. The PC's browser does all this: nothing goes to another server.
+
 `curl` on the PC works too: `curl -u :k7qm2x -T game.dsk http://192.168.1.50:8080/` sends, `curl -u :k7qm2x -O http://192.168.1.50:8080/game.dsk` fetches. On the desktop it is **Files for the PC**, under Internet.
 
 It is plain http: whoever listens in your network can read the code and the files, as with telnet. Do not open its port to the internet.
@@ -494,6 +496,33 @@ After the next boot `dmesg` has the line `vfs: root file system restored from LI
 - `shutdown` (root) saves and stops; `shutdown -r` and `reboot` save and restart the CPC, which on an M4 with `AUTOEXEC.BAS` comes straight back into LinCPC.
 - The whole file is written first as `LINCPC.NEW` (and `LINCPC.LOG` removed), then renamed; every file and batch carries a checksum: if a save is cut short the other copy is used, and a damaged file is ignored (`dmesg` says so) rather than half unpacked. Delete `LINCPC.SAV` and `LINCPC.LOG` on the PC to go back to the system as built.
 - `tools/lcsav.py LINCPC.SAV [LINCPC.LOG]` lists what the files hold; `-x DIR` unpacks them, the batches after the image.
+
+**Backups.** What is above keeps the system as it is now, mistakes too. The package `backup` (`cpk install backup`; the M4 Board and a RAM expansion) keeps it as it was: `/home`, `/etc` and `/root` in one zip with its date, from which a single file comes back. As root:
+
+```
+root@lincpc:/root# backup
+/home ...
+/etc ...
+/root ...
+Reading it back ...
+/mnt/backup/270101a.zip: 143 files and directories, 212K
+root@lincpc:/root# backup -l
+270101a  2027-01-01 02:28   143 files    212K
+root@lincpc:/root# backup -l 270101a letter        what is in it, with "letter" in its path
+root@lincpc:/root# backup -r 270101a /home/cpc/letter.md
+/home/cpc/letter.md is there. Write over it? (y, n, a: all) y
+/home/cpc/letter.md
+1 put back
+```
+
+| | |
+|---|---|
+| `backup` | makes one: year, month, day and a letter are its name. It is read back and every file compared with its sum before it gets that name |
+| `backup -q`, `backup -a` | without a word; the same, unless there is one of today: a line for the end of `/etc/rc`, `backup -a &` |
+| `backup -l [NAME [TEXT]]` | what there are; the files in one |
+| `backup -r NAME [PATH]...` | puts back files and directories, or all. `-y` in front writes over what is there without asking, `-n` never does, `-d DIR` puts them under DIR instead |
+
+`/etc/backup.conf` changes what it does: `what /home /etc /root`, `to /mnt/backup`, `keep 5` (older ones than the last five are removed; 0 keeps all). Owners and rights come back with the files, times do not: LinCPC has no call that sets them. The files are stored as they are, so a PC opens the zip with any program. In it is `/etc/shadow` too: on the Amstrad root alone may read it, on a PC whoever has the card. On the desktop it is [Backups](DESKTOP.md).
 
 ## 13. More files than memory: swap
 
@@ -838,6 +867,22 @@ It takes the whole screen in Mode 0 and needs a RAM expansion; the program is 94
 | with 24 defenders: game turns a second (full speed 25), pictures in 36 s | 18.4, 172 | 22.6, 526 |
 
 The drawing itself is the same assembly in both (the scene, the font, the pictures: the C library's); what C++ saves is the work around it: no checks of every array index, no collector, calls without a runtime between. The C# game counts in bytes and shorts, as the CPC game does, so that `lcs` works its numbers out in 16 bits too ([CSHARP.md](CSHARP.md), section 8): before that it drew 149-180 pictures in those 10 s. A stage spends most of its time in the scene's assembly and the kernel; the game's own C# is about a quarter of it. Both keep the high scores in the same `~/.vrouves`.
+
+**Text adventures** (the package `story`, plan item 250). `story FILE` plays a story file of Infocom's Z-machine: those of its games, and those that people write today with Inform. In the start menu, under Games, is **The last disc**, a small adventure that comes with it, and Files opens a file that ends in `.z3`, `.z4`, `.z5` or `.z8` on the whole screen.
+
+```
+cpc@lincpc:/home/cpc$ story /usr/share/story/lastdisc.z3
+```
+
+![story](img/story.png)
+
+- Say in a few words what to do: `look`, `n` or `go north`, `take key`, `open door`, `i` for what you have. `save` asks for a file's name and `restore` takes that game up again; `quit`, or CTRL+C at once. Cursor up brings the lines typed before, and a page that is longer than the screen waits for a key.
+- Versions 3, 4, 5, 7 and 8 are played. 1, 2 (Infocom's first) and 6 (with pictures) are not, and there are no colours and no sounds but a beep.
+- **The stories are yours to bring.** Infocom's games are somebody's property; many others are free, in the Interactive Fiction Archive on the web. A file of LinCPC's own file system has 64K at most, and most stories are longer: put them on the SD card (`/mnt`).
+- A game that is kept is a Quetzal file, as other machines' interpreters write: it can go on there, and come from there.
+- **How fast**: 2,500 of a story's instructions a second, by a core in assembly (`sdk/story/zcore.asm`); in the adventure above a turn takes under a second. A long story is read from its file in pieces as it needs them, and the first turns in a new place take longer.
+
+**A story of your own.** On a PC, `tools/mkstory.py` makes a story file from a text in a small language with the form of Python ([sdk/story/lastdisc.story](../sdk/story/lastdisc.story) is the one above; what there is in the language stands at the top of the tool): `python3 tools/mkstory.py mine.story mine.z3`. Other interpreters play what it makes too.
 
 ## 19. code, an editor for projects
 

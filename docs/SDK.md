@@ -242,6 +242,31 @@ A program is assembled twice at different addresses to find what must be relocat
 
 An assembler program larger than a bank has to tell the linker what it may move: `;;unit` lines in front of its routines, `;;data` and `;;bss` in front of its data. The comment at the top of `tools/mklx.py` describes them; the compiler's output (`lcc.py -S`) is an example.
 
+### asm: the assembler on the CPC
+
+The package `asm` (plan item 251; `cpk install asm`, it needs a RAM expansion) has an assembler that runs in LinCPC:
+
+```
+cpc@lincpc:/home/cpc$ asm hello.asm
+hello: 2257 bytes of program, 183 addresses in it
+cpc@lincpc:/home/cpc$ ./hello
+```
+
+| | |
+|---|---|
+| `asm FILE.asm` | a program of LinCPC, `FILE`. The library is the one that `cc` puts in front of its programs (`/usr/lib/libc.lib`, in the package `cc`): `include "crt0.asm"` first and `include "libc.asm"` last, as above |
+| | without them a program begins at its label `start` and calls the kernel itself: `sdk/examples/bars.asm` (`/usr/src/bars.asm`), 129 bytes that draw sixteen bars |
+| `-b`, `-a` | the bytes alone, from `org` on, in `FILE.bin`; the same with the header of AMSDOS, to run on the CPC without LinCPC: `cpcrun /mnt/GAME.BIN` |
+| `-o NAME`, `-p PAGES` | the file's name; the program's private memory (4; or `lx_pages equ 9` in the source) |
+| `-l`, `-s`, `-g` | a listing (`.lst`), the labels (`.sym`), the map (`.map`) for `cdb` and `where`: section 9 |
+| `-I DIR`, `-D NAME=N` | one more place for included files (three at most); a label |
+
+**What it reads** is RASM's language as far as the sources here use it: labels with or without `:`, local ones (`.loop`) that belong to the last label before them, `@loop` inside a macro or a repeat; several statements on a line with `:` between; `org equ = db dw ds str align include incbin if ifdef ifndef ifused else elseif endif macro mend repeat rend assert`; numbers as `#FF`, `0xFF`, `0FFh`, `%1010`, `'a'`, and `$`; the signs of C, which bind as in C but for the comparisons, all of one rank as in RASM; `hi()` and `lo()`; the instructions of the Z80 that Zilog did not write down (`ixh`, `sll`, `out (c),0`). Small and capital letters are the same.
+
+**What is different.** A sum has 16 bits and no sign: `1-2 < 3` is not so. What `if`, `ds`, `repeat` and `org` look at must be known where they stand. There are no colours, no banks and no crunchers of RASM's. Half an address of a program cannot be moved and is a mistake, as in `mklx`.
+
+**How much and how fast.** It reads the source twice, 25 to 30 ms a line in all: a source of 900 lines takes half a minute. There is room for about 600 labels of one's own. A program has to fit in a bank (15,872 bytes); larger ones, in parts, are made on the PC. `make test-asm` holds it against RASM: each instruction, the system's own sources, and a thousand programs made at random.
+
 ## 6. The executable file
 
 ```

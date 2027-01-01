@@ -158,6 +158,9 @@ $(BUILD)/utils/DIFF: sdk/utils/diff.cpp sdk/utils/out.h sdk/include/lincpc.inc $
 $(BUILD)/utils/MAN: sdk/man/man.cpp sdk/utils/out.h sdk/include/lincpc.inc $(SDKSRC)
 	@mkdir -p $(BUILD)/utils
 	$(PYTHON) tools/lcc.py $< -o $@ --pages 16
+$(BUILD)/utils/BACKUP: sdk/utils/backup.cpp sdk/utils/out.h sdk/desk/crc.h $(BUILD)/desk/crcb.h sdk/include/lincpc.inc $(SDKSRC)
+	@mkdir -p $(BUILD)/utils
+	$(PYTHON) tools/lcc.py sdk/utils/backup.cpp -o $@ -I $(BUILD)/desk --pages 41
 $(BUILD)/utils/man.db: sdk/man/pages.txt tools/mkman.py
 	$(PYTHON) tools/mkman.py $@
 # print (plan item 233): lpr, its queue, and Print on the desktop
@@ -763,6 +766,44 @@ $(BUILD)/desk/SCRVIEW: sdk/include/lincpc.inc $(SDKSRC) sdk/desk/scrview.cpp sdk
 $(BUILD)/desk/DESKSNAKE: sdk/include/lincpc.inc $(SDKSRC) sdk/desk/snake.cpp sdk/include/desk.h
 	@mkdir -p $(BUILD)/desk
 	$(PYTHON) tools/lcc.py sdk/desk/snake.cpp -o $@ --pages 8
+# Text adventures (plan item 250): story, an interpreter for Infocom's story files, and a small one of our own
+$(BUILD)/story/zcore.h: sdk/story/zcore.asm tools/mkblob.py
+	@mkdir -p $(BUILD)/story
+	$(PYTHON) tools/mkblob.py sdk/story/zcore.asm $@ zcore gaps
+$(BUILD)/story/STORY: sdk/include/lincpc.inc $(SDKSRC) $(wildcard sdk/story/*.cpp sdk/story/*.h) sdk/utils/out.h $(BUILD)/story/zcore.h
+	$(PYTHON) tools/lcc.py sdk/story/story.cpp -o $@ -I $(BUILD)/story --pages 96
+$(BUILD)/story/lastdisc.z3: sdk/story/lastdisc.story tools/mkstory.py
+	@mkdir -p $(BUILD)/story
+	$(PYTHON) tools/mkstory.py sdk/story/lastdisc.story $@
+# An assembler that runs on the CPC (plan item 251)
+$(BUILD)/asm/wordb.h: sdk/asm/word.asm tools/mkblob.py
+	@mkdir -p $(BUILD)/asm
+	$(PYTHON) tools/mkblob.py sdk/asm/word.asm $@ word
+$(BUILD)/asm/ASM: sdk/include/lincpc.inc $(SDKSRC) sdk/asm/asm.cpp sdk/utils/out.h $(BUILD)/asm/wordb.h
+	$(PYTHON) tools/lcc.py sdk/asm/asm.cpp -o $@ -I $(BUILD)/asm --pages 96
+$(BUILD)/asm/CMP: sdk/include/lincpc.inc $(SDKSRC) tests/asm/cmp.cpp
+	@mkdir -p $(BUILD)/asm
+	$(PYTHON) tools/lcc.py tests/asm/cmp.cpp -o $@
+# the menus' words in Greek (plan item 248)
+$(BUILD)/desk/el: sdk/desk/lang/el.txt tools/mklang.py
+	$(PYTHON) tools/mklang.py sdk/desk/lang/el.txt $@
+# Books (plan item 247)
+$(BUILD)/desk/EPUB: sdk/include/lincpc.inc $(SDKSRC) sdk/desk/epub.cpp sdk/desk/unzip.h sdk/desk/letters.h $(BUILD)/desk/inflateb.h $(BUILD)/desk/hop.h
+	@mkdir -p $(BUILD)/desk
+	$(PYTHON) tools/lcc.py sdk/desk/epub.cpp -o $@ -I $(BUILD)/desk --pages 86
+$(BUILD)/desk/DESKBOOK: sdk/include/lincpc.inc $(SDKSRC) sdk/desk/bookwin.cpp sdk/desk/util.h sdk/desk/keys.h sdk/desk/filedlg.h sdk/include/desk.h
+	@mkdir -p $(BUILD)/desk
+	$(PYTHON) tools/lcc.py sdk/desk/bookwin.cpp -o $@ --pages 23
+# Backups (plan item 246)
+$(BUILD)/desk/DESKBACK: sdk/include/lincpc.inc $(SDKSRC) sdk/desk/backwin.cpp sdk/desk/util.h sdk/desk/keys.h sdk/include/desk.h
+	@mkdir -p $(BUILD)/desk
+	$(PYTHON) tools/lcc.py sdk/desk/backwin.cpp -o $@ --pages 21
+# Find (plan item 245)
+$(BUILD)/desk/hop.h: sdk/desk/hop.asm tools/mkblob.py
+	@mkdir -p $(BUILD)/desk
+	$(PYTHON) tools/mkblob.py sdk/desk/hop.asm $@ hop
+$(BUILD)/desk/DESKFIND: sdk/include/lincpc.inc $(SDKSRC) sdk/desk/finder.cpp $(BUILD)/desk/hop.h sdk/desk/util.h sdk/desk/opener.h sdk/desk/keys.h sdk/include/desk.h
+	$(PYTHON) tools/lcc.py sdk/desk/finder.cpp -o $@ -I $(BUILD)/desk --pages 41
 $(BUILD)/desk/DESKFILE: sdk/include/lincpc.inc $(SDKSRC) sdk/desk/files.cpp sdk/desk/bin.h sdk/desk/util.h sdk/desk/opener.h sdk/include/desk.h
 	@mkdir -p $(BUILD)/desk
 	$(PYTHON) tools/lcc.py sdk/desk/files.cpp -o $@ --pages 17
@@ -814,13 +855,13 @@ $(REPO)/INDEX: $(BUILD)/LCLOW.BIN $(BUILD)/kexec/KEXEC $(BUILD)/cpk/CPK $(BUILD)
                $(BUILD)/desk/DESKCALC $(BUILD)/desk/XLSX sdk/desk/calc.app \
                $(BUILD)/desk/DESKDOC $(BUILD)/desk/DOCX sdk/desk/docedit.app $(BUILD)/desk/DESKMAIL sdk/desk/mail.app \
                $(BUILD)/desk/DESKWEB $(BUILD)/desk/WEBPASS $(BUILD)/desk/GIFPIC sdk/desk/web.app $(BUILD)/desk/DESKSNAKE sdk/desk/snake.app \
-               $(BUILD)/desk/DESKPNT $(BUILD)/desk/SCRVIEW sdk/desk/paint.app \
+               $(BUILD)/desk/DESKPNT $(BUILD)/desk/SCRVIEW sdk/desk/paint.app $(BUILD)/utils/BACKUP $(BUILD)/desk/DESKBACK sdk/desk/backups.app $(BUILD)/desk/DESKFIND sdk/desk/find.app $(BUILD)/desk/DESKBOOK $(BUILD)/desk/EPUB sdk/desk/books.app $(BUILD)/desk/el $(BUILD)/story/STORY $(BUILD)/story/lastdisc.z3 sdk/story/story.app $(BUILD)/asm/ASM sdk/include/lincpc.inc sdk/examples/hello.asm sdk/examples/bars.asm \
                $(BUILD)/desk/DESKMUS $(BUILD)/desk/DESKPLR $(BUILD)/play/PLAYAY $(BUILD)/play/YMOPEN sdk/desk/player.app $(BUILD)/PLAY $(SONGS) $(BUILD)/desk/DESKSOL $(BUILD)/desk/DESKMINE $(BUILD)/desk/DESKCHES $(BUILD)/desk/NETCHESS $(BUILD)/desk/CHESWIRE sdk/desk/netchess.app \
                $(BUILD)/ZIP $(BUILD)/UNZIP $(BUILD)/desk/DESKZIP $(BUILD)/desk/DESKSLID $(BUILD)/desk/SLIDES \
                $(BUILD)/desk/DESKCAL $(BUILD)/desk/CALWATCH sdk/desk/calendar.auto $(BUILD)/desk/DESKCONT sdk/desk/contacts.app $(BUILD)/desk/DESKNEWS $(BUILD)/desk/DESKWTHR sdk/desk/news.app sdk/desk/weather.app $(BUILD)/desk/DESKMAPS \
                $(foreach a,music solitaire mines chess zip slides calendar maps,sdk/desk/$(a).app) \
                $(BUILD)/MAIL $(BUILD)/mcp/MCPD $(BUILD)/mcp/tools.json \
-               $(BUILD)/sb/SB $(BUILD)/sb/SBC $(BUILD)/sb/sbrt $(BUILD)/sb/SBSPRITE $(BUILD)/desk/DESKSB $(BUILD)/desk/CALCULAT sdk/desk/calculator.app sdk/desk/sbedit.app $(BUILD)/sb/help.txt $(BUILD)/sb/HELP.HLP $(BUILD)/desk/SBHELP sdk/desk/sbhelp.app $(wildcard sdk/sb/examples/*)
+               $(BUILD)/sb/SB $(BUILD)/sb/SBC $(BUILD)/sb/sbrt $(BUILD)/sb/SBSPRITE $(BUILD)/desk/DESKSB $(BUILD)/desk/DESKFORM sdk/desk/sbform.app $(BUILD)/desk/CALCULAT sdk/desk/calculator.app sdk/desk/sbedit.app $(BUILD)/sb/help.txt $(BUILD)/sb/HELP.HLP $(BUILD)/desk/SBHELP sdk/desk/sbhelp.app $(wildcard sdk/sb/examples/*)
 	$(PYTHON) tools/mkrepo.py --repo $(REPO)
 
 # ---- 3. ROM images ---------------------------------------------------------------
@@ -1023,6 +1064,23 @@ test-zip: $(DSK) $(DESKPRG) $(BUILD)/ZIP $(BUILD)/UNZIP $(BUILD)/desk/DESKZIP $(
 # .ym files and .pt3 modules (plan item 238)
 test-playay: $(DSK) $(BUILD)/PLAY $(BUILD)/play/PLAYAY $(BUILD)/play/YMOPEN $(BUILD)/cpcemu576/libcpcheadless.so
 	CPCEMU_DIR=$(BUILD)/cpcemu576 $(PYTHON) tests/playay.py
+# backups (plan item 246): on the PC, in 1984 with EMU1984=; the window in the emulator
+test-backup: $(DSK) $(BUILD)/utils/BACKUP
+	$(PYTHON) tests/backup.py
+test-asm: $(DSK) $(BUILD)/asm/ASM $(BUILD)/asm/CMP $(CCDISC)/LIBC.LIB $(BUILD)/code/CODE $(BUILD)/code/CODEMK $(BUILD)/code/CDB $(BUILD)/desk/DESK $(BUILD)/desk/STARTX $(BUILD)/desk/kmod.bin $(BUILD)/cpcemu1m/libcpcheadless.so
+	CPCEMU_DIR=$(BUILD)/cpcemu1m $(PYTHON) tests/asm.py
+test-story: $(DSK) $(BUILD)/story/STORY $(BUILD)/story/lastdisc.z3 $(BUILD)/utils/DIFF $(BUILD)/desk/DESKFILE $(BUILD)/desk/DESK $(BUILD)/desk/STARTX $(BUILD)/desk/kmod.bin $(BUILD)/cpcemu1m/libcpcheadless.so
+	CPCEMU_DIR=$(BUILD)/cpcemu1m $(PYTHON) tests/story.py
+test-sbform: $(DSK) $(BUILD)/desk/DESKFORM $(BUILD)/desk/DESKSB $(BUILD)/desk/DESKTERM $(BUILD)/sb/SB $(BUILD)/sb/help.txt $(BUILD)/desk/DESK $(BUILD)/desk/STARTX $(BUILD)/desk/kmod.bin $(BUILD)/cpcemu1m/libcpcheadless.so
+	CPCEMU_DIR=$(BUILD)/cpcemu1m $(PYTHON) tests/sbform.py
+test-desklang: $(DSK) $(BUILD)/desk/el $(BUILD)/desk/DESKFILE $(BUILD)/desk/DESKSET $(BUILD)/desk/DESKNOTE $(BUILD)/desk/DESKFIND $(BUILD)/desk/DESK $(BUILD)/desk/STARTX $(BUILD)/desk/kmod.bin $(BUILD)/cpcemu1m/libcpcheadless.so
+	CPCEMU_DIR=$(BUILD)/cpcemu1m $(PYTHON) tests/desklang.py
+test-book: $(DSK) $(BUILD)/desk/EPUB $(BUILD)/desk/DESKBOOK $(BUILD)/desk/DESKOPEN $(BUILD)/desk/DESKFILE $(BUILD)/desk/DESK $(BUILD)/desk/STARTX $(BUILD)/desk/kmod.bin $(BUILD)/cpcemu1m/libcpcheadless.so
+	CPCEMU_DIR=$(BUILD)/cpcemu1m $(PYTHON) tests/book.py
+test-deskback: $(DSK) $(BUILD)/desk/DESKBACK $(BUILD)/utils/BACKUP $(BUILD)/desk/DESK $(BUILD)/desk/STARTX $(BUILD)/desk/kmod.bin $(BUILD)/cpcemu1m/libcpcheadless.so
+	CPCEMU_DIR=$(BUILD)/cpcemu1m $(PYTHON) tests/deskback.py
+test-deskfind: $(DSK) $(BUILD)/desk/DESKFIND $(BUILD)/desk/DESKFILE $(BUILD)/desk/DESKNOTE $(BUILD)/desk/DESK $(BUILD)/desk/STARTX $(BUILD)/desk/kmod.bin $(BUILD)/cpcemu1m/libcpcheadless.so
+	CPCEMU_DIR=$(BUILD)/cpcemu1m $(PYTHON) tests/deskfind.py
 test-deskplayer: $(DSK) $(BUILD)/desk/DESKPLR $(BUILD)/desk/DESKOPEN $(BUILD)/desk/DESK $(BUILD)/desk/STARTX $(BUILD)/PLAY $(BUILD)/dawn.mus \
                  $(BUILD)/play/PLAYAY $(BUILD)/play/YMOPEN $(BUILD)/cpcemu1m/libcpcheadless.so
 	CPCEMU_DIR=$(BUILD)/cpcemu1m $(PYTHON) tests/deskplayer.py
@@ -1258,6 +1316,10 @@ test-sb: $(DSK) $(BUILD)/sb/SB $(BUILD)/sb/SBSPRITE $(BUILD)/cpcemu576/libcpchea
 $(BUILD)/desk/DESKSB: sdk/include/lincpc.inc $(SDKSRC) sdk/desk/sbedit.cpp sdk/desk/edit.h sdk/desk/filedlg.h sdk/desk/util.h sdk/include/desk.h
 	@mkdir -p $(BUILD)/desk
 	$(PYTHON) tools/lcc.py sdk/desk/sbedit.cpp -o $@ --pages 41
+# the designer of windows (plan item 249), which the editor's Run, Window starts
+$(BUILD)/desk/DESKFORM: sdk/include/lincpc.inc $(SDKSRC) sdk/desk/sbform.cpp sdk/desk/pix.h $(BUILD)/desk/pixb.h $(BUILD)/desk/font4.h \
+                        sdk/desk/util.h sdk/desk/clip.h sdk/include/desk.h sdk/include/deskdraw.h
+	$(PYTHON) tools/lcc.py sdk/desk/sbform.cpp -o $@ -I $(BUILD)/desk --pages 32
 # the help of SuperBASIC (plan item 165): one source, sdk/sb/help.src, makes the words' list for
 # desksb (help.txt) and the book of pages, links and an index (HELP.HLP) that sbhelp shows
 $(BUILD)/sb/HELP.HLP $(BUILD)/sb/help.txt: sdk/sb/help.src tools/mksbhelp.py
@@ -1353,5 +1415,5 @@ clean:
 	rm -f $(BUILD)/*.BIN $(BUILD)/*.sym $(BUILD)/*.cpr $(BUILD)/*.rom $(BUILD)/*.bin
 	rm -rf $(DIST)
 
-.PHONY: test-stacks test-live test-sbc test-boxedit test-deskplayer test-playay test-news test-desknews test-deskcont test-webscreen test-deskdisc test-dsk test-print test-deskprint hwtest test-hwtest test-bin test-chessnet test-utils test-webshare test-reader test-deskweb test-maps test-deskmaps community site test-web test-community test-deskcomm mcp test-mcp test-deskcs test-charts test-chess all dsk rom src hdb games apps sprites hellendb check test test-gif test-keep test-paint test-music test-deskgames test-slides test-zip test-deskcal test-webpic test-deskmode test-winsize test-sb test-sbdesk test-sh test-savepace test-savenet test-webcs test-games test-cpcrun test-cpcrun1984 test-ramusr test-cpkcache test-ldcard test-svboot test-csspeed test-sdk test-parts test-cc test-cc-native test-fm \ test-irc test-joe test-desklogin test-sbwin test-deskedit test-deskplay test-termkeys
+.PHONY: test-asm test-story test-sbform test-desklang test-book test-backup test-deskback test-deskfind test-stacks test-live test-sbc test-boxedit test-deskplayer test-playay test-news test-desknews test-deskcont test-webscreen test-deskdisc test-dsk test-print test-deskprint hwtest test-hwtest test-bin test-chessnet test-utils test-webshare test-reader test-deskweb test-maps test-deskmaps community site test-web test-community test-deskcomm mcp test-mcp test-deskcs test-charts test-chess all dsk rom src hdb games apps sprites hellendb check test test-gif test-keep test-paint test-music test-deskgames test-slides test-zip test-deskcal test-webpic test-deskmode test-winsize test-sb test-sbdesk test-sh test-savepace test-savenet test-webcs test-games test-cpcrun test-cpcrun1984 test-ramusr test-cpkcache test-ldcard test-svboot test-csspeed test-sdk test-parts test-cc test-cc-native test-fm \ test-irc test-joe test-desklogin test-sbwin test-deskedit test-deskplay test-termkeys
 	test-hdb test-hdb-cpc test-neofetch test-service test-cs test-snake test-code test-csc test-where test-areas test-trace test-cdb test-gfx test-snd test-romboot test-crypto test-sshd test-autosave test-kexec sshd sshd-pc test-vrouves test-editmd test-curl test-browse test-mail test-desk test-xlsx test-docx test-lang test-pccs pc-vrouves pc-comet lang desk code csc net sdk clean rvm win1984 mailbridge-setup

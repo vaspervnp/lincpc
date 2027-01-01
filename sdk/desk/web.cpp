@@ -2930,7 +2930,7 @@ int main(int argc, char **argv)
     setnice(0, 19);
     g_win = win_new("Web", 4, 6, C0 + 5, 14 + R0 * 7 + 11);
     win_adapt(g_win);                  // (it lays its window out for its size: plan item 174)
-    win_menu(g_win, "Web|Back (LEFT)|Reload (r)|With its programs (j)|FrogFind (h)|Quit");
+    win_menu(g_win, "Web|Back (LEFT)|Reload (r)|Programs (j)|FrogFind (h)|Quit");
     win_menu(g_win, "Go|Address (g)|Search (s)");
     win_menu(g_win, "Picture|Nearer (+)|Farther (-)");
     g_grid = ctl_sgrid(g_win, 1, 14, C0, R0);

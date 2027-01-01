@@ -312,7 +312,7 @@ int main(int argc, char **argv)
     const char *names[5] = {"Open", "Take out", "All", "Add", "Remove"};
     int x = 1;
     for (int k = 0; k < 5; k++) {
-        int w = strlen(names[k]) + 2;
+        int w = strlen(names[k]) + 2 + (k == 0 || k == 3);      // (Greek needs a letter more: plan item 248)
         g_b[k] = ctl_button(g_win, x, 1, w, names[k]);
         x += w + 1;
     }

@@ -474,13 +474,13 @@ int main(int argc, char **argv)
     if (g_win < 0)
         return 1;
     win_adapt(g_win);
-    win_menu(g_win, "Game|Games...|Offer: I am white|Offer: I am black|Ask...|Quit");
+    win_menu(g_win, "Game|Games...|Offer: I'm white|Offer: I'm black|Ask...|Quit");
     win_menu(g_win, "Play|Draw?|Resign");
     win_select(g_win);
     g_st = ctl_label(g_win, 43, 2, "");
     g_lv = ctl_label(g_win, 43, 11, "");
     g_grid = ctl_grid(g_win, 43, 22, WIDE, LINES);
-    g_b[0] = ctl_button(g_win, 43, 117, 7, "Games");
+    g_b[0] = ctl_button(g_win, 43, 117, 7, "List");
     g_b[1] = ctl_button(g_win, 51, 117, 6, "Turn");
     if (make(mode) < 0) {
         printf("netchess: no memory for the board\n");

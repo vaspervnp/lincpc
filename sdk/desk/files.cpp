@@ -9,7 +9,7 @@
 // goes to the program that its name asks for (opener.h), or to Notepad. Zip puts what is chosen into a
 // zip beside it. Parent goes up, Home to the user's home; the cursor keys move the choice and the list
 // follows it. Delete puts what is chosen into the bin (bin.h), and Bin shows that: there Restore puts a
-// thing back where it was, Delete and Empty take one or all of them away for good.
+// thing back where it was, Delete and Empty take one or all of them away for good. The menu Find starts finder.cpp.
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -25,7 +25,7 @@
 
 // The window's size is the user's (plan item 172): 16 rows of 40 columns as it comes, as many as
 // fit the window after that, up to the whole desktop's (g_cols x g_rows).
-enum { NMAX = 80, COLS = 75, ROWS = 18, C0 = 40, R0 = 16 };
+enum { NMAX = 80, COLS = 75, ROWS = 18, C0 = 42, R0 = 16 };
 int g_cols = C0, g_rows = R0;
 char g_name[NMAX][16];
 unsigned g_size[NMAX];
@@ -161,7 +161,7 @@ void show()
 
 void buttons()                          // for a directory or the bin, side by side in a narrow window
 {
-    const char *w = g_bin ? "\010\006\011\001\010\007" : "\010\006\006\005\010\005";
+    const char *w = g_bin ? "\010\006\011\001\010\007" : g_cols < C0 ? "\010\006\006\005\010\005" : "\010\006\007\005\010\006";
     for (int k = 0, x = 1; k < 6; k++) {
         if (g_bin && k == 3)
             x = 120;                    // (Zip: out of sight)
@@ -427,6 +427,21 @@ void parent()
     go(g_path);
 }
 
+void find(const char *from)             // Find (finder.cpp, plan item 245), for the directory from
+{
+    char cmd[84];
+    struct stat st;
+    strcpy(cmd, "/usr/bin/deskfind");
+    if (stat(cmd, &st) < 0) {
+        ctl_text(g_win, g_info, "deskfind is not installed");
+        return;
+    }
+    strcat(cmd, " ");
+    strcat(cmd, from);
+    if (strlen(cmd) < 62)
+        desk_run(cmd);
+}
+
 int main(int argc, char **argv)
 {
     if (desk_open() < 0) {
@@ -435,13 +450,14 @@ int main(int argc, char **argv)
     }
     g_win = win_new("Files", 10, 4, C0 + 5, 28 + R0 * 7 + 10);
     win_adapt(g_win);                  // (it lays its window out for its size: plan item 174)
+    win_menu(g_win, "Find|In this directory|Everywhere");
     g_where = ctl_label(g_win, 1, 2, "");       // (a window has ten controls at most)
     g_b = ctl_button(g_win, 1, 12, 8, "Parent");
     ctl_button(g_win, 10, 12, 6, "Home");
-    ctl_button(g_win, 17, 12, 6, "Open");
-    ctl_button(g_win, 24, 12, 5, "Zip");
-    ctl_button(g_win, 30, 12, 8, "Delete");
-    ctl_button(g_win, 39, 12, 5, "Bin");
+    ctl_button(g_win, 17, 12, 7, "Open");       // (as wide as their Greek names need: plan item 248)
+    ctl_button(g_win, 25, 12, 5, "Zip");
+    ctl_button(g_win, 31, 12, 8, "Delete");
+    ctl_button(g_win, 40, 12, 6, "Bin");
     g_grid = ctl_grid(g_win, 1, 27, C0, R0);
     g_bar = ctl_scroll(g_win, C0 + 2, 27, R0 * 7);
     g_info = ctl_label(g_win, 1, 28 + R0 * 7, "");
@@ -461,6 +477,8 @@ int main(int argc, char **argv)
             break;
         if (e.kind == EV_SIZE)
             size(&e);
+        else if (e.kind == EV_MENU)
+            find(e.key ? "/" : g_path);
         else if (e.kind == EV_CLICK) {
             int k = e.ctl - g_b;
             if (k == 0)

@@ -1118,7 +1118,15 @@ int launch(int quiet)            // start it, stopped before main: 1
         return 0;
     }
     ptrace(PT_GETREGS, pid, (unsigned)&R, 0);
-    pbase[0] = R.pc >> 8;       // part 0 begins with crt0
+    unsigned char h[8];         // where it begins in part 0: with crt0 at 0; a program of `asm` anywhere
+    rec = 0;
+    k = open(prog, O_RDONLY, 0);
+    if (k >= 0) {
+        if (read(k, (char *)h, 8) == 8)
+            rec = h[6] | h[7] << 8;
+        close(k);
+    }
+    pbase[0] = (R.pc - rec) >> 8;
     pbank[0] = R.bank;
     partsok = nparts <= 1;
     if (!partsok && callmain != 0xFFFF && roff >= 0) {
@@ -1474,7 +1482,7 @@ int main(int argc, char **argv)
             if (launch(0) && func_line("main", &n, &off)) {
                 nt = 0;
                 add_t(addr_of(n, off), pbank[n]);
-                if (resume())
+                if (addr_of(n, off) == R.pc || resume())        // (without crt0 it is there already)
                     stop_here(1);
             }
         } else if (!strcmp(c, "cont") || !strcmp(c, "c")) {

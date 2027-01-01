@@ -637,23 +637,23 @@ def main():
 
     def listed(x, y, cols, rows):       # long.txt in the list: its name, its size at the end of the row
         for r in range(rows):
-            if grid_text(x + 1 + 3, y + 37 + 7 * r, 9) == "long.txt ":
-                size = grid_text(x + 1 + cols - 6, y + 37 + 7 * r, 6)        # (and a column after it)
+            if grid_text(x + 1 + 3, y + 46 + 7 * r, 9) == "long.txt ":
+                size = grid_text(x + 1 + cols - 6, y + 46 + 7 * r, 6)        # (and a column after it)
                 return size[0] == " " and size[1:5].isdigit() and size[5] == " "
         return False
-    check("Files as it comes: 16 rows of 40 columns, a file's size at the end of its row",
-          wait(lambda: win("Files") == (10, 4, 45, 160, 0, 0) and listed(10, 4, 40, 16)),
-          lambda: (win("Files"), [grid_text(11, 41 + 7 * r, 40) for r in range(5)]))
-    click(10 + 45 - 12, 9)
+    check("Files as it comes: 16 rows of 42 columns, a file's size at the end of its row",
+          wait(lambda: win("Files") == (10, 4, 47, 169, 0, 0) and listed(10, 4, 42, 16)),
+          lambda: (win("Files"), [grid_text(11, 50 + 7 * r, 42) for r in range(5)]))
+    click(10 + 47 - 12, 9)
     away()
-    check("the whole desktop: 18 rows of 75 columns, the size at the end of the longer row",
+    check("the whole desktop: 75 columns, the size at the end of the longer row",
           wait(lambda: win("Files") == (0, 0, 80, 189, 1, 0)) and wait(lambda: listed(0, 0, 75, 18)),
-          lambda: (win("Files"), [grid_text(1, 37 + 7 * r, 75) for r in range(5)]))
+          lambda: (win("Files"), [grid_text(1, 46 + 7 * r, 75) for r in range(5)]))
     shot("files")
     drag(10, 4, 0, 0, 319)              # the corner at the top right: a quarter
     away()
-    check("a quarter of the desktop: 35 columns, 8 rows", wait(lambda: win("Files") == (40, 0, 40, 94, 1, 0))
-          and wait(lambda: listed(40, 0, 35, 8)), lambda: (win("Files"), [grid_text(41, 37 + 7 * r, 35) for r in range(5)]))
+    check("a quarter of the desktop: 35 columns, 6 rows", wait(lambda: win("Files") == (40, 0, 40, 94, 1, 0))
+          and wait(lambda: listed(40, 0, 35, 6)), lambda: (win("Files"), [grid_text(41, 46 + 7 * r, 35) for r in range(5)]))
     click(80 - 2, 5)
     check("its close box: gone", wait(lambda: win("Files") is None) and paper(60, 50), lambda: win("Files"))
 

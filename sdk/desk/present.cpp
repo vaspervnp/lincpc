@@ -271,7 +271,7 @@ int main(int argc, char **argv)
     win_menu(g_win, "Colours|Blue|Night|Paper|Desktop|Green|Purple");
     g_b[0] = ctl_button(g_win, 1, 1, 9, "Present");
     g_b[1] = ctl_button(g_win, 11, 1, 11, "From here");
-    g_b[2] = ctl_button(g_win, 23, 1, 6, "Edit");
+    g_b[2] = ctl_button(g_win, 23, 1, 7, "Edit");
     g_grid = ctl_grid(g_win, 1, 15, C0, R0);
     g_bar = ctl_scroll(g_win, C0 + 2, 15, R0 * 7);
     g_say = ctl_label(g_win, 1, 17 + R0 * 7, "");

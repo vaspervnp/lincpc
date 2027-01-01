@@ -314,7 +314,7 @@ int target()
     char *p, *q;
     if (pkind)
         return 1;
-    if (ends_with(fname, ".cpp") || ends_with(fname, ".c"))
+    if (ends_with(fname, ".cpp") || ends_with(fname, ".c") || ends_with(fname, ".asm"))
         pwhere = 'c';
     else if (ends_with(fname, ".cs"))
         pwhere = pf_filesize("/usr/bin/csc") >= 0 ? 'c' : 'p';     // here if csc is installed

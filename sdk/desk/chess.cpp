@@ -754,7 +754,7 @@ int main(int argc, char **argv)
     if (g_win < 0)
         return 1;
     win_adapt(g_win);
-    win_menu(g_win, "Game|New: I am white|New: I am black|Two players|Resign|Quit");
+    win_menu(g_win, "Game|New: I'm white|New: I'm black|Two players|Resign|Quit");
     win_menu(g_win, "Level|At once|2 moves ahead|5 seconds|20 seconds|1 minute");
     win_select(g_win);
     g_st = ctl_label(g_win, 43, 2, "");

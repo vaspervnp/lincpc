@@ -14,7 +14,7 @@ enum { FS_M4FS = 7 };
 #define strerror_r(e, to, n) snprintf(to, n, "%s", strerror(e))
 
 struct lc_stat {
-    unsigned st_mode, st_size, st_sizehi, st_time, st_date;
+    unsigned st_mode, st_size, st_sizehi, st_time, st_date, st_uid;
     int st_fs;
 };
 static int lc_stat(const char *path, struct lc_stat *to)
@@ -25,6 +25,7 @@ static int lc_stat(const char *path, struct lc_stat *to)
         return -1;
     localtime_r(&s.st_mtime, &t);
     to->st_mode = s.st_mode;
+    to->st_uid = s.st_uid;
     to->st_size = s.st_size & 0xFFFF;
     to->st_sizehi = s.st_size >> 16;
     to->st_time = t.tm_hour << 11 | t.tm_min << 5 | t.tm_sec >> 1;
